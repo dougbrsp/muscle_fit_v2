@@ -11,6 +11,7 @@ import {
   pickCardioExtras,
   type CardioPrescriptionExtras,
 } from '@/lib/cardio-prescription';
+import { MAX_ALTERNATIVE_OPTIONS } from '@/lib/alternative-rotation';
 import motorConstants from '@/lib/motor-constants.generated.json';
 import {
   DEFAULT_MEASURE,
@@ -25,6 +26,7 @@ import { MAX_TEMPLATE_SLOTS, gridCapacity, type SlotGrid } from '@/lib/slot-grid
 import { measureTargetText } from '@/lib/workout-mode-measures';
 import type {
   AdvancedTechnique,
+  SlotItemAlternative,
   TemplateSafetyWarning,
   VolumeMode,
   WorkoutPlanTemplateItemKind,
@@ -138,6 +140,8 @@ export type ItemState = {
   mapping_id: number | null;
   // FK equipment(id) — só usado por item_kind='equipment'.
   equipment_id: number | null;
+  // Opções 2 e 3 da posição (#356); a opção 1 é o par acima. Só item 'equipment' com par fixo.
+  alternatives?: SlotItemAlternative[];
   sets_count: number | null;
   reps_target: string | null;
   rpe_target: string | null;
@@ -288,6 +292,9 @@ export function hydrateSlotsWithItemIds(slots: WorkoutPlanTemplateSlot[]): {
             muscle_group_id: item.muscle_group_id,
             mapping_id: item.mapping_id,
             equipment_id: item.equipment_id,
+            ...(item.alternatives?.length
+              ? { alternatives: item.alternatives.map((a) => ({ mapping_id: a.mapping_id, equipment_id: a.equipment_id })) }
+              : {}),
             sets_count: item.sets_count,
             reps_target: item.reps_target,
             rpe_target: item.rpe_target,
@@ -368,6 +375,10 @@ export function slotsToPayload(slots: SlotState[]): WorkoutPlanTemplateSlotPaylo
         muscle_group_id: isMuscleGroup || isEquipment ? item.muscle_group_id : null,
         mapping_id: isEquipment ? item.mapping_id : null,
         equipment_id: isEquipment ? item.equipment_id : null,
+        // #356: alternativas só com par fixo; sem elas a chave nem vai (payload igual ao de antes).
+        ...(isEquipment && item.mapping_id != null && item.equipment_id != null && item.alternatives?.length
+          ? { alternatives: item.alternatives.map((a) => ({ mapping_id: a.mapping_id, equipment_id: a.equipment_id })) }
+          : {}),
         sets_count: isMuscleGroup || isEquipment ? item.sets_count : null,
         reps_target: isMuscleGroup || isEquipment ? item.reps_target : null,
         rpe_target: (isMuscleGroup || isEquipment) && !rpeEdited ? item.rpe_target : null,
@@ -464,11 +475,64 @@ export function isFreeExerciseItem(
   );
 }
 
-/** Patch da opção "O motor escolhe o exercício": o par sai, o grupo fica. */
-export const FREE_EXERCISE_PATCH: Readonly<Pick<ItemState, 'equipment_id' | 'mapping_id'>> = {
+/** Patch da opção "O motor escolhe o exercício": o par sai (e as alternativas com ele), o grupo fica. */
+export const FREE_EXERCISE_PATCH: Readonly<Pick<ItemState, 'equipment_id' | 'mapping_id' | 'alternatives'>> = {
   equipment_id: null,
   mapping_id: null,
+  alternatives: [],
 };
+
+// --- Opções da posição (#356) ---------------------------------------------
+// Opções = [opção 1 = par do item, ...alternativas]. Só reordena/copia pares; a regra de qual vale em cada
+// semana é do backend (`lib/alternative-rotation.ts` só lê o espelho).
+
+/** Lista completa de opções do item (vazia sem par fixo). */
+export function itemOptions(item: Pick<ItemState, 'mapping_id' | 'equipment_id' | 'alternatives'>): SlotItemAlternative[] {
+  if (item.mapping_id == null || item.equipment_id == null) return [];
+  return [{ mapping_id: item.mapping_id, equipment_id: item.equipment_id }, ...(item.alternatives ?? [])];
+}
+
+function optionsPatch(options: SlotItemAlternative[]): Partial<ItemState> {
+  const [first, ...rest] = options;
+  return { mapping_id: first.mapping_id, equipment_id: first.equipment_id, alternatives: rest };
+}
+
+/** Cabe mais uma opção e o par ainda não está na posição? */
+export function canAddOption(item: Parameters<typeof itemOptions>[0], pair: SlotItemAlternative): boolean {
+  const options = itemOptions(item);
+  return (
+    options.length > 0 &&
+    options.length < MAX_ALTERNATIVE_OPTIONS &&
+    !options.some((o) => o.mapping_id === pair.mapping_id && o.equipment_id === pair.equipment_id)
+  );
+}
+
+/** Acrescenta uma opção ao fim; `{}` se não couber ou o par já estiver na posição. */
+export function addOptionPatch(item: Parameters<typeof itemOptions>[0], pair: SlotItemAlternative): Partial<ItemState> {
+  if (!canAddOption(item, pair)) return {};
+  return optionsPatch([...itemOptions(item), { mapping_id: pair.mapping_id, equipment_id: pair.equipment_id }]);
+}
+
+/** Remove a opção `option` (1-based); remover a 1 promove a 2. A única opção não sai (`{}`). */
+export function removeOptionPatch(item: Parameters<typeof itemOptions>[0], option: number): Partial<ItemState> {
+  const options = itemOptions(item);
+  if (options.length < 2 || option < 1 || option > options.length) return {};
+  return optionsPatch(options.filter((_, i) => i !== option - 1));
+}
+
+/** Move a opção `option` (1-based) uma posição para a esquerda (-1) ou direita (+1); no limite devolve `{}`. */
+export function moveOptionPatch(
+  item: Parameters<typeof itemOptions>[0],
+  option: number,
+  direction: -1 | 1,
+): Partial<ItemState> {
+  const options = itemOptions(item);
+  const from = option - 1;
+  const to = from + direction;
+  if (from < 0 || from >= options.length || to < 0 || to >= options.length) return {};
+  [options[from], options[to]] = [options[to], options[from]];
+  return optionsPatch(options);
+}
 
 function measureSuggestionPatch(
   item: Pick<ItemState, 'measure' | 'measure_touched'>,
@@ -657,8 +721,11 @@ export function safetyWarningsForItem(
   const itemOrder = itemIndex + 1;
   return all.filter((w) => {
     if (w.slot_sequence !== slotSequence || w.item_order !== itemOrder) return false;
-    if (w.mapping_id != null && w.mapping_id !== item.mapping_id) return false;
-    if (w.equipment_id != null && w.equipment_id !== item.equipment_id) return false;
+    // #356: aviso com `option_index` k é da alternativa k; sem ele, da opção 1 (o par do item).
+    const target = w.option_index != null ? itemOptions(item)[w.option_index - 1] : item;
+    if (!target) return false;
+    if (w.mapping_id != null && w.mapping_id !== target.mapping_id) return false;
+    if (w.equipment_id != null && w.equipment_id !== target.equipment_id) return false;
     if (w.muscle_group_id != null && w.muscle_group_id !== item.muscle_group_id) return false;
     return true;
   });

@@ -107,8 +107,15 @@ type ItemCollapsedSummaryProps = {
   // Medida da série fora de reps, já formatada pelo espelho do dono
   // ("3 × 60 s"; `itemMeasureSummary`). Ausente/null = reps (não exibe).
   measureText?: string | null;
+  // Nomes das opções 2 e 3 da posição (#356). Ausente/vazio = sem selo.
+  otherOptions?: string[];
   onExpand: () => void;
 };
+
+/** Texto do selo das outras opções ("+2 opções"); null sem outras. */
+export function otherOptionsBadgeText(count: number): string | null {
+  return count > 0 ? `+${count} ${count === 1 ? 'opção' : 'opções'}` : null;
+}
 
 // O recolhido mostra só o papel principal; o card aberto segue com os três.
 const COLLAPSED_ACTIVATION_ROLES = ['primary'] as const;
@@ -137,11 +144,13 @@ export function ItemCollapsedSummary({
   warmupSets,
   feelerSets,
   measureText,
+  otherOptions,
   onExpand,
 }: ItemCollapsedSummaryProps) {
   const showWarmup = hasCount(warmupSets);
   const showFeeler = hasCount(feelerSets);
-  const hasExtras = !!measureText || !!techniqueLabel || showWarmup || showFeeler;
+  const optionsBadge = otherOptionsBadgeText(otherOptions?.length ?? 0);
+  const hasExtras = !!measureText || !!techniqueLabel || showWarmup || showFeeler || !!optionsBadge;
   return (
     <Stack gap={4} data-testid="item-collapsed-summary">
       <Group gap="xs" wrap="nowrap" align="center">
@@ -190,6 +199,18 @@ export function ItemCollapsedSummary({
           {measureText && (
             <Badge size="xs" variant="light" color="teal" maw="100%" data-testid="item-collapsed-measure">
               {measureText}
+            </Badge>
+          )}
+          {optionsBadge && (
+            <Badge
+              size="xs"
+              variant="light"
+              color="brand"
+              maw="100%"
+              title={`Outras opções: ${otherOptions?.join(' · ')}`}
+              data-testid="item-collapsed-options"
+            >
+              {optionsBadge}
             </Badge>
           )}
           {techniqueLabel && (

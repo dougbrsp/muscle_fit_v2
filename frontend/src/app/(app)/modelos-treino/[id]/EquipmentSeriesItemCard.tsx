@@ -48,6 +48,7 @@ import {
   FREE_EXERCISE_PATCH,
   isFreeExerciseItem,
   itemMeasureSummary,
+  itemOptions,
   MEASURE_SELECT_DATA,
   measureChangePatch,
   pairSelectionPatch,
@@ -66,6 +67,8 @@ import { ItemDirectSetsLine } from '../ItemDirectSetsLine';
 import { BlurCommitNumberInput, BlurCommitTextInput } from './BlurCommitInputs';
 import { RpePerSetField } from './RpePerSetField';
 import { ItemCollapsedSummary, ItemCollapseToggle, itemCardStyle, PriorFatigueStripe } from './ItemCollapsedSummary';
+import { ItemAlternatives, optionLabel } from './ItemAlternatives';
+import { OptionComparison } from './OptionComparison';
 import { ItemGoalSelect } from './ItemGoalSelect';
 import { ItemSafetyWarnings } from './ItemSafetyWarnings';
 import { DragHandle, type SortableHandle } from './sortable';
@@ -245,6 +248,8 @@ export function EquipmentSeriesItemCard({
   const equipmentPhotoUrl = selectedMapping?.photo_url ?? null;
   const lightbox = usePhotoLightbox();
   const equipmentPhotoAlt = selectedMapping?.equipment_name || 'Equipamento';
+  const options = isCardio ? [] : itemOptions(item);
+  const optionNames = options.map((o) => optionLabel(o, pairs, equipmentOptionsQuery.isPending).text);
 
   if (collapsed) {
     const equipmentChosen = !isCardio && item.equipment_id != null;
@@ -281,6 +286,7 @@ export function EquipmentSeriesItemCard({
               : null
           }
           activation={activation}
+          otherOptions={optionNames.slice(1)}
           techniqueLabel={isCardio ? null : itemTechnique?.label}
           measureText={isCardio ? null : itemMeasureSummary(item)}
           warmupSets={isCardio ? null : item.warmup_sets_count}
@@ -365,6 +371,7 @@ export function EquipmentSeriesItemCard({
                 // mais para o novo grupo — força nova escolha.
                 equipment_id: null,
                 mapping_id: null,
+                alternatives: [],
               })
             }
             style={{ flex: 1, minWidth: 0 }}
@@ -391,7 +398,17 @@ export function EquipmentSeriesItemCard({
             const equipmentId = Number(equipmentIdRaw);
             const mappingId = Number(mappingIdRaw);
             const pair = pairs.find((m) => m.equipment_id === equipmentId && m.exercise_id === mappingId);
-            onUpdate(pairSelectionPatch(item, equipmentId, mappingId, pair?.default_measure));
+            // O backend recusa par repetido na posição: se o par escolhido já é alternativa,
+            // ela assume o par que era a opção 1 (as duas opções trocam de lugar).
+            const alternatives = item.alternatives?.map((a) =>
+              a.equipment_id === equipmentId && a.mapping_id === mappingId && item.equipment_id != null && item.mapping_id != null
+                ? { equipment_id: item.equipment_id, mapping_id: item.mapping_id }
+                : a,
+            );
+            onUpdate({
+              ...pairSelectionPatch(item, equipmentId, mappingId, pair?.default_measure),
+              ...(alternatives ? { alternatives } : {}),
+            });
           }}
           w="100%"
           nothingFoundMessage={
@@ -399,6 +416,12 @@ export function EquipmentSeriesItemCard({
               ? 'Nenhum equipamento associado a este grupo (ver /equipamentos-exercicios).'
               : undefined
           }
+        />
+        <ItemAlternatives item={item} pairs={pairs} pairsLoading={equipmentOptionsQuery.isPending} onUpdate={onUpdate} />
+        <OptionComparison
+          options={options}
+          names={optionNames}
+          muscleGroupNameById={muscleGroupNameById}
         />
 
         {/* Linha 3: medida, séries, reps (ou tempo/janela), RPE e descanso. */}

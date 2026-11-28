@@ -185,3 +185,38 @@ def test_diagnostico_inexistente_404_e_nivel_invalido(db, monkeypatch):
     monkeypatch.setattr(mod.wpt, "_get_template", lambda tid: None)
     assert _client().get("/workout-plan-templates/9/redundancy-diagnostic").status_code == 404
     assert _client().get("/workout-plan-templates/7/redundancy-diagnostic?min_level=xx").status_code == 422
+
+
+def test_options_na_ordem_com_perfil_sem_perfil_e_contribuicoes(db):
+    db.catalog[13] = dict(EX)
+    r = _client().post(URL, json={"items": _itens((11, 2), (10, 1), (10, 5), (99, 1)), "min_level": "unknown"})
+    body = r.json()
+    assert set(body) == {"items", "options"}
+    ops = body["options"]
+    assert [(o["index"], o["mapping_id"], o["equipment_id"]) for o in ops] == [(0, 11, 2), (1, 10, 1), (2, 10, 5), (3, 99, 1)]
+    com = ops[0]
+    assert com["in_catalog"] and com["resistance"]["registered"] and com["resistance"]["status_label"] == "Revisado"
+    assert com["resistance"]["reliable"] is True
+    comp = {c["key"]: c for c in com["resistance"]["components"]}
+    assert comp["source"]["value_label"] == "Anilhas na máquina" and comp["source"]["known"] is True
+    assert {"muscle_group_id": 5, "role": "primary"} in com["contributions"]
+    sem = ops[2]  # par sem perfil cadastrado
+    assert sem["resistance"] == {"registered": False, "status": None, "status_label": None, "confidence": None,
+                                 "confidence_label": None, "reliable": False, "components": []}
+    assert sem["contributions"]
+    fora = ops[3]
+    assert fora["in_catalog"] is False and fora["contributions"] == [] and fora["resistance"]["registered"] is False
+
+
+def test_componente_unknown_vem_known_false(db):
+    db.perfis = [{"equipment_id": 1, "exercise_id": 10, **{**PERFIL, "line": "unknown"}}]
+    ops = _client().post(URL, json={"items": _itens((10, 1))}).json()["options"]
+    comp = {c["key"]: c for c in ops[0]["resistance"]["components"]}
+    assert comp["line"]["known"] is False and comp["line"]["code"] == "unknown"
+
+
+def test_min_level_mais_baixo_devolve_pares_baixo_e_desconhecido(db):
+    db.catalog[13] = dict(EX)
+    r = _client().post(URL, json={"items": _itens((10, 1), (12, 3), (13, 1)), "min_level": mod.red.LEVEL_ORDER[0]})
+    assert mod.red.LEVEL_ORDER[0] == "unknown"
+    assert {i["level"] for i in r.json()["items"]} >= {"low", "unknown"}

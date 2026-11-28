@@ -89,3 +89,24 @@ def test_build_rotation_audit():
         "reason": "OPTION_UNAVAILABLE_IN_GYM",
     }
     json.dumps(a)
+
+
+def test_export_option_by_week_bate_com_option_index():
+    out = ar.export_for_frontend()
+    assert out["max_options"] == ar.MAX_OPTIONS
+    assert out["kind"] == ar.KIND_ALTERNATIVE_ROTATION
+    base = date(2026, 1, 5)
+    assert set(out["option_by_week"]) == {str(n) for n in range(1, ar.MAX_OPTIONS + 1)}
+    for n in range(1, ar.MAX_OPTIONS + 1):
+        esperado = [ar.option_index(base, date(2026, 1, 5 + 7 * w), n)[0] + 1 for w in range(ar.MAX_OPTIONS)]
+        assert out["option_by_week"][str(n)] == esperado
+    assert out["option_by_week"]["3"] == [1, 2, 3]
+    assert out["option_by_week"]["2"] == [1, 2, 1]
+    assert out["option_by_week"]["1"] == [1, 1, 1]
+    json.dumps(out)
+
+
+def test_todo_motivo_tem_rotulo():
+    motivos = {v for k, v in vars(ar).items() if k.startswith("REASON_") and isinstance(v, str)}
+    assert motivos and set(ar.export_for_frontend()["reason_labels"]) == motivos
+    assert all(r.strip() for r in ar.REASON_LABELS.values())

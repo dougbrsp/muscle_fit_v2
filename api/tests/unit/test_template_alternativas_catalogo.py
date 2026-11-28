@@ -112,3 +112,28 @@ def test_revert_chama_a_validacao_de_catalogo():
     )()
     errs = wpt._revert_validation_errors(Conn(links=[], contribs=[]), version, slots, [])
     assert any("opção 2" in e for e in errs)
+
+
+def _vigente(grupo=1, alts=ALT):
+    return {"slots": [{"items": [{"muscle_group_id": grupo, "alternatives": alts}]}]}
+
+
+def test_put_alternativa_ja_existente_invalida_nao_bloqueia():
+    conn = Conn(links=[], contribs=[])
+    assert wpt._alternative_catalog_errors(conn, modelo(ALT), _vigente()) == []
+    assert conn.cur.sql == []
+
+
+def test_put_alternativa_nova_invalida_bloqueia():
+    novas = ALT + [{"mapping_id": 201, "equipment_id": 7}]
+    errs = wpt._alternative_catalog_errors(Conn(links=[(200, 6)], contribs=[(200, 1, "PRIMARY")]), modelo(novas), _vigente())
+    assert len(errs) == 1 and "opção 3" in errs[0]
+
+
+def test_put_mesma_alternativa_em_outro_grupo_conta_como_nova():
+    errs = wpt._alternative_catalog_errors(Conn(links=[], contribs=[]), modelo(ALT), _vigente(grupo=2))
+    assert len(errs) == 1 and "opção 2" in errs[0]
+
+
+def test_post_valida_todas_sem_existing():
+    assert len(wpt._alternative_catalog_errors(Conn(links=[], contribs=[]), modelo(ALT), None)) == 1

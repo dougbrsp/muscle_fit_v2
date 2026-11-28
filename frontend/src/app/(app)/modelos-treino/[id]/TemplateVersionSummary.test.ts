@@ -199,4 +199,19 @@ describe('TemplateVersionSummary (SSR)', () => {
     expect(html).toContain('Desde o início');
     expect(html).not.toMatch(/backfill|migracao/i);
   });
+
+  it('lista as alternativas da posição numa linha de detalhes', () => {
+    const d = detail();
+    d.slots[1].items = [
+      item({
+        alternatives: [
+          { mapping_id: 2, equipment_id: 3, exercise_name: 'Supino inclinado', equipment_name: 'Halter' },
+          { mapping_id: 4, equipment_id: 5, exercise_name: null, equipment_name: null },
+        ],
+      }),
+    ];
+    const [it] = buildVersionSummary(d).slots[0].items;
+    expect(it.details).toContain('Alternativas: Supino inclinado (Halter), Exercício');
+    expect(buildVersionSummary(detail()).slots[0].items[0].details.some((x) => x.startsWith('Alternativas'))).toBe(false);
+  });
 });

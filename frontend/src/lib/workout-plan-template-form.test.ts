@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  addOptionPatch,
+  canAddOption,
   countSlotSafetyWarnings,
+  hydrateSlotsWithItemIds,
+  itemOptions,
+  moveOptionPatch,
+  removeOptionPatch,
   FREE_EXERCISE_PATCH,
   isFreeExerciseItem,
   hydrateSlots,
@@ -976,5 +982,95 @@ describe('RPE esperado por série no payload (#146)', () => {
       expect(storedRpeTextOnly(item({ rpe_target: null, rpe_targets_by_set: [] }))).toBeNull();
       expect(storedRpeTextOnly(item({ rpe_target: '  ', rpe_targets_by_set: [] }))).toBeNull();
     });
+  });
+});
+
+describe('alternativas da posição (#356)', () => {
+  const P1 = { mapping_id: 100, equipment_id: 10 };
+  const P2 = { mapping_id: 200, equipment_id: 20 };
+  const P3 = { mapping_id: 300, equipment_id: 30 };
+  const P4 = { mapping_id: 400, equipment_id: 40 };
+  const eq = (o: Partial<ItemState> = {}) => item({ item_kind: 'equipment', muscle_group_id: 1, ...P1, ...o });
+  const apply = (it: ItemState, patch: Partial<ItemState>): ItemState => ({ ...it, ...patch });
+
+  it('ida e volta hydrate -> slotsToPayload com e sem alternativas', () => {
+    const api: WorkoutPlanTemplateSlot = {
+      sequence: 1,
+      name: 'A',
+      weekday: null,
+      slot_type: 'normal',
+      priority_min_pct: null,
+      priority_max_pct: null,
+      items: [
+        apiItem({ item_order: 1, muscle_group_id: 1, ...P1, alternatives: [P2, P3], sets_count: 3 }),
+        apiItem({ item_order: 2, muscle_group_id: 1, ...P4, sets_count: 3 }),
+      ],
+    };
+    const state = hydrateSlotsWithItemIds([api]).slots;
+    expect(state[0].items[0].alternatives).toEqual([P2, P3]);
+    expect(state[0].items[1].alternatives).toBeUndefined();
+    const [a, b] = slotsToPayload(state)[0].items;
+    expect(a.alternatives).toEqual([P2, P3]);
+    expect('alternatives' in b).toBe(false);
+  });
+
+  it('item "o motor escolhe", cardio e grupo muscular não enviam alternativas', () => {
+    const free = eq({ mapping_id: null, equipment_id: null, alternatives: [P2] });
+    const cardio = item({ item_kind: 'cardio', alternatives: [P2] });
+    const grp = item({ item_kind: 'muscle_group', alternatives: [P2] });
+    for (const p of slotsToPayload([slot({ items: [free, cardio, grp] })])[0].items) {
+      expect('alternatives' in p).toBe(false);
+    }
+  });
+
+  it('adicionar respeita o máximo do espelho e recusa par repetido', () => {
+    let it = eq();
+    expect(itemOptions(it)).toEqual([P1]);
+    expect(canAddOption(it, P1)).toBe(false);
+    expect(addOptionPatch(it, P1)).toEqual({});
+    it = apply(it, addOptionPatch(it, P2));
+    expect(it.alternatives).toEqual([P2]);
+    it = apply(it, addOptionPatch(it, P3));
+    expect(itemOptions(it)).toEqual([P1, P2, P3]);
+    expect(motorConstants.alternative_rotation.max_options).toBe(itemOptions(it).length);
+    expect(addOptionPatch(it, P4)).toEqual({});
+    expect(addOptionPatch(newItem('equipment'), P2)).toEqual({});
+  });
+
+  it('remover: opção 3, opção 1 promove a 2, única opção não sai', () => {
+    const it = eq({ alternatives: [P2, P3] });
+    expect(itemOptions(apply(it, removeOptionPatch(it, 3)))).toEqual([P1, P2]);
+    expect(itemOptions(apply(it, removeOptionPatch(it, 1)))).toEqual([P2, P3]);
+    expect(removeOptionPatch(eq(), 1)).toEqual({});
+  });
+
+  it('mover: troca vizinhos, mover para a 1 troca o par sem tocar na medida, limites são no-op', () => {
+    const it = eq({ alternatives: [P2, P3], measure: 'duration', measure_touched: false });
+    const moved = apply(it, moveOptionPatch(it, 2, -1));
+    expect(itemOptions(moved)).toEqual([P2, P1, P3]);
+    expect(moved).toMatchObject({ ...P2, measure: 'duration', measure_touched: false });
+    expect(itemOptions(apply(it, moveOptionPatch(it, 2, 1)))).toEqual([P1, P3, P2]);
+    expect(moveOptionPatch(it, 1, -1)).toEqual({});
+    expect(moveOptionPatch(it, 3, 1)).toEqual({});
+  });
+
+  it('"o motor escolhe" zera as alternativas', () => {
+    expect(FREE_EXERCISE_PATCH.alternatives).toEqual([]);
+    const it = apply(eq({ alternatives: [P2] }), FREE_EXERCISE_PATCH);
+    expect(slotsToPayload([slot({ items: [it] })])[0].items[0].alternatives).toBeUndefined();
+  });
+
+  it('avisos de segurança por opção: entrada da alternativa vai ao item certo e a contagem bate', () => {
+    const s = slot({ items: [eq({ alternatives: [P2, P3] }), eq({ ...P4, alternatives: [] })] });
+    const all = [
+      warning({ item_order: 1, ...P1 }),
+      warning({ item_order: 1, option_index: 3, ...P3 }),
+      warning({ item_order: 1, option_index: 2, mapping_id: 999, equipment_id: 20 }),
+      warning({ item_order: 2, option_index: 2, ...P2 }),
+    ];
+    const got = safetyWarningsForItem(all, 0, 0, s.items[0]);
+    expect(got.map((w) => w.option_index)).toEqual([undefined, 3]);
+    expect(safetyWarningsForItem(all, 0, 1, s.items[1])).toEqual([]);
+    expect(countSlotSafetyWarnings(all, 0, s)).toBe(1);
   });
 });

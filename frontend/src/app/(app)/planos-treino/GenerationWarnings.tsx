@@ -2,6 +2,7 @@
 
 import { Alert, Stack, Text } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
+import { optionBadgeText, type RotationAuditEntry } from '@/lib/alternative-rotation';
 import { formatInsufficientVolumeGroup } from '@/lib/generation-warnings-format';
 import type { WorkoutPlanDraft } from '@/lib/workout-plans-types';
 import { exerciseWithGroupLabel, recoveryExcludedGroups } from '@/lib/generation-warnings';
@@ -16,6 +17,8 @@ type Props = {
     | 'reduced_dose_groups'
     | 'insufficient_target_volume_groups'
   >;
+  /** Auditoria da rotação semanal das alternativas (#356); só os registros com fallback geram aviso. */
+  rotationAudit?: Map<number, RotationAuditEntry>;
 };
 
 function asArray<T>(value: T[] | null | undefined): T[] {
@@ -29,7 +32,7 @@ function asArray<T>(value: T[] | null | undefined): T[] {
  * volume-alvo por grupo) — mesmas chaves devolvidas tanto pelo fluxo Full
  * Body quanto pelo ABC (ver `workout-plans-types.ts`).
  */
-export function GenerationWarnings({ draft }: Props) {
+export function GenerationWarnings({ draft, rotationAudit }: Props) {
   // `draft` pode vir do motor ou do `raw_payload` de uma ficha antiga: trate
   // toda lista como possivelmente ausente OU com formato diferente do
   // declarado. Array.isArray (e nao `|| []`) porque um campo que virou objeto
@@ -38,6 +41,8 @@ export function GenerationWarnings({ draft }: Props) {
   const excludedEquipment = asArray(draft.excluded_due_to_no_equipment);
   const reducedDose = asArray(draft.reduced_dose_groups);
   const insufficientVolume = asArray(draft.insufficient_target_volume_groups);
+  // O texto equivalente do backend fica em `volume_planning.warnings`, que nenhuma tela lê: não há duplicação.
+  const rotationFallbacks = rotationAudit ? Array.from(rotationAudit.values()).filter((e) => e.isFallback) : [];
 
   return (
     <Stack gap="sm">
@@ -46,6 +51,17 @@ export function GenerationWarnings({ draft }: Props) {
           <Text size="sm" c={BRAND.textPrimary} style={{ whiteSpace: 'pre-wrap' }}>
             {draft.generation_summary}
           </Text>
+        </Alert>
+      )}
+
+      {rotationFallbacks.length > 0 && (
+        <Alert color="yellow" variant="light" title="Opção prevista da rotação não usada">
+          {rotationFallbacks.map((e, i) => (
+            <Text key={i} size="sm">
+              {optionBadgeText(e.chosenOption, e.optionsCount)} no lugar da opção {e.predictedOption}
+              {e.reasonLabel ? `: ${e.reasonLabel}` : ''}
+            </Text>
+          ))}
         </Alert>
       )}
 

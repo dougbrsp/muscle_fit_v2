@@ -7,7 +7,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { theme } from '@/theme';
 import type { WorkoutPlanExercise } from '@/lib/workout-plans-types';
 import { apiFetch } from '@/lib/api';
-import { ExercisesTable } from './ExercisesTable';
+import { rotationAuditByMapping } from '@/lib/alternative-rotation';
+import { ExercisesTable, prescriptionBadges, rotationBadge } from './ExercisesTable';
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -230,5 +231,54 @@ describe('ExercisesTable: sugestão ao escolher exercício', () => {
     expect(next[0].rpe_targets_by_set).toEqual([7, 8, 9]);
     expect(next[0].rpe_edited).toBe(false);
     expect(apiFetch).toHaveBeenCalledWith('/exercises/suggested-progression?mapping_id=9');
+  });
+});
+
+describe('ExercisesTable: selo da rotação das alternativas (#356)', () => {
+  const audit = (over: Record<string, unknown> = {}) =>
+    rotationAuditByMapping({
+      raw_payload: {
+        generation_audit: {
+          alternative_rotations: [
+            {
+              predicted_option: 2,
+              chosen_option: 2,
+              options_count: 3,
+              rotation_week: 5,
+              reason: 'WEEKLY_ROTATION',
+              chosen: { mapping_id: 7, equipment_id: 1 },
+              ...over,
+            },
+          ],
+        },
+      },
+    });
+
+  it('linha do exercício escolhido mostra "Opção k de N" com a semana no tooltip', () => {
+    const b = rotationBadge({ mapping_id: 7 }, audit());
+    expect(b?.label).toBe('Opção 2 de 3');
+    expect(b?.tooltip).toContain('Semana 5');
+  });
+
+  it('casa pelo mapping_id de geração: linha trocada no rascunho não mostra o selo', () => {
+    expect(rotationBadge({ mapping_id: 99, generated_mapping_id: 7 }, audit())?.label).toBe('Opção 2 de 3');
+    expect(rotationBadge({ mapping_id: 7, generated_mapping_id: 99 }, audit())).toBeNull();
+  });
+
+  it('fallback traz o motivo e a opção prevista no tooltip', () => {
+    const b = rotationBadge({ mapping_id: 7 }, audit({ predicted_option: 3, reason: 'OPTION_UNAVAILABLE_IN_GYM' }));
+    expect(b?.tooltip).toContain('Opção prevista indisponível na academia');
+    expect(b?.tooltip).toContain('prevista a opção 3, usada a opção 2');
+  });
+
+  it('sem a auditoria nada muda: sem selo e prescriptionBadges intacto', () => {
+    expect(rotationBadge({ mapping_id: 7 })).toBeNull();
+    expect(rotationBadge({ mapping_id: 7 }, new Map())).toBeNull();
+    expect(prescriptionBadges(row({})).some((x) => x.key === 'rotation')).toBe(false);
+  });
+
+  it('renderiza o selo na linha escolhida', async () => {
+    await render([row({ mapping_id: 7 })], false, { rotationAudit: audit() });
+    expect(host.textContent).toContain('Opção 2 de 3');
   });
 });
