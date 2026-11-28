@@ -48,6 +48,15 @@ def _http(status):
     return urllib.error.HTTPError("https://api.openai.com/v1/responses", status, "erro", {}, io.BytesIO(b"{}"))
 
 
+def _falha_http(status):
+    """Fabrica: cada teste recebe um HTTPError com BytesIO proprio (nao consumido)."""
+    return lambda: _http(status)
+
+
+def _falha_rede():
+    return urllib.error.URLError("rede fora")
+
+
 def _openai(monkeypatch, falha=None):
     chamadas = []
 
@@ -109,11 +118,11 @@ def test_openai_ok_nao_chama_o_claude(monkeypatch):
 
 @pytest.mark.parametrize(
     "falha",
-    [_http(500), _http(429), _http(408), urllib.error.URLError("rede fora"), TimeoutError()],
+    [_falha_http(500), _falha_http(429), _falha_http(408), _falha_rede, TimeoutError],
     ids=["5xx", "429", "408", "rede", "timeout"],
 )
 def test_falha_transitoria_refaz_no_claude_e_registra_o_evento(monkeypatch, caplog, falha):
-    _openai(monkeypatch, falha)
+    _openai(monkeypatch, falha())
     cliente = _claude(monkeypatch)
     with caplog.at_level(logging.INFO, logger="musclefit.events"):
         assert _chama() == "do claude"
@@ -124,8 +133,9 @@ def test_falha_transitoria_refaz_no_claude_e_registra_o_evento(monkeypatch, capl
     assert usos == {("anthropic", "claude-haiku-5-5")}
 
 
-@pytest.mark.parametrize("falha", [_http(400), _http(401), _http(403)], ids=["400", "401", "403"])
+@pytest.mark.parametrize("falha", [_falha_http(400), _falha_http(401), _falha_http(403)], ids=["400", "401", "403"])
 def test_falha_nao_elegivel_propaga_sem_claude(monkeypatch, caplog, falha):
+    falha = falha()
     _openai(monkeypatch, falha)
     monkeypatch.setattr(llm_anthropic, "_client", lambda api_key: pytest.fail("Claude nao pode ser chamado"))
     with caplog.at_level(logging.INFO, logger="musclefit.events"):
@@ -133,6 +143,33 @@ def test_falha_nao_elegivel_propaga_sem_claude(monkeypatch, caplog, falha):
             _chama()
     assert exc.value.status == falha.code
     assert not _eventos(caplog, "llm.fallback")
+
+
+def test_timeout_com_orcamento_esgotado_nao_refaz_no_claude(monkeypatch):
+    relogio = iter(range(0, 100000, 100))
+    monkeypatch.setattr(openai_client, "_monotonic", lambda: next(relogio))
+    _openai(monkeypatch, TimeoutError())
+    monkeypatch.setattr(llm_anthropic, "_client", lambda api_key: pytest.fail("Claude nao pode ser chamado"))
+    with pytest.raises(OpenAIGenerationError):
+        _chama()
+
+
+def test_config_invalida_nao_loga_valor_que_parece_chave(monkeypatch, caplog):
+    monkeypatch.setenv("LLM_PROVIDER_MEAL_PHOTO", "sk-ant-api03-ABCDEF1234567890")
+    with caplog.at_level(logging.INFO, logger="musclefit.events"):
+        llm_anthropic.provider_for(FEATURE)
+    [ev] = _eventos(caplog, "llm.config_invalid")
+    assert "value" not in ev and ev["value_len"] == len("sk-ant-api03-abcdef1234567890")
+
+
+@pytest.mark.parametrize("segredo", ["hunter2", "a" * 32, "0123456789abcdef0123456789abcdef"])
+def test_config_invalida_curta_ou_hex_so_loga_tamanho(monkeypatch, caplog, segredo):
+    monkeypatch.setenv("LLM_PROVIDER_MEAL_PHOTO", segredo)
+    with caplog.at_level(logging.INFO, logger="musclefit.events"):
+        llm_anthropic.provider_for(FEATURE)
+    [ev] = _eventos(caplog, "llm.config_invalid")
+    assert "value" not in ev and ev["value_len"] == len(segredo)
+    assert segredo not in str(ev)
 
 
 def test_sem_chave_openai_nao_refaz_no_claude(monkeypatch):
@@ -188,11 +225,11 @@ def test_global_continua_aceitando_so_openai(monkeypatch, caplog):
     assert _eventos(caplog, "llm.config_invalid")
 
 
-@pytest.mark.parametrize("falha", [_http(500), urllib.error.URLError("rede fora")], ids=["5xx", "rede"])
+@pytest.mark.parametrize("falha", [_falha_http(500), _falha_rede], ids=["5xx", "rede"])
 def test_foto_do_prato_com_imagem_refaz_no_claude_com_o_bloco_de_imagem(monkeypatch, caplog, falha):
     import base64
 
-    _openai(monkeypatch, falha)
+    _openai(monkeypatch, falha())
     cliente = _claude(monkeypatch, '{"ok": true}')
     imagem = openai_client.ImageInput(data=b"JPEG-prato-123", content_type="image/jpeg", detail="low")
     schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}

@@ -187,8 +187,9 @@ def _config_env(prefix: str, feature: Optional[str]) -> tuple[str, str]:
     return name, _env(name)
 
 
-def _invalid(name: str, value: str) -> None:
-    log_event(EVENT_LLM_CONFIG_INVALID, env=name, value=value[:40])
+def _invalid(name: str, value: str, **validated: str) -> None:
+    # Nunca grava o valor cru (poderia ser segredo colado por engano); `validated` so recebe valores ja checados contra listas fixas.
+    log_event(EVENT_LLM_CONFIG_INVALID, env=name, value_len=len(value), **validated)
 
 
 def provider_for(feature: Optional[str]) -> str:
@@ -420,7 +421,8 @@ def thinking_config(feature: Optional[str], effort: str) -> dict:
     if mode == THINKING_DISABLED and effort not in EFFORTS_WITHOUT_THINKING:
         # Os nomes de onde os valores vieram: com `FEATURE_CONFIG_SOURCE`, pode ser a env de outra feature.
         name = _config_env(ENV_THINKING_PREFIX, feature)[0]
-        _invalid(name, f"{mode}+effort={effort}")
+        # `mode` vem validado de THINKING_MODES; `effort` so entra se estiver em EFFORTS.
+        _invalid(name, mode, mode=mode, **({"effort": effort} if effort in EFFORTS else {}))
         raise _error(
             USER_MESSAGE_UNAVAILABLE, code=ANTHROPIC_CONFIG_INVALID,
             diagnostic=(

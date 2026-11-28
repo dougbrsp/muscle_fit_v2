@@ -1,7 +1,7 @@
 'use client';
 
 import { IconChevronDown, IconLogout } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { ListGroup, ListRow } from '../ui';
 import { BottomSheet } from '../ui/Sheets';
 import styles from '../ui/ui.module.css';
@@ -41,10 +41,11 @@ export function MoreSheet({
     const panelId = `mais-sub-${item.href.replace(/\W+/g, '-')}`;
     const Icon = item.icon;
     return (
-      <div key={item.href}>
+      <Fragment key={item.href}>
         <button
           type="button"
           className={`${styles.row} ${styles.rowWithIcon}`}
+          data-section-active={current !== undefined ? '' : undefined}
           aria-expanded={expanded}
           aria-controls={panelId}
           onClick={() => setToggled((t) => ({ ...t, [item.href]: !expanded }))}
@@ -62,7 +63,7 @@ export function MoreSheet({
             style={{ transform: expanded ? 'rotate(180deg)' : undefined, transition: 'transform 150ms' }}
           />
         </button>
-        <div id={panelId} hidden={!expanded} style={{ paddingLeft: 42 }}>
+        <div id={panelId} data-row-panel hidden={!expanded} style={{ paddingLeft: 42 }}>
           {item.children.map((child) => (
             <ListRow
               key={child.href}
@@ -73,7 +74,7 @@ export function MoreSheet({
             />
           ))}
         </div>
-      </div>
+      </Fragment>
     );
   };
 
