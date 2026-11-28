@@ -150,6 +150,10 @@ ITEM_FIELDS = (
     # na forma canonica, so entram quando diferem de um item antigo (so
     # duracao) - Modelo de antes da 095 compara igual.
     *cardio_prescription.NEW_COLUMNS,
+    # Alternativas da posicao (#356; coluna JSON NULL da 127): opcoes 2 e 3
+    # como lista ordenada de {mapping_id, equipment_id}; a opcao 1 e o par do
+    # proprio item. No payload o campo se chama `alternatives`.
+    "alternatives_json",
 )
 
 # Tipo de cada campo na COLUNA (todas as numericas sao inteiras: TINYINT,
@@ -167,8 +171,12 @@ _CARDIO_FIELDS = frozenset(cardio_prescription.PRESCRIPTION_FIELDS)
 # Forma canonica do item: os campos de antes da 093, na mesma ordem (o
 # objetivo e a prescricao de cardio da 095 entram a parte e so quando
 # preenchidos/diferentes do item antigo).
+_ALTERNATIVES_COLUMN = "alternatives_json"
+_ALTERNATIVES_FIELD = "alternatives"
 _CANONICAL_ITEM_FIELDS = tuple(
-    f for f in ITEM_FIELDS if f != _GOAL_FIELD and f not in cardio_prescription.NEW_COLUMNS
+    f
+    for f in ITEM_FIELDS
+    if f not in (_GOAL_FIELD, _ALTERNATIVES_COLUMN) and f not in cardio_prescription.NEW_COLUMNS
 )
 _BOOL_FIELDS = frozenset({"prioritize"})
 
@@ -239,6 +247,24 @@ def _target_ids(value: Any) -> tuple[int, ...]:
     if isinstance(value, str):
         value = json.loads(value)
     return tuple(sorted({int(v) for v in (value or [])}))
+
+
+def _alternative_pairs(item: Any) -> list[dict[str, int]]:
+    """Alternativas do item -> lista ORDENADA de `{mapping_id, equipment_id}`
+    (a ordem e a da rotacao: nao ordena). Aceita o campo do payload
+    (`alternatives`: pares pydantic ou dicts) ou a coluna crua
+    (`alternatives_json`: `str`/`bytes`/lista). Vazio/NULL/"" = `[]`."""
+    value = _get(item, _ALTERNATIVES_FIELD)
+    if value is None:
+        value = _get(item, _ALTERNATIVES_COLUMN)
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8")
+    if isinstance(value, str):
+        value = json.loads(value) if value.strip() else None
+    return [
+        {"mapping_id": int(_get(p, "mapping_id")), "equipment_id": int(_get(p, "equipment_id"))}
+        for p in (value or [])
+    ]
 
 
 def is_archivable(superseded_at: Any, archived_at: Any = None) -> bool:
@@ -456,6 +482,9 @@ def _canonical_item(item: Any) -> tuple:
     goal = _norm(_GOAL_FIELD, _get(item, _GOAL_FIELD))
     if goal is not None:
         row += ((_GOAL_FIELD, goal),)
+    alternatives = tuple((p["mapping_id"], p["equipment_id"]) for p in _alternative_pairs(item))
+    if alternatives:
+        row += ((_ALTERNATIVES_FIELD, alternatives),)
     extras = cardio_prescription.canonical_extras(item)
     return row + (("cardio_prescription", extras),) if extras else row
 
@@ -514,6 +543,9 @@ def _load_version_tree_rows(cur: Any, version_id: int) -> list[dict[str, Any]]:
     cur.execute(VERSION_ITEMS_SQL, (version_id,))
     by_slot: dict[int, list[dict[str, Any]]] = {}
     for row in cur.fetchall() or []:
+        row = dict(row)
+        # A coluna crua nao vaza: o consumidor le `alternatives` (lista de pares).
+        row[_ALTERNATIVES_FIELD] = _alternative_pairs({_ALTERNATIVES_COLUMN: row.pop(_ALTERNATIVES_COLUMN, None)})
         by_slot.setdefault(int(row["slot_id"]), []).append(row)
     for slot in slots:
         slot["items"] = by_slot.get(int(slot["id"]), [])
@@ -592,6 +624,9 @@ def _item_column_value(item: Any, field: str, cardio: Optional[Mapping[str, Any]
     da prescricao de cardio, pela normalizacao do dono (`cardio`)."""
     if field in _CARDIO_FIELDS:
         return (cardio if cardio is not None else cardio_prescription.normalize_fields(item))[field]
+    if field == _ALTERNATIVES_COLUMN:
+        # Lista Python: os drivers (Data API e pymysql) serializam list/dict como JSON.
+        return _alternative_pairs(item) or None
     value = _get(item, field)
     if field == _MEASURE_FIELD:
         return normalize_measure(value).value
