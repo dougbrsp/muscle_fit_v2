@@ -83,6 +83,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from ...domain.free_exercise_item import is_free_exercise_item
 from ...observability import log_event
+from ...generation.alternative_rotation import find_option
 from ...generation.generation_runs import audit_sql_expr
 from ...template_versions import plan_version_expr
 from ...set_types import sql_is_technique_application, sql_not_preparatory, sql_set_confirmed
@@ -306,7 +307,8 @@ SELECT
   i.reps_target         AS reps_target,
   i.rpe_target          AS rpe_target,
   i.prioritize          AS prioritize,
-  i.advanced_technique  AS advanced_technique
+  i.advanced_technique  AS advanced_technique,
+  i.alternatives_json   AS alternatives_json
 FROM workout_plan_template_slot_items i
 LEFT JOIN muscle_groups mg ON mg.id = i.muscle_group_id
 LEFT JOIN exercise_catalog ec ON ec.id = i.mapping_id
@@ -696,6 +698,16 @@ def match_planned(
             if item_id in used_template_items:
                 continue
             if _int(row.get("exercise_id")) == exercise_id:
+                if item_id is not None:
+                    used_template_items.add(item_id)
+                return _planned_from_template_item(row)
+        # #356: sem item com este exercicio como OPCAO 1, vale o que o tem
+        # como alternativa (o planejado continua o da posicao).
+        for row in template_rows:
+            item_id = _int(row.get("template_item_id"))
+            if item_id in used_template_items:
+                continue
+            if find_option(_template_item_as_model_item(row), exercise_id) is not None:
                 if item_id is not None:
                     used_template_items.add(item_id)
                 return _planned_from_template_item(row)

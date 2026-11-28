@@ -528,6 +528,26 @@ PADROES: tuple[Padrao, ...] = (
         inventario="E4",
     ),
     Padrao(
+        chave="rotacao_alternativas_fora_do_dono",
+        regra="rotação semanal das alternativas da posição (semana decorrida módulo nº de opções; segunda-feira da semana da rotação) fora do dono",
+        # Issue #356 (2026-11-28, fase B): dono `generation/alternative_rotation.py`
+        # (`option_index`, `rotation_week`, `week_monday`); geração, congelamento, planejado e
+        # telas só pedem a opção da semana. Pega `(week - 1) % n_options`, o `weekday()` na mesma
+        # linha de nome de rotação/alternativa/opção e a redefinição de `rotation_week`/`option_index`.
+        # Só Python: o FE (fase C) mostra "semana 1: A, semana 2: B" pela ordem da lista, que não é a
+        # conta, e o índice de carrossel não casa. Os `week_start` de cardio, nutrição e volume não casam.
+        regex=re.compile(
+            r"\(\s*\w*(?:week|semana)\w*\s*-\s*1\s*\)\s*%\s*\w*(?:option|opcoes|opcao|alternativ|n_alt)\w*"
+            r"|\b\w*(?:rotation|rotacao|alternativ|option)\w*[^#\n]*\.weekday\(\)"
+            r"|\.weekday\(\)[^#\n]*\b\w*(?:rotation|rotacao|alternativ|option)\w*"
+            r"|\bdef\s+(?:rotation_week|option_index)\b"
+        ),
+        donos=("api/app/generation/alternative_rotation.py",),
+        inventario="#356",
+        linguagens=frozenset({"py"}),
+        escopo=("api/app/",),
+    ),
+    Padrao(
         chave="fadiga_previa",
         regra="fadiga prévia na sessão (cortes de faixa, saturação do nível) fora do dono",
         # 2026-10-07: dono `domain/prior_fatigue.py`. Pega constante de fadiga
@@ -2611,6 +2631,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "muito_abaixo_planejado": {},  # E4 (2026-10-07): só `volume_service.FAR_BELOW_PLANNED_RATIO`
     "metodologia_no_fe": {},
     "tolerancia_faixa_ativacao": {},  # #355: só `volume_service.effective_activation_range`
+    "rotacao_alternativas_fora_do_dono": {},  # #356: só `alternative_rotation.option_index`
     # IA-06 (2026-10-08): prompts e RAG sem número de domínio à mão.
     "exposicoes_minimas": {},  # `report_ai` interpola PLATEAU_MIN_EXPOSURES
     # HABILIDADES_TREINO (HAB-042/043) e COSTAS remetem a `session_loads`.
@@ -3283,6 +3304,13 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "1.03 * weeklyMax", "lo = meta_min * (1 - 0.03)", "faixa_max * (1 + 0.03)"),
         ("calories * 1.03", "load_kg * 1.03", "effective_activation_range(lo, hi)",
          "ACTIVATION_RANGE_TOLERANCE_PCT = 0.03", "max_sets * 1.1", "ratio * 0.97"),
+    ),
+    "rotacao_alternativas_fora_do_dono": (
+        ("idx = (week - 1) % n_options", "return (semana - 1) % len_opcoes", "i = (rotation_week - 1) % options_count",
+         "monday = day - timedelta(days=alternative_day.weekday())", "def rotation_week(base, day):",
+         "def option_index(base, day, n):"),
+        ("week_start = today - timedelta(days=today.weekday())", "(week - 1) % 7", "rotation.option_index(base, day, n)",
+         "idx = (slide - 1) % slides", "return day - timedelta(days=day.weekday())", "def week_monday_label(x):"),
     ),
     "fadiga_previa": (
         ("PRIOR_FATIGUE_SATURATION_SETS: Final[float] = 9.0", "const PRIOR_FATIGUE_HEAVY = 6;",
