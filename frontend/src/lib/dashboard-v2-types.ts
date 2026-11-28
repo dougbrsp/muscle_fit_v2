@@ -321,6 +321,9 @@ export type CycleCoverageItem = {
   min_weekly_sets: number | null;
   target_weekly_sets: number | null;
   max_weekly_sets: number | null;
+  /** Faixa com margem de tolerância (#355); ausente em resposta antiga. */
+  effective_min_weekly_sets?: number | null;
+  effective_max_weekly_sets?: number | null;
   /** Séries equivalentes nos últimos 7 dias (a semana do backend). */
   actual_weekly_sets: number;
   /** Planejado DA SEMANA do Modelo (M76 Lote 4a); mesmo valor de `planned_weekly_sets`. */

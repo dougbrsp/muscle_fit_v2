@@ -979,6 +979,14 @@ def muscle_activation_breakdown(
 # nao duplicar os 3 numeros aqui.
 
 
+def _effective_range_out(min_sets: Optional[float], max_sets: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    """Faixa efetiva (com tolerancia) do dono, arredondada so para a saida."""
+    from .intelligence.volume_service import effective_activation_range
+
+    low, high = effective_activation_range(min_sets, max_sets)
+    return (None if low is None else round(low, 2), None if high is None else round(high, 2))
+
+
 def _build_muscle_status_items(user_id: int, days: int, training_type_id: Optional[int]) -> Dict[str, Any]:
     """Nucleo de `/analytics/dashboard-muscle-status` - uma unica chamada a `VolumeService.get_muscle_group_overview` +
     `classify_weekly_volume_status`, nunca duas queries divergentes para a
@@ -1041,6 +1049,7 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
             target_source = "generic_fallback"
 
         status = classify_weekly_volume_status(actual_weekly, min_sets, target_sets, max_sets)
+        eff_min, eff_max = _effective_range_out(min_sets, max_sets)
 
         items.append(
             {
@@ -1056,6 +1065,8 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
                 "min_weekly_sets": min_sets,
                 "target_weekly_sets": target_sets,
                 "max_weekly_sets": max_sets,
+                "effective_min_weekly_sets": eff_min,
+                "effective_max_weekly_sets": eff_max,
                 "status": status,
                 "target_source": target_source,
                 "sessions": row.get("sessions"),
@@ -2521,12 +2532,16 @@ def dashboard_cycle(
 
         for gid in all_group_ids:
             actual = round(actual_by_group.get(gid, 0.0), 2)
-            planned = round(planned_weekly_by_group.get(gid, 0.0), 2)
+            raw_planned = planned_weekly_by_group.get(gid, 0.0)  # #355: classifica o bruto
+            planned = round(raw_planned, 2)
             target = targets_by_group.get(gid)
             status = (
-                classify_weekly_volume_status(planned, target["min"], target["target"], target["max"])
+                classify_weekly_volume_status(raw_planned, target["min"], target["target"], target["max"])
                 if target
                 else None
+            )
+            eff_min, eff_max = _effective_range_out(
+                target["min"] if target else None, target["max"] if target else None
             )
             coverage.append(
                 {
@@ -2535,6 +2550,8 @@ def dashboard_cycle(
                     "min_weekly_sets": target["min"] if target else None,
                     "target_weekly_sets": target["target"] if target else None,
                     "max_weekly_sets": target["max"] if target else None,
+                    "effective_min_weekly_sets": eff_min,
+                    "effective_max_weekly_sets": eff_max,
                     "actual_weekly_sets": actual,
                     # Chave mantida pelo contrato da tela: e o planejado DA SEMANA.
                     "projected_weekly_sets": planned,

@@ -596,6 +596,12 @@ class MuscleTargetsOut(_Contract):
     min: Metric
     target: Metric
     max: Metric
+    effective_min: Metric | None = Field(
+        default=None, description="Minimo com tolerancia, que decide o status; None sem faixa."
+    )
+    effective_max: Metric | None = Field(
+        default=None, description="Maximo com tolerancia, que decide o status; None sem faixa."
+    )
     source: TargetSource
     training_type_id: int | None = None
 
@@ -1600,6 +1606,8 @@ class PriorityMuscleOut(_Contract):
     weekly_effective_sets: Metric
     target_min: Metric
     target_max: Metric
+    target_effective_min: Metric | None = Field(default=None, description="Minimo com tolerancia, que decide o status.")
+    target_effective_max: Metric | None = Field(default=None, description="Maximo com tolerancia, que decide o status.")
     target_source: TargetSource
     direct_sets: Metric
     indirect_sets: Metric

@@ -368,6 +368,8 @@ def _priority_item(item: Mapping[str, Any]) -> dict[str, Any]:
         "weekly_effective_sets": item["realized"]["weekly_effective_sets"],
         "target_min": item["targets"]["min"],
         "target_max": item["targets"]["max"],
+        "target_effective_min": item["targets"].get("effective_min"),
+        "target_effective_max": item["targets"].get("effective_max"),
         "target_source": item["targets"]["source"],
         "direct_sets": item["realized"]["direct_sets"],
         "indirect_sets": item["realized"]["indirect_sets"],

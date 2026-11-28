@@ -125,6 +125,41 @@ REP_DROP_IGNORE_FROM_RPE = 9
 # Fase 2/3 do dashboard mostrar que precisa ser mais/menos permissivo.
 ON_TARGET_TOLERANCE_PCT = 0.05
 
+# #355: margem da FAIXA da Meta de Ativacao (min x 0,97; max x 1,03). Regra de
+# avaliacao; a geracao continua mirando a faixa configurada.
+ACTIVATION_RANGE_TOLERANCE_PCT = 0.03
+
+# Ruido de ponto flutuante dos limites efetivos (16 x 0,97 != 15,52 em float):
+# arredonda a 9 casas para o limite exato ficar DENTRO da faixa. Nao e o
+# arredondamento de exibicao (esse e de 2 casas, so na saida).
+_RANGE_FLOAT_NOISE_DIGITS = 9
+
+
+def _without_float_noise(value: float) -> float:
+    """Mesmo tratamento de ruido dos limites efetivos, aplicado ao realizado:
+    sum([0.1] * 206) vale 20.600000000000023 e nao pode virar ABOVE_MAX contra 20,6.
+    20,604 segue acima: 9 casas nao e arredondamento de exibicao."""
+    return round(float(value), _RANGE_FLOAT_NOISE_DIGITS)
+
+
+def effective_activation_range(
+    min_sets: float | None, max_sets: float | None
+) -> tuple[float | None, float | None]:
+    """Faixa efetiva (com tolerancia) da Meta de Ativacao: (min x 0,97,
+    max x 1,03), sem arredondar para exibicao. `None` passa como `None`. Unica
+    conta da margem do repositorio."""
+    low = (
+        round(float(min_sets) * (1 - ACTIVATION_RANGE_TOLERANCE_PCT), _RANGE_FLOAT_NOISE_DIGITS)
+        if min_sets is not None
+        else None
+    )
+    high = (
+        round(float(max_sets) * (1 + ACTIVATION_RANGE_TOLERANCE_PCT), _RANGE_FLOAT_NOISE_DIGITS)
+        if max_sets is not None
+        else None
+    )
+    return low, high
+
 # Fallback generico de meta semanal quando nao ha nenhum `training_type`
 # resolvido (nem explicito via query param, nem via template atribuido) -
 # MESMOS limiares de MuscleActivationTable.tsx/activationAssessment (<6
@@ -199,7 +234,11 @@ def _counted_by_group_name(contributions: Any, mode: Any, block_of: Any = None) 
 
 
 def classify_weekly_volume_status(
-    actual: float, min_sets: float, target_sets: float, max_sets: float
+    actual: float,
+    min_sets: float,
+    target_sets: float,
+    max_sets: float,
+    max_is_limit: bool = True,
 ) -> str:
     """Classifica o volume semanal REALIZADO (`actual`, series equivalentes)
     contra a meta (min/target/max_weekly_sets de um `training_type`) em um
@@ -214,23 +253,37 @@ def classify_weekly_volume_status(
 
     `ON_TARGET` cobre uma faixa de tolerancia de +-`ON_TARGET_TOLERANCE_PCT`
     ao redor de `target_sets` (ver constante acima). Fora dessa faixa, cai
-    para `BETWEEN_MIN_TARGET`/`BETWEEN_TARGET_MAX` conforme o lado; abaixo de
-    `min_sets` ou acima de `max_sets` sempre vence (bordas absolutas).
+    para `BETWEEN_MIN_TARGET`/`BETWEEN_TARGET_MAX` conforme o lado; abaixo do
+    minimo efetivo ou acima do maximo efetivo sempre vence. Os limites
+    efetivos (`effective_activation_range`: min x 0,97, max x 1,03, #355) sao
+    da faixa: `actual` igual a eles NAO e BELOW_MIN/ABOVE_MAX. Compara sem
+    arredondar.
 
     Assume `0 <= min_sets <= target_sets <= max_sets` (mesma validacao ja
     aplicada em `training_types._validate_training_type_payload` para quem
-    cadastra a meta) - nao revalida aqui."""
+    cadastra a meta) - nao revalida aqui.
+
+    As bordas da faixa efetiva vencem a tolerancia do alvo nos dois lados: com
+    alvo colado no maximo, `actual` acima do maximo efetivo e ABOVE_MAX mesmo
+    dentro de alvo + 5%. `max_is_limit=False` (so `assess_activation_against_target`,
+    quando NAO ha maximo configurado e `max_sets` e o proprio alvo) preserva a
+    ordem antiga: o teto derivado nao e um maximo, entao o teste de ABOVE_MAX
+    fica depois do ramo ON_TARGET."""
+    actual = _without_float_noise(actual)
     tolerance = target_sets * ON_TARGET_TOLERANCE_PCT
     target_low = target_sets - tolerance
     target_high = target_sets + tolerance
 
-    if actual < min_sets:
+    effective_min, effective_max = effective_activation_range(min_sets, max_sets)
+    if actual < effective_min:
         return "BELOW_MIN"
+    if max_is_limit and actual > effective_max:
+        return "ABOVE_MAX"
     if actual < target_low:
         return "BETWEEN_MIN_TARGET"
     if actual <= target_high:
         return "ON_TARGET"
-    if actual <= max_sets:
+    if actual <= effective_max:
         return "BETWEEN_TARGET_MAX"
     return "ABOVE_MAX"
 
@@ -479,27 +532,43 @@ def assess_activation_against_target(actual: float, target: dict[str, Any] | Non
             "target_source": ACTIVATION_TARGET_GENERIC_FALLBACK,
             "target_sets": None,
             "max_sets": None,
+            "effective_max_sets": None,
             "severity": None,
         }
     min_sets = (target or {}).get("min_weekly_sets")
     severity: str | None = None
+    # Faixa efetiva (#355) so no que foi comparado; `min_sets`/`max_sets` ficam
+    # os configurados. Arredonda so na saida.
+    shown_min: float | None = None
+    shown_max = max_sets
     if source == ACTIVATION_TARGET_TRAINING_TYPE and min_sets is not None:
-        ceiling = max_sets if max_sets is not None and max_sets >= target_sets else target_sets
-        status = classify_weekly_volume_status(actual, min(float(min_sets), target_sets), target_sets, ceiling)
+        has_max = max_sets is not None and max_sets >= target_sets
+        ceiling = max_sets if has_max else target_sets
+        shown_min = min(float(min_sets), target_sets)
+        # Sem maximo real (ausente ou < alvo) nao ha limite com margem a exibir:
+        # `max_sets` e `effective_max_sets` saem `None` juntos, sem contradicao.
+        shown_max = max_sets if has_max else None
+        status = classify_weekly_volume_status(actual, shown_min, target_sets, ceiling, max_is_limit=has_max)
         domain = STATUS_DOMAIN_WEEKLY
-    elif max_sets is not None and actual > max_sets:
+    elif max_sets is not None and _without_float_noise(actual) > effective_activation_range(None, max_sets)[1]:
         status, domain = "ABOVE_MAX", STATUS_DOMAIN_WEEKLY
     else:
         status, domain = classify_planned_volume_status(actual, target_sets), STATUS_DOMAIN_PLANNED
         severity = planned_volume_severity(actual, target_sets)
-    return {
+    effective_min, effective_max = effective_activation_range(shown_min, shown_max)
+    assessment: dict[str, Any] = {
         "status": status,
         "status_domain": domain,
         "target_source": source,
         "target_sets": round(target_sets, 2),
-        "max_sets": round(max_sets, 2) if max_sets is not None else None,
+        "max_sets": round(shown_max, 2) if shown_max is not None else None,
+        "effective_max_sets": round(effective_max, 2) if effective_max is not None else None,
         "severity": severity,
     }
+    if shown_min is not None:
+        assessment["min_sets"] = round(shown_min, 2)
+        assessment["effective_min_sets"] = round(effective_min, 2)
+    return assessment
 
 
 def assess_activation_rows(rows: list[dict[str, Any]], targets: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -2892,9 +2961,10 @@ class VolumeService(IntelligenceServiceBase):
             # mesma unidade e normalizacao de dashboard-muscle-status),
             # classificado por `classify_weekly_volume_status`, sem regra
             # paralela:
-            # - BELOW_MIN (< min_weekly_sets)            -> "subtreino"
-            # - ABOVE_MAX (> max_weekly_sets)            -> "excesso"
-            # - demais estados (min..max, inclusivos)    -> "ideal"
+            # - BELOW_MIN (< minimo efetivo)             -> "subtreino"
+            # - ABOVE_MAX (> maximo efetivo)             -> "excesso"
+            # - demais estados (faixa efetiva, inclusiva) -> "ideal"
+            # (faixa efetiva = `effective_activation_range`, min x 0,97 / max x 1,03)
             # Sem meta aplicavel (sem user_id/training_type, grupo sem meta
             # ou sem id) -> "ideal" (neutro), sem fallback para numeros fixos.
             # RPE nao entra. `days_since_trained` (recencia) continua no
@@ -2907,6 +2977,11 @@ class VolumeService(IntelligenceServiceBase):
             row["weekly_equivalent_sets"] = round(weekly_equivalent_sets, 2)
             row["min_weekly_sets"] = target["min"] if target else None
             row["max_weekly_sets"] = target["max"] if target else None
+            effective_min, effective_max = (
+                effective_activation_range(target["min"], target["max"]) if target else (None, None)
+            )
+            row["effective_min_weekly_sets"] = round(effective_min, 2) if effective_min is not None else None
+            row["effective_max_weekly_sets"] = round(effective_max, 2) if effective_max is not None else None
             row["volume_target_training_type_id"] = training_type_id if target else None
 
             row["volume_status"] = "ideal"

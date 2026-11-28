@@ -74,6 +74,7 @@ WARNINGS_ANTIGOS = [
         "muscle_group_name": "Peitoral",
         "projected": 11.25,
         "min": 12.0,
+        "effective_min": 11.64,
         "window_days": 7,
     },
     {
@@ -82,6 +83,7 @@ WARNINGS_ANTIGOS = [
         "muscle_group_name": "Costas",
         "projected": 0.0,
         "min": 10.0,
+        "effective_min": 9.7,
         "window_days": 7,
     },
     {
@@ -90,6 +92,7 @@ WARNINGS_ANTIGOS = [
         "muscle_group_name": "Bíceps",
         "projected": 10.5,
         "max": 8.0,
+        "effective_max": 8.24,
         "window_days": 7,
     },
 ]
@@ -160,9 +163,9 @@ def _inputs(days=DIAS, window_days=JANELA, targets=METAS, names=NOMES) -> ap.Act
 def test_project_activation_caso_pequeno():
     rows = ap.project_activation(_inputs())
     assert rows == (
-        ap.ActivationProjectionRow(2, "Peitoral", 11.25, 12.0, 18.0, 7, ap.PROJECTION_BELOW_MIN),
-        ap.ActivationProjectionRow(5, "Costas", 0.0, 10.0, 20.0, 7, ap.PROJECTION_BELOW_MIN),
-        ap.ActivationProjectionRow(9, "Bíceps", 10.5, 4.0, 8.0, 7, ap.PROJECTION_ABOVE_MAX),
+        ap.ActivationProjectionRow(2, "Peitoral", 11.25, 12.0, 18.0, 7, ap.PROJECTION_BELOW_MIN, 11.64, 18.54),
+        ap.ActivationProjectionRow(5, "Costas", 0.0, 10.0, 20.0, 7, ap.PROJECTION_BELOW_MIN, 9.7, 20.6),
+        ap.ActivationProjectionRow(9, "Bíceps", 10.5, 4.0, 8.0, 7, ap.PROJECTION_ABOVE_MAX, 3.88, 8.24),
     )
     # A meta 11 nao tem nome carregado: nao entra nem como linha.
     assert [r.muscle_group_id for r in rows] == [2, 5, 9]
@@ -238,6 +241,8 @@ def test_warnings_do_modo_b_batem_com_a_copia_congelada_da_logica_antiga(days, w
     preview = {"days": list(days), "window_days": window_days}
     antigos = _logica_antiga(preview, targets, names)
     novos = ap.activation_target_warnings(ap.project_activation(_inputs(days, window_days, targets, names)))
+    # #355 acrescentou `effective_*`; o resto do payload segue o da logica antiga.
+    novos = [{k: v for k, v in w.items() if not k.startswith("effective_")} for w in novos]
     assert _bytes(novos) == _bytes(antigos)
 
 

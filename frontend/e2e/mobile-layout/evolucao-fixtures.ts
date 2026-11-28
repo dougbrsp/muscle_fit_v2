@@ -83,7 +83,7 @@ const mItem = (id: number, name: string, i: number) => {
   const status = ['ON_TARGET', 'BETWEEN_MIN_TARGET', 'BELOW_MIN', 'ABOVE_MAX', 'ON_TARGET', 'BETWEEN_TARGET_MAX', 'BELOW_MIN', 'ON_TARGET'][i];
   return {
     muscle_group_id: id, muscle_group: name,
-    targets: { min: metric(10, 'séries/sem'), target: metric(14, 'séries/sem'), max: metric(20, 'séries/sem'), source: 'explicit', training_type_id: 1 },
+    targets: { min: metric(10, 'séries/sem'), target: metric(14, 'séries/sem'), max: metric(20, 'séries/sem'), effective_min: metric(9.7, 'séries/sem'), effective_max: metric(20.6, 'séries/sem'), source: 'explicit', training_type_id: 1 },
     realized: {
       physical_sets: metric(30 + i), effective_sets_stimulus: metric(28 + i), effective_sets_fatigue: metric(30), direct_sets: metric(16 - i, 'séries'), indirect_sets: metric(6, 'séries'),
       stabilizer_sets: metric(2), weekly_effective_sets: metric(9 + i * 1.5, 'séries/sem'), avg_rpe: metric(8),
@@ -251,7 +251,7 @@ const cycle = {
   has_template: true, template_id: 1, template_name: 'Modelo ABC', cycle_length_days: 7, training_type_source: 'template',
   slots: [{ sequence: 1, name: 'Treino A', slot_type: 'strength', weekday: 1, status: 'done' }, { sequence: 2, name: 'Treino B', slot_type: 'strength', weekday: 3, status: 'done' }, { sequence: 3, name: 'Treino C', slot_type: 'strength', weekday: 5, status: 'next' }, { sequence: 4, name: 'Descanso', slot_type: 'rest', weekday: null, status: 'pending' }],
   next_slot: { sequence: 3, name: 'Treino C', slot_type: 'strength', weekday: 5 },
-  coverage: GROUPS.map(([id, n], i) => ({ muscle_group_id: id, muscle_group: n, min_weekly_sets: 10, target_weekly_sets: 14, max_weekly_sets: 20, actual_weekly_sets: 9 + i, projected_weekly_sets: 12 + i, status: ['ON_TARGET', 'BELOW_MIN', 'BETWEEN_MIN_TARGET', 'ABOVE_MAX'][i % 4] })),
+  coverage: GROUPS.map(([id, n], i) => ({ muscle_group_id: id, muscle_group: n, min_weekly_sets: 10, target_weekly_sets: 14, max_weekly_sets: 20, effective_min_weekly_sets: 9.7, effective_max_weekly_sets: 20.6, actual_weekly_sets: 9 + i, projected_weekly_sets: 12 + i, status: ['ON_TARGET', 'BELOW_MIN', 'BETWEEN_MIN_TARGET', 'ABOVE_MAX'][i % 4] })),
 };
 
 // -------------------------------------------------------------------- contexto

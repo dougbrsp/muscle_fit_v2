@@ -231,6 +231,10 @@ function numberText(value: unknown): string {
   return typeof value === 'number' ? String(Math.round(value * 100) / 100) : String(value ?? '?');
 }
 
+// Limite com margem, pronto do backend (#355); ausente em relatório antigo.
+const acceptedFrom = (v: unknown) => (typeof v === 'number' ? ` (aceito a partir de ${numberText(v)})` : '');
+const acceptedUpTo = (v: unknown) => (typeof v === 'number' ? ` (aceito até ${numberText(v)})` : '');
+
 function groupText(entry: PeriodizationReportEntry): string {
   const name = asStringOrNull(entry.muscle_group_name);
   if (name) return name;
@@ -364,11 +368,11 @@ export function describePeriodizationEntry(entry: PeriodizationReportEntry): str
     case 'ACTIVATION_BELOW_MIN':
       return `${groupText(entry)}: projeção de ${numberText(entry.projected)} séries na janela de ${numberText(
         entry.window_days,
-      )} dias, abaixo do mínimo de ${numberText(entry.min)}.`;
+      )} dias, abaixo do mínimo de ${numberText(entry.min)}${acceptedFrom(entry.effective_min)}.`;
     case 'ACTIVATION_ABOVE_MAX':
       return `${groupText(entry)}: projeção de ${numberText(entry.projected)} séries na janela de ${numberText(
         entry.window_days,
-      )} dias, acima do máximo de ${numberText(entry.max)}.`;
+      )} dias, acima do máximo de ${numberText(entry.max)}${acceptedUpTo(entry.effective_max)}.`;
     case 'ACTIVATION_COVERAGE':
       if (entry.status === 'UNAVAILABLE') {
         return `Não foi possível projetar a ativação deste rascunho: ${

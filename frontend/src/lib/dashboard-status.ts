@@ -93,7 +93,7 @@ const WEEKLY_VOLUME_STATUS: Record<WeeklyVolumeStatusCode, StatusVisual> = {
     color: 'red',
     hex: '#e03131',
     Icon: IconTrendingDown,
-    description: 'Volume semanal abaixo do mínimo da Meta de Ativação.',
+    description: 'Volume semanal abaixo do mínimo da Meta de Ativação, já considerada a margem de tolerância.',
   },
   BETWEEN_MIN_TARGET: {
     label: 'Aproximando da meta',
@@ -121,7 +121,7 @@ const WEEKLY_VOLUME_STATUS: Record<WeeklyVolumeStatusCode, StatusVisual> = {
     color: 'orange',
     hex: DEEP_ORANGE,
     Icon: IconAlertTriangle,
-    description: 'Volume semanal acima do máximo da Meta de Ativação.',
+    description: 'Volume semanal acima do máximo da Meta de Ativação, já considerada a margem de tolerância.',
   },
 };
 

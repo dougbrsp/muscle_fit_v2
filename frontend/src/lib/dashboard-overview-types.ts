@@ -157,6 +157,9 @@ export type PriorityMuscle = {
   weekly_effective_sets: Metric;
   target_min: Metric;
   target_max: Metric;
+  /** Faixa com margem de tolerância (#355); ausente em resposta antiga. */
+  target_effective_min?: Metric | null;
+  target_effective_max?: Metric | null;
   target_source: TargetSource;
   direct_sets: Metric;
   indirect_sets: Metric;

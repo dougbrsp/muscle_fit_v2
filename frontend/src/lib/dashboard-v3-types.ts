@@ -401,6 +401,9 @@ export type MuscleTargets = {
   min: Metric;
   target: Metric;
   max: Metric;
+  // Faixa aceita com a margem, vinda da API (#355); API antiga não manda.
+  effective_min?: Metric | null;
+  effective_max?: Metric | null;
   source: TargetSource;
   training_type_id: number | null;
 };

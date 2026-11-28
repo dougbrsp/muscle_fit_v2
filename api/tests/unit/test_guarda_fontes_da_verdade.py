@@ -514,6 +514,20 @@ PADROES: tuple[Padrao, ...] = (
         dono_pendente="intelligence/methodology_realized.py (backend)",
     ),
     Padrao(
+        chave="tolerancia_faixa_ativacao",
+        regra="margem de 3% da faixa da Meta de Ativação (mín × 0,97 / máx × 1,03) fora do dono",
+        # Issue #355 (2026-11-28): dono `volume_service.effective_activation_range`
+        # (`ACTIVATION_RANGE_TOLERANCE_PCT`); telas só leem a faixa efetiva da API.
+        # Exige nome de mínimo/máximo/meta ao lado do fator: 1.03 de nutrição/carga não casa.
+        regex=re.compile(
+            r"\b\w*(?:[Mm]in|[Mm]ax|[Tt]arget|[Mm]eta|[Aa]lvo|[Ff]aixa|[Rr]ange)\w*\)?(?:\[[^\]]*\])?\s*\*\s*(?:0\.97|1\.03)(?![\w.])"
+            r"|(?<![\w.])(?:0\.97|1\.03)\s*\*\s*\w*(?:[Mm]in|[Mm]ax|[Tt]arget|[Mm]eta|[Aa]lvo|[Ff]aixa|[Rr]ange)"
+            r"|\b\w*(?:[Mm]in|[Mm]ax|[Tt]arget|[Mm]eta|[Aa]lvo|[Ff]aixa|[Rr]ange)\w*\)?\s*\*\s*\(\s*1\s*[-+]\s*(?:0\.03|ACTIVATION_RANGE_TOLERANCE_PCT)\s*\)"
+        ),
+        donos=("api/app/intelligence/volume_service.py",),
+        inventario="E4",
+    ),
+    Padrao(
         chave="fadiga_previa",
         regra="fadiga prévia na sessão (cortes de faixa, saturação do nível) fora do dono",
         # 2026-10-07: dono `domain/prior_fatigue.py`. Pega constante de fadiga
@@ -2596,6 +2610,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     # bloco 1 nível); desde o Lote 4b só desenha `/analytics/methodology-realized`.
     "muito_abaixo_planejado": {},  # E4 (2026-10-07): só `volume_service.FAR_BELOW_PLANNED_RATIO`
     "metodologia_no_fe": {},
+    "tolerancia_faixa_ativacao": {},  # #355: só `volume_service.effective_activation_range`
     # IA-06 (2026-10-08): prompts e RAG sem número de domínio à mão.
     "exposicoes_minimas": {},  # `report_ai` interpola PLATEAU_MIN_EXPOSURES
     # HABILIDADES_TREINO (HAB-042/043) e COSTAS remetem a `session_loads`.
@@ -3262,6 +3277,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("classifyAgainstRange(direct[index], sessionRange)", "const bucket = frequencyBucketForDays(daysTrained);",
          "weeklyRangeFor(volumeClass)", "const resolve = makeBlockResolver(groups);"),
         ("toRangeStatus(item.weekly_status)", "formatRange(row.weeklyRange)", "frequency_bucket_for(x)"),
+    ),
+    "tolerancia_faixa_ativacao": (
+        ("effective_max = max_sets * 1.03", "const limite = target.max * 1.03;", "min_sets * 0.97",
+         "1.03 * weeklyMax", "lo = meta_min * (1 - 0.03)", "faixa_max * (1 + 0.03)"),
+        ("calories * 1.03", "load_kg * 1.03", "effective_activation_range(lo, hi)",
+         "ACTIVATION_RANGE_TOLERANCE_PCT = 0.03", "max_sets * 1.1", "ratio * 0.97"),
     ),
     "fadiga_previa": (
         ("PRIOR_FATIGUE_SATURATION_SETS: Final[float] = 9.0", "const PRIOR_FATIGUE_HEAVY = 6;",
