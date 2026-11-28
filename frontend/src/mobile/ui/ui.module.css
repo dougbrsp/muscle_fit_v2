@@ -118,7 +118,9 @@
   --row-inset: 58px;
 }
 
-.row + .row::before {
+.row + .row::before,
+.row + [data-row-panel] > .row:first-child::before,
+[data-row-panel] + .row::before {
   content: '';
   position: absolute;
   top: 0;
@@ -153,7 +155,8 @@
   outline-offset: -2px;
 }
 
-.row[aria-current='page'] .rowTitle {
+.row[aria-current='page'] .rowTitle,
+.row[data-section-active] .rowTitle {
   color: var(--m-accent);
 }
 
@@ -169,7 +172,8 @@
   color: var(--m-text-2);
 }
 
-.row[aria-current='page'] .rowIcon {
+.row[aria-current='page'] .rowIcon,
+.row[data-section-active] .rowIcon {
   color: var(--m-accent);
 }
 

@@ -82,6 +82,22 @@ describe('MoreSheet: Nutrição expansível', () => {
     expect(atuais).toEqual(['Plano']);
   });
 
+  it('destaca o botão (sem aria-current) só quando a rota é uma seção', async () => {
+    const dentro = await montar('/nutricao/plano/');
+    expect(dentro.botao.hasAttribute('data-section-active')).toBe(true);
+    expect(dentro.botao.hasAttribute('aria-current')).toBe(false);
+    await act(async () => root?.unmount());
+    host.remove();
+    const fora = await montar('/perfil/');
+    expect(fora.botao.hasAttribute('data-section-active')).toBe(false);
+  });
+
+  it('botão e painel são irmãos (divisor via CSS) e o painel é marcado', async () => {
+    const { botao, painel } = await montar('/perfil/');
+    expect(botao.nextElementSibling).toBe(painel);
+    expect(painel.hasAttribute('data-row-panel')).toBe(true);
+  });
+
   it('itens sem filhos continuam links diretos', async () => {
     await montar('/perfil/');
     const perfil = document.querySelector<HTMLAnchorElement>('a[href^="/perfil"]')!;

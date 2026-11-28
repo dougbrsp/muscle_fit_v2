@@ -27,7 +27,7 @@
 ## Decisão
 
 1. `meal_photo` passa a ter `openai` (gpt-5.4-mini) como provedor primário e `anthropic` (Haiku 5.5) como fallback, por entrada em `infra/llm_providers.tf`, só para essa feature. Deploy por Terraform via PR.
-2. Fallback OpenAI para Anthropic, novo e genérico, em `api/app/openai_client._dispatch`. Elegível só em 429, 5xx, timeout e erro de rede. Não é elegível em 4xx de conteúdo, 401/403, chave ausente ou resposta inválida: esses casos não melhoram trocando de provedor, ou escondem erro de configuração.
+2. Fallback OpenAI para Anthropic, novo e genérico, em `api/app/openai_client._dispatch`. Elegível só em 429, 5xx, timeout e erro de rede. O timeout só refaz no Claude quando ainda sobra orçamento (`TEXT_RETRY_MIN_ATTEMPT_SECONDS`); na prática um timeout real esgota os 90 s e não refaz, então o fallback cobre bem 429, 5xx e rede. Não é elegível em 4xx de conteúdo, 401/403, chave ausente ou resposta inválida: esses casos não melhoram trocando de provedor, ou escondem erro de configuração.
 3. O fallback fica ligado só na `meal_photo`. As demais features seguem inalteradas.
 
 ## Consequências
