@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Any, Iterable, Mapping, Optional
 
 from ..domain import cardio_prescription
@@ -53,6 +54,7 @@ from ..domain.prescription import (
     parse_rpe,
 )
 from ..domain.training_safety import resolve_training_safety_bulk, validate_technique
+from . import alternative_rotation as rotation
 from . import exercise_substitution as subst
 from .deterministic_prescription import (
     gym_contexts_by_gym_equipment,
@@ -629,8 +631,20 @@ def _warning_text(
     substituted_from: Optional[str] = None,
     equipment_name: Optional[str] = None,
     free_exercise: bool = False,
+    rotation_record: Optional[Mapping[str, Any]] = None,
+    predicted_name: Optional[str] = None,
 ) -> str:
     label = exercise_name or "Exercício"
+    if code in (rotation.REASON_OPTION_UNAVAILABLE_IN_GYM, rotation.REASON_OPTION_TAKEN_IN_SLOT) and rotation_record:
+        why = (
+            "indisponível nesta academia"
+            if code == rotation.REASON_OPTION_UNAVAILABLE_IN_GYM
+            else "já usado em outra posição do slot"
+        )
+        return (
+            f"{predicted_name or 'Exercício'} {why}: usada a opção {rotation_record['chosen_option']} "
+            f"de {rotation_record['options_count']} ({label})"
+        )
     if code == WARNING_EQUIPMENT_SUBSTITUTED and substituted_from:
         # M6: o EXERCICIO mudou. `label` ja e o substituto; `substituted_from`
         # e o que o modelo pedia.
@@ -675,6 +689,68 @@ def _warning_text(
             "grupo; ela foi retirada da prescrição neste dia. O modelo continua salvo."
         )
     return f"{label}: {code}"
+
+
+def _as_date(value: Any) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+def _first_plan_base_day(conn: Any, user_id: int, template_id: Any) -> Optional[date]:
+    """Dia da PRIMEIRA ficha salva do usuario com o Modelo (qualquer versao e
+    status): `plan_date`, ou `created_at` no dia do usuario. Sem ficha: None."""
+    from ..intelligence.dashboard import time_windows
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT plan_date, created_at
+            FROM workout_plans
+            WHERE user_id = %s AND template_id = %s
+            ORDER BY id ASC
+            LIMIT 1
+            """,
+            (user_id, template_id),
+        )
+        row = cur.fetchone()
+    if not row:
+        return None
+    if row.get("plan_date") is not None:
+        return _as_date(row["plan_date"])
+    created = row.get("created_at")
+    if created is None:
+        return None
+    if not isinstance(created, datetime):
+        created = datetime.fromisoformat(str(created))
+    return time_windows.db_instant_to_user_date(created, time_windows.user_timezone(conn, user_id))
+
+
+def _pick_rotation_option(
+    options: list[rotation.Pair], predicted: int, gym_id: Optional[int], reserved: set[int]
+) -> tuple[int, str]:
+    """`(indice escolhido, motivo)`: primeira opcao viavel a partir da prevista,
+    em ordem circular. Nenhuma serve: a prevista, com o motivo que a barrou
+    (o fluxo D13/M6 decide a partir dela)."""
+    from .. import services
+
+    def blocked(k: int) -> Optional[str]:
+        mapping_id, equipment_id = options[k]
+        if mapping_id in reserved:
+            return rotation.REASON_OPTION_TAKEN_IN_SLOT
+        if gym_id and not services.is_gym_equipment_pair_active(gym_id, mapping_id, equipment_id):
+            return rotation.REASON_OPTION_UNAVAILABLE_IN_GYM
+        return None
+
+    predicted_reason = blocked(predicted)
+    if predicted_reason is None:
+        return predicted, rotation.REASON_WEEKLY_ROTATION
+    for k in rotation.circular_order(len(options), predicted)[1:]:
+        if blocked(k) is None:
+            return k, predicted_reason
+    return predicted, predicted_reason
 
 
 def generate_plan_draft_from_equipment_template(
@@ -771,7 +847,37 @@ def generate_plan_draft_from_equipment_template(
             # (do modelo ou escolhido para outro item nesta mesma geracao).
             taken_exercise_ids = {int(item["mapping_id"]) for item in items if item.get("mapping_id")}
             resolved: list[ResolvedEquipment] = []
-            for item in items:
+            # #356: posicao com alternativas gira por semana (dono `alternative_rotation`).
+            # So consulta o banco quando algum item do slot tem alternativas.
+            options_by_position = [rotation.item_options(item) for item in items]
+            rotation_records: list[Optional[dict[str, Any]]] = [None] * len(items)
+            base_day: Optional[date] = None
+            plan_day: Optional[date] = None
+            if any(len(options) > 1 for options in options_by_position):
+                from ..intelligence.dashboard import time_windows
+
+                base_day = _first_plan_base_day(conn, user_id, template.get("id"))
+                plan_day = _as_date(plan_date) if plan_date else time_windows.user_today_for(conn, user_id)
+            for position, item in enumerate(items):
+                options = options_by_position[position]
+                if len(options) > 1:
+                    predicted, week = rotation.option_index(base_day, plan_day, len(options))
+                    reserved = {int(other["mapping_id"]) for other in items[position + 1 :] if other.get("mapping_id")}
+                    reserved |= {int(r.mapping_id) for r in resolved if r.mapping_id}
+                    chosen, why = _pick_rotation_option(options, predicted, gym_id, reserved)
+                    rotation_records[position] = rotation.build_rotation_audit(
+                        sequence=position + 1,
+                        options=options,
+                        predicted_index=predicted,
+                        chosen_index=chosen,
+                        rotation_week_number=week,
+                        reason=why,
+                    )
+                    item = items[position] = {
+                        **item,
+                        "mapping_id": options[chosen][0],
+                        "equipment_id": options[chosen][1],
+                    }
                 resolution = resolve_item_equipment(
                     conn, item, gym_id, user_id=user_id, exclude_exercise_ids=sorted(taken_exercise_ids)
                 )
@@ -785,6 +891,12 @@ def generate_plan_draft_from_equipment_template(
             # (para o aviso dizer o que o modelo pedia).
             exercise_ids = {r.mapping_id for r in resolved if r.mapping_id} | {
                 int(item["mapping_id"]) for item in items if item.get("mapping_id")
+            }
+            exercise_ids |= {
+                int(record[which]["mapping_id"])
+                for record in rotation_records
+                if record
+                for which in ("predicted", "chosen")
             }
             exercise_names = _load_names(conn, "exercise_catalog", exercise_ids)
             amazfit_names = _load_amazfit_names(conn, exercise_ids)
@@ -852,6 +964,16 @@ def generate_plan_draft_from_equipment_template(
                             else None
                         ),
                         free_exercise=free_exercise,
+                    )
+                )
+            record = rotation_records[index - 1]
+            if record and record["chosen_option"] != record["predicted_option"]:
+                warnings.append(
+                    _warning_text(
+                        record["reason"],
+                        exercise_names.get(record["chosen"]["mapping_id"]),
+                        rotation_record=record,
+                        predicted_name=exercise_names.get(record["predicted"]["mapping_id"]),
                     )
                 )
             item_adjustments = adjustments_by_position[index - 1]
@@ -1075,6 +1197,12 @@ def generate_plan_draft_from_equipment_template(
                     # Fix M97: ajustes ao objetivo (so quando houve; ficha de
                     # hipertrofia sai com a auditoria de sempre).
                     **({"goal_adjustments": goal_adjustments} if goal_adjustments else {}),
+                    # #356: rotacao semanal das alternativas (so quando ha posicao com alternativas).
+                    **(
+                        {"alternative_rotations": [r for r in rotation_records if r]}
+                        if any(rotation_records)
+                        else {}
+                    ),
                 },
             },
         }

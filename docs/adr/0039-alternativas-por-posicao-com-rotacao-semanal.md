@@ -1,0 +1,52 @@
+# ADR 0039: Alternativas por posição do slot com rotação semanal (issue #356)
+
+- **Status**: Aceita, 2026-11-28. Fases A (dados e validação) e B (geração) implementadas; fase C (interface no card do editor) pendente.
+- **Data**: 2026-11-28
+- **Relaciona-se a**: `docs/motores/FONTES_DA_VERDADE.md` (seção 107; guarda `rotacao_alternativas_fora_do_dono`); migração `api/db/migrations/127_template_item_alternatives.py`.
+
+## Contexto
+
+- Um card (posição) de slot de Modelo por equipamento fixa um único par exercício + equipamento. A issue #356 pede até 3 opções por posição, com a ficha gerada usando uma só, em rotação semanal.
+- A rotação é regra de domínio dos motores de criação de fichas: precisa de um dono único (regra permanente "Motores: fonte única da verdade"). Além disso, a ficha salva, o casamento ficha → posição, o planejado do dashboard e o objetivo da linha precisam reconhecer a linha como uma das opções da posição.
+
+## Alternativas consideradas
+
+| Decisão | Opção escolhida | Opção recusada | Motivo |
+|---|---|---|---|
+| Armazenamento das opções 2 e 3 | JSON no item (`alternatives_json`), opção 1 na linha do item | Tabela de alternativas com FK | No máximo 2 opções extras, sempre lidas junto do item; sem tabela e sem FK. Custo: duas leituras do formato (ver consequências) |
+| Estado da rotação | Rotação calculada pela data da ficha | Contador persistido por usuário e posição | O contador exige gravar a cada ficha e se perde ou duplica em regeração, ficha apagada e fichas na mesma semana; o cálculo é reproduzível |
+| Âncora da semana 1 | Semana da primeira ficha salva do usuário com o Modelo (decisão do usuário) | Publicação da versão; calendário fixo | A publicação pertence ao Modelo, não ao usuário, e uma versão nova reiniciaria a sequência; o calendário fixo ignora quando o usuário começou |
+| Prescrição | Toda comum à posição (decisão do usuário) | Mista; por alternativa | Séries, reps, RPE e técnica ficam no item; evita editar 3 prescrições por card e mantém volume e segurança da posição estáveis |
+| Auditoria da rotação | Chave própria `generation_audit["alternative_rotations"]` | Dentro de `substitutions[]` | `substitutions[]` descreve troca por indisponibilidade (D13/M6); misturar a rotação regular com ela mudaria o significado dos consumidores dessa lista |
+
+## Decisão
+
+Do usuário (28/11/2026):
+
+1. Prescrição toda comum à posição.
+2. Semana 1 da rotação = a semana (segunda a domingo, fuso do usuário) da primeira ficha salva do usuário com o Modelo.
+3. Interface dentro do card atual (fase C).
+
+Do Tech Lead:
+
+4. Só Modelos `equipment_series` e item de equipamento com par fixo aceitam alternativas; até 3 opções por posição.
+5. Opção 1 na linha do item; opções 2 e 3 em `alternatives_json`, sem tabela nova e sem FK.
+6. Sem contador persistido: a opção da semana é (semana − 1) módulo nº de opções, calculada no dono `api/app/generation/alternative_rotation.py`, protegido pela guarda `rotacao_alternativas_fora_do_dono`.
+7. Exercício já usado em outra posição do slot é pulado.
+8. Opção indisponível na academia tenta as outras em ordem circular a partir da prevista; se nenhuma serve, segue o fluxo existente de substituição a partir da prevista.
+9. A rotação é auditada em chave própria, fora de `substitutions[]`.
+10. Motor `legacy` e Modo A seguem na opção 1; planejado do dashboard e prévias contam a posição como um exercício (opção 1); a ficha salva não guarda a origem da rotação nesta fase (o vínculo é re-derivado, com a opção 1 tendo precedência).
+
+## Trade-offs e consequências
+
+- Reordenar ou editar a lista de opções muda a opção da semana corrente, e a edição abre uma versão nova do Modelo.
+- Apagar a primeira ficha do usuário com o Modelo desloca a base e, com ela, a opção da semana.
+- Fichas geradas na mesma semana usam a mesma opção.
+- Duas implementações de leitura das alternativas: estrita na gravação (`workout_plan_templates._validate_item_alternatives`, `template_versions`) e tolerante na geração (`alternative_rotation.item_options` ignora alternativa corrompida e nunca levanta).
+- Sem a origem gravada na ficha, o vínculo linha → posição é re-derivado pelo exercício: uma troca manual de exercício para outra opção é lida como essa opção.
+- Rollback de imagem para código anterior à fase A ignora `alternatives_json` e descarta as alternativas ao copiar a versão do Modelo; a coluna fica, sem leitura. Não testado.
+- A migração 127 é aditiva e nula; a promoção exige `RUN_DB_MIGRATIONS=true`. Em produção (leitura de 28/11/2026) nenhum item tem alternativas, e nenhuma ficha muda até que alguém as cadastre.
+
+## Status
+
+Aceita em 2026-11-28. Fase C (interface no card do editor, com a sequência "semana 1, semana 2" pela ordem da lista) pendente. A origem da rotação na ficha pode ser revista se a tela precisar exibi-la.
