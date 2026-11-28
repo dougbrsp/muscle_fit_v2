@@ -15,6 +15,7 @@ import {
   CATALOG_ITEM_NATURE,
   ESTIMATE_ITEM_NATURE,
   MEAL_NATURE_OPTIONS,
+  FOOD_BASIS_OPTIONS,
   MEAL_PHOTO,
   PORTION_UNITS,
   nutritionLabel,
@@ -32,6 +33,8 @@ import type {
   MealPreviewPayload,
   NutritionLimitation,
 } from './nutrition-types';
+
+export type SearchedFood = Pick<FoodItem, 'id' | 'name' | 'basis' | 'default_portion'> & { brand?: string | null };
 
 export type MealEditorItem = {
   /** Chave estável na tela (o `id` do item gravado ou uma nova). */
@@ -64,6 +67,10 @@ export type MealEditorItem = {
   notices: NutritionLimitation[];
   /** Lançamento rápido gravado: os 5 valores editáveis (sem busca, porção, unidade nem peso). */
   quick?: QuickEntryDraft | null;
+  /** Alimento (`food_id`) antes da primeira troca pela pessoa; `undefined` = nunca trocou. Só para a evidência da foto. */
+  originalFoodId?: number | null;
+  /** Alimentos que a pessoa buscou no catálogo para este item (opções extras do seletor); só no cliente. */
+  searchedFoods?: SearchedFood[];
   /** Evidência/faixa/incerteza do peso que a foto do prato (v2) entregou; só exibição, nunca vai à API. */
   photoMeta?: { evidence: NutritionCode | null; gramsLow: number | null; gramsHigh: number | null; uncertainty: NutritionCode | null } | null;
 };
@@ -72,7 +79,9 @@ export type MealEditorItem = {
 export function photoMetaView(item: MealEditorItem) {
   const meta = item.photoMeta;
   if (!meta) return null;
-  const editado = item.proposal != null && (quantidade(item.quantity) !== quantidade(item.proposal.quantity) || item.unit !== item.proposal.unit);
+  const trocouAlimento = item.originalFoodId !== undefined && item.originalFoodId !== item.food_id;
+  const editado =
+    trocouAlimento || (item.proposal != null && (quantidade(item.quantity) !== quantidade(item.proposal.quantity) || item.unit !== item.proposal.unit));
   if (!editado) return meta;
   const mantem = MEAL_PHOTO.edited_item_keeps_range;
   return {
@@ -101,8 +110,8 @@ export type MealEditorForm = {
     /** Principal incerteza da leitura da foto (v2); só exibição. */
     mainUncertainty?: NutritionCode | null;
   } | null;
-  /** Foto do prato enviada à análise: só no cliente, pelo tempo de vida do rascunho; nunca entra nos corpos da API. */
-  photo?: Blob | null;
+  /** Fotos do prato enviadas à análise (reduzidas): só no cliente, pelo tempo de vida do rascunho; nunca entra nos corpos da API. */
+  photos?: Blob[];
 };
 
 const SEM_LEITURA: Pick<
@@ -193,6 +202,7 @@ export function itemHasSource(item: MealEditorItem): boolean {
 export function chooseCandidate(item: MealEditorItem, candidate: MealParseCandidate): MealEditorItem {
   return {
     ...item,
+    originalFoodId: item.originalFoodId !== undefined ? item.originalFoodId : item.food_id,
     food_id: candidate.food_id,
     label: candidate.name,
     basis: candidate.basis ?? item.basis,
@@ -204,12 +214,44 @@ export function chooseCandidate(item: MealEditorItem, candidate: MealParseCandid
   };
 }
 
+/** Troca a origem do item por outro alimento buscado no catálogo pela pessoa. Mantém a quantidade e a
+ * unidade sem porção (g, ml, medidas caseiras; a API confere); com porção, volta ao padrão do alimento
+ * como `editorItemFromFood`. O alimento entra nas opções do seletor (sem nota de casamento: escolha da pessoa). */
+export function chooseCatalogFood(item: MealEditorItem, food: SearchedFood): MealEditorItem {
+  const padrao = editorItemFromFood(food, item.key);
+  const unidadeEhBase = FOOD_BASIS_OPTIONS.some((o) => o.value === item.unit);
+  // g ↔ ml: a quantidade em outra base não vale para o alimento novo.
+  const mantem = !unitUsesPortion(item.unit) && !(unidadeEhBase && item.unit !== food.basis);
+  const jaListado = item.choices.some((c) => c.food_id === food.id) || (item.searchedFoods ?? []).some((f) => f.id === food.id);
+  return {
+    ...item,
+    originalFoodId: item.originalFoodId !== undefined ? item.originalFoodId : item.food_id,
+    food_id: food.id,
+    label: food.name,
+    basis: food.basis,
+    quantity: mantem ? item.quantity : padrao.quantity,
+    unit: mantem ? item.unit : padrao.unit,
+    usesEstimate: false,
+    lowConfidence: false,
+    portion_id: null,
+    matchConfidence: null,
+    originLabel: nutritionLabel(MEAL_NATURE_OPTIONS, CATALOG_ITEM_NATURE),
+    searchedFoods: jaListado
+      ? item.searchedFoods
+      : [
+          ...(item.searchedFoods ?? []),
+          { id: food.id, name: food.name, basis: food.basis, default_portion: food.default_portion, brand: food.brand ?? null },
+        ],
+  };
+}
+
 /** Troca a origem do item pela estimativa da IA (alimento fora do catálogo): a
  * base é a da estimativa e a quantidade volta a ser a que o motor propôs. */
 export function chooseEstimate(item: MealEditorItem): MealEditorItem {
   if (!item.estimate) return item;
   return {
     ...item,
+    originalFoodId: item.originalFoodId !== undefined ? item.originalFoodId : item.food_id,
     food_id: null,
     label: item.estimate.name,
     basis: AI_ESTIMATE_BASIS,

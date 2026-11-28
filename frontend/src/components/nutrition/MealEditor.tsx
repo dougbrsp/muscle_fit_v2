@@ -15,6 +15,7 @@ import {
   TextInput,
   Textarea,
   Title,
+  VisuallyHidden,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconAlertTriangle, IconPhoto, IconSparkles, IconTrash } from '@tabler/icons-react';
@@ -32,7 +33,7 @@ import {
   MEAL_PHOTO_EVIDENCE_OPTIONS,
   MEAL_PHOTO_UNCERTAINTY_OPTIONS,
   MEAL_SLOT_OPTIONS,
-  PHOTO_UNCERTAINTY_NONE,
+  MEAL_PHOTO,
   UNIT_OPTIONS,
   nutritionLabel,
   nutritionNotice,
@@ -52,6 +53,7 @@ import { addRegisteredFood } from '@/lib/nutrition-food-registration';
 import { invalidateFoodQueries } from '@/lib/nutrition-food-queries';
 import {
   chooseCandidate,
+  chooseCatalogFood,
   chooseEstimate,
   editorFormFromMeal,
   editorItemFromFood,
@@ -111,39 +113,64 @@ function PortionSelect({
       value={item.portion_id != null ? String(item.portion_id) : null}
       onChange={(valor) => onChange(valor ? Number(valor) : null)}
       clearable
-      w={220}
       nothingFoundMessage="Alimento sem porção cadastrada"
     />
   );
 }
 
 const ESTIMATIVA = 'estimativa-da-ia';
+const BUSCAR = 'buscar-outro-alimento';
 
-/** Origem do item lido por IA: um dos candidatos do catálogo ou a estimativa da IA. */
+/** Origem do item lido por IA: um dos candidatos do catálogo, a estimativa da IA ou outro alimento buscado no catálogo. */
 function SourceSelect({ item, onChange }: { item: MealEditorItem; onChange: (item: MealEditorItem) => void }) {
+  const [buscando, setBuscando] = useState(false);
+  const rotulo = (nome: string, marca?: string | null) => (marca ? `${nome} (${marca})` : nome);
   const opcoes = [
-    ...item.choices.map((candidato) => ({
-      value: String(candidato.food_id),
-      label: candidato.brand ? `${candidato.name} (${candidato.brand})` : candidato.name,
-    })),
+    ...item.choices.map((candidato) => ({ value: String(candidato.food_id), label: rotulo(candidato.name, candidato.brand) })),
+    ...(item.searchedFoods ?? []).map((alimento) => ({ value: String(alimento.id), label: rotulo(alimento.name, alimento.brand) })),
     ...(item.estimate ? [{ value: ESTIMATIVA, label: `Estimativa da IA: ${item.estimate.name}` }] : []),
+    { value: BUSCAR, label: 'Buscar outro alimento…' },
   ];
   const valor = item.food_id != null ? String(item.food_id) : item.usesEstimate && item.estimate ? ESTIMATIVA : null;
   return (
-    <Select
-      label="Alimento"
-      placeholder="Escolha o alimento"
-      data={opcoes}
-      value={valor}
-      onChange={(novo) => {
-        if (novo === ESTIMATIVA) onChange(chooseEstimate(item));
-        const candidato = item.choices.find((c) => String(c.food_id) === novo);
-        if (candidato) onChange(chooseCandidate(item, candidato));
-      }}
-      allowDeselect={false}
-      error={valor === null ? 'Escolha o alimento' : undefined}
-      style={{ flex: '1 1 260px' }}
-    />
+    <Stack gap="xs">
+      <Select
+        label="Alimento"
+        placeholder="Escolha o alimento"
+        data={opcoes}
+        value={valor}
+        onChange={(novo) => {
+          if (novo === BUSCAR) {
+            setBuscando(true);
+            return;
+          }
+          if (novo === ESTIMATIVA) onChange(chooseEstimate(item));
+          const candidato = item.choices.find((c) => String(c.food_id) === novo);
+          if (candidato) return onChange(chooseCandidate(item, candidato));
+          const buscado = item.searchedFoods?.find((f) => String(f.id) === novo);
+          if (buscado) onChange(chooseCatalogFood(item, buscado));
+        }}
+        allowDeselect={false}
+        error={valor === null ? 'Escolha o alimento' : undefined}
+      />
+      {buscando && (
+        <Paper withBorder radius="sm" p="xs" data-testid="item-busca-catalogo" role="group" aria-label={`Buscar alimento para substituir ${item.label}`}>
+          <Stack gap="xs">
+            <FoodSearch
+              isAdmin={false}
+              selectedId={item.food_id}
+              onSelect={(alimento) => {
+                setBuscando(false);
+                onChange(chooseCatalogFood(item, alimento));
+              }}
+            />
+            <Button variant="subtle" size="xs" onClick={() => setBuscando(false)} style={{ alignSelf: 'flex-start' }}>
+              Cancelar busca
+            </Button>
+          </Stack>
+        </Paper>
+      )}
+    </Stack>
   );
 }
 
@@ -169,11 +196,19 @@ function ItemRow({
   // Texto em edição da quantidade: só vai ao `form` (e ao preview) no blur/Enter; o ref deixa o Salvar ler o valor ainda em foco.
   const [rascunho, setRascunho] = useState<number | string | null>(null);
   const [erroQuantidade, setErroQuantidade] = useState(false);
+  const [colagemInvalida, setColagemInvalida] = useState(false);
   useEffect(() => {
     const valor = pendentes.current.get(item.key);
     if (tentativasInvalidas > 0 && valor !== undefined && quantidade(valor) === null) setErroQuantidade(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tentativasInvalidas]);
+  function aplicarRascunho(valor: number | string) {
+    pendentes.current.set(item.key, valor);
+    sincronizar();
+    setRascunho(valor);
+    setErroQuantidade(false);
+    setColagemInvalida(false);
+  }
   function confirmarQuantidade() {
     const valor = pendentes.current.get(item.key);
     if (valor === undefined) return;
@@ -192,8 +227,9 @@ function ItemRow({
   // Item estimado não tem porção: só g, ml e medidas caseiras (a API confere de novo).
   const unidades = item.food_id == null ? UNIT_OPTIONS.filter((opcao) => !unitUsesPortion(opcao.value)) : UNIT_OPTIONS;
   return (
-    <Stack gap={2}>
-      <Group gap="xs" align="flex-end" wrap="wrap">
+    // Ordem fixa (celular ~375 px e desktop): alimento; quantidade + unidade + lixeira; porção; selos e avisos.
+    <Stack gap={6} data-testid="item-linha">
+      <div data-testid="item-alimento">
         {daLeitura ? (
           <SourceSelect
             item={item}
@@ -207,44 +243,37 @@ function ItemRow({
             }}
           />
         ) : (
-          <Text size="sm" fw={600} c={BRAND.textPrimary} style={{ flex: '1 1 200px' }}>
+          <Text size="sm" fw={600} c={BRAND.textPrimary}>
             {item.label}
           </Text>
         )}
-        {item.originLabel && (
-          <Badge
-            size="xs"
-            variant="light"
-            color={item.usesEstimate ? 'yellow' : 'brand'}
-            leftSection={<IconSparkles size={10} />}
-            mb={8}
-          >
-            {item.originLabel}
-          </Badge>
-        )}
-        {item.lowConfidence && (
-          <Badge size="xs" variant="light" color="yellow" leftSection={<IconAlertTriangle size={10} />} mb={8} data-testid="item-baixa-confianca">
-            {nutritionNotice(MEAL_ITEM_LOW_CONFIDENCE_NOTICE)}
-          </Badge>
-        )}
+      </div>
+      <Group gap="xs" align="flex-end" wrap="nowrap" data-testid="item-quantidade-unidade">
         <NumberInput
           label="Quantidade"
           value={rascunho ?? item.quantity}
-          onChange={(valor) => {
-            pendentes.current.set(item.key, valor);
-            sincronizar();
-            setRascunho(valor);
-            setErroQuantidade(false);
+          onChange={aplicarRascunho}
+          onPaste={(e) => {
+            // Colagem substitui o campo inteiro; "1.234" é lido como decimal (1,234). Texto não reconhecido não altera o valor e avisa.
+            e.preventDefault();
+            const texto = e.clipboardData.getData('text').trim();
+            if (!/^(\d+|\d*[.,]\d{1,3})$/.test(texto)) {
+              setColagemInvalida(true);
+              return;
+            }
+            aplicarRascunho(Number(texto.replace(',', '.')));
           }}
           onBlur={confirmarQuantidade}
           onKeyDown={(e) => {
             if (e.key === 'Enter') confirmarQuantidade();
           }}
           enterKeyHint="done"
-          error={erroQuantidade ? 'Informe a quantidade' : undefined}
+          inputMode="decimal"
+          decimalSeparator=","
+          error={erroQuantidade ? 'Informe a quantidade' : colagemInvalida ? 'Cole só um número, como 1,5' : undefined}
           min={0}
           decimalScale={3}
-          w={120}
+          style={{ flex: '1 1 0', minWidth: 0 }}
         />
         <Select
           label="Unidade"
@@ -252,19 +281,33 @@ function ItemRow({
           value={item.unit}
           onChange={(valor) => valor && onChange({ ...item, unit: valor, portion_id: unitUsesPortion(valor) ? item.portion_id : null })}
           allowDeselect={false}
-          w={190}
+          style={{ flex: '1 1 0', minWidth: 0 }}
         />
-        {unitUsesPortion(item.unit) && item.food_id != null && (
-          <PortionSelect
-            item={item}
-            foodId={item.food_id}
-            onChange={(portionId) => onChange({ ...item, portion_id: portionId })}
-          />
-        )}
-        <ActionIcon variant="subtle" color="red" aria-label={`Remover ${item.label}`} onClick={onRemove} mb={4}>
+        <ActionIcon variant="subtle" color="red" size="lg" aria-label={`Remover ${item.label}`} onClick={onRemove} mb={2} style={{ minWidth: 44, minHeight: 44 }}>
           <IconTrash size={16} />
         </ActionIcon>
       </Group>
+      {unitUsesPortion(item.unit) && item.food_id != null && (
+        <PortionSelect
+          item={item}
+          foodId={item.food_id}
+          onChange={(portionId) => onChange({ ...item, portion_id: portionId })}
+        />
+      )}
+      {(item.originLabel || item.lowConfidence) && (
+        <Group gap="xs" data-testid="item-selos">
+          {item.originLabel && (
+            <Badge size="xs" variant="light" color={item.usesEstimate ? 'yellow' : 'brand'} leftSection={<IconSparkles size={10} />}>
+              {item.originLabel}
+            </Badge>
+          )}
+          {item.lowConfidence && (
+            <Badge size="xs" variant="light" color="yellow" leftSection={<IconAlertTriangle size={10} />} data-testid="item-baixa-confianca">
+              {nutritionNotice(MEAL_ITEM_LOW_CONFIDENCE_NOTICE)}
+            </Badge>
+          )}
+        </Group>
+      )}
       {meta && (
         <Group gap="xs" data-testid="item-foto-meta" aria-label={`Leitura da foto: ${item.label}`}>
           {meta.evidence && (
@@ -277,7 +320,7 @@ function ItemRow({
               {meta.gramsLow}–{meta.gramsHigh} g
             </Text>
           )}
-          {meta.uncertainty && meta.uncertainty !== PHOTO_UNCERTAINTY_NONE && (
+          {meta.uncertainty && meta.uncertainty !== MEAL_PHOTO.uncertainty_none && (
             <Text size="xs" c={BRAND.textMuted} data-testid="item-incerteza">
               {nutritionLabel(MEAL_PHOTO_UNCERTAINTY_OPTIONS, meta.uncertainty)}
             </Text>
@@ -325,18 +368,15 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
   const leitorAberto = useScannerOpen();
   const queryClient = useQueryClient();
   // Rever a foto da análise: object URL criado aqui e revogado ao fechar o editor (salvar ou cancelar desmontam).
-  const foto = form.photo ?? null;
-  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const fotos = form.photos ?? [];
+  const [fotoUrls, setFotoUrls] = useState<string[]>([]);
   const [verFoto, setVerFoto] = useState(false);
   useEffect(() => {
-    if (!foto) {
-      setFotoUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(foto);
-    setFotoUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [foto]);
+    const urls = fotos.map((f) => URL.createObjectURL(f));
+    setFotoUrls(urls);
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.photos]);
 
   /** Payload de gravação sobre o form com as quantidades ainda em foco (blur/clique fora de ordem) já aplicadas. */
   function formEfetivo(): MealEditorForm {
@@ -503,7 +543,7 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
           <Alert color="brand" variant="light" icon={<IconSparkles size={16} />}>
             <Text size="sm">Confira os alimentos e as quantidades antes de salvar.</Text>
             {form.ai.notes && <Text size="sm">{form.ai.notes}</Text>}
-            {form.ai.mainUncertainty && form.ai.mainUncertainty !== PHOTO_UNCERTAINTY_NONE && (
+            {form.ai.mainUncertainty && form.ai.mainUncertainty !== MEAL_PHOTO.uncertainty_none && (
               <Text size="sm" data-testid="principal-incerteza">
                 Principal incerteza: {nutritionLabel(MEAL_PHOTO_UNCERTAINTY_OPTIONS, form.ai.mainUncertainty)}
               </Text>
@@ -515,7 +555,7 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
             ))}
           </Alert>
         )}
-        {fotoUrl && (
+        {fotoUrls.length > 0 && (
           <Stack gap="xs">
             <Group>
               <Button
@@ -526,13 +566,19 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
                 aria-expanded={verFoto}
                 onClick={() => setVerFoto((aberta) => !aberta)}
               >
-                {verFoto ? 'Ocultar foto' : 'Ver foto'}
+                {verFoto ? (fotoUrls.length > 1 ? 'Ocultar fotos' : 'Ocultar foto') : fotoUrls.length > 1 ? 'Ver fotos' : 'Ver foto'}
               </Button>
             </Group>
-            {verFoto && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={fotoUrl} alt="Foto do prato enviada para análise" style={{ maxWidth: '100%', maxHeight: 360, objectFit: 'contain', borderRadius: 8 }} />
-            )}
+            {verFoto &&
+              fotoUrls.map((url, i) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={url}
+                  src={url}
+                  alt={fotoUrls.length > 1 ? `Foto ${i + 1} de ${fotoUrls.length} do prato enviada para análise` : 'Foto do prato enviada para análise'}
+                  style={{ maxWidth: '100%', maxHeight: 360, objectFit: 'contain', borderRadius: 8 }}
+                />
+              ))}
           </Stack>
         )}
         <Group gap="sm" align="flex-end" wrap="wrap">
@@ -704,7 +750,8 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
           </Alert>
         )}
         {preview.data && corpoPreview && (
-          <Stack gap="xs" aria-busy={preview.isPlaceholderData} style={preview.isPlaceholderData ? { opacity: 0.5 } : undefined}>
+          <Stack gap="xs" aria-busy={preview.isPlaceholderData} style={preview.isPlaceholderData ? { opacity: 0.7 } : undefined}>
+            {preview.isPlaceholderData && <VisuallyHidden role="status">Recalculando…</VisuallyHidden>}
             <Group gap="xs">
               <Text size="sm" fw={600} c={BRAND.textPrimary}>
                 Calculado pelo motor

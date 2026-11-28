@@ -267,6 +267,46 @@ export type NutritionPlanPreview = {
   manual_check: NutritionManualCheck | null;
 };
 
+/** Um valor comparado (`plan_comparison.compare_value`): `diff` = rascunho − vigente e `diff_percent` sobre o vigente, prontos da API. */
+export type NutritionComparedValue = {
+  current: number | null;
+  draft: number | null;
+  diff: number | null;
+  diff_percent: number | null;
+};
+
+export type NutritionComparisonContext = {
+  day_kind: NutritionCode | null;
+  is_training_day: boolean | null;
+  carb_cycle_policy: NutritionCode | null;
+};
+
+/** Um dia comparado (`plan_comparison.compare_day`). */
+export type NutritionComparisonDay = {
+  local_date: string | null;
+  values: Record<'kcal' | 'protein_g' | 'carbs_g' | 'fat_g', NutritionComparedValue>;
+  current_context: NutritionComparisonContext;
+  draft_context: NutritionComparisonContext;
+  differs: boolean;
+};
+
+/** `POST /nutrition/plans/{id}/comparison` (#344): prévia do rascunho × a do vigente, mesma semana, sem gravar. */
+export type NutritionPlanComparison = {
+  status: 'ok' | 'no_current' | 'same_plan' | 'partial';
+  /** Códigos (`current_failed:<cod>`, `draft_failed:<cod>`, `current_blocking`, `draft_blocking`, `reference_date_mismatch`). */
+  reasons: string[];
+  today: string;
+  current: NutritionPlanPreview | null;
+  draft: NutritionPlanPreview | null;
+  comparison: {
+    today: string | null;
+    target: NutritionComparisonDay;
+    days: NutritionComparisonDay[];
+    only_current: string[];
+    only_draft: string[];
+  } | null;
+};
+
 /** `phases.GoalProjection.to_dict` + os motivos rotulados. */
 export type NutritionProjection = {
   /** Código de `PROJECTION_STATUS_OPTIONS`. */
@@ -720,9 +760,9 @@ export type MealParseResult = {
   engine_version: string;
 };
 
-/** `POST /nutrition/meals/photo` (`MealPhotoUploadIn`, L10): foto reduzida em base64 sem padding. */
+/** `POST /nutrition/meals/photo` (`MealPhotoUploadIn`, L10): fotos reduzidas (1 a `MEAL_PHOTO.images_per_reading`) em base64 sem padding. */
 export type MealPhotoPayload = {
-  image_base64: string;
+  images_base64: string[];
   local_date: string;
   meal_slot: NutritionCode | null;
   user_id?: number | null;
@@ -742,6 +782,8 @@ export type MealPhotoResult = Omit<MealParseResult, 'items'> & {
   plate_status: NutritionCode;
   /** Principal incerteza da leitura (`MEAL_PHOTO.uncertainties`); ausente na leitura v1. */
   main_uncertainty?: NutritionCode | null;
+  /** Quantas fotos o servidor leu (ausente na leitura antiga: uma). */
+  photos_read?: number;
 };
 
 /** Item da foto: a natureza da proposta (`MEAL_NATURE_OPTIONS`), `null` enquanto a pessoa não escolher.

@@ -1650,8 +1650,11 @@ PADROES: tuple[Padrao, ...] = (
         # `label_photo`. O IAM e o lifecycle do prefixo (`.tf`, que a guarda não varre)
         # têm teste de paridade; o id da regra (`nutrition-meals-expire-1d`) não casa.
         regex=re.compile(
-            r"\b(?:MEAL_PHOTO_(?:MAX_BYTES|CONTENT_TYPE|S3_PREFIX|RETENTION_DAYS|IMAGES_PER_READING)|MEAL_IMAGE_DETAIL)"
-            r"""\s*(?::[^=\n]+)?=\s*(?:[\d(\[{"'`]|(?:int|float|Number)\(|frozenset|new Set|label_photo\.)"""
+            # #330: as dicas da pessoa e o item editado (#323) também são do dono.
+            r"\b(?:MEAL_PHOTO_(?:MAX_BYTES|CONTENT_TYPE|S3_PREFIX|RETENTION_DAYS|IMAGES_PER_READING|DESCRIPTION_MAX_CHARS"
+            r"|TOTAL_GRAMS_(?:MIN|MAX|TOLERANCE)|TOTAL_MAX_(?:BYTES|MIB)|EDITED_ITEM_\w+)|MEAL_IMAGE_DETAIL|PHOTO_UNCERTAINTY_NONE)"
+            r"""\s*(?::[^=\n]+)?=\s*(?:[\d(\[{"'`]|(?:int|float|Number)\(|frozenset|new Set|label_photo\."""
+            r"""|ItemEvidence\.|(?:True|False|true|false)\b)"""
             r"""|["'`]nutrition-meals(?=[/"'`])"""
         ),
         donos=("api/app/domain/nutrition/meal_photo.py",),
@@ -2456,6 +2459,19 @@ PADROES: tuple[Padrao, ...] = (
             "api/app/intelligence/training_load_service.py",
         ),
     ),
+    Padrao(
+        chave="comparacao_plano_nutricao",
+        regra="diferença/percentual da comparação plano vigente × rascunho (#344) calculados fora do dono",
+        # `plan_comparison.compare_value` é o único que subtrai rascunho − vigente e divide pelo vigente;
+        # rota, SQL e tela só repassam `diff`/`diff_percent` prontos.
+        regex=re.compile(
+            r"\b(?:diff|diff_percent|diffPercent)\s*[:=](?!=)[^=\n]*\b(?:draft|current)\w*"
+            r"(?:\.\w+|\[[^\]]*\])*\)*\s*[-/]\s*[\w(]"
+        ),
+        donos=("api/app/domain/nutrition/plan_comparison.py",),
+        inventario="#344",
+        escopo=("api/app/nutrition_plans.py", "frontend/src/components/nutrition/PlanComparison*"),
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2467,6 +2483,7 @@ PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
 # ---------------------------------------------------------------------------
 
 ALLOWLIST: dict[str, dict[str, int]] = {
+    "comparacao_plano_nutricao": {},  # #344: nasce vazia
     "deload_filtro_sql": {},
     "aprimoramento_tecnica_filtro_sql": {},
     "aprimoramento_tecnica_chave_literal": {},  # #196 (§105): nasce vazia
@@ -2951,6 +2968,12 @@ def test_regra_nao_se_espalha_fora_do_dono(padrao: Padrao):
 # ---------------------------------------------------------------------------
 
 EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "comparacao_plano_nutricao": (
+        ("diff = draft - current", "const diff = draft.kcal - current.kcal;", "diff: round(draft_kcal - current_kcal, 1)",
+         "diff_percent = (draft - current) / current * 100", "const diffPercent = (draft.kcal - current.kcal) / current.kcal;"),
+        ("value.diff == null", "diff: v.diff", "diff_percent: number | null;", "diff = None if current is None else x",
+         "const pct = value.diff_percent == null ? '' : signed(value.diff_percent, 1)", "diff: row[\"diff\"]"),
+    ),
     "aprimoramento_tecnica_filtro_sql": (
         ("AND e.form_practice = 0", "WHERE ex.form_practice <> 1", "form_practice=1", "e2.FORM_PRACTICE != 0",
          "AND e.form_practice = FALSE", "AND e.form_practice > 0", "WHERE e.form_practice < 1",
@@ -3888,8 +3911,18 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ('MEAL_PHOTO_S3_PREFIX = "nutrition-meals"', "MEAL_PHOTO_RETENTION_DAYS: int = 30",
          "MEAL_PHOTO_MAX_BYTES = 1572864", "MEAL_PHOTO_MAX_BYTES = label_photo.LABEL_PHOTO_MAX_BYTES",
          'MEAL_IMAGE_DETAIL = "high"', 'key = f"nutrition-meals/{user_id}/{uuid4().hex}.jpg"',
-         "const prefixo = `nutrition-meals/${id}`;", 'PREFIX = "nutrition-meals"'),
+         "const prefixo = `nutrition-meals/${id}`;", 'PREFIX = "nutrition-meals"',
+         "MEAL_PHOTO_DESCRIPTION_MAX_CHARS: Final[int] = 500", "const MEAL_PHOTO_TOTAL_GRAMS_MIN = 1;",
+         "MEAL_PHOTO_TOTAL_GRAMS_MAX = 5000", "MEAL_PHOTO_TOTAL_GRAMS_TOLERANCE: float = 0.10",
+         "MEAL_PHOTO_EDITED_ITEM_EVIDENCE = ItemEvidence.USER_INFORMED",
+         'MEAL_PHOTO_EDITED_ITEM_EVIDENCE = "user_informed"', "MEAL_PHOTO_EDITED_ITEM_KEEPS_RANGE: Final[bool] = False",
+         "MEAL_PHOTO_TOTAL_MAX_MIB = 3", "MEAL_PHOTO_TOTAL_MAX_BYTES: Final[int] = 3 * 1024 * 1024",
+         "const MEAL_PHOTO_EDITED_ITEM_KEEPS_RANGE = false;", 'const PHOTO_UNCERTAINTY_NONE = "none";'),
         ("chave = meal_photo.meal_photo_key(usuario, uuid.uuid4().hex)", "if dados > meal_photo.MEAL_PHOTO_MAX_BYTES:",
+         "if len(texto) > meal_photo.MEAL_PHOTO_DESCRIPTION_MAX_CHARS:",
+         "const MEAL_PHOTO_TOTAL_GRAMS_MAX = MEAL_PHOTO.total_grams_max;",
+         "if soma > meal_photo.MEAL_PHOTO_TOTAL_MAX_BYTES:",
+         "keepsRange: MEAL_PHOTO.edited_item_keeps_range,",
          "maxEdge: MEAL_PHOTO.resize_max_edge_px,", 'id = "nutrition-meals-expire-1d"', "/nutrition/meals/photo",
          "ContentType=meal_photo.MEAL_PHOTO_CONTENT_TYPE"),
     ),
