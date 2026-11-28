@@ -599,6 +599,84 @@ def _validate_item_measure(slot_name: str, item: WorkoutPlanTemplateSlotItemIn) 
         )
 
 
+def _validate_item_alternatives(slot_name: str, item: WorkoutPlanTemplateSlotItemIn, volume_mode: str) -> None:
+    """Alternativas da posição (#356, opções 2 e 3): só em item `equipment` com
+    par fixo de Modelo `equipment_series`; pares distintos entre si e da opção 1.
+    Parte pura (sem banco); o catálogo é `_alternative_catalog_errors`."""
+    if not item.alternatives:
+        return
+    where = f"Slot '{slot_name}', item {item.item_order}"
+    if volume_mode != "equipment_series" or item.item_kind != "equipment":
+        raise HTTPException(
+            status_code=422,
+            detail=f"{where}: alternativas só são permitidas em item de equipamento de modelo 'equipment_series'.",
+        )
+    if not (item.mapping_id and item.equipment_id):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{where}: alternativas exigem o exercício e o equipamento da opção 1 preenchidos "
+            "(item em que o motor escolhe o exercício não aceita alternativas).",
+        )
+    seen = {(int(item.mapping_id), int(item.equipment_id))}
+    for alt in item.alternatives:
+        pair = (alt.mapping_id, alt.equipment_id)
+        if pair in seen:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{where}: as opções da posição devem ser pares exercício + equipamento distintos.",
+            )
+        seen.add(pair)
+
+
+def _alternative_catalog_errors(conn, payload: WorkoutPlanTemplateIn) -> list[str]:
+    """Catálogo das alternativas (#356): o par exercício–equipamento existe
+    ativo em `equipment_exercises` e o exercício tem PRIMARY no grupo da posição
+    (contribuições pelo dono `muscle_contribution_resolver`, o mesmo papel que a
+    substituição M6 exige). Só as alternativas; a opção 1 não é validada aqui.
+    Uma leitura de vínculos + as do resolvedor, para todas, e nenhuma sem alternativas."""
+    entries = [
+        (slot.name, item, n, alt)
+        for slot in payload.slots
+        for item in slot.items
+        for n, alt in enumerate(item.alternatives or (), start=2)
+    ]
+    if not entries:
+        return []
+    from .intelligence.muscle_contribution_resolver import resolve_muscle_contributions_with_cursor
+
+    mapping_ids = {alt.mapping_id for *_, alt in entries}
+    equipment_ids = sorted({alt.equipment_id for *_, alt in entries})
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT equipment_id, exercise_id FROM equipment_exercises WHERE is_active = 1 "
+            f"AND equipment_id IN ({','.join(['%s'] * len(equipment_ids))})",
+            tuple(equipment_ids),
+        )
+        linked = {(int(r["exercise_id"]), int(r["equipment_id"])) for r in cur.fetchall() or []}
+        contributions = resolve_muscle_contributions_with_cursor(cur, mapping_ids, {})
+    errors: list[str] = []
+    for slot_name, item, n, alt in entries:
+        where = f"Slot '{slot_name}', item {item.item_order}, opção {n}"
+        if (alt.mapping_id, alt.equipment_id) not in linked:
+            errors.append(f"{where}: o exercício não existe ou não está vinculado ao equipamento escolhido.")
+        elif not any(
+            c.get("muscle_group_id") == item.muscle_group_id and str(c.get("role") or "").upper() == "PRIMARY"
+            for c in contributions.get(alt.mapping_id, ())
+        ):
+            errors.append(f"{where}: o exercício precisa trabalhar o grupo muscular da posição como principal.")
+    return errors
+
+
+def _validate_alternatives_catalog(payload: WorkoutPlanTemplateIn) -> None:
+    """422 com a primeira violação de catálogo das alternativas (create/update)."""
+    if not any(item.alternatives for slot in payload.slots for item in slot.items):
+        return
+    with transaction() as conn:
+        errors = _alternative_catalog_errors(conn, payload)
+    if errors:
+        raise HTTPException(status_code=422, detail=errors[0])
+
+
 def _validate_template_payload(payload: WorkoutPlanTemplateIn, max_slots: int = MAX_TEMPLATE_SLOTS) -> None:
     if len(payload.slots) < 1:
         raise HTTPException(
@@ -694,6 +772,8 @@ def _validate_template_payload(payload: WorkoutPlanTemplateIn, max_slots: int = 
 
             if item.item_kind != "equipment":
                 _validate_item_measure(slot.name, item)
+
+            _validate_item_alternatives(slot.name, item, payload.volume_mode)
 
             if item.item_kind == "muscle_group":
                 if payload.volume_mode == "equipment_series":
@@ -1389,6 +1469,7 @@ def create_template(
         access_service.permission_scope(permissions_for_request(request, identity), TEMPLATE_RESOURCE, "editar")
     )
     _validate_template_payload(payload)
+    _validate_alternatives_catalog(payload)
     _validate_technique_codes(payload)
     # FST-7/GVT salvos com aplicações/pausa (antes da Fase 5, PR 5): gravados
     # zerados. A resposta devolve o Modelo relido, já sem os dois campos.
@@ -1542,6 +1623,7 @@ def update_template(
     # com a quantidade que já tem, mas não pode crescer.
     legacy_slots = len((existing or {}).get("slots") or [])
     _validate_template_payload(payload, max_slots=max(MAX_TEMPLATE_SLOTS, legacy_slots))
+    _validate_alternatives_catalog(payload)
     _validate_technique_codes(payload)
     # FST-7/GVT salvos com aplicações/pausa (antes da Fase 5, PR 5): gravados
     # zerados. A resposta devolve o Modelo relido, já sem os dois campos.
@@ -1864,9 +1946,16 @@ def _item_names(cur, slots: list[dict[str, Any]]) -> dict[tuple[str, int], str]:
     itens: no maximo UMA consulta por catalogo (tres), so com os ids
     presentes. Separadas de proposito: um `UNION` entre tabelas de collations
     diferentes falha no MySQL."""
+    alts = [a for s in slots for i in s["items"] for a in i.get("alternatives") or ()]
     wanted = {
-        "ex": sorted({int(i["mapping_id"]) for s in slots for i in s["items"] if i.get("mapping_id")}),
-        "eq": sorted({int(i["equipment_id"]) for s in slots for i in s["items"] if i.get("equipment_id")}),
+        "ex": sorted(
+            {int(i["mapping_id"]) for s in slots for i in s["items"] if i.get("mapping_id")}
+            | {int(a["mapping_id"]) for a in alts}
+        ),
+        "eq": sorted(
+            {int(i["equipment_id"]) for s in slots for i in s["items"] if i.get("equipment_id")}
+            | {int(a["equipment_id"]) for a in alts}
+        ),
         "mg": sorted({int(i["muscle_group_id"]) for s in slots for i in s["items"] if i.get("muscle_group_id")}),
     }
     tables = {"ex": "exercise_catalog", "eq": "equipment", "mg": "muscle_groups"}
@@ -1907,6 +1996,14 @@ def get_template_version(template_id: int, version_id: int):
             item["muscle_group_name"] = (
                 nomes.get(("mg", int(item["muscle_group_id"]))) if item.get("muscle_group_id") else None
             )
+            item["alternatives"] = [
+                {
+                    **alt,
+                    "exercise_name": nomes.get(("ex", int(alt["mapping_id"]))),
+                    "equipment_name": nomes.get(("eq", int(alt["equipment_id"]))),
+                }
+                for alt in item.get("alternatives") or ()
+            ]
     return {
         "id": template_id,
         "name": live.get("name"),
@@ -1965,6 +2062,8 @@ def _revert_validation_errors(conn, version, slots: list[dict[str, Any]], curren
             check()
         except HTTPException as exc:
             errors.append(str(exc.detail))
+
+    errors.extend(_alternative_catalog_errors(conn, payload))
 
     if payload.volume_mode == "equipment_series" and has_safety_relevant_input(payload.slots):
         report = build_safety_report(conn, payload.slots)
