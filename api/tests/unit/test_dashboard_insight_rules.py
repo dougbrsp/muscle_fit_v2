@@ -74,7 +74,14 @@ def _muscle_item(
         "muscle_group_id": group_id,
         "muscle_group": name,
         "status": status,
-        "targets": {"min": _m(minimum), "target": _m(target), "max": _m(maximum), "source": source},
+        "targets": {
+            "min": _m(minimum),
+            "target": _m(target),
+            "max": _m(maximum),
+            "effective_min": _m(round(minimum * 0.97, 2)),
+            "effective_max": _m(round(maximum * 1.03, 2)),
+            "source": source,
+        },
         "realized": {
             "physical_sets": _m(physical),
             "weekly_effective_sets": _m(weekly),
@@ -478,6 +485,10 @@ def test_abaixo_do_minimo_dispara_so_com_duas_semanas_consecutivas():
     assert insight.evidence[0].from_value == 5.0 and insight.evidence[0].to_value == 4.0
     assert insight.reassess_after == DATE_TO + timedelta(days=7)
     assert insight.suggested_action and "não muda sozinha" in insight.suggested_action
+    # Texto mostra a meta configurada (8); a evidencia traz o limite efetivo do item (7,76).
+    assert "mínimo de 8" in insight.answer
+    efetivo = next(e for e in insight.evidence if e.metric == "target_effective_min_weekly_sets")
+    assert efetivo.to_value == 7.76
 
 
 def test_abaixo_do_minimo_uma_semana_isolada_nao_conclui():

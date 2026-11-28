@@ -24,6 +24,8 @@ export function MinTargetMaxBar({
   max,
   actual,
   projected = null,
+  effectiveMin = null,
+  effectiveMax = null,
   status,
   height = 10,
   unit = 'séries/sem',
@@ -33,11 +35,14 @@ export function MinTargetMaxBar({
   max: number | null;
   actual: number | null;
   projected?: number | null;
+  /** Faixa aceita com a margem, pronta da API (ausente em resposta antiga). */
+  effectiveMin?: number | null;
+  effectiveMax?: number | null;
   status: string;
   height?: number;
   unit?: string;
 }) {
-  const scale = minTargetMaxScale({ min, target, max, actual, projected });
+  const scale = minTargetMaxScale({ min, target, max, actual, projected, status });
   const visual = statusVisual('weeklyVolume', status);
 
   const marca = (pct: number, label: string, valor: number | null) => (
@@ -57,11 +62,17 @@ export function MinTargetMaxBar({
     </Tooltip>
   );
 
+  const faixaAceita =
+    effectiveMin != null && effectiveMax != null
+      ? `aceito de ${fmtSets(effectiveMin, 2)} a ${fmtSets(effectiveMax, 2)} (com margem)`
+      : null;
+
   const descricao = [
     `Realizado ${fmtSets(actual, 1)} ${unit}`,
     `mínimo ${fmtSets(min, 1)}`,
     `alvo ${fmtSets(target, 1)}`,
     `máximo ${fmtSets(max, 1)}`,
+    faixaAceita,
     projected != null && projected > 0
       ? `projeção do ciclo +${fmtSets(projected, 1)} séries (não entra no status)`
       : null,
@@ -127,6 +138,11 @@ export function MinTargetMaxBar({
           </Text>
         )}
       </Group>
+      {faixaAceita && (
+        <Text size="xs" c="dimmed">
+          {faixaAceita}
+        </Text>
+      )}
     </Box>
   );
 }

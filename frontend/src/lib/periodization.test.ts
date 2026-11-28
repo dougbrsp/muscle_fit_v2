@@ -199,6 +199,12 @@ describe('describePeriodizationEntry', () => {
         window_days: 7,
       }),
     ).toBe('Costas: projeção de 6.5 séries na janela de 7 dias, abaixo do mínimo de 8.');
+    expect(
+      describePeriodizationEntry({ code: 'ACTIVATION_BELOW_MIN', muscle_group_name: 'Costas', projected: 15, min: 16, effective_min: 15.52, window_days: 7 }),
+    ).toBe('Costas: projeção de 15 séries na janela de 7 dias, abaixo do mínimo de 16 (aceito a partir de 15.52).');
+    expect(
+      describePeriodizationEntry({ code: 'ACTIVATION_ABOVE_MAX', muscle_group_name: 'Costas', projected: 21, max: 20, effective_max: 20.6, window_days: 7 }),
+    ).toBe('Costas: projeção de 21 séries na janela de 7 dias, acima do máximo de 20 (aceito até 20.6).');
     expect(describePeriodizationEntry({ code: 'RPE_CLAMPED', slot: 2, item: 3, from: '10', to: '9' })).toMatch(
       /de 10 para 9 \(dia 2, item 3\)/,
     );

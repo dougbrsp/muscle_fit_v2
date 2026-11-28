@@ -12,7 +12,7 @@ from app.intelligence.dashboard import metrics_registry as reg
 
 def test_versoes_do_plano_estao_todas_registradas():
     esperado = {
-        "sets-v1", "effective-sets-v1", "fatigue-sets-v1", "role-sets-v1", "volume-status-v1", "freq-v1",
+        "sets-v1", "effective-sets-v1", "fatigue-sets-v1", "role-sets-v1", "volume-status-v2", "freq-v1",
         "exposure-v1", "epley-rir-v1", "progression-status-v2", "tonnage-v1", "adherence-v2",
         "fullbody-no-reps-v1", "recovery-signals-v1", "weight-ma-v1", "waist-v1", "recomp-v1", "dq-v1",
         # `session-records-v2` nao esta no dicionario do §6: ele nasceu na

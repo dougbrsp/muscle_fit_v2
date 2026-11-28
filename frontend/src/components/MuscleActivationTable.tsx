@@ -60,7 +60,11 @@ export function assessmentTooltip(row: MuscleActivationRow, assessment: MuscleAc
   const actual = formatNumberOrDash(row.total_equivalent);
   if (!hasOwnTarget(assessment)) return `${label} (${actual} séries equivalentes, ${TARGET_SOURCE_LABEL.generic_fallback})`;
   const target = formatNumberOrDash(assessment.target_sets);
-  return `${label} (${actual}/${target} séries equivalentes, ${TARGET_SOURCE_LABEL[assessment.target_source]})`;
+  const margem =
+    assessment.effective_min_sets != null || assessment.effective_max_sets != null
+      ? `; aceito ${assessment.effective_min_sets != null ? `de ${formatNumberOrDash(assessment.effective_min_sets, 2)} ` : ''}${assessment.effective_max_sets != null ? `até ${formatNumberOrDash(assessment.effective_max_sets, 2)} ` : ''}com margem`
+      : '';
+  return `${label} (${actual}/${target} séries equivalentes, ${TARGET_SOURCE_LABEL[assessment.target_source]}${margem})`;
 }
 
 type Props = {

@@ -188,6 +188,10 @@ export type MuscleActivationAssessment = {
   /** Alvo e teto em séries equivalentes; `null` na meta genérica. */
   target_sets: number | null;
   max_sets: number | null;
+  /** Limites com margem de tolerância (#355); ausentes em resposta antiga. */
+  min_sets?: number | null;
+  effective_min_sets?: number | null;
+  effective_max_sets?: number | null;
   /**
    * Gravidade aditiva do `BELOW_TARGET` planejado
    * (`volume_service.planned_volume_severity`): `'FAR_BELOW'` = "muito abaixo

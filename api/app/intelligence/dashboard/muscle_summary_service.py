@@ -68,6 +68,7 @@ from ..volume_service import (
     DASHBOARD_FALLBACK_TARGET_SETS,
     classify_planned_volume_status,
     classify_weekly_volume_status,
+    effective_activation_range,
     template_cycle_length_days,
 )
 from .coercion import round_half_up, to_date, to_datetime, to_float
@@ -1282,6 +1283,8 @@ def _build_items(
     for group_id, bucket in buckets.items():
         stimulus = bucket["stimulus"]
         weekly_stimulus = weekly_rate(stimulus, window.days) or 0.0
+        # Status da faixa (#355) compara a taxa BRUTA; o arredondado e so payload.
+        raw_weekly_stimulus = calendar_weekly_rate(stimulus, window.days) or 0.0
 
         min_sets: Optional[float]
         max_sets: Optional[float]
@@ -1302,7 +1305,7 @@ def _build_items(
             )
             # SO o realizado entra na classificacao (§7). Projetado e planejado
             # ficam em campos proprios, ao lado.
-            status = classify_weekly_volume_status(weekly_stimulus, min_sets, target_sets, max_sets)
+            status = classify_weekly_volume_status(raw_weekly_stimulus, min_sets, target_sets, max_sets)
 
         quality, limitations = item_data_quality(
             target_source=item_target_source,
@@ -1342,6 +1345,19 @@ def _build_items(
                 ),
                 "max": metric(
                     max_sets, unit="séries/sem", nature=DataNature.PLANNED, version_key="weekly_volume_status"
+                ),
+                # Faixa com tolerancia que de fato decide o status (dono: volume_service).
+                "effective_min": metric(
+                    _effective_range_2dp(min_sets, max_sets)[0],
+                    unit="séries/sem",
+                    nature=DataNature.PLANNED,
+                    version_key="weekly_volume_status",
+                ),
+                "effective_max": metric(
+                    _effective_range_2dp(min_sets, max_sets)[1],
+                    unit="séries/sem",
+                    nature=DataNature.PLANNED,
+                    version_key="weekly_volume_status",
                 ),
                 "source": item_target_source,
                 "training_type_id": None,
@@ -1938,6 +1954,17 @@ def _group_sets_into_sessions(
     return ordered
 
 
+def _effective_range_2dp(
+    min_sets: Optional[float], max_sets: Optional[float]
+) -> tuple[Optional[float], Optional[float]]:
+    """Faixa efetiva do dono, arredondada so para a saida."""
+    low, high = effective_activation_range(min_sets, max_sets)
+    return (
+        None if low is None else round_half_up(low, 2),
+        None if high is None else round_half_up(high, 2),
+    )
+
+
 def _empty_item(
     muscle_group_id: int, name: str, window: WindowInfo, *, template_plan: bool = False
 ) -> dict[str, Any]:
@@ -1986,6 +2013,18 @@ def _empty_item(
             ),
             "max": metric(
                 max_sets,
+                unit="séries/sem",
+                nature=DataNature.PLANNED,
+                version_key="weekly_volume_status",
+            ),
+            "effective_min": metric(
+                _effective_range_2dp(min_sets, max_sets)[0],
+                unit="séries/sem",
+                nature=DataNature.PLANNED,
+                version_key="weekly_volume_status",
+            ),
+            "effective_max": metric(
+                _effective_range_2dp(min_sets, max_sets)[1],
                 unit="séries/sem",
                 nature=DataNature.PLANNED,
                 version_key="weekly_volume_status",

@@ -40,7 +40,9 @@ METRIC_VERSIONS: Final[Mapping[str, str]] = MappingProxyType(
         "effective_sets_stimulus": "effective-sets-v1",
         "effective_sets_fatigue": "fatigue-sets-v1",
         "role_sets": "role-sets-v1",  # direct / indirect / stabilizer
-        "weekly_volume_status": "volume-status-v1",
+        # v2 (#355): BELOW_MIN/ABOVE_MAX contra a faixa efetiva (min x 0,97,
+        # max x 1,03); um status v1 nao e comparavel com um v2.
+        "weekly_volume_status": "volume-status-v2",
         "muscle_frequency": "freq-v1",
         "exposure": "exposure-v1",
         "e1rm": "epley-rir-v1",

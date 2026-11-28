@@ -70,6 +70,8 @@ export const NO_ACTIONS_MESSAGE = 'Nenhuma ação sugerida agora — continue o 
 const METRIC_LABELS: Readonly<Record<string, string>> = {
   weekly_effective_sets: 'Séries efetivas/semana',
   target_min_weekly_sets: 'Mínimo da meta',
+  target_effective_min_weekly_sets: 'Mínimo aceito (com margem)',
+  target_effective_max_weekly_sets: 'Máximo aceito (com margem)',
   recovery_pct: 'Recuperação estimada',
   best_load_kg: 'Melhor carga',
   total_reps: 'Repetições totais',

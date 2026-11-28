@@ -409,6 +409,8 @@ function TargetBar({ item }: { item: MuscleItem }) {
       min={item.targets.min.value}
       target={item.targets.target.value}
       max={item.targets.max.value}
+      effectiveMin={item.targets.effective_min?.value ?? null}
+      effectiveMax={item.targets.effective_max?.value ?? null}
       actual={item.realized.weekly_effective_sets.value}
       projected={null}
       status={item.status}
