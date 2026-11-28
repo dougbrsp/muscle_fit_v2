@@ -1,6 +1,6 @@
 # ADR 0039: Alternativas por posição do slot com rotação semanal (issue #356)
 
-- **Status**: Aceita, 2026-11-28. Fases A (dados e validação) e B (geração) implementadas; fase C (interface no card do editor) pendente.
+- **Status**: Aceita, 2026-11-28. Fases A (dados e validação), B (geração) e C (interface) entregues.
 - **Data**: 2026-11-28
 - **Relaciona-se a**: `docs/motores/FONTES_DA_VERDADE.md` (seção 107; guarda `rotacao_alternativas_fora_do_dono`); migração `api/db/migrations/127_template_item_alternatives.py`.
 
@@ -45,8 +45,11 @@ Do Tech Lead:
 - Duas implementações de leitura das alternativas: estrita na gravação (`workout_plan_templates._validate_item_alternatives`, `template_versions`) e tolerante na geração (`alternative_rotation.item_options` ignora alternativa corrompida e nunca levanta).
 - Sem a origem gravada na ficha, o vínculo linha → posição é re-derivado pelo exercício: uma troca manual de exercício para outra opção é lida como essa opção.
 - Rollback de imagem para código anterior à fase A ignora `alternatives_json` e descarta as alternativas ao copiar a versão do Modelo; a coluna fica, sem leitura. Não testado.
+- A tela não repete a rotação: lê a tabela `option_by_week` e os rótulos dos motivos exportados pelo dono (`alternative_rotation.export_for_frontend`, bloco `alternative_rotation` de `motor-constants.generated.json`). Mudar o número máximo de opções ou a ordem da rotação no dono exige regravar o espelho (`test_m76_lote1b_espelhos_fe.py --gravar`); o teste falha se o JSON divergir.
+- O `PUT` do Modelo valida o catálogo só das alternativas novas; criar e reverter versão validam todas. Um exercício desativado depois de salvo como alternativa não bloqueia o `PUT` desse Modelo, mas bloqueia criar e reverter uma versão que o contenha; a geração pula a opção indisponível na academia e registra o fallback.
+- Limites da interface: o editor de Modelo não está na interface mobile do iPhone (rota `/modelos-treino` com `desktopOnly`); o selo "Opção k de N" aparece só no rascunho recém-gerado, não na ficha salva (sem a origem gravada) nem no editor mobile da ficha; a rotação não aparece no painel `/dashboard/engine`; a prévia de redundância não avalia uma alternativa contra outra posição do slot.
 - A migração 127 é aditiva e nula; a promoção exige `RUN_DB_MIGRATIONS=true`. Em produção (leitura de 28/11/2026) nenhum item tem alternativas, e nenhuma ficha muda até que alguém as cadastre.
 
 ## Status
 
-Aceita em 2026-11-28. Fase C (interface no card do editor, com a sequência "semana 1, semana 2" pela ordem da lista) pendente. A origem da rotação na ficha pode ser revista se a tela precisar exibi-la.
+Aceita em 2026-11-28. Fase C (card do editor, seletor de semana da rotação, comparação entre opções e selo no rascunho gerado) entregue. A origem da rotação na ficha pode ser revista se a tela precisar exibi-la.

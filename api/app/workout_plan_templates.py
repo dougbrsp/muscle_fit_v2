@@ -628,17 +628,33 @@ def _validate_item_alternatives(slot_name: str, item: WorkoutPlanTemplateSlotIte
         seen.add(pair)
 
 
-def _alternative_catalog_errors(conn, payload: WorkoutPlanTemplateIn) -> list[str]:
+def _existing_alternative_keys(existing: Optional[dict[str, Any]]) -> set[tuple[int, int, int]]:
+    """(grupo muscular, mapping_id, equipment_id) das alternativas da versão vigente: já salvas, não revalidadas no PUT."""
+    return {
+        (int(item["muscle_group_id"]), int(alt["mapping_id"]), int(alt["equipment_id"]))
+        for slot in (existing or {}).get("slots") or ()
+        for item in slot.get("items") or ()
+        if item.get("muscle_group_id")
+        for alt in item.get("alternatives") or ()
+    }
+
+
+def _alternative_catalog_errors(
+    conn, payload: WorkoutPlanTemplateIn, existing: Optional[dict[str, Any]] = None
+) -> list[str]:
     """Catálogo das alternativas (#356): o par exercício–equipamento existe
     ativo em `equipment_exercises` e o exercício tem PRIMARY no grupo da posição
     (contribuições pelo dono `muscle_contribution_resolver`, o mesmo papel que a
     substituição M6 exige). Só as alternativas; a opção 1 não é validada aqui.
-    Uma leitura de vínculos + as do resolvedor, para todas, e nenhuma sem alternativas."""
+    Uma leitura de vínculos + as do resolvedor, para todas, e nenhuma sem alternativas.
+    `existing` (versão vigente, só no PUT): alternativa com o mesmo par no mesmo grupo muscular já salva é pulada."""
+    saved = _existing_alternative_keys(existing)
     entries = [
         (slot.name, item, n, alt)
         for slot in payload.slots
         for item in slot.items
         for n, alt in enumerate(item.alternatives or (), start=2)
+        if (item.muscle_group_id, alt.mapping_id, alt.equipment_id) not in saved
     ]
     if not entries:
         return []
@@ -667,12 +683,12 @@ def _alternative_catalog_errors(conn, payload: WorkoutPlanTemplateIn) -> list[st
     return errors
 
 
-def _validate_alternatives_catalog(payload: WorkoutPlanTemplateIn) -> None:
-    """422 com a primeira violação de catálogo das alternativas (create/update)."""
+def _validate_alternatives_catalog(payload: WorkoutPlanTemplateIn, existing: Optional[dict[str, Any]] = None) -> None:
+    """422 com a primeira violação de catálogo das alternativas NOVAS (create: todas; update: `existing` = vigente)."""
     if not any(item.alternatives for slot in payload.slots for item in slot.items):
         return
     with transaction() as conn:
-        errors = _alternative_catalog_errors(conn, payload)
+        errors = _alternative_catalog_errors(conn, payload, existing)
     if errors:
         raise HTTPException(status_code=422, detail=errors[0])
 
@@ -1623,7 +1639,7 @@ def update_template(
     # com a quantidade que já tem, mas não pode crescer.
     legacy_slots = len((existing or {}).get("slots") or [])
     _validate_template_payload(payload, max_slots=max(MAX_TEMPLATE_SLOTS, legacy_slots))
-    _validate_alternatives_catalog(payload)
+    _validate_alternatives_catalog(payload, existing)
     _validate_technique_codes(payload)
     # FST-7/GVT salvos com aplicações/pausa (antes da Fase 5, PR 5): gravados
     # zerados. A resposta devolve o Modelo relido, já sem os dois campos.

@@ -1,5 +1,5 @@
 {
-  "_comment": "GERADO por api/tests/unit/test_m76_lote1b_espelhos_fe.py (--gravar) a partir de api/app/domain/session_loads.py, api/app/domain/training_safety.py, api/app/intelligence/muscle_contribution_resolver.py e api/app/domain/progression_status_labels.py, api/app/domain/prescription_defaults.py e api/app/periodization/time_estimate.py e limits.py, api/app/domain/intensity_status_labels.py, api/app/domain/exercise_briefing.py (DECISION_LABELS), api/app/domain/set_evaluation_categories.py, api/app/domain/next_set_load.py, api/app/engine_decision_context.py, api/app/domain/intensity_density.py e api/app/domain/technique_accounting.py (pontos de esforço de api/app/intelligence/muscle_recovery_service.py) e api/app/intelligence/methodology_volume.py (modo de contagem do volume), api/app/domain/body_measurement_sites.py (locais de medida, L0 de nutrição), api/app/domain/nutrition (bloco nutrition, L1 de nutrição) e api/app/domain/set_measures.py (bloco set_measures, Lote T1 das medidas de série). Não edite à mão: mude o dono e regenere. M76 Lote 1b (C7, C10), Lote 3c (pesos por papel, C13), Lote 4c (E7, E8), RPE 10 Lotes 1 (P1) e 6 (P9) e espelhos de intensidade × densidade (E13) e de técnica (2026-10-13).",
+  "_comment": "GERADO por api/tests/unit/test_m76_lote1b_espelhos_fe.py (--gravar) a partir de api/app/domain/session_loads.py, api/app/domain/training_safety.py, api/app/intelligence/muscle_contribution_resolver.py e api/app/domain/progression_status_labels.py, api/app/domain/prescription_defaults.py e api/app/periodization/time_estimate.py e limits.py, api/app/domain/intensity_status_labels.py, api/app/domain/exercise_briefing.py (DECISION_LABELS), api/app/domain/set_evaluation_categories.py, api/app/domain/next_set_load.py, api/app/engine_decision_context.py, api/app/domain/intensity_density.py e api/app/domain/technique_accounting.py (pontos de esforço de api/app/intelligence/muscle_recovery_service.py) e api/app/intelligence/methodology_volume.py (modo de contagem do volume), api/app/domain/body_measurement_sites.py (locais de medida, L0 de nutrição), api/app/domain/nutrition (bloco nutrition, L1 de nutrição) e api/app/domain/set_measures.py (bloco set_measures, Lote T1 das medidas de série) e api/app/generation/alternative_rotation.py (bloco alternative_rotation, #356 fase C). Não edite à mão: mude o dono e regenere. M76 Lote 1b (C7, C10), Lote 3c (pesos por papel, C13), Lote 4c (E7, E8), RPE 10 Lotes 1 (P1) e 6 (P9) e espelhos de intensidade × densidade (E13) e de técnica (2026-10-13).",
   "session_loads": {
     "default_load_step_kg": 2.5,
     "warmup_load_factors": [
@@ -1717,6 +1717,32 @@
     "min": 1.0,
     "max": 10.0,
     "step": 0.5
+  },
+  "alternative_rotation": {
+    "kind": "ALTERNATIVE_ROTATION",
+    "max_options": 3,
+    "option_by_week": {
+      "1": [
+        1,
+        1,
+        1
+      ],
+      "2": [
+        1,
+        2,
+        1
+      ],
+      "3": [
+        1,
+        2,
+        3
+      ]
+    },
+    "reason_labels": {
+      "WEEKLY_ROTATION": "Rotação da semana",
+      "OPTION_UNAVAILABLE_IN_GYM": "Opção prevista indisponível na academia",
+      "OPTION_TAKEN_IN_SLOT": "Opção prevista já usada em outra posição"
+    }
   },
   "progression_thresholds": {
     "same_load_tolerance": 0.02,

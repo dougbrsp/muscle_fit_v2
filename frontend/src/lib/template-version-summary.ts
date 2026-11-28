@@ -67,6 +67,15 @@ function techniqueDetail(item: WorkoutPlanTemplateVersionSlotItem): string | nul
   return extras.length ? `Técnica: ${label} (${extras.join(', ')})` : `Técnica: ${label}`;
 }
 
+function alternativesDetail(item: WorkoutPlanTemplateVersionSlotItem): string | null {
+  const names = (item.alternatives ?? []).map((a) => {
+    const exercise = a.exercise_name?.trim() || 'Exercício';
+    const equipment = a.equipment_name?.trim();
+    return equipment ? `${exercise} (${equipment})` : exercise;
+  });
+  return names.length ? `Alternativas: ${names.join(', ')}` : null;
+}
+
 function summarizeItem(item: WorkoutPlanTemplateVersionSlotItem, index: number): VersionSummaryItem {
   const key = `${item.item_order}-${index}`;
   if (item.item_kind === 'cardio') {
@@ -92,6 +101,7 @@ function summarizeItem(item: WorkoutPlanTemplateVersionSlotItem, index: number):
     item.rpe_target?.trim() ? `RPE ${item.rpe_target.trim()}` : null,
     techniqueDetail(item),
     item.rest_seconds != null ? `Descanso ${formatRestSeconds(item.rest_seconds)}` : null,
+    alternativesDetail(item),
   ].filter((value): value is string => Boolean(value));
   const equipment = item.equipment_name?.trim() || null;
   return {

@@ -85,6 +85,15 @@ describe('ItemCollapsedSummary (SSR)', () => {
     expect(html).toMatch(/data-testid="item-collapsed-measure"[^>]*>.*3 × 60 s/);
   });
 
+  it('outras opções: selo com contagem e nomes no title; sem a prop, igual a hoje', () => {
+    expect(render(BASE)).not.toContain('item-collapsed-options');
+    expect(render({ ...BASE, otherOptions: [] })).not.toContain('item-collapsed-options');
+    const html = render({ ...BASE, otherOptions: ['Halter — Rosca', 'Barra — Rosca'] });
+    expect(html).toMatch(/data-testid="item-collapsed-options"[^>]*>.*\+2 opções/);
+    expect(html).toContain('Outras opções: Halter — Rosca · Barra — Rosca');
+    expect(render({ ...BASE, otherOptions: ['A'] })).toContain('+1 opção<');
+  });
+
   it('sem ativação e sem equipamento: nada de linhas por papel nem foto', () => {
     const html = render({ ...BASE, activation: null, photo: null, detail: 'Equipamento não escolhido', detailMuted: true });
     expect(html).not.toContain('data-role=');

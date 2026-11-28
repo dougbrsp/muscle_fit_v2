@@ -258,6 +258,38 @@ def max_level_against(
     return best
 
 
+def option_profile_to_dict(c: Candidate) -> dict[str, Any]:
+    """Perfil de resistência do par para exibição, com rótulos do dono dos perfis. Sem perfil (ou inválido, que não é
+    evidência): `registered=False` e nenhum componente; componente `unknown` vem `known=False`, sem inferência."""
+    p = _profile(c)
+    if p is None:
+        return {"registered": False, "status": None, "status_label": None, "confidence": None,
+                "confidence_label": None, "reliable": False, "components": []}
+    vocab = rp.export_vocabulary()
+    return {
+        "registered": True,
+        "status": p.status, "status_label": rp.REVIEW_STATUSES[p.status],
+        "confidence": p.confidence, "confidence_label": rp.CONFIDENCES[p.confidence],
+        "reliable": rp.is_reliable(p.status),
+        "components": [
+            {"key": k, "label": label, "code": getattr(p, k), "value_label": vocab[k][getattr(p, k)],
+             "known": getattr(p, k) != rp.UNKNOWN}
+            for k, label in _RESISTANCE_LABELS.items()
+        ],
+    }
+
+
+def option_to_dict(index: int, mapping_id: int, equipment_id: Optional[int], c: Optional[Candidate]) -> dict[str, Any]:
+    """Dados de uma opção da prévia. `in_catalog=False` (fora do catálogo): sem perfil nem contribuições, desconhecido."""
+    cand = c or Candidate()
+    return {
+        "index": index, "mapping_id": mapping_id, "equipment_id": equipment_id, "in_catalog": c is not None,
+        "resistance": option_profile_to_dict(cand),
+        # papel como veio do resolvedor (sem peso: o dono não o expõe aqui); grupo por id, o nome é da tela do catálogo
+        "contributions": [{"muscle_group_id": g, "role": str(r).lower()} for g, r in cand.contributions.items()],
+    }
+
+
 def to_dict(r: RedundancyResult) -> dict[str, Any]:
     return {
         "version": r.version,

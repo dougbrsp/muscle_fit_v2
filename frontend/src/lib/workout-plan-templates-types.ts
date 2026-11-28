@@ -38,6 +38,9 @@ export type WorkoutPlanTemplateItemKind = 'muscle_group' | 'cardio' | 'equipment
 // escopo (combinações de múltiplos exercícios, não suportadas).
 export type AdvancedTechnique = string;
 
+/** Opção 2 ou 3 de uma posição (#356): só um par exercício-equipamento; a opção 1 é o par do próprio item. */
+export type SlotItemAlternative = { mapping_id: number; equipment_id: number };
+
 export type WorkoutPlanTemplateSlotItem = {
   id?: number;
   slot_id?: number;
@@ -50,6 +53,8 @@ export type WorkoutPlanTemplateSlotItem = {
   mapping_id: number | null;
   // FK para equipment(id) — só usado por item_kind='equipment'.
   equipment_id: number | null;
+  // Opções 2 e 3 da posição (0 a 2), só em item 'equipment' com par fixo.
+  alternatives?: SlotItemAlternative[];
   sets_count: number | null;
   reps_target: string | null;
   rpe_target: string | null;
@@ -191,6 +196,8 @@ export type TemplateSafetyWarning = {
   muscle_group_id: number | null;
   mapping_id: number | null;
   equipment_id: number | null;
+  // 2 ou 3 = aviso da alternativa (mapping_id/equipment_id são os dela); ausente = opção 1.
+  option_index?: number;
   code: TemplateSafetyWarningCode;
   message: string;
   technique: string | null;
@@ -257,7 +264,8 @@ export type WorkoutPlanTemplateDraft = {
  * histórico, na mesma forma do detalhe (para abrir com os mesmos componentes
  * em modo somente leitura).
  */
-export type WorkoutPlanTemplateVersionSlotItem = WorkoutPlanTemplateSlotItem & {
+export type WorkoutPlanTemplateVersionSlotItem = Omit<WorkoutPlanTemplateSlotItem, 'alternatives'> & {
+  alternatives?: (SlotItemAlternative & { exercise_name?: string | null; equipment_name?: string | null })[];
   // Nomes resolvidos pelo backend só nesta rota (o resumo não carrega os
   // catálogos do editor).
   exercise_name?: string | null;
@@ -295,6 +303,8 @@ export type WorkoutPlanTemplateSlotItemPayload = {
   muscle_group_id: number | null;
   mapping_id: number | null;
   equipment_id: number | null;
+  // Opções 2 e 3 (#356); só em item 'equipment' com par fixo, na ordem das opções.
+  alternatives?: SlotItemAlternative[];
   sets_count: number | null;
   reps_target: string | null;
   rpe_target: string | null;

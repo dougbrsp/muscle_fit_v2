@@ -27,6 +27,13 @@ REASON_WEEKLY_ROTATION = "WEEKLY_ROTATION"  # a prevista da semana foi usada
 REASON_OPTION_UNAVAILABLE_IN_GYM = "OPTION_UNAVAILABLE_IN_GYM"  # prevista fora da academia
 REASON_OPTION_TAKEN_IN_SLOT = "OPTION_TAKEN_IN_SLOT"  # prevista ja usada em outra posicao
 
+# Rotulos em portugues dos motivos (a tela so os le, via `export_for_frontend`).
+REASON_LABELS = {
+    REASON_WEEKLY_ROTATION: "Rotação da semana",
+    REASON_OPTION_UNAVAILABLE_IN_GYM: "Opção prevista indisponível na academia",
+    REASON_OPTION_TAKEN_IN_SLOT: "Opção prevista já usada em outra posição",
+}
+
 Pair = tuple[int, int]  # (mapping_id, equipment_id)
 
 
@@ -49,6 +56,24 @@ def option_index(base_day: Optional[date | datetime], plan_day: date | datetime,
     negativo). N <= 1 sempre da 0."""
     week = rotation_week(base_day, plan_day)
     return ((week - 1) % n_options if n_options > 1 else 0), week
+
+
+def export_for_frontend() -> dict[str, Any]:
+    """Espelho gerado para a tela: limite de opcoes, opcao (1-based) de cada
+    semana 1..MAX_OPTIONS para N opcoes (chaves de N como texto, por ser JSON) e
+    rotulos dos motivos. A semana 1 e a propria segunda-feira-base."""
+    base = date(2026, 1, 5)  # segunda-feira; so a diferenca de semanas importa
+    return {
+        "kind": KIND_ALTERNATIVE_ROTATION,
+        "max_options": MAX_OPTIONS,
+        "option_by_week": {
+            str(n): [
+                option_index(base, base + timedelta(weeks=w), n)[0] + 1 for w in range(MAX_OPTIONS)
+            ]
+            for n in range(1, MAX_OPTIONS + 1)
+        },
+        "reason_labels": dict(REASON_LABELS),
+    }
 
 
 def _get(obj: Any, key: str) -> Any:

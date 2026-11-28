@@ -75,3 +75,11 @@ def test_recusa_par_igual_a_opcao_1():
 
 def test_mesmo_exercicio_em_outro_equipamento_e_distinto():
     _validate_template_payload(modelo([item(alternatives=[{"mapping_id": 100, "equipment_id": 6}])]))
+
+
+def test_limite_do_modelo_de_entrada_e_o_do_dono():
+    from app.generation.alternative_rotation import MAX_OPTIONS
+    from app.models import WorkoutPlanTemplateSlotItemIn
+
+    metadata = WorkoutPlanTemplateSlotItemIn.model_fields["alternatives"].metadata
+    assert [m.max_length for m in metadata if hasattr(m, "max_length")] == [MAX_OPTIONS - 1]
