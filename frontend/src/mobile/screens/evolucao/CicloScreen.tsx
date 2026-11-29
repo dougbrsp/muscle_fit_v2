@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { MuscleStatusBadge } from '@/components/dashboard/MuscleStatusBadge';
 import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { dashboardKeys, fetchCycle } from '@/lib/dashboard-api';
-import { fmtSets } from '@/lib/dashboard-format';
+import { fmtFaixaAceita, fmtSets } from '@/lib/dashboard-format';
 import {
   DataCard,
   ListBlock,
@@ -84,17 +84,34 @@ export function CicloScreen() {
                     getKey={(r) => r.muscle_group_id}
                     emptyTitle="Nenhum grupo muscular no ciclo"
                     emptyDescription="Nenhum grupo com meta, realizado ou projetado neste ciclo."
-                    renderItem={(r) => (
-                      <DataCard
-                        title={r.muscle_group}
-                        value={fmtSets(r.projected_weekly_sets)}
-                        status={r.status ? <MuscleStatusBadge status={r.status} /> : undefined}
-                        secondary={[
-                          { label: 'Meta / semana', value: fmtSets(r.target_weekly_sets) },
-                          { label: 'Realizado (7 dias)', value: fmtSets(r.actual_weekly_sets) },
-                        ]}
-                      />
-                    )}
+                    renderItem={(r) => {
+                      const aceita = fmtFaixaAceita(
+                        r.min_weekly_sets,
+                        r.max_weekly_sets,
+                        r.effective_min_weekly_sets,
+                        r.effective_max_weekly_sets,
+                      );
+                      return (
+                        <DataCard
+                          title={r.muscle_group}
+                          value={fmtSets(r.projected_weekly_sets)}
+                          status={r.status ? <MuscleStatusBadge status={r.status} /> : undefined}
+                          secondary={[
+                            { label: 'Meta / semana', value: fmtSets(r.target_weekly_sets) },
+                            ...(r.min_weekly_sets != null && r.max_weekly_sets != null
+                              ? [
+                                  {
+                                    label: 'Faixa',
+                                    value: `mín ${fmtSets(r.min_weekly_sets, 1)} · máx ${fmtSets(r.max_weekly_sets, 1)}`,
+                                  },
+                                ]
+                              : []),
+                            ...(aceita ? [{ label: 'Faixa aceita', value: aceita }] : []),
+                            { label: 'Realizado (7 dias)', value: fmtSets(r.actual_weekly_sets) },
+                          ]}
+                        />
+                      );
+                    }}
                   />
                   <p className={styles.note}>O valor principal é o planejado por semana.</p>
                 </>

@@ -4,13 +4,15 @@ from datetime import date
 from typing import Any
 
 from ..domain.set_measures import sql_if_rep_based
-from ..set_types import sql_not_preparatory, sql_set_confirmed
+from ..set_types import sql_avg_rpe, sql_not_preparatory, sql_set_confirmed
 from .base import IntelligenceServiceBase
 from .body_composition_trend_service import BodyCompositionTrendService
 from .muscle_recovery_service import MuscleRecoveryService
 from .training_load_service import TrainingLoadService
 
 _ES_NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+# Aplicacao de tecnica fora do RPE medio (regra do dono); series/reps/volume seguem com ela.
+_ES_AVG_RPE = sql_avg_rpe("es.set_type")
 
 # Mesmo filtro de "atividade de musculacao" usado em analytics.py
 # (compute_training_trend / compute_rolling_weekly_trend / muscle_groups) -
@@ -79,7 +81,7 @@ class CardioAgentContextService(IntelligenceServiceBase):
                 COUNT(es.id) AS sets_count,
                 COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
                 COALESCE(SUM({sql_if_rep_based('COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)')}), 0) AS volume_kg,
-                ROUND(AVG(es.rpe), 2) AS avg_rpe
+                {_ES_AVG_RPE} AS avg_rpe
             FROM activities a
             JOIN exercises e ON e.activity_id = a.id
             -- Aquecimento/ajuste fora de series/volume/RPE do contexto.

@@ -74,7 +74,14 @@ def _muscle_item(
         "muscle_group_id": group_id,
         "muscle_group": name,
         "status": status,
-        "targets": {"min": _m(minimum), "target": _m(target), "max": _m(maximum), "source": source},
+        "targets": {
+            "min": _m(minimum),
+            "target": _m(target),
+            "max": _m(maximum),
+            "effective_min": _m(round(minimum * 0.97, 2)),
+            "effective_max": _m(round(maximum * 1.03, 2)),
+            "source": source,
+        },
         "realized": {
             "physical_sets": _m(physical),
             "weekly_effective_sets": _m(weekly),
@@ -478,6 +485,30 @@ def test_abaixo_do_minimo_dispara_so_com_duas_semanas_consecutivas():
     assert insight.evidence[0].from_value == 5.0 and insight.evidence[0].to_value == 4.0
     assert insight.reassess_after == DATE_TO + timedelta(days=7)
     assert insight.suggested_action and "não muda sozinha" in insight.suggested_action
+    # Texto mostra a meta configurada (8); a evidencia traz o limite efetivo do item (7,76).
+    assert "mínimo de 8" in insight.answer
+    efetivo = next(e for e in insight.evidence if e.metric == "target_effective_min_weekly_sets")
+    assert efetivo.to_value == 7.76
+
+
+def test_textos_mostram_limite_efetivo_so_quando_existe_e_difere():
+    agora, antes = _below_both_weeks(6, "Costas")
+    outros = [_on_target_both_weeks(i, f"Grupo {i}") for i in (1, 2, 3)]
+
+    def abaixo():
+        ctx = _weeks([agora, *(a for a, _ in outros)], [antes, *(b for _, b in outros)])
+        return ir.rule_muscle_below_min_consecutive_weeks(ctx)[0]["answer"]
+
+    assert "mínimo de 8,0 (aceito a partir de 7,76) séries/sem" in abaixo()
+    for item in (agora, antes):
+        item["targets"].pop("effective_min")
+    assert "mínimo de 8,0 séries/sem" in abaixo()
+
+    grupo = _muscle_item(3, "Quadriceps", status="ABOVE_MAX", weekly=20.0, maximum=16.0)
+    ctx = _ctx(muscles=_muscles(grupo), recovery=_recovery([_readiness(3, "REDUCED_DOSE", 55.0, 30.0)]))
+    assert "(máximo 16,0, aceito até 16,48)" in ir.rule_muscle_above_max_readiness_strained(ctx)[0]["answer"]
+    grupo["targets"].pop("effective_max")
+    assert "(máximo 16,0)" in ir.rule_muscle_above_max_readiness_strained(ctx)[0]["answer"]
 
 
 def test_abaixo_do_minimo_uma_semana_isolada_nao_conclui():

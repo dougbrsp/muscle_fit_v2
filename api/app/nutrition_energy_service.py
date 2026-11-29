@@ -15,8 +15,10 @@ Decisões e limitações (documentadas, a confirmar com o usuário quando o modo
   `adaptive_energy.resolve_day_bmr` e `latest_bmr`. Aqui só se entregam os valores crus.
 - Força, sem dupla contagem: no adaptativo a FONTE é o Intervals. Entram TODAS as atividades de `intervals_activities`
   (inclui `WeightTraining`, com ou sem vínculo `activity_intervals_link`), uma vez só; `activities` (o treino do app)
-  NÃO é somada, senão a sessão vinculada contaria duas vezes. Sessão do app sem atividade no Intervals não entra (sem
-  relógio, o motor não tem kcal medida para ela); é o custo da fonte única, a reavaliar no Lote E.
+  NÃO é somada, senão a sessão vinculada contaria duas vezes. Sessão do app sem atividade no Intervals NÃO entra no
+  gasto confirmado nem na média histórica; entra só na parcela PROVISÓRIA de hoje e do dia anterior não confirmado
+  (até `adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`, #364; conta de `energy_expenditure.app_only_provisional`) e
+  deixa de valer quando o dia confirma.
 - Modo da kcal: parâmetro do plano adaptativo (`watch_calorie_mode`, Lote C); sem plano adaptativo (sombra) vale o padrão
   do dono, ATIVA (ADR 0016: entra como veio). `gross`/`unknown` explícitos descontam o repouso. A duração do desconto é de `activity_energy.activity_duration_seconds` (decorrido, com o movimento de reserva).
 - Dia confirmado (`activity_energy.day_confirmed`): `last_sync_at` = `MAX(synced_at)` das atividades, convertido para o
@@ -39,12 +41,13 @@ import logging
 import os
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any, Callable, Optional, Sequence, Union
+from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
 from .domain.nutrition import activity_energy as activity_mod
 from .domain.nutrition import adaptive_energy as adaptive_mod
 from .domain.nutrition import bmr as bmr_mod
 from .domain.nutrition import dashboard as dash
+from .domain.nutrition import energy_expenditure as ee_mod
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition.activity_energy import RawActivity
 from .domain.nutrition.adaptive_energy import DayInput
@@ -53,6 +56,7 @@ from .domain.nutrition.bmr import BmrFormula
 from .domain.nutrition.plan import DEFAULT_WATCH_CALORIE_MODE, PlanSettings, history_bmr_formula
 from .domain.nutrition.subject import SubjectSeries, resolve_subject
 from .domain.nutrition.weekly_budget import complete_energy_kcal, intake_macros
+from .domain.session_status import SESSION_STATUS_DONE
 from .intelligence.dashboard.time_windows import user_now
 from .intervals_activity_kind import classify
 from .intervals_store import SYNC_RUN_STATUS_OK
@@ -96,6 +100,15 @@ SHADOW_ACTIVITIES_SQL = (
     "SELECT id, external_id, activity_date, start_time, name, sport_type, moving_time_seconds, elapsed_time_seconds, "
     "calories_kcal FROM intervals_activities "
     "WHERE user_id = %s AND activity_date BETWEEN %s AND %s ORDER BY activity_date, start_time, id"
+)
+# Sessão CONCLUÍDA do app (mesmo critério da meta e do diário: `nutrition_targets_service` reexporta este texto) com o
+# vínculo ao Intervals (no máximo um: `activity_intervals_link` é único por `activity_id`). Na sombra só os dias do
+# provisório (#364: hoje e o anterior), uma consulta; a conta é de `energy_expenditure.app_only_provisional`.
+APP_SESSIONS_SQL = (
+    "SELECT a.local_date, a.calories_kcal, a.duration_seconds, a.started_at, l.intervals_activity_id "
+    "FROM activities a "
+    "LEFT JOIN activity_intervals_link l ON l.activity_id = a.id AND l.user_id = a.user_id "
+    f"WHERE a.user_id = %s AND a.session_status = '{SESSION_STATUS_DONE}' AND a.local_date BETWEEN %s AND %s"
 )
 
 # Fuso do usuário lido pelo CURSOR (quem carrega as entradas da meta só tem o cursor; `user_timezone` pede a conexão).
@@ -148,6 +161,27 @@ class ShadowRows:
     # significado de cada um é do motor (`adaptive_energy`, `activity_energy.ActivityCorrection`).
     closed_days: frozenset[date] = frozenset()
     corrections: tuple[activity_mod.ActivityCorrection, ...] = ()
+    # Sessões concluídas do app nos dias do provisório (#364), por dia local; vazio = nenhuma.
+    app_sessions: dict[date, tuple[ee_mod.SessionKcal, ...]] = field(default_factory=dict)
+
+
+def app_sessions_of(linhas: Sequence[dict[str, Any]]) -> dict[date, tuple[ee_mod.SessionKcal, ...]]:
+    """Linhas de `APP_SESSIONS_SQL` -> `SessionKcal` por dia (minutos = segundos / 60; o vínculo vira `intervals_linked`)."""
+    por_dia: dict[date, list[ee_mod.SessionKcal]] = {}
+    for linha in linhas:
+        dia = _as_date(linha.get("local_date"))
+        if dia is None:
+            continue
+        segundos = _float(linha.get("duration_seconds"))
+        por_dia.setdefault(dia, []).append(
+            ee_mod.SessionKcal(
+                calories_kcal=_float(linha.get("calories_kcal")),
+                duration_min=None if segundos is None else segundos / activity_mod.SECONDS_PER_MINUTE,
+                start=_as_datetime(linha.get("started_at")),
+                intervals_linked=linha.get("intervals_activity_id") is not None,
+            )
+        )
+    return {dia: tuple(itens) for dia, itens in por_dia.items()}
 
 
 def corrections_of(linhas: Sequence[dict[str, Any]]) -> tuple[activity_mod.ActivityCorrection, ...]:
@@ -227,8 +261,8 @@ def load_shadow_rows(
 ) -> ShadowRows:
     """Consultas de leitura da sombra (todas escopadas pelo `user_id` do alvo). Em regime (tabelas 107 e 108 já detectadas
     e com cache), SELECTs por carga: refeições (1), TMB gravada (1), prova de sincronização (1, se quem chama não a
-    entregou), execuções do sync (1), fechamentos (1), correções (1) e, só se há atividade importada, as atividades (1):
-    6 sem Intervals e 7 com Intervals. Até a tabela aparecer, cada detecção custa +1 (2 consultas de schema), e a das
+    entregou), execuções do sync (1), fechamentos (1), correções (1), sessões do app dos dias do provisório (1, #364) e,
+    só se há atividade importada, as atividades (1): 7 sem Intervals e 8 com Intervals. Até a tabela aparecer, cada detecção custa +1 (2 consultas de schema), e a das
     duas tabelas da 108 é UMA por carga."""
     uid = int(user_id)
     cur.execute(MEAL_TOTALS_SQL, (uid, first_day, today))
@@ -249,8 +283,11 @@ def load_shadow_rows(
     if ultimo is not None:
         cur.execute(SHADOW_ACTIVITIES_SQL, (uid, first_day, today))
         atividades = tuple(a for a in (raw_activity_of(r, calorie_mode) for r in cur.fetchall() or []) if a is not None)
+    cur.execute(APP_SESSIONS_SQL, (uid, today - timedelta(days=adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS), today))
+    sessoes_app = app_sessions_of(cur.fetchall() or [])
     tabelas_108 = _adjustment_tables_available(cur)  # UMA detecção por carga, para fechamentos e correções
     return ShadowRows(
+        app_sessions=sessoes_app,
         meals=refeicoes, target_bmr=tmbs, activities=atividades, last_sync_at=ultimo, first_activity_day=primeiro,
         sync_runs=load_sync_runs(cur, uid, first_day),
         closed_days=frozenset(load_closures(cur, uid, first_day, today, tabelas_108)),
@@ -286,6 +323,8 @@ class EnergyHistory:
     has_data: bool = False
     calorie_mode: str = DEFAULT_CALORIE_MODE
     bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE
+    # Atividade provisória de hoje e do dia anterior (#364), pronta para o dono; vazio = sem provisório (saída anterior).
+    provisional: Mapping[date, adaptive_mod.ProvisionalActivity] = field(default_factory=dict)
 
     @property
     def state_today(self) -> Optional[adaptive_mod.AdaptiveEnergyState]:
@@ -301,7 +340,7 @@ class EnergyHistory:
 
     def estimate_for_day(self, day: date, today: date) -> Optional[adaptive_mod.DayEnergyEstimate]:
         """Estimativa do dia pelo dono (`adaptive_energy.estimate_for_day`); `None` sem estado (a meta cai na estimativa inicial)."""
-        return adaptive_mod.estimate_for_day(self.states, day, today)
+        return adaptive_mod.estimate_for_day(self.states, day, today, self.provisional or None)
 
 
 def compute_history(
@@ -359,8 +398,22 @@ def compute_history(
             )
         )
     estados = adaptive_mod.replay(entradas)
+    # Provisório de hoje e do dia anterior (os únicos que o dono usa): importadas do dia + treino só do app (sem vínculo,
+    # deduplicado pelo dono). A fórmula do ajuste é de `adaptive_energy.estimate_for_day`; aqui só se entregam as parcelas.
+    provisorio = {}
+    for dia in (d for d in dias if adaptive_mod.in_provisional_window(d, today)):  # a janela é do dono
+        resumo = por_dia[dia]
+        so_app = ee_mod.app_only_provisional(
+            rows.app_sessions.get(dia, ()), resumo.activities, sujeitos[dia].subject.weight_kg, ee_mod.met_for_session(None),
+            tmb_recente, calorie_mode,
+        )
+        provisorio[dia] = adaptive_mod.ProvisionalActivity(
+            imported_kcal=resumo.provisional_active_kcal, app_only_kcal=so_app.kcal,
+            app_only_sessions=so_app.sessions, app_only_estimated_sessions=so_app.estimated_sessions,
+        )
     return EnergyHistory(
-        states=tuple(estados), days=atividades, has_data=not sem_dado, calorie_mode=calorie_mode, bmr_formula=bmr_formula
+        states=tuple(estados), days=atividades, has_data=not sem_dado, calorie_mode=calorie_mode, bmr_formula=bmr_formula,
+        provisional=provisorio,
     )
 
 
@@ -461,22 +514,41 @@ def block_of(
     days: Sequence[activity_mod.DayActivity],
     unavailable_reason: Optional[str] = None,
     applied: bool = False,
+    estimate: Optional[adaptive_mod.DayEnergyEstimate] = None,
+    today: Optional[date] = None,
 ) -> dict[str, Any]:
     """Bloco público `adaptive_energy` do dashboard (contrato com o frontend). `applied` = o plano vigente é adaptativo
-    e este estado é o que governa a meta."""
+    e este estado é o que governa a meta. Com `estimate` (a de HOJE, do mesmo `estimate_for_day` da meta) o `state` é o
+    retrato dela, com o ajuste e o provisório que valeram: Evolução, Diário e Plano mostram os mesmos números."""
     disponivel = state is not None
     recentes = list(days)[-activity_mod.SHADOW_DISPLAY_DAYS:][::-1]  # os últimos dias, o mais recente primeiro
+    retrato = estimate.snapshot_dict() if estimate is not None else state.to_public_dict() if state is not None else None
     return {
         "available": disponivel,
         "applied": bool(applied),
+        **adjustment_usage_public(applied),
         "algorithm_version": adaptive_mod.ALGORITHM_VERSION,
         "unavailable_reason": None if disponivel else (unavailable_reason or UNAVAILABLE_NO_DATA),
         "unavailable_reason_label": None
         if disponivel
         else nutrition_labels.adaptive_unavailable_label(unavailable_reason or UNAVAILABLE_NO_DATA),
-        "state": state.to_public_dict() if state is not None else None,
-        "days": [item.to_dict() for item in recentes],
+        "state": retrato,
+        # `provisional_eligible`: dia pendente que ainda recebe o ajuste provisório (regra do dono; sem `today`, falso).
+        "days": [activity_day_public(item, today) for item in recentes],
     }
+
+
+def activity_day_public(item: activity_mod.DayActivity, today: Optional[date]) -> dict[str, Any]:
+    """Dia de atividade para a API + `provisional_eligible` (pendente que ainda recebe o ajuste provisório, pela janela do
+    dono `adaptive_energy.in_provisional_window`; sem `today`, falso). Usado pelo dashboard e pelo dia do Diário."""
+    elegivel = today is not None and not item.confirmed and adaptive_mod.in_provisional_window(item.day, today)
+    return {**item.to_dict(), "provisional_eligible": elegivel}
+
+
+def adjustment_usage_public(applied: bool) -> dict[str, str]:
+    """Uso do cálculo mostrado: em uso no plano vigente (`live`) ou simulação (`preview`), com o texto do dono."""
+    codigo = nutrition_labels.ADJUSTMENT_USAGE_LIVE if applied else nutrition_labels.ADJUSTMENT_USAGE_PREVIEW
+    return {"adjustment_usage": codigo, "adjustment_usage_label": nutrition_labels.ADJUSTMENT_USAGE_LABELS[codigo]}
 
 
 def unavailable_block(reason: str, applied: bool = False) -> dict[str, Any]:
@@ -506,7 +578,7 @@ def shadow_block(
         estado = historico.state_today
         if estado is None:  # sem refeição nem peso no horizonte: nada a mostrar
             return unavailable_block(UNAVAILABLE_NO_DATA, applied)
-        return block_of(estado, historico.days, applied=applied)
+        return block_of(estado, historico.days, applied=applied, estimate=historico.estimate_for_day(today, today), today=today)
     except Exception as erro:  # noqa: BLE001 - isolamento deliberado: a sombra não derruba o dashboard
         logger.warning("nutrition.adaptive_energy_shadow_failed error=%s at=%s", type(erro).__name__, _error_site(erro))
         return unavailable_block(UNAVAILABLE_ERROR, applied)

@@ -5,7 +5,7 @@ import { Badge, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { ActivityDayList } from './ActivityDayList';
 import { fmtDate, fmtDecimal, fmtInt } from '@/lib/dashboard-format';
-import { adaptiveLabel, type AdaptiveEnergy, type AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
+import { adaptiveLabel, ADAPTIVE_CODES, type AdaptiveEnergy, type AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
 import { formatKcal } from '@/lib/nutrition-format';
 import { BRAND } from '@/theme';
 
@@ -22,6 +22,27 @@ export function Linha({ label, value, testId }: { label: string; value: string; 
   );
 }
 
+/** Cor do selo por estado (só apresentação; o estado vem pronto do motor). */
+const ESTADO_AJUSTE_COR: Record<string, string> = {
+  [ADAPTIVE_CODES.stateProvisional]: 'yellow',
+  [ADAPTIVE_CODES.stateConfirmed]: 'green',
+  [ADAPTIVE_CODES.stateNoData]: 'gray',
+};
+
+/**
+ * Natureza das calorias da parcela só do app, com rótulos do espelho. Só escolhe o texto pela contagem de sessões que
+ * o motor mandou (exibição); sem contagem, `null`.
+ */
+export function naturezaDaParcelaDoApp(s: AdaptiveEnergyState): string | null {
+  const total = s.provisional_app_only_sessions ?? 0;
+  const estimadas = s.provisional_app_only_estimated_sessions ?? 0;
+  if (total <= 0) return null;
+  const rotulo = (codigo: string) => adaptiveLabel('provisional_kcal_nature', codigo);
+  if (estimadas >= total) return rotulo(ADAPTIVE_CODES.kcalNatureEstimated);
+  if (estimadas <= 0) return rotulo(ADAPTIVE_CODES.kcalNatureReported);
+  return `${total} sessões: ${estimadas} · ${rotulo(ADAPTIVE_CODES.kcalNatureEstimated)}; ${total - estimadas} · ${rotulo(ADAPTIVE_CODES.kcalNatureReported)}`;
+}
+
 /**
  * Confiança, última atualização e "O que falta" do gasto adaptativo (peça comum ao cartão do dashboard e à prévia do
  * plano). Só exibe o que o motor mandou.
@@ -29,8 +50,35 @@ export function Linha({ label, value, testId }: { label: string; value: string; 
 export function AdaptiveEnergyStatus({ state: s }: { state: AdaptiveEnergyState }) {
   const pendencias = s.suspension_reasons ?? [];
   const avisos = s.data_quality_flags ?? [];
+  const estadoAjuste = s.activity_adjustment_state ?? null;
+  const prov = s.provisional_activity_calories ?? null;
+  const importada = s.provisional_imported_calories ?? 0;
+  const doApp = s.provisional_app_only_calories ?? 0;
+  const natureza = naturezaDaParcelaDoApp(s);
   return (
     <>
+        {estadoAjuste && (
+          <Group gap={6} wrap="wrap" data-testid="adaptativo-estado-ajuste">
+            <Badge color={ESTADO_AJUSTE_COR[estadoAjuste] ?? 'gray'} variant="light">
+              {adaptiveLabel('adjustment_state', estadoAjuste)}
+            </Badge>
+          </Group>
+        )}
+        {prov != null && (
+          <>
+            <Linha label={adaptiveLabel('provisional_text', 'title')} value={formatKcal(prov)} testId="adaptativo-provisorio" />
+            {importada > 0 && doApp > 0 && (
+              <Text size="xs" c="dimmed" data-testid="adaptativo-provisorio-origens">
+                {adaptiveLabel('provisional_origin', ADAPTIVE_CODES.originImported)}: {formatKcal(importada)} · {adaptiveLabel('provisional_origin', ADAPTIVE_CODES.originAppOnly)}: {formatKcal(doApp)}
+              </Text>
+            )}
+            {doApp > 0 && natureza && (
+              <Text size="xs" c="dimmed" data-testid="adaptativo-provisorio-natureza">
+                {adaptiveLabel('provisional_origin', ADAPTIVE_CODES.originAppOnly)}: {natureza}
+              </Text>
+            )}
+          </>
+        )}
         <Linha
           label="Confiança"
           value={`${adaptiveLabel('confidence_level', s.confidence_level)} (${fmtInt(s.valid_days)} de ${fmtInt(s.window_days)} dias válidos)`}
@@ -72,9 +120,16 @@ export function AdaptiveEnergyCard({ energy }: { energy: AdaptiveEnergy | null |
       <Title order={4} c={BRAND.textPrimary}>
         {energy.applied ? 'Gasto adaptativo' : 'Gasto adaptativo (em sombra)'}
       </Title>
-      <Badge color="gray" variant="light" data-testid="adaptativo-selo">
-        {energy.applied ? 'Em uso no seu plano' : 'Em sombra: ainda não altera suas metas'}
-      </Badge>
+      {/* Um só selo de uso: o da API; o antigo (`applied`) só quando a API não manda (payload antigo). */}
+      {energy.adjustment_usage_label ? (
+        <Badge color="blue" variant="outline" data-testid="adaptativo-uso" title={energy.adjustment_usage ?? undefined}>
+          {energy.adjustment_usage_label}
+        </Badge>
+      ) : (
+        <Badge color="gray" variant="light" data-testid="adaptativo-selo">
+          {energy.applied ? 'Em uso no seu plano' : 'Em sombra: ainda não altera suas metas'}
+        </Badge>
+      )}
     </Group>
   );
   const s = energy.state;
@@ -96,7 +151,8 @@ export function AdaptiveEnergyCard({ energy }: { energy: AdaptiveEnergy | null |
       <Stack gap={6}>
         {titulo}
         <Linha label="Gasto adaptativo médio" value={formatKcal(s.base_tdee)} />
-        <Linha label="Atividade hoje" value={formatKcal(s.activity_calories_today)} />
+        {/* Com provisório, a atividade aparece (como provisória) no `AdaptiveEnergyStatus`; "hoje" ficaria "—" até confirmar. */}
+        {s.provisional_activity_calories == null && <Linha label="Atividade hoje" value={formatKcal(s.activity_calories_today)} />}
         <Linha label="Média de atividade" value={formatKcal(s.average_activity_calories)} />
         <Linha label="Ajuste relativo aplicado" value={formatKcal(s.activity_adjustment)} />
         <Linha label="Gasto estimado hoje" value={formatKcal(s.estimated_tdee_today)} />

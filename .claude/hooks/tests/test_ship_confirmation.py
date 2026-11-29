@@ -133,3 +133,103 @@ def test_native_cancellation_requires_explicit_choice(confirmation_checkout):
     finished = invoke(root, "status")
     assert finished["phase"] == "cancelled"
     assert finished["gate"] is None and finished["ready_tasks"] == []
+
+
+def test_gate_of_worktree_run_is_recorded_in_that_run(confirmation_checkout):
+    root = confirmation_checkout
+    with (root / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("\n/.claude/worktrees/\n")
+    wt = root / ".claude/worktrees/wt"
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "ship/wt", str(wt), "origin/develop"],
+                   cwd=root, check=True)
+    main_pending = start(root, GATE)
+    wt_pending = start(wt, GATE)
+    form = wt_pending["confirmations"]["gate"]
+    tool = "toolu_04Worktree"
+    hook(root, event(root, form, tool))
+    hook(root, event(root, form, tool, answer="b"))
+    recorded = invoke(wt, "status")
+    assert recorded["phase"] == "execute" and recorded["decisions"][0]["selected"] == "b"
+    untouched = invoke(root, "status")
+    assert untouched["phase"] == "waiting" and untouched["gate"]["id"] == main_pending["gate"]["id"]
+    hook(root, event(wt, untouched["confirmations"]["gate"], "toolu_04Cwd"), expected=2)  # só da sessão principal
+
+
+def add_worktree(root):
+    with (root / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("\n/.claude/worktrees/\n")
+    wt = root / ".claude/worktrees/wt"
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "ship/wt", str(wt), "origin/develop"],
+                   cwd=root, check=True)
+    return wt
+
+
+def test_cancel_of_worktree_run_is_recorded_in_that_run(confirmation_checkout):
+    root = confirmation_checkout
+    wt = add_worktree(root)
+    main_run = start(root)
+    form = start(wt)["confirmations"]["cancel"]
+    hook(root, event(root, form, "toolu_05Other", agent_id="agent_abc"), expected=2)
+    hook(root, event(wt, form, "toolu_05Keep"))  # conversa principal com cwd no worktree dono
+    hook(root, event(wt, form, "toolu_05Keep", answer="continuar"))
+    assert invoke(wt, "status")["phase"] == "execute"
+    hook(root, event(root, form, "toolu_05Stop"))
+    hook(root, event(root, form, "toolu_05Stop", answer="encerrar"))
+    finished = invoke(wt, "status")
+    assert finished["phase"] == "cancelled" and finished["cancellation"]["session_id"] == SESSION
+    untouched = invoke(root, "status")
+    assert untouched["phase"] == "execute" and untouched["id"] == main_run["id"]
+
+
+def test_cancel_form_refused_from_other_worktree_subfolder_or_without_cwd(confirmation_checkout):
+    root = confirmation_checkout
+    wt_a = add_worktree(root)
+    wt_b = root / ".claude/worktrees/wt_b"
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "ship/wt_b", str(wt_b), "origin/develop"],
+                   cwd=root, check=True)
+    form = start(wt_a)["confirmations"]["cancel"]
+    start(wt_b)
+    sub = wt_a / "subpasta"
+    sub.mkdir()
+    no_cwd = event(wt_a, form, "toolu_07NoCwd")
+    del no_cwd["cwd"]
+    no_cwd_answer = event(wt_a, form, "toolu_07NoCwd", answer="encerrar")
+    del no_cwd_answer["cwd"]
+    for index, case in enumerate((event(wt_b, form, "toolu_07B"), event(sub, form, "toolu_07Sub"), no_cwd)):
+        hook(root, case, expected=2)
+    hook(root, event(wt_b, form, "toolu_07B", answer="encerrar"), expected=2)
+    hook(root, event(sub, form, "toolu_07Sub", answer="encerrar"), expected=2)
+    hook(root, no_cwd_answer, expected=2)
+    assert invoke(wt_a, "status")["phase"] == "execute"
+    assert invoke(wt_b, "status")["phase"] == "execute"
+
+
+def test_cancel_of_worktree_run_refuses_unknown_tampered_or_unregistered(confirmation_checkout):
+    root = confirmation_checkout
+    wt = add_worktree(root)
+    wt_run = start(wt)
+    form = wt_run["confirmations"]["cancel"]
+    question = form["questions"][0]["question"]
+
+    unknown = deepcopy(form)
+    unknown["questions"][0]["question"] = question.replace(wt_run["id"], "0" * 12)
+    hook(root, event(root, unknown, "toolu_06Unknown"), expected=2)
+    changed_option = deepcopy(form)
+    changed_option["questions"][0]["options"][0]["label"] = "encerrar-ja"
+    hook(root, event(root, changed_option, "toolu_06Option"), expected=2)
+    changed_question = deepcopy(form)
+    changed_question["questions"][0]["question"] = question + " Agora."
+    hook(root, event(root, changed_question, "toolu_06Question"), expected=2)
+
+    loose = root / "solto"  # pasta com estado, mas que não é worktree registrado
+    (loose / ".claude/local-state/ship").mkdir(parents=True)
+    shutil.copytree(root / ".claude/scripts", loose / ".claude/scripts")
+    loose_state = json.loads((wt / ".claude/local-state/ship/state.json").read_text(encoding="utf-8"))
+    loose_state["id"] = "abcabcabcabc"
+    (loose / ".claude/local-state/ship/state.json").write_text(json.dumps(loose_state), encoding="utf-8")
+    loose_form = deepcopy(form)
+    loose_form["questions"][0]["question"] = question.replace(wt_run["id"], loose_state["id"])
+    hook(root, event(root, loose_form, "toolu_06Loose"), expected=2)
+    hook(root, event(loose, loose_form, "toolu_06LooseCwd"), expected=2)
+    assert json.loads((loose / ".claude/local-state/ship/state.json").read_text(encoding="utf-8"))["phase"] == "execute"
+    assert invoke(wt, "status")["phase"] == "execute"

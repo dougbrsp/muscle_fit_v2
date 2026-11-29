@@ -108,4 +108,19 @@ describe('PlanSummary: modelo energético', () => {
     await montar(plano({ cycle_days: { '0': 'high' } }));
     expect(host.textContent).not.toContain('Política do ciclo');
   });
+
+  it('ajuste percentual (#372): déficit/superávit em % do gasto, proteína e gordura em g/kg, sem prioridade', async () => {
+    await montar(plano({ weekly_rate_share: null, calorie_balance: { share: 0.075, fat_g_per_kg: 0.8 } }));
+    expect(host.textContent).toContain('Ajuste calóricoDéficit de 7,5% do gasto');
+    expect(host.textContent).toContain('Gordura0,8 g/kg');
+    expect(host.textContent).toContain('Proteína2');
+    expect(host.textContent).not.toContain('Prioridade de macros');
+    expect(host.textContent).not.toContain('das kcal');
+    await act(async () => {
+      root?.unmount();
+    });
+    await montar(plano({ strategy: 'bulking', weekly_rate_share: null, calorie_balance: { share: 0.1, fat_g_per_kg: 1 } }));
+    expect(host.textContent).toContain('Ajuste calóricoSuperávit de 10% do gasto');
+    expect(host.textContent).toContain('Gordura1 g/kg');
+  });
 });

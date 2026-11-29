@@ -20,6 +20,7 @@ import {
 } from '@mantine/core';
 import { IconAlertTriangle, IconArrowRight, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateNutritionAfterActivityChange } from '@/lib/nutrition-api';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -123,6 +124,7 @@ export default function RegistroExerciciosPage() {
     onSuccess: async () => {
       closeDelete();
       setDeleteTarget(null);
+      invalidateNutritionAfterActivityChange(queryClient);
       await queryClient.invalidateQueries({ queryKey: ['activities'] });
     },
   });

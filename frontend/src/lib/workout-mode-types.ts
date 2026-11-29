@@ -21,7 +21,7 @@
 // `modo-treino/PlanExecutionScreen.tsx`. Portado de
 // `C:\openclaw-dev-agent\fitness-frontend\src\features\workout-mode\types.ts`.
 
-import type { IntensiveBlockState } from './workout-mode-intensive';
+import type { IntensiveBlockState, IntensiveStagesState } from './workout-mode-intensive';
 import type { LoadAdjustment, NextSetLoad } from './set-engine-status';
 import type { StoredRestTimer } from './workout-mode-rest-timer';
 import {
@@ -228,6 +228,10 @@ export type StoredWorkoutModeSession = {
   // confirmadas e o descanso do bloco). Validado na leitura por
   // `reconcileIntensiveBlock`, que também cruza com o servidor.
   intensive_blocks?: Record<number, IntensiveBlockState>;
+  // Modo Intensivo (drop set / rest-pause): estado das etapas por
+  // `String(workout_plan_exercise_id)`. Validado na leitura por
+  // `restoreIntensiveStages` + `reconcileIntensiveStages`.
+  intensive_stages?: Record<string, IntensiveStagesState>;
   // `client_key` do exercício por item do plano (`<sessão>#<item ou nome>`): a remontagem
   // reaproveita a MESMA chave, então um addExercise reenviado nunca cria outro exercício.
   exercise_client_keys?: Record<string, string>;

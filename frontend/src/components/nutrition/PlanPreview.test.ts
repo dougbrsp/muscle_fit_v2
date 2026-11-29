@@ -4,6 +4,7 @@ import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { NutritionTargetDetail } from '@/lib/nutrition-types';
+import motorConstants from '@/lib/motor-constants.generated.json';
 import { planComparisonQuery, planPreviewQuery } from '@/lib/nutrition-api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PlanPreview, TodayTargetCard } from './PlanPreview';
@@ -188,6 +189,19 @@ describe('TodayTargetCard: composição do gasto (só renderiza `tdee_breakdown`
     expect(host.querySelector('[data-testid="adaptativo-falta"]')?.textContent).toContain('(3 de 7)');
   });
 
+  it('prévia: em uso × simulação vem do texto da API; sem ele, nada', async () => {
+    await montar(alvo({ energy: { activity_adjustment_state: 'no_data' } }));
+    expect(host.querySelector('[data-testid="plano-uso-adaptativo"]')).toBeNull();
+    expect(host.querySelector('[data-testid="adaptativo-estado-ajuste"]')?.textContent).toContain('Sem dados');
+    await act(async () => root?.unmount());
+    host.innerHTML = '';
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(MantineProvider, { env: 'test' }, createElement(TodayTargetCard, { target: alvo({}), usageLabel: 'Simulação (prévia do plano)' })));
+    });
+    expect(host.querySelector('[data-testid="plano-uso-adaptativo"]')?.textContent).toBe('Simulação (prévia do plano)');
+  });
+
   it('legado: sem `energy`, nada de confiança', async () => {
     await montar(alvo({}));
     expect(host.querySelector('[data-testid="adaptativo-confianca"]')).toBeNull();
@@ -231,6 +245,68 @@ describe('TodayTargetCard: composição do gasto (só renderiza `tdee_breakdown`
     // Sem duplicar: o aviso por dia fica só no resumo do dia, não na lista global.
     expect(host.textContent).not.toContain('Aviso pronto: carbo limitado.');
     expect(host.textContent).toContain('Carbo do dia limitado.');
+  });
+
+  it('ajuste percentual (#372): a conta usa os valores da API; os dois campos bloqueiam e Publicar fica desabilitado', async () => {
+    const plano = { id: 9, user_id: 1, updated_at: 't', state: 'draft', strategy: 'cutting' } as never;
+    const rotulos = motorConstants.nutrition.form_ranges.calorie_balance.labels as Record<string, string>;
+    const bloqueios = ['protein_g_per_kg', 'fat_g_per_kg'].flatMap((campo) => [
+      `calorie_balance_protein_fat_above_target:${campo}`,
+      `calorie_balance_protein_fat_above_target_rest_day:${campo}`,
+    ]).map((code) => {
+      return { code, label: rotulos[code] };
+    });
+    const previa = {
+      plan: plano, today: '2026-11-23', publish_days: [], limitations: [], blocking: bloqueios, can_publish: false, manual_check: null,
+      subject: {}, goal: {}, projection: { status: 'x', reason_items: [] }, warnings: [], week: [],
+      // Números propositalmente "sem conta" entre si: a tela só exibe o que a API mandou.
+      target: alvo({ kcal: 2111, protein_g: 181, fat_g: 72, carbs_g: 199 }),
+      calorie_balance: { share: 0.075, fat_g_per_kg: 0.8, protein_g_per_kg: 2, tdee_kcal: 2600, weight_kg: 90, weight_date: '2026-10-11' },
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(planPreviewQuery(plano).queryKey, previa);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(MantineProvider, { env: 'test' }, createElement(PlanPreview, { plan: plano, currentPlan: null, onPublished: () => {} })),
+        ),
+      );
+    });
+    const conta = (host.querySelector('[data-testid="ajuste-percentual-conta"]')?.textContent ?? '').replace(/ /g, ' ');
+    expect(conta).toContain('Gasto de referência (manutenção)2.600 kcal');
+    expect(conta).toContain('Déficit7,5% do gasto');
+    expect(conta).toContain('Meta de calorias2.111 kcal');
+    expect(conta).toContain('Peso de referência90 kg (registro de 11/10/2026)');
+    expect(conta).toContain('Proteína (2 g/kg)181 g');
+    expect(conta).toContain('Gordura (0,8 g/kg)72 g');
+    expect(conta).toContain('Carboidrato199 g');
+    for (const item of bloqueios) expect(host.textContent).toContain(item.label);
+    const publicar = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Publicar plano'));
+    expect(publicar?.disabled).toBe(true);
+  });
+
+  it('sem o modo: nenhum card do ajuste percentual', async () => {
+    const plano = { id: 9, user_id: 1, updated_at: 't', state: 'current' } as never;
+    const previa = {
+      plan: plano, today: '2026-11-23', publish_days: [], limitations: [], blocking: [], can_publish: true, manual_check: null,
+      subject: {}, goal: {}, projection: { status: 'x', reason_items: [] }, warnings: [], week: [], target: alvo({}), calorie_balance: null,
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(planPreviewQuery(plano).queryKey, previa);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(MantineProvider, { env: 'test' }, createElement(PlanPreview, { plan: plano, currentPlan: null, onPublished: () => {} })),
+        ),
+      );
+    });
+    expect(host.querySelector('[data-testid="ajuste-percentual-conta"]')).toBeNull();
   });
 
   it('rascunho: aviso de dia fora de publish_days continua na lista geral; o de dia exibido não duplica', async () => {

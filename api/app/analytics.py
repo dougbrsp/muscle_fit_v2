@@ -16,7 +16,7 @@ from .observability import log_event
 from .access import require_permission
 from .security import Identity
 from .domain.set_measures import sql_is_rep_based
-from .set_types import sql_not_preparatory, sql_set_confirmed
+from .set_types import sql_avg_rpe, sql_counts_for_rpe, sql_not_preparatory, sql_set_confirmed
 from .training_goal_query import goal_query, optional_goal_param, optional_goal_query
 
 logger = logging.getLogger(__name__)
@@ -25,6 +25,11 @@ logger = logging.getLogger(__name__)
 # volume, series nem RPE dos agregados abaixo. Aplicado no ON do LEFT JOIN
 # para preservar atividades/exercicios sem nenhuma serie restante.
 _ES_NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+
+# Aplicacao de tecnica fica FORA da media de RPE e do RPE alto (regra do dono,
+# `set_types`); so o RPE: series, reps e volume continuam contando.
+_ES_COUNTS_FOR_RPE = sql_counts_for_rpe("es.set_type")
+_SQL_AVG_RPE = f"{sql_avg_rpe('es.set_type')} AS avg_rpe"
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -253,8 +258,8 @@ def analytics_summary(
             COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
-            ROUND(AVG(es.rpe), 2) AS avg_rpe,
-            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} THEN 1 ELSE 0 END) AS high_rpe_sets
+            {_SQL_AVG_RPE},
+            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets
         FROM activities a
         LEFT JOIN exercises e ON e.activity_id = a.id
         LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {_ES_NOT_PREPARATORY} AND {sql_set_confirmed('es.reps_pending')}
@@ -329,8 +334,8 @@ def compute_training_trend(period: str, days: int, user_id: Optional[int] = None
             COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
-            ROUND(AVG(es.rpe), 2) AS avg_rpe,
-            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} THEN 1 ELSE 0 END) AS high_rpe_sets
+            {_SQL_AVG_RPE},
+            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets
         FROM activities a
         LEFT JOIN exercises e ON e.activity_id = a.id
         LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {_ES_NOT_PREPARATORY} AND {sql_set_confirmed('es.reps_pending')}
@@ -386,8 +391,8 @@ def compute_rolling_weekly_trend(days: int, user_id: Optional[int] = None) -> Li
             COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
-            ROUND(AVG(es.rpe), 2) AS avg_rpe,
-            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} THEN 1 ELSE 0 END) AS high_rpe_sets
+            {_SQL_AVG_RPE},
+            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets
         FROM activities a
         LEFT JOIN exercises e ON e.activity_id = a.id
         LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {_ES_NOT_PREPARATORY} AND {sql_set_confirmed('es.reps_pending')}
@@ -643,6 +648,7 @@ def rpe_distribution(
         WHERE a.local_date >= %s
           AND a.user_id = %s
           AND es.rpe IS NOT NULL
+          AND {_ES_COUNTS_FOR_RPE}
         GROUP BY FLOOR(es.rpe)
         ORDER BY FLOOR(es.rpe)
         """,
@@ -979,6 +985,15 @@ def muscle_activation_breakdown(
 # nao duplicar os 3 numeros aqui.
 
 
+def _effective_range_out(min_sets: Optional[float], max_sets: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    """Faixa efetiva (com tolerancia) do dono, arredondada so para a saida."""
+    from .intelligence.dashboard.coercion import round_half_up
+    from .intelligence.volume_service import effective_activation_range
+
+    low, high = effective_activation_range(min_sets, max_sets)
+    return (None if low is None else round_half_up(low), None if high is None else round_half_up(high))
+
+
 def _build_muscle_status_items(user_id: int, days: int, training_type_id: Optional[int]) -> Dict[str, Any]:
     """Nucleo de `/analytics/dashboard-muscle-status` - uma unica chamada a `VolumeService.get_muscle_group_overview` +
     `classify_weekly_volume_status`, nunca duas queries divergentes para a
@@ -1002,6 +1017,7 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
         DASHBOARD_FALLBACK_TARGET_SETS,
         VolumeService,
         classify_weekly_volume_status,
+        raw_or_rounded,
     )
     from .training_types import get_training_type_muscle_group_targets, resolve_active_training_type_for_user
 
@@ -1029,6 +1045,9 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
         actual_in_window = float(row.get("stimulus_equivalent_sets") or 0.0)
         # Sem `days` (0/None) o acumulado fica como esta - o fallback de antes.
         actual_weekly = calendar_weekly_rate(actual_in_window, days) if days else actual_in_window
+        # Classifica pelo bruto (#355); o payload exibe o arredondado.
+        raw_in_window = float(raw_or_rounded(row, "stimulus_equivalent_sets") or 0.0)
+        raw_weekly = calendar_weekly_rate(raw_in_window, days) if days else raw_in_window
         target = targets_by_group_id.get(group_id) if group_id is not None else None
 
         if target:
@@ -1040,7 +1059,8 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
             max_sets = DASHBOARD_FALLBACK_MAX_SETS
             target_source = "generic_fallback"
 
-        status = classify_weekly_volume_status(actual_weekly, min_sets, target_sets, max_sets)
+        status = classify_weekly_volume_status(raw_weekly, min_sets, target_sets, max_sets)
+        eff_min, eff_max = _effective_range_out(min_sets, max_sets)
 
         items.append(
             {
@@ -1056,6 +1076,8 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
                 "min_weekly_sets": min_sets,
                 "target_weekly_sets": target_sets,
                 "max_weekly_sets": max_sets,
+                "effective_min_weekly_sets": eff_min,
+                "effective_max_weekly_sets": eff_max,
                 "status": status,
                 "target_source": target_source,
                 "sessions": row.get("sessions"),
@@ -2521,12 +2543,16 @@ def dashboard_cycle(
 
         for gid in all_group_ids:
             actual = round(actual_by_group.get(gid, 0.0), 2)
-            planned = round(planned_weekly_by_group.get(gid, 0.0), 2)
+            raw_planned = planned_weekly_by_group.get(gid, 0.0)  # #355: classifica o bruto
+            planned = round(raw_planned, 2)
             target = targets_by_group.get(gid)
             status = (
-                classify_weekly_volume_status(planned, target["min"], target["target"], target["max"])
+                classify_weekly_volume_status(raw_planned, target["min"], target["target"], target["max"])
                 if target
                 else None
+            )
+            eff_min, eff_max = _effective_range_out(
+                target["min"] if target else None, target["max"] if target else None
             )
             coverage.append(
                 {
@@ -2535,6 +2561,8 @@ def dashboard_cycle(
                     "min_weekly_sets": target["min"] if target else None,
                     "target_weekly_sets": target["target"] if target else None,
                     "max_weekly_sets": target["max"] if target else None,
+                    "effective_min_weekly_sets": eff_min,
+                    "effective_max_weekly_sets": eff_max,
                     "actual_weekly_sets": actual,
                     # Chave mantida pelo contrato da tela: e o planejado DA SEMANA.
                     "projected_weekly_sets": planned,

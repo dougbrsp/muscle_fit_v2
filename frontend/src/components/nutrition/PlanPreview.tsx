@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Button, Card, Group, Modal, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Modal, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconAlertTriangle, IconCheck, IconRefresh } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,13 +24,15 @@ import {
   RANGE_STATUS_OPTIONS,
   TDEE_MODE_OPTIONS,
   TRAINING_KCAL_NATURE_OPTIONS,
+  calorieBalanceDirection,
   nutritionLabel,
   nutritionNotice,
 } from '@/lib/nutrition-constants';
 import { formatGrams, formatKcal, weekdayShort } from '@/lib/nutrition-format';
 import { DayFatSummary, withoutDayWarnings } from './PlanCycleDays';
-import { targetsChangedKeys } from '@/lib/nutrition-plan-form';
+import { formatBalancePercent, formatGPerKg, targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import type {
+  NutritionCalorieBalanceReference,
   NutritionGoal,
   NutritionManualCheck,
   NutritionPlan,
@@ -55,7 +57,7 @@ function Line({ label, value }: { label: string; value: string }) {
 }
 
 /** Meta de hoje com cada etapa do motor: TMB -> treino -> TDEE -> alvo -> macros. */
-export function TodayTargetCard({ target }: { target: NutritionTargetDetail }) {
+export function TodayTargetCard({ target, usageLabel }: { target: NutritionTargetDetail; usageLabel?: string | null }) {
   const natureza = nutritionLabel(TRAINING_KCAL_NATURE_OPTIONS, target.training.kcal_nature);
   const fator = formatNumberOrDash(target.tdee.activity_factor, 3);
   // Diferença REAL para o gasto (já com gramas manuais, ciclo e prioridade), calculada pelo motor.
@@ -66,6 +68,11 @@ export function TodayTargetCard({ target }: { target: NutritionTargetDetail }) {
         <Title order={4} c={BRAND.textPrimary}>
           Meta de hoje
         </Title>
+        {usageLabel && (
+          <Badge color="blue" variant="outline" style={{ alignSelf: 'flex-start' }} data-testid="plano-uso-adaptativo">
+            {usageLabel}
+          </Badge>
+        )}
         <Line
           label={`TMB (${nutritionLabel(BMR_FORMULA_OPTIONS, target.bmr.formula) ?? '-'})`}
           value={formatKcal(target.bmr.kcal)}
@@ -193,6 +200,44 @@ export function ManualCheckCard({ check }: { check: NutritionManualCheck }) {
   );
 }
 
+/**
+ * Conta do ajuste calórico percentual (#372) com os valores DA API: gasto e peso de referência que o motor usou,
+ * o percentual, a meta e os macros em gramas de hoje. Nada é calculado aqui.
+ */
+export function CalorieBalanceCard({
+  balance,
+  target,
+  strategy,
+}: {
+  balance: NutritionCalorieBalanceReference;
+  target: NutritionTargetDetail;
+  strategy: string;
+}) {
+  const peso = balance.weight_kg == null ? '-' : `${formatNumberOrDash(balance.weight_kg, 1)} kg`;
+  return (
+    <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="ajuste-percentual-conta">
+      <Stack gap={6}>
+        <Title order={4} c={BRAND.textPrimary}>
+          Ajuste calórico percentual
+        </Title>
+        <Line label="Gasto de referência (manutenção)" value={formatKcal(balance.tdee_kcal)} />
+        <Line label={calorieBalanceDirection(strategy) ?? 'Ajuste'} value={`${formatBalancePercent(balance.share)} do gasto`} />
+        <Line label="Meta de calorias" value={formatKcal(target.kcal)} />
+        <Line
+          label="Peso de referência"
+          value={balance.weight_date ? `${peso} (registro de ${formatDateBR(balance.weight_date)})` : peso}
+        />
+        <Line label={`Proteína (${formatGPerKg(balance.protein_g_per_kg)})`} value={formatGrams(target.protein_g)} />
+        <Line label={`Gordura (${formatGPerKg(balance.fat_g_per_kg)})`} value={formatGrams(target.fat_g)} />
+        <Line label="Carboidrato" value={formatGrams(target.carbs_g)} />
+        <Text size="xs" c={BRAND.textMuted}>
+          Meta de hoje calculada pelo motor. Ajustes e limites do motor aparecem em &quot;Meta de hoje&quot; e nos avisos abaixo.
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
+
 type Props = {
   plan: NutritionPlan;
   /** Vigente que a tela mostra (null = nenhuma): o id vai na publicação (409 se mudou) e a versão na comparação. */
@@ -270,12 +315,15 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
     <Stack gap="md">
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
         <SubjectCard subject={preview.subject} />
-        <TodayTargetCard target={preview.target} />
+        <TodayTargetCard target={preview.target} usageLabel={preview.adjustment_usage_label} />
         <GoalCard goal={preview.goal} />
       </SimpleGrid>
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
         <ProjectionCard projection={preview.projection} />
         {preview.manual_check && <ManualCheckCard check={preview.manual_check} />}
+        {preview.calorie_balance && (
+          <CalorieBalanceCard balance={preview.calorie_balance} target={preview.target} strategy={preview.plan.strategy ?? plan.strategy} />
+        )}
       </SimpleGrid>
       {isDraft && <NutritionLimitations items={preview.blocking} title="Este plano não pode ser publicado" tone="error" />}
       <NutritionLimitations items={withoutDayWarnings(preview.warnings, diasExibidos)} title="Avisos do plano (não impedem publicar)" />

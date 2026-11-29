@@ -64,12 +64,24 @@ def _as_int(value: Any) -> Optional[int]:
         return None
 
 
+def _item_alternatives(item: Mapping[str, Any]) -> list[tuple[Optional[int], Optional[int]]]:
+    """Pares (mapping_id, equipment_id) das alternativas (opcoes 2 e 3), na ordem.
+    Aceita dicts, objetos, lista vazia e chave ausente (dado antigo)."""
+    result = []
+    for alt in item.get("alternatives") or ():
+        get = alt.get if isinstance(alt, Mapping) else lambda k, a=alt: getattr(a, k, None)
+        result.append((_as_int(get("mapping_id")), _as_int(get("equipment_id"))))
+    return result
+
+
 def _item_fingerprint(item: Mapping[str, Any]) -> tuple:
+    # Sem alternativas o ultimo elemento e () nos dois lados da comparacao.
     return (
         _as_int(item.get("mapping_id")),
         _as_int(item.get("equipment_id")),
         (item.get("advanced_technique") or None),
         (str(item.get("rpe_target")).strip() if item.get("rpe_target") not in (None, "") else None),
+        tuple(_item_alternatives(item)),
     )
 
 
@@ -102,13 +114,12 @@ def build_safety_report(conn: Any, slots: Sequence[Any]) -> list[dict[str, Any]]
     if not has_safety_relevant_input(slots):
         return []
     entries = _iter_equipment_items(slots)
-    pairs = sorted(
-        {
-            (_as_int(item.get("mapping_id")), _as_int(item.get("equipment_id")))
-            for _, item in entries
-            if _as_int(item.get("mapping_id")) and _as_int(item.get("equipment_id"))
-        }
-    )
+    # Opcao 1 = o proprio item; opcoes 2 e 3 = alternativas, com a mesma prescricao.
+    def _options(item: Mapping[str, Any]) -> list[tuple[Optional[int], Optional[int], Optional[int]]]:
+        own = (None, _as_int(item.get("mapping_id")), _as_int(item.get("equipment_id")))
+        return [own] + [(i, m, e) for i, (m, e) in enumerate(_item_alternatives(item), start=2)]
+
+    pairs = sorted({(m, e) for _, item in entries for _, m, e in _options(item) if m and e})
     if not pairs:
         return []
     safety_by_pair = resolve_training_safety_bulk(conn, pairs)
@@ -116,60 +127,62 @@ def build_safety_report(conn: Any, slots: Sequence[Any]) -> list[dict[str, Any]]
 
     report: list[dict[str, Any]] = []
     for slot, item in entries:
-        exercise_id = _as_int(item.get("mapping_id"))
-        equipment_id = _as_int(item.get("equipment_id"))
-        safety = safety_by_pair.get((exercise_id, equipment_id)) if exercise_id and equipment_id else None
-        if safety is None:
-            continue
-        base = {
-            "slot_sequence": slot.get("sequence"),
-            "slot_name": slot.get("name"),
-            "item_order": item.get("item_order"),
-            "muscle_group_id": _as_int(item.get("muscle_group_id")),
-            "mapping_id": exercise_id,
-            "equipment_id": equipment_id,
-            "technique": item.get("advanced_technique") or None,
-            "max_safe_rpe": safety.max_safe_rpe,
-            "rpe_target": item.get("rpe_target"),
-        }
+        for option_index, exercise_id, equipment_id in _options(item):
+            label = f" (alternativa {option_index})" if option_index else ""
+            safety = safety_by_pair.get((exercise_id, equipment_id)) if exercise_id and equipment_id else None
+            if safety is None:
+                continue
+            base = {
+                "slot_sequence": slot.get("sequence"),
+                "slot_name": slot.get("name"),
+                "item_order": item.get("item_order"),
+                "muscle_group_id": _as_int(item.get("muscle_group_id")),
+                "mapping_id": exercise_id,
+                "equipment_id": equipment_id,
+                "technique": item.get("advanced_technique") or None,
+                "max_safe_rpe": safety.max_safe_rpe,
+                "rpe_target": item.get("rpe_target"),
+            }
+            if option_index:  # so alternativas (2 ou 3); a opcao 1 mantem o formato de sempre
+                base["option_index"] = option_index
 
-        technique = item.get("advanced_technique") or None
-        if technique:
-            validation = validate_technique(technique, safety)
-            if not validation.valid:
-                report.append(
-                    {
-                        **base,
-                        "code": CODE_TECHNIQUE_INVALID,
-                        "message": (
-                            f"Slot '{slot.get('name')}', item {item.get('item_order')}: a técnica "
-                            f"'{technique}' não é válida para este equipamento "
-                            f"({_technique_reason(validation.reason, safety.max_safe_rpe)}). "
-                            "Na geração da ficha ela é removida da prescrição."
-                        ),
-                    }
-                )
+            technique = item.get("advanced_technique") or None
+            if technique:
+                validation = validate_technique(technique, safety)
+                if not validation.valid:
+                    report.append(
+                        {
+                            **base,
+                            "code": CODE_TECHNIQUE_INVALID,
+                            "message": (
+                                f"Slot '{slot.get('name')}', item {item.get('item_order')}{label}: a técnica "
+                                f"'{technique}' não é válida para este equipamento "
+                                f"({_technique_reason(validation.reason, safety.max_safe_rpe)}). "
+                                "Na geração da ficha ela é removida da prescrição."
+                            ),
+                        }
+                    )
 
-        # M76 (C4): o alvo e o ULTIMO degrau da rampa (`parse_rpe`, parser
-        # unico) e o texto que a geracao vai usar sai do corte UNICO
-        # (`clamp_rpe_text`) - "8-9-10" num par com teto 9 vira "8-9".
-        prescribed = parse_rpe(item.get("rpe_target"))
-        if prescribed is not None:
-            composition = compose(safety, readiness, prescribed)
-            if composition.target < prescribed:
-                clamped, _ = clamp_rpe_text(item.get("rpe_target"), composition.ceiling)
-                report.append(
-                    {
-                        **base,
-                        "code": CODE_RPE_ABOVE_CEILING,
-                        "message": (
-                            f"Slot '{slot.get('name')}', item {item.get('item_order')}: RPE alvo "
-                            f"{prescribed} acima do teto seguro deste equipamento "
-                            f"({composition.ceiling}). Na geração da ficha o alvo é reduzido para "
-                            f"{clamped}."
-                        ),
-                    }
-                )
+            # M76 (C4): o alvo e o ULTIMO degrau da rampa (`parse_rpe`, parser
+            # unico) e o texto que a geracao vai usar sai do corte UNICO
+            # (`clamp_rpe_text`) - "8-9-10" num par com teto 9 vira "8-9".
+            prescribed = parse_rpe(item.get("rpe_target"))
+            if prescribed is not None:
+                composition = compose(safety, readiness, prescribed)
+                if composition.target < prescribed:
+                    clamped, _ = clamp_rpe_text(item.get("rpe_target"), composition.ceiling)
+                    report.append(
+                        {
+                            **base,
+                            "code": CODE_RPE_ABOVE_CEILING,
+                            "message": (
+                                f"Slot '{slot.get('name')}', item {item.get('item_order')}{label}: RPE alvo "
+                                f"{prescribed} acima do teto seguro deste equipamento "
+                                f"({composition.ceiling}). Na geração da ficha o alvo é reduzido para "
+                                f"{clamped}."
+                            ),
+                        }
+                    )
     return report
 
 

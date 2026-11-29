@@ -112,12 +112,14 @@ def _breakdown(monkeypatch, *, equivalent_in_window, avg_rpe, days=14, targets=N
     ("equivalent_in_window", "expected"),
     [
         (0.0, "subtreino"),  # 0/semana
-        (15.8, "subtreino"),  # 7,9/semana: abaixo do min 8
+        (14.0, "subtreino"),  # 7/semana: abaixo da margem do min 8 (#355)
+        (15.8, "ideal"),  # 7,9/semana: abaixo do min mas dentro da margem (#355)
         (16.0, "ideal"),  # 8,0/semana: igual ao min (inclusivo)
         (16.2, "ideal"),  # 8,1/semana: acima do min
         (24.0, "ideal"),  # 12/semana: entre min e max
         (32.0, "ideal"),  # 16/semana: igual ao max (inclusivo)
-        (32.2, "excesso"),  # 16,1/semana: acima do max (#73)
+        (32.2, "ideal"),  # 16,1/semana: acima do max mas dentro da margem (#355)
+        (34.0, "excesso"),  # 17/semana: acima da margem do max 16 (#73)
     ],
 )
 def test_volume_status_pela_meta_min_max_sem_rpe(monkeypatch, avg_rpe, equivalent_in_window, expected):
@@ -145,7 +147,7 @@ def test_regra_fixa_de_series_e_dias_nao_define_subtreino(monkeypatch, sets_coun
     [
         (30.0, "ideal"),  # 15/semana: abaixo do max 16
         (32.0, "ideal"),  # 16/semana: igual ao max (nao e excesso)
-        (32.2, "excesso"),  # 16,1/semana: acima do max
+        (34.0, "excesso"),  # 17/semana: acima da margem do max 16
     ],
 )
 def test_volume_status_excesso_pela_meta_de_ativacao_sem_rpe(monkeypatch, avg_rpe, equivalent_in_window, expected):

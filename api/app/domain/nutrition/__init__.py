@@ -230,6 +230,11 @@ def export_for_frontend() -> dict[str, Any]:
             "activity_correction_energy_kind": dict(lb.ACTIVITY_CORRECTION_ENERGY_KIND_LABELS),
             "activity_kcal_classification": dict(lb.ACTIVITY_KCAL_CLASSIFICATION_LABELS),
             "activity_source": dict(lb.ACTIVITY_SOURCE_LABELS),
+            "adjustment_state": dict(lb.ADJUSTMENT_STATE_LABELS),
+            "provisional_origin": dict(lb.PROVISIONAL_ORIGIN_LABELS),
+            "provisional_kcal_nature": dict(lb.PROVISIONAL_KCAL_NATURE_LABELS),
+            "adjustment_usage": dict(lb.ADJUSTMENT_USAGE_LABELS),
+            "provisional_text": {"title": lb.PROVISIONAL_ACTIVITY_TITLE},
         },
         # Códigos que o frontend compara (sem repetir literais): origem da completude e tipo de energia da correção.
         "adaptive_codes": {
@@ -242,6 +247,15 @@ def export_for_frontend() -> dict[str, Any]:
             "kcal_classification_auto": activity_energy.KCAL_CLASSIFICATION_AUTO,
             "kcal_classification_manual": activity_energy.KCAL_CLASSIFICATION_MANUAL,
             "activity_source_intervals": activity_energy.FINGERPRINT_SOURCE_DEFAULT,
+            "adjustment_state_provisional": adaptive_energy.ADJUSTMENT_STATE_PROVISIONAL,
+            "adjustment_state_confirmed": adaptive_energy.ADJUSTMENT_STATE_CONFIRMED,
+            "adjustment_state_no_data": adaptive_energy.ADJUSTMENT_STATE_NO_DATA,
+            "provisional_origin_imported": lb.PROVISIONAL_ORIGIN_IMPORTED,
+            "provisional_origin_app_only": lb.PROVISIONAL_ORIGIN_APP_ONLY,
+            "provisional_kcal_nature_reported": lb.PROVISIONAL_KCAL_NATURE_REPORTED,
+            "provisional_kcal_nature_estimated": lb.PROVISIONAL_KCAL_NATURE_ESTIMATED,
+            "day_sync_status_confirmed": activity_energy.DAY_SYNC_STATUS_CONFIRMED,
+            "day_sync_status_pending": activity_energy.DAY_SYNC_STATUS_PENDING,
             "notice_meal_item_low_confidence": lb.NOTICE_MEAL_ITEM_LOW_CONFIDENCE,
         },
         "notices": dict(lb.NOTICE_LABELS),
@@ -284,6 +298,47 @@ def export_for_frontend() -> dict[str, Any]:
                 "tolerance_share": st.MAINT_TOLERANCE_SHARE,
                 "maintenance_kcal_adjust": _range(st.MAINT_KCAL_ADJUST_RANGE),
                 "maintenance_kcal_adjust_default": st.MAINT_KCAL_ADJUST_DEFAULT,
+            },
+            # #372: ajuste calórico percentual, gravado em `manual_targets_json[key]` = `{share_key, fat_g_per_kg_key}`.
+            # `share_max` = teto da fração por estratégia (manutenção não aceita o modo); `fat_g_per_kg_warning_range` = faixa
+            # da estratégia (só aviso). Os bloqueios e avisos da meta vêm da prévia (`blocking`/`warnings`).
+            "calorie_balance": {
+                "key": plan.CALORIE_BALANCE_KEY,
+                "share_key": plan.CALORIE_BALANCE_SHARE_KEY,
+                "fat_g_per_kg_key": plan.CALORIE_BALANCE_FAT_KEY,
+                # Campos que o modo substitui (a API recusa com `calorie_balance_replaces_field:<campo>`).
+                "replaces_fields": list(plan.CALORIE_BALANCE_REPLACES_FIELDS),
+                "share_max": {
+                    s.value: st.balance_share_max_for(s) for s in (st.Strategy.CUTTING, st.Strategy.BULKING)
+                },
+                # Palavra da direção por estratégia ("Déficit"/"Superávit"): as mesmas chaves de `share_max`.
+                "direction_labels": {
+                    s.value: lb.BALANCE_DIRECTION_LABELS[s] for s in (st.Strategy.CUTTING, st.Strategy.BULKING)
+                },
+                "fat_g_per_kg_warning_range": {st.Strategy.BULKING.value: _range(st.BULK_FAT_G_PER_KG_RANGE)},
+                "g_per_kg_decimals": plan.CALORIE_BALANCE_G_PER_KG_DECIMALS,
+                "percent_decimals": plan.CALORIE_BALANCE_PERCENT_DECIMALS,
+                "labels": {
+                    codigo: lb.limitation_label(codigo)
+                    for codigo in (
+                        plan.ERR_BALANCE_WITH_MANUAL,
+                        plan.ERR_BALANCE_WITH_PRIORITY,
+                        plan.ERR_BALANCE_REQUIRES_WEIGHT,
+                        plan.ERR_BALANCE_REQUIRES_TDEE,
+                        f"{plan.ERR_PARAM_NOT_APPLICABLE}:{plan.FIELD_BALANCE_SHARE}",
+                        *(
+                            f"{prefixo}:{campo}"
+                            for prefixo in (plan.ERR_BALANCE_INCOMPLETE, st.LIMIT_PARAM_OUT_OF_RANGE)
+                            for campo in (plan.FIELD_BALANCE_SHARE, plan.FIELD_FAT_G_PER_KG)
+                        ),
+                        *(
+                            f"{prefixo}:{campo}"
+                            for prefixo in (plan.ERR_BALANCE_PROTEIN_FAT_EXCESS, plan.ERR_BALANCE_PROTEIN_FAT_EXCESS_REST_DAY)
+                            for campo in macros.PROTEIN_FAT_EXCESS_FIELDS
+                        ),
+                        plan.WARN_BALANCE_WITH_CYCLE,
+                    )
+                },
             },
             "refeed_days_per_week_default": phases.REFEED_DAYS_PER_WEEK_DEFAULT,
             "max_cut_weeks_without_break": phases.MAX_CUT_WEEKS_WITHOUT_BREAK,

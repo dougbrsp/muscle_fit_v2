@@ -15,9 +15,17 @@ from ..domain.form_practice import FORM_PRACTICE_COLUMN, counts_for_progression
 from ..domain.training_goal import goal_value, goals_in, sql_goal_is
 from ..load_conventions import normalize_load_convention, supports_e1rm
 from ..domain.set_measures import dose_reps_for_measure, is_rep_based, sql_if_rep_based
-from ..set_types import is_working_set, sql_not_preparatory, sql_set_confirmed
+from ..set_types import (
+    is_technique_application,
+    is_working_set,
+    sql_avg_rpe,
+    sql_counts_for_rpe,
+    sql_not_preparatory,
+    sql_set_confirmed,
+)
 from ..template_versions import plan_version_expr
 from .base import IntelligenceServiceBase
+from .dashboard.coercion import round_half_up
 from .muscle_contribution_resolver import DEFAULT_WRITE_WEIGHTS
 from .technique_volume import (
     annotate_set_units,
@@ -39,6 +47,10 @@ logger = logging.getLogger(__name__)
 # `domain/technique_accounting.py`); contagens BRUTAS (`sets_count`) seguem
 # contando uma linha por serie.
 _ES_NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+# RPE medio sem aplicacao de tecnica (regra do dono); series/volume seguem com ela.
+_ES_AVG_RPE = sql_avg_rpe("es.set_type")
+# RPE alto (`had_rpe_9_10`) sem aplicacao de tecnica, a mesma regra do dono.
+_ES_COUNTS_FOR_RPE = sql_counts_for_rpe("es.set_type")
 _ES2_NOT_PREPARATORY = sql_not_preparatory("es2.set_type")
 
 
@@ -125,6 +137,41 @@ REP_DROP_IGNORE_FROM_RPE = 9
 # Fase 2/3 do dashboard mostrar que precisa ser mais/menos permissivo.
 ON_TARGET_TOLERANCE_PCT = 0.05
 
+# #355: margem da FAIXA da Meta de Ativacao (min x 0,97; max x 1,03). Regra de
+# avaliacao; a geracao continua mirando a faixa configurada.
+ACTIVATION_RANGE_TOLERANCE_PCT = 0.03
+
+# Ruido de ponto flutuante dos limites efetivos (16 x 0,97 != 15,52 em float):
+# arredonda a 9 casas para o limite exato ficar DENTRO da faixa. Nao e o
+# arredondamento de exibicao (esse e de 2 casas, so na saida).
+_RANGE_FLOAT_NOISE_DIGITS = 9
+
+
+def _without_float_noise(value: float) -> float:
+    """Mesmo tratamento de ruido dos limites efetivos, aplicado ao realizado:
+    sum([0.1] * 206) vale 20.600000000000023 e nao pode virar ABOVE_MAX contra 20,6.
+    20,604 segue acima: 9 casas nao e arredondamento de exibicao."""
+    return round(float(value), _RANGE_FLOAT_NOISE_DIGITS)
+
+
+def effective_activation_range(
+    min_sets: float | None, max_sets: float | None
+) -> tuple[float | None, float | None]:
+    """Faixa efetiva (com tolerancia) da Meta de Ativacao: (min x 0,97,
+    max x 1,03), sem arredondar para exibicao. `None` passa como `None`. Unica
+    conta da margem do repositorio."""
+    low = (
+        round(float(min_sets) * (1 - ACTIVATION_RANGE_TOLERANCE_PCT), _RANGE_FLOAT_NOISE_DIGITS)
+        if min_sets is not None
+        else None
+    )
+    high = (
+        round(float(max_sets) * (1 + ACTIVATION_RANGE_TOLERANCE_PCT), _RANGE_FLOAT_NOISE_DIGITS)
+        if max_sets is not None
+        else None
+    )
+    return low, high
+
 # Fallback generico de meta semanal quando nao ha nenhum `training_type`
 # resolvido (nem explicito via query param, nem via template atribuido) -
 # MESMOS limiares de MuscleActivationTable.tsx/activationAssessment (<6
@@ -199,7 +246,11 @@ def _counted_by_group_name(contributions: Any, mode: Any, block_of: Any = None) 
 
 
 def classify_weekly_volume_status(
-    actual: float, min_sets: float, target_sets: float, max_sets: float
+    actual: float,
+    min_sets: float,
+    target_sets: float,
+    max_sets: float,
+    max_is_limit: bool = True,
 ) -> str:
     """Classifica o volume semanal REALIZADO (`actual`, series equivalentes)
     contra a meta (min/target/max_weekly_sets de um `training_type`) em um
@@ -214,23 +265,37 @@ def classify_weekly_volume_status(
 
     `ON_TARGET` cobre uma faixa de tolerancia de +-`ON_TARGET_TOLERANCE_PCT`
     ao redor de `target_sets` (ver constante acima). Fora dessa faixa, cai
-    para `BETWEEN_MIN_TARGET`/`BETWEEN_TARGET_MAX` conforme o lado; abaixo de
-    `min_sets` ou acima de `max_sets` sempre vence (bordas absolutas).
+    para `BETWEEN_MIN_TARGET`/`BETWEEN_TARGET_MAX` conforme o lado; abaixo do
+    minimo efetivo ou acima do maximo efetivo sempre vence. Os limites
+    efetivos (`effective_activation_range`: min x 0,97, max x 1,03, #355) sao
+    da faixa: `actual` igual a eles NAO e BELOW_MIN/ABOVE_MAX. Compara sem
+    arredondar.
 
     Assume `0 <= min_sets <= target_sets <= max_sets` (mesma validacao ja
     aplicada em `training_types._validate_training_type_payload` para quem
-    cadastra a meta) - nao revalida aqui."""
+    cadastra a meta) - nao revalida aqui.
+
+    As bordas da faixa efetiva vencem a tolerancia do alvo nos dois lados: com
+    alvo colado no maximo, `actual` acima do maximo efetivo e ABOVE_MAX mesmo
+    dentro de alvo + 5%. `max_is_limit=False` (so `assess_activation_against_target`,
+    quando NAO ha maximo configurado e `max_sets` e o proprio alvo) preserva a
+    ordem antiga: o teto derivado nao e um maximo, entao o teste de ABOVE_MAX
+    fica depois do ramo ON_TARGET."""
+    actual = _without_float_noise(actual)
     tolerance = target_sets * ON_TARGET_TOLERANCE_PCT
     target_low = target_sets - tolerance
     target_high = target_sets + tolerance
 
-    if actual < min_sets:
+    effective_min, effective_max = effective_activation_range(min_sets, max_sets)
+    if actual < effective_min:
         return "BELOW_MIN"
+    if max_is_limit and actual > effective_max:
+        return "ABOVE_MAX"
     if actual < target_low:
         return "BETWEEN_MIN_TARGET"
     if actual <= target_high:
         return "ON_TARGET"
-    if actual <= max_sets:
+    if actual <= effective_max:
         return "BETWEEN_TARGET_MAX"
     return "ABOVE_MAX"
 
@@ -479,27 +544,50 @@ def assess_activation_against_target(actual: float, target: dict[str, Any] | Non
             "target_source": ACTIVATION_TARGET_GENERIC_FALLBACK,
             "target_sets": None,
             "max_sets": None,
+            "effective_max_sets": None,
             "severity": None,
         }
     min_sets = (target or {}).get("min_weekly_sets")
     severity: str | None = None
+    # Faixa efetiva (#355) so no que foi comparado; `min_sets`/`max_sets` ficam
+    # os configurados. Arredonda so na saida.
+    shown_min: float | None = None
+    shown_max = max_sets
     if source == ACTIVATION_TARGET_TRAINING_TYPE and min_sets is not None:
-        ceiling = max_sets if max_sets is not None and max_sets >= target_sets else target_sets
-        status = classify_weekly_volume_status(actual, min(float(min_sets), target_sets), target_sets, ceiling)
+        has_max = max_sets is not None and max_sets >= target_sets
+        ceiling = max_sets if has_max else target_sets
+        shown_min = min(float(min_sets), target_sets)
+        # Sem maximo real (ausente ou < alvo) nao ha limite com margem a exibir:
+        # `max_sets` e `effective_max_sets` saem `None` juntos, sem contradicao.
+        shown_max = max_sets if has_max else None
+        status = classify_weekly_volume_status(actual, shown_min, target_sets, ceiling, max_is_limit=has_max)
         domain = STATUS_DOMAIN_WEEKLY
-    elif max_sets is not None and actual > max_sets:
+    elif max_sets is not None and _without_float_noise(actual) > effective_activation_range(None, max_sets)[1]:
         status, domain = "ABOVE_MAX", STATUS_DOMAIN_WEEKLY
     else:
         status, domain = classify_planned_volume_status(actual, target_sets), STATUS_DOMAIN_PLANNED
         severity = planned_volume_severity(actual, target_sets)
-    return {
+    effective_min, effective_max = effective_activation_range(shown_min, shown_max)
+    assessment: dict[str, Any] = {
         "status": status,
         "status_domain": domain,
         "target_source": source,
         "target_sets": round(target_sets, 2),
-        "max_sets": round(max_sets, 2) if max_sets is not None else None,
+        "max_sets": round(shown_max, 2) if shown_max is not None else None,
+        "effective_max_sets": round_half_up(effective_max) if effective_max is not None else None,
         "severity": severity,
     }
+    if shown_min is not None:
+        assessment["min_sets"] = round(shown_min, 2)
+        assessment["effective_min_sets"] = round_half_up(effective_min)
+    return assessment
+
+
+def raw_or_rounded(row: dict[str, Any], key: str) -> Any:
+    """Valor bruto (`<key>_raw`) quando a linha o traz; senao o arredondado
+    (linhas antigas/montadas a mao). Classificar sempre pelo bruto (#355)."""
+    raw = row.get(f"{key}_raw")
+    return raw if raw is not None else row.get(key)
 
 
 def assess_activation_rows(rows: list[dict[str, Any]], targets: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -508,7 +596,7 @@ def assess_activation_rows(rows: list[dict[str, Any]], targets: list[dict[str, A
     grupo (a mesma chave que a tabela usava)."""
     by_name = {str(t.get("muscle_group_name")): t for t in (targets or []) if t.get("muscle_group_name")}
     return [
-        {**row, "assessment": assess_activation_against_target(row.get("total_equivalent"), by_name.get(row.get("muscle_group")))}
+        {**row, "assessment": assess_activation_against_target(raw_or_rounded(row, "total_equivalent"), by_name.get(row.get("muscle_group")))}
         for row in rows
     ]
 
@@ -1534,6 +1622,8 @@ class VolumeService(IntelligenceServiceBase):
 
             reps_raw = row.get("reps")
             rpe_raw = row.get("rpe")
+            # RPE medio sem aplicacao de tecnica (regra do dono); a dose segue com `rpe_raw`.
+            rpe_avg = None if is_technique_application(row) else rpe_raw
             # Lote T3 (medidas de serie): reps da dose pela medida
             # (`dose_reps_for_measure`); a serie conta 1 unidade em qualquer
             # medida; `volume_kg` (reps x kg) so de serie de repeticoes.
@@ -1581,8 +1671,8 @@ class VolumeService(IntelligenceServiceBase):
                 if row.get("weight_kg") is not None:
                     bucket["weight_sum"] += weight_kg
                     bucket["weight_n"] += 1
-                if rpe_raw is not None:
-                    bucket["rpe_sum"] += float(rpe_raw)
+                if rpe_avg is not None:
+                    bucket["rpe_sum"] += float(rpe_avg)
                     bucket["rpe_n"] += 1
 
                 if bucket["last_trained_at"] is None or (local_date and str(local_date) > str(bucket["last_trained_at"])):
@@ -1603,18 +1693,18 @@ class VolumeService(IntelligenceServiceBase):
                         local_date and str(local_date) > str(bucket["last_direct_training_at"])
                     ):
                         bucket["last_direct_training_at"] = local_date
-                    if rpe_raw is not None:
-                        bucket["direct_rpe_sum"] += float(rpe_raw)
+                    if rpe_avg is not None:
+                        bucket["direct_rpe_sum"] += float(rpe_avg)
                         bucket["direct_rpe_n"] += 1
                 elif role_upper == "SECONDARY":
                     bucket["indirect_sets"] += hyp_units
-                    if rpe_raw is not None:
-                        bucket["indirect_rpe_sum"] += float(rpe_raw)
+                    if rpe_avg is not None:
+                        bucket["indirect_rpe_sum"] += float(rpe_avg)
                         bucket["indirect_rpe_n"] += 1
                 elif role_upper == "STABILIZER":
                     bucket["stabilizer_sets"] += hyp_units
-                    if rpe_raw is not None:
-                        bucket["indirect_rpe_sum"] += float(rpe_raw)
+                    if rpe_avg is not None:
+                        bucket["indirect_rpe_sum"] += float(rpe_avg)
                         bucket["indirect_rpe_n"] += 1
 
                 bucket["stimulus_equivalent_sets"] += stimulus_weight * hyp_units
@@ -1888,6 +1978,7 @@ class VolumeService(IntelligenceServiceBase):
                     "indirect_sets": series_number(bucket["indirect_sets"]),
                     "stabilizer_sets": series_number(bucket["stabilizer_sets"]),
                     "stimulus_equivalent_sets": round(bucket["stimulus_equivalent_sets"], 2),
+                    "stimulus_equivalent_sets_raw": bucket["stimulus_equivalent_sets"],
                     "fatigue_equivalent_sets": round(bucket["fatigue_equivalent_sets"], 2),
                     "direct_sessions": len(bucket["direct_sessions_activity_ids"]),
                     "participation_sessions": len(bucket["participation_sessions_activity_ids"]),
@@ -2447,6 +2538,7 @@ class VolumeService(IntelligenceServiceBase):
                     "total_equivalent": round(
                         primary_equivalent + secondary_equivalent + stabilizer_equivalent, 2
                     ),
+                    "total_equivalent_raw": primary_equivalent + secondary_equivalent + stabilizer_equivalent,
                 }
             )
 
@@ -2527,7 +2619,7 @@ class VolumeService(IntelligenceServiceBase):
                 eq.name AS equipment_name,
                 COUNT(es.id) AS sets_count,
                 COALESCE(SUM({sql_if_rep_based('COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)')}), 0) AS volume_kg,
-                ROUND(AVG(es.rpe), 2) AS avg_rpe,
+                {_ES_AVG_RPE} AS avg_rpe,
                 (
                     SELECT es2.weight_kg
                     FROM exercise_sets es2
@@ -2727,7 +2819,8 @@ class VolumeService(IntelligenceServiceBase):
         series EQUIVALENTES (`equivalent_sets`, pode ser fracionario) em vez
         de contagem bruta. `had_rpe_9_10` e o OR logico entre todos os
         exercicios que contribuiram pro grupo naquele dia (se qualquer um
-        teve uma serie em RPE 9-10, o grupo "teve" RPE 9-10 naquele dia).
+        teve uma serie em RPE 9-10, o grupo "teve" RPE 9-10 naquele dia);
+        aplicacao de tecnica nao conta (`set_types.sql_counts_for_rpe`).
         NAO aplica o limiar de 9 series nem exige `had_rpe_9_10=True` aqui -
         isso e responsabilidade de quem consome (hoje: o frontend de
         `/treinos`), este metodo so calcula e devolve os dois numeros
@@ -2764,7 +2857,7 @@ class VolumeService(IntelligenceServiceBase):
                 e.sets_count AS sets_count,
                 e.training_goal AS training_goal,
                 a.local_date AS local_date,
-                MAX(CASE WHEN es.rpe BETWEEN 9 AND 10 THEN 1 ELSE 0 END) AS had_rpe_9_10,
+                MAX(CASE WHEN es.rpe BETWEEN 9 AND 10 AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS had_rpe_9_10,
                 {sql_application_rows()} AS technique_rows
             FROM exercises e
             JOIN activities a ON a.id = e.activity_id
@@ -2892,9 +2985,10 @@ class VolumeService(IntelligenceServiceBase):
             # mesma unidade e normalizacao de dashboard-muscle-status),
             # classificado por `classify_weekly_volume_status`, sem regra
             # paralela:
-            # - BELOW_MIN (< min_weekly_sets)            -> "subtreino"
-            # - ABOVE_MAX (> max_weekly_sets)            -> "excesso"
-            # - demais estados (min..max, inclusivos)    -> "ideal"
+            # - BELOW_MIN (< minimo efetivo)             -> "subtreino"
+            # - ABOVE_MAX (> maximo efetivo)             -> "excesso"
+            # - demais estados (faixa efetiva, inclusiva) -> "ideal"
+            # (faixa efetiva = `effective_activation_range`, min x 0,97 / max x 1,03)
             # Sem meta aplicavel (sem user_id/training_type, grupo sem meta
             # ou sem id) -> "ideal" (neutro), sem fallback para numeros fixos.
             # RPE nao entra. `days_since_trained` (recencia) continua no
@@ -2902,11 +2996,16 @@ class VolumeService(IntelligenceServiceBase):
             # sets_count <= 6 ou days_since_trained >= 10).
             group_id = row.get("muscle_group_id")
             target = targets_by_group_id.get(group_id) if group_id is not None else None
-            in_window = float(row.get("stimulus_equivalent_sets") or 0.0)
+            in_window = float(raw_or_rounded(row, "stimulus_equivalent_sets") or 0.0)
             weekly_equivalent_sets = calendar_weekly_rate(in_window, days) if days else in_window
             row["weekly_equivalent_sets"] = round(weekly_equivalent_sets, 2)
             row["min_weekly_sets"] = target["min"] if target else None
             row["max_weekly_sets"] = target["max"] if target else None
+            effective_min, effective_max = (
+                effective_activation_range(target["min"], target["max"]) if target else (None, None)
+            )
+            row["effective_min_weekly_sets"] = round_half_up(effective_min) if effective_min is not None else None
+            row["effective_max_weekly_sets"] = round_half_up(effective_max) if effective_max is not None else None
             row["volume_target_training_type_id"] = training_type_id if target else None
 
             row["volume_status"] = "ideal"
@@ -3019,7 +3118,7 @@ class VolumeService(IntelligenceServiceBase):
                             COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
               COALESCE(SUM({sql_if_rep_based('COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)')}), 0) AS volume_kg,
               ROUND(AVG(es.weight_kg), 2) AS avg_weight_kg,
-              ROUND(AVG(es.rpe), 2) AS avg_rpe
+              {_ES_AVG_RPE} AS avg_rpe
             FROM activities a
             JOIN exercises e ON e.activity_id = a.id
             LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {_ES_NOT_PREPARATORY} AND {sql_set_confirmed('es.reps_pending')}
@@ -3211,7 +3310,7 @@ class VolumeService(IntelligenceServiceBase):
                 # Lote T3: reps x kg so de serie de repeticoes.
                 if is_rep_based(row.get("measure")):
                     legacy_bucket["volume_kg"] += reps * weight_kg
-                if row.get("rpe") is not None:
+                if row.get("rpe") is not None and not is_technique_application(row):
                     legacy_bucket["rpe_sum"] += row["rpe"]
                     legacy_bucket["rpe_n"] += 1
 
@@ -3517,7 +3616,7 @@ class VolumeService(IntelligenceServiceBase):
             bucket["exercise_ids"].add(row["exercise_id"])
             bucket["training_goals"].add(goal_value(row.get("training_goal")))
             bucket["sets_count"] += 1
-            if row.get("rpe") is not None:
+            if row.get("rpe") is not None and not is_technique_application(row):
                 bucket["rpe_sum"] += float(row["rpe"])
                 bucket["rpe_n"] += 1
 

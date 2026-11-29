@@ -223,6 +223,18 @@ def sql_is_technique_application(column: str = "es.set_type") -> str:
     return f"{sql_set_type_expr(column)} IN {_sql_quote_list(raw_values)}"
 
 
+def sql_counts_for_rpe(column: str = "es.set_type") -> str:
+    """Predicado SQL: serie que conta para a media de RPE e o RPE alto (a mesma
+    regra de `services.compute_exercise_stats`): tudo menos aplicacao de tecnica.
+    `set_type` NULL/vazio e serie de trabalho, portanto conta."""
+    return f"NOT ({sql_is_technique_application(column)})"
+
+
+def sql_avg_rpe(column: str = "es.set_type", rpe_column: str = "es.rpe") -> str:
+    """Expressao SQL da media de RPE (2 casas) so das series que contam."""
+    return f"ROUND(AVG(CASE WHEN {sql_counts_for_rpe(column)} THEN {rpe_column} END), 2)"
+
+
 def sql_is_working(column: str = "es.set_type") -> str:
     """Predicado SQL: serie de trabalho (`working`, NULL ou vazio)."""
     return f"{sql_set_type_expr(column)} IN ('', '{WORKING}')"

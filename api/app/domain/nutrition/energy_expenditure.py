@@ -566,6 +566,9 @@ class SessionKcal:
     # Correção manual da atividade do Intervals VINCULADA a esta sessão: só `reclassify` vale (troca o modo da kcal
     # informada); `exclude` é ignorado aqui, para uma exclusão nunca apagar o treino do dia.
     correction: Optional[activity_energy.ActivityCorrection] = None
+    # A sessão tem atividade vinculada do Intervals (#364): só lida por `app_only_provisional`; fora do `to_dict`
+    # (o hash do dia e o `inputs_json` não mudam).
+    intervals_linked: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         dados: dict[str, Any] = {"calories_kcal": positive_number(self.calories_kcal), "duration_min": positive_number(self.duration_min)}
@@ -647,6 +650,52 @@ def resolve_sessions_kcal(
         gross_kcal=bruto,
         resting_discount_kcal=bruto - total,
     )
+
+
+@dataclass(frozen=True)
+class AppOnlyProvisional:
+    """Parcela provisória do treino lançado SÓ no app (#364): kcal LÍQUIDA do repouso, quantas sessões entraram e
+    quantas delas por estimativa (MET, sem calorias informadas). Entra em `adaptive_energy.ProvisionalActivity.app_only_kcal`."""
+
+    kcal: float = 0.0
+    sessions: int = 0
+    estimated_sessions: int = 0
+
+
+def app_only_provisional(
+    sessions: Any = (), imported: Any = (), weight_kg: Any = None, met: Any = None, bmr_kcal: Any = None,
+    calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE,
+) -> AppOnlyProvisional:
+    """Parcela provisória do dia vinda de sessões do app que NÃO têm atividade no Intervals (`SessionKcal`, só as
+    concluídas do dia; `imported` = `NormalizedActivity` do dia, as de `DayActivity.activities`). Reusa a kcal de
+    `_session_parts` (informada, senão MET) e a deduplicação do dono. Fica de fora:
+    - sessão com `intervals_linked` (vale a importada), mesmo se o usuário excluiu a importada: a confirmação do dia só
+      conta o Intervals, então somar a sessão faria o dia cair ao confirmar (conservador: nunca soma o que o usuário tirou);
+    - sessão sem vínculo que a deduplicação reconhece como a mesma de uma importada (duplicata certa ou possível: aqui a
+      possível TAMBÉM sai, ao contrário de `summarize_days`, para não somar em dobro; vale a importada). O resultado
+      só depende dos dados do dia, não da ordem de chegada (`deduplicate` ordena por início).
+    Importada excluída pelo usuário não casa com ninguém (regra do dono): a sessão sem vínculo segue contando."""
+    livres = [sessao for sessao in sessions if not getattr(sessao, "intervals_linked", False)]
+    if not livres:
+        return AppOnlyProvisional()
+    importadas = [a for a in imported if not a.is_certain_duplicate]
+    normalizadas = [activity_energy.normalize_activity(crua, bmr_kcal) for crua in _session_activities(livres)]
+    repetidas = {
+        a.id
+        for a in activity_energy.deduplicate([*importadas, *normalizadas])
+        if a.id.startswith(_SESSION_ID_PREFIX)
+        and (a.is_certain_duplicate or any(not outro.startswith(_SESSION_ID_PREFIX) for outro in a.possible_duplicate_of))
+    }
+    kcal = 0.0
+    entraram = estimadas = 0
+    for indice, sessao in enumerate(livres):
+        if f"{_SESSION_ID_PREFIX}{indice}" in repetidas:
+            continue
+        for parte in _session_parts([sessao], weight_kg, met, bmr_kcal, calorie_mode):
+            kcal += parte.kcal
+            entraram += 1
+            estimadas += parte.nature == TrainingKcalNature.MET
+    return AppOnlyProvisional(kcal=kcal, sessions=entraram, estimated_sessions=estimadas)
 
 
 def _training_kcal_of(natureza: TrainingKcalNature, kcal: Optional[float]) -> TrainingKcal:
@@ -752,6 +801,9 @@ class AdaptiveParts:
     activity_pending: bool
     day_open: bool
     history_unavailable: bool = False
+    # #364: `adaptive_energy.ADJUSTMENT_STATE_*`; None = gravado/calculado sem o estado (lido como antes).
+    adjustment_state: Optional[str] = None
+    provisional_activity_kcal: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
         dados = {
@@ -765,6 +817,10 @@ class AdaptiveParts:
         }
         if self.history_unavailable:
             dados["history_unavailable"] = True
+        if self.adjustment_state is not None:
+            dados["adjustment_state"] = self.adjustment_state
+            if self.provisional_activity_kcal is not None:
+                dados["provisional_activity_kcal"] = self.provisional_activity_kcal
         return dados
 
 
@@ -856,6 +912,8 @@ def adaptive_tdee_result(estimate: Any, bmr_kcal: Any) -> TdeeResult:
         activity_pending=bool(estimate.activity_pending),
         day_open=bool(estimate.day_open),
         history_unavailable=bool(getattr(estimate, "history_unavailable", False)),
+        adjustment_state=getattr(estimate, "adjustment_state", None),
+        provisional_activity_kcal=getattr(estimate, "provisional_activity_kcal", None),
     )
     return TdeeResult(
         kcal=float(estimate.estimated_kcal), mode=TdeeMode.ADAPTIVE_BALANCE, activity_factor=None, bmr_kcal=tmb,
@@ -908,6 +966,16 @@ BREAKDOWN_NOTE_ADAPTIVE_CONFIDENCE_LOW: Final[str] = "adaptive_confidence_low"
 BREAKDOWN_NOTE_ADAPTIVE_CONFIDENCE_MEDIUM: Final[str] = "adaptive_confidence_medium"
 BREAKDOWN_NOTE_ADAPTIVE_ACTIVITY_PENDING: Final[str] = "adaptive_activity_pending"
 BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN: Final[str] = "adaptive_day_open"
+# #364: o estado do ajuste (quando informado) substitui as notas acima de dia aberto/pendente.
+BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PROVISIONAL: Final[str] = "adaptive_adjustment_provisional"
+BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: Final[str] = "adaptive_adjustment_no_data"
+_ADJUSTMENT_STATES: Final[frozenset[str]] = frozenset({
+    adaptive_energy.ADJUSTMENT_STATE_PROVISIONAL, adaptive_energy.ADJUSTMENT_STATE_CONFIRMED, adaptive_energy.ADJUSTMENT_STATE_NO_DATA,
+})
+_ADJUSTMENT_STATE_NOTES: Final[Mapping[str, str]] = {
+    adaptive_energy.ADJUSTMENT_STATE_PROVISIONAL: BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PROVISIONAL,
+    adaptive_energy.ADJUSTMENT_STATE_NO_DATA: BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA,
+}
 BREAKDOWN_NOTE_ADAPTIVE_HISTORY_UNAVAILABLE: Final[str] = "adaptive_history_unavailable"
 # As parcelas saem em kcal inteiras (a tela mostra inteiros): cada uma é arredondada e a BASE absorve a diferença, de
 # modo que a soma das parcelas emitidas é EXATAMENTE o total emitido.
@@ -1008,6 +1076,10 @@ def _stored_number(value: Any) -> Optional[float]:
     return float(value) if math.isfinite(value) else None
 
 
+def _stored_adjustment_state(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) and value in _ADJUSTMENT_STATES else None
+
+
 def tdee_result_from_stored(tdee: Mapping[str, Any]) -> Optional[TdeeResult]:
     """Reconstrói o `TdeeResult` a partir do dict gravado em `inputs_json.tdee` (chaves de `TdeeResult.to_dict()`),
     sem recalcular TMB nem fator: só relê o que foi gravado. `None` se o dict não for utilizável (sem `kcal` ou
@@ -1040,6 +1112,8 @@ def tdee_result_from_stored(tdee: Mapping[str, Any]) -> Optional[TdeeResult]:
             activity_pending=bool(bruto.get("activity_pending")),
             day_open=bool(bruto.get("day_open")),
             history_unavailable=bool(bruto.get("history_unavailable")),
+            adjustment_state=_stored_adjustment_state(bruto.get("adjustment_state")),
+            provisional_activity_kcal=_stored_number(bruto.get("provisional_activity_kcal")),
         )
     return TdeeResult(
         kcal=kcal,
@@ -1078,7 +1152,10 @@ def _adaptive_breakdown(partes: AdaptiveParts, total_pub: float) -> TdeeBreakdow
         notas.append(BREAKDOWN_NOTE_ADAPTIVE_CONFIDENCE_MEDIUM)
     if partes.history_unavailable:
         notas.append(BREAKDOWN_NOTE_ADAPTIVE_HISTORY_UNAVAILABLE)
-    if partes.day_open:
+    if partes.adjustment_state is not None:  # #364: confirmado não tem nota
+        if partes.adjustment_state in _ADJUSTMENT_STATE_NOTES:
+            notas.append(_ADJUSTMENT_STATE_NOTES[partes.adjustment_state])
+    elif partes.day_open:
         notas.append(BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN)
     elif partes.activity_pending:
         notas.append(BREAKDOWN_NOTE_ADAPTIVE_ACTIVITY_PENDING)

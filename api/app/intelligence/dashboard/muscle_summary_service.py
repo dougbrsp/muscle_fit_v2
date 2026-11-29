@@ -58,7 +58,7 @@ from ...domain.technique_accounting import planned_equivalent, realized_set_unit
 from ..methodology_volume import sql_hypertrophy_volume_weight
 from ...load_conventions import equipment_exercises_join_sql, load_convention_select_expr, sql_counts_in_tonnage
 from ...observability import log_event
-from ...set_types import normalize_set_type, sql_not_preparatory, sql_set_confirmed
+from ...set_types import normalize_set_type, sql_counts_for_rpe, sql_not_preparatory, sql_set_confirmed
 from ..methodology_volume import calendar_weekly_rate
 from ..technique_volume import TechniqueSets, free_exercise_primary_sets, new_catalog, sql_application_rows, sql_work_unit, technique_sets_sql
 from ..volume_comparison import EFFECTIVE_SETS_STABLE_TOLERANCE, period_delta, period_direction
@@ -68,6 +68,7 @@ from ..volume_service import (
     DASHBOARD_FALLBACK_TARGET_SETS,
     classify_planned_volume_status,
     classify_weekly_volume_status,
+    effective_activation_range,
     template_cycle_length_days,
 )
 from .coercion import round_half_up, to_date, to_datetime, to_float
@@ -99,6 +100,8 @@ MAX_DRILLDOWN_SETS = 600
 # no M76 Lote 2c.)
 
 _NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+# Media de RPE: aplicacao de tecnica fora (regra do dono, `set_types`).
+_RPE_COUNTS = sql_counts_for_rpe("es.set_type")
 
 # Id canonico do exercicio, mesmo padrao de `exposure_service`/`analytics.py`:
 # um exercicio renomeado/absorvido continua no MESMO historico.
@@ -155,8 +158,8 @@ SELECT
   SUM({_WORK} * {_HYP})                     AS sets_count,
   SUM({_WORK} * emc.stimulus_weight * {_HYP}) AS stimulus_sets,
   SUM({_WORK} * emc.fatigue_weight)         AS fatigue_sets,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END)  AS rpe_sum,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)       AS rpe_n,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
   {sql_application_rows("es.set_type")}     AS technique_rows
 {_FROM_REALIZED}
 GROUP BY emc.muscle_group_id, UPPER(TRIM(emc.role))
@@ -174,8 +177,8 @@ SELECT
   emc.muscle_group_id                       AS muscle_group_id,
   COUNT(DISTINCT es.id)                     AS physical_sets,
   SUM({_WORK} * emc.stimulus_weight * {_HYP}) AS stimulus_sets,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END)  AS rpe_sum,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)       AS rpe_n,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
   COUNT(DISTINCT {_CANONICAL})              AS exercises,
   COUNT(DISTINCT a.id)                      AS sessions,
   {sql_application_rows("es.set_type")}     AS technique_rows
@@ -434,8 +437,9 @@ WHERE ec.id IN ({placeholders})
 #    nao duplica serie) entra no JOIN e as series `assisted`/`bodyweight` ficam
 #    FORA da tonelagem (o numero gravado nao e a carga movida), pela MESMA
 #    regra do relatorio Markdown (`load_conventions.sql_counts_in_tonnage`).
-#    Series fisicas, estimulo e RPE continuam contando TODAS as series - so a
-#    tonelagem muda. `tonnage_excluded_sets` declara quantas sairam. Continua
+#    Series fisicas e estimulo continuam contando TODAS as series - so a
+#    tonelagem muda (o RPE medio deixa fora a aplicacao de tecnica, regra de
+#    `set_types.sql_counts_for_rpe`). `tonnage_excluded_sets` declara quantas sairam. Continua
 #    UM statement: a convencao vem da propria linha.
 def session_equipment_sql(convention_expr: str = "NULL") -> str:
     """SQL do bloco por sessao. `convention_expr` = saida de
@@ -454,8 +458,8 @@ SELECT
   SUM(CASE WHEN {counts} THEN COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0) ELSE 0 END) AS tonnage_kg,
   SUM(CASE WHEN {counts} AND es.reps IS NOT NULL AND es.weight_kg IS NOT NULL THEN 1 ELSE 0 END) AS tonnage_n,
   COUNT(DISTINCT CASE WHEN NOT ({counts}) THEN es.id END) AS tonnage_excluded_sets,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
   MAX(CASE WHEN UPPER(TRIM(emc.role)) = 'PRIMARY' THEN 1 ELSE 0 END) AS has_direct
 {_JOINS_REALIZED}
 LEFT JOIN gym_equipment ge ON ge.id = e.equipment_id
@@ -1282,6 +1286,8 @@ def _build_items(
     for group_id, bucket in buckets.items():
         stimulus = bucket["stimulus"]
         weekly_stimulus = weekly_rate(stimulus, window.days) or 0.0
+        # Status da faixa (#355) compara a taxa BRUTA; o arredondado e so payload.
+        raw_weekly_stimulus = calendar_weekly_rate(stimulus, window.days) or 0.0
 
         min_sets: Optional[float]
         max_sets: Optional[float]
@@ -1302,7 +1308,7 @@ def _build_items(
             )
             # SO o realizado entra na classificacao (§7). Projetado e planejado
             # ficam em campos proprios, ao lado.
-            status = classify_weekly_volume_status(weekly_stimulus, min_sets, target_sets, max_sets)
+            status = classify_weekly_volume_status(raw_weekly_stimulus, min_sets, target_sets, max_sets)
 
         quality, limitations = item_data_quality(
             target_source=item_target_source,
@@ -1342,6 +1348,19 @@ def _build_items(
                 ),
                 "max": metric(
                     max_sets, unit="séries/sem", nature=DataNature.PLANNED, version_key="weekly_volume_status"
+                ),
+                # Faixa com tolerancia que de fato decide o status (dono: volume_service).
+                "effective_min": metric(
+                    _effective_range_2dp(min_sets, max_sets)[0],
+                    unit="séries/sem",
+                    nature=DataNature.PLANNED,
+                    version_key="weekly_volume_status",
+                ),
+                "effective_max": metric(
+                    _effective_range_2dp(min_sets, max_sets)[1],
+                    unit="séries/sem",
+                    nature=DataNature.PLANNED,
+                    version_key="weekly_volume_status",
                 ),
                 "source": item_target_source,
                 "training_type_id": None,
@@ -1938,6 +1957,17 @@ def _group_sets_into_sessions(
     return ordered
 
 
+def _effective_range_2dp(
+    min_sets: Optional[float], max_sets: Optional[float]
+) -> tuple[Optional[float], Optional[float]]:
+    """Faixa efetiva do dono, arredondada so para a saida."""
+    low, high = effective_activation_range(min_sets, max_sets)
+    return (
+        None if low is None else round_half_up(low, 2),
+        None if high is None else round_half_up(high, 2),
+    )
+
+
 def _empty_item(
     muscle_group_id: int, name: str, window: WindowInfo, *, template_plan: bool = False
 ) -> dict[str, Any]:
@@ -1986,6 +2016,18 @@ def _empty_item(
             ),
             "max": metric(
                 max_sets,
+                unit="séries/sem",
+                nature=DataNature.PLANNED,
+                version_key="weekly_volume_status",
+            ),
+            "effective_min": metric(
+                _effective_range_2dp(min_sets, max_sets)[0],
+                unit="séries/sem",
+                nature=DataNature.PLANNED,
+                version_key="weekly_volume_status",
+            ),
+            "effective_max": metric(
+                _effective_range_2dp(min_sets, max_sets)[1],
                 unit="séries/sem",
                 nature=DataNature.PLANNED,
                 version_key="weekly_volume_status",

@@ -93,6 +93,10 @@ LIMIT_WEEK_FLAGS_REQUIRED_FOR_CYCLE = "week_training_days_required_for_carb_cycl
 LIMIT_TRAINING_UNKNOWN_FUTURE_DAY = "training_unknown_future_day"
 # Gramas manuais em dia de pausa/refeed: a fase leva a estratégia à manutenção, mas as gramas fixas do usuário não mudam.
 LIMIT_MANUAL_TARGETS_IGNORE_PHASE = "manual_targets_ignore_phase"
+# Modo percentual (#372): a fase de manutenção (pausa/refeed) trata o percentual como 0; g/kg seguem.
+LIMIT_BALANCE_SHARE_IGNORED_PHASE = "balance_share_ignored_phase"
+# Gordura em g/kg (#372) + ciclo com compensação pela gordura: a gordura fica fixa em gramas, o ciclo varia as kcal.
+LIMIT_FAT_COMPENSATION_IGNORED_FAT_G_PER_KG = "fat_compensation_ignored_fat_g_per_kg"
 
 # Congelamento da meta materializada (E2). 2 dias: o sync do Intervals.icu grava
 # a kcal do treino na madrugada do dia seguinte (cron 05:45 BRT), então ONTEM
@@ -448,8 +452,10 @@ def compute_daily_target(
         gasto = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, atividade_kcal)
 
     params = plan_params.strategy_params
+    limitacoes_fase: tuple[str, ...] = ()
     fase = day_context.phase_kind
     if fase is not None and fase in MAINTENANCE_KCAL_PHASES and params.strategy != strategy_mod.Strategy.MAINTENANCE:
+        limitacoes_fase = (LIMIT_BALANCE_SHARE_IGNORED_PHASE,) if params.balance_share is not None else ()
         params = params.as_maintenance()
     massa_gorda = resolved_fat_mass_kg(subject)
     alvo = strategy_mod.kcal_target(params, gasto.kcal, tmb.kcal, subject.weight_kg, massa_gorda)
@@ -491,13 +497,15 @@ def compute_daily_target(
         # Sem gramas manuais a gordura segue a fração efetiva da meta do dia sobre a kcal FINAL (com o ciclo);
         # com gramas manuais (D6) ela fica em gramas, como o usuário fixou.
         # Gramas manuais: a gordura fica fixa, então a compensação pela gordura não se aplica (vary_kcal + aviso).
+        # Gordura em g/kg (#372): também fica em gramas (proteína e gordura fixas; só o carbo varia), com aviso próprio.
         politica_pedida = plan_params.carb_cycle_policy
-        manual_ignora = plan_params.manual_macros is not None and politica_pedida == carb_cycling.CarbCyclePolicy.FAT_COMPENSATION
+        gordura_fixa = plan_params.manual_macros is not None or params.fat_g_per_kg is not None
+        manual_ignora = gordura_fixa and politica_pedida == carb_cycling.CarbCyclePolicy.FAT_COMPENSATION
         if manual_ignora:
             politica_pedida = carb_cycling.CarbCyclePolicy.VARY_KCAL
         metas, limitacoes_ciclo = carb_cycling.apply_cycle_over_base(
             metas, base, tipo_dia, plan_params.cycle_kinds, subject.weight_kg,
-            keep_fat_share=plan_params.manual_macros is None,
+            keep_fat_share=not gordura_fixa,
             policy=politica_pedida,
             fat_share_range=strategy_mod.fat_share_range_for(params.strategy),
         )
@@ -510,7 +518,11 @@ def compute_daily_target(
         if not inviavel.intersection(limitacoes_ciclo):
             politica_aplicada = politica_pedida
         if manual_ignora:
-            limitacoes_ciclo = _unique(limitacoes_ciclo, (carb_cycling.LIMIT_FAT_COMPENSATION_IGNORED_MANUAL,))
+            aviso = (
+                carb_cycling.LIMIT_FAT_COMPENSATION_IGNORED_MANUAL if plan_params.manual_macros is not None
+                else LIMIT_FAT_COMPENSATION_IGNORED_FAT_G_PER_KG
+            )
+            limitacoes_ciclo = _unique(limitacoes_ciclo, (aviso,))
     elif plan_params.carb_cycling_enabled:
         if day_context.week_training_days is None:
             limitacoes_ciclo = (LIMIT_WEEK_FLAGS_REQUIRED_FOR_CYCLE,)
@@ -550,6 +562,7 @@ def compute_daily_target(
             alvo.limitations,
             metas.limitations,
             limitacoes_manual,
+            limitacoes_fase,
             limitacoes_ciclo,
             # Faixas do plano PUBLICADO: na pausa/refeed a proteína do cutting
             # segue valendo e não é "fora da faixa" da manutenção.

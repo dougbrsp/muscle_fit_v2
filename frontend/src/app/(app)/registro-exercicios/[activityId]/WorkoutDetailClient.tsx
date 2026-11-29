@@ -29,6 +29,7 @@ import {
   IconTrash,
 } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateNutritionAfterActivityChange } from '@/lib/nutrition-api';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -418,6 +419,7 @@ export function WorkoutDetailClient() {
     await queryClient.invalidateQueries({ queryKey: ['activity-detail', activityId] });
     await queryClient.invalidateQueries({ queryKey: ['activities'] });
     await queryClient.invalidateQueries({ queryKey: ['muscle-activation-by-activity', activityId] });
+    invalidateNutritionAfterActivityChange(queryClient);
   }
 
   const trainingGoalsQuery = useTrainingGoals();

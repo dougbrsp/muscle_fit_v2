@@ -12,8 +12,9 @@ import {
   type IntensiveRecordStatus,
   type IntensiveSetRecord,
 } from '@/lib/workout-mode-intensive';
-import { IntensiveSyncNotice } from './IntensiveRest';
-import { parseRepsInput } from './IntensiveSetEntry';
+import { RPE_TARGET_SCALE } from '@/lib/workout-plan-template-form';
+import { IntensiveSyncNotice, MIN_LOAD_INPUT, MIN_REPS_INPUT } from './IntensiveRest';
+import { parseRepsInput, parseRpeInput } from './IntensiveSetEntry';
 import { WorkoutActionBar } from './ui/WorkoutActionBar';
 import styles from './intensive.module.css';
 
@@ -31,7 +32,8 @@ const STATUS_CLASS: Record<IntensiveRecordStatus, string> = {
   error: styles.statusError,
 };
 
-export type IntensiveSetCorrection = { reps?: number; weightKg?: number };
+/** `rpe` = novo RPE da série (null apaga); ausente = sem mudança. */
+export type IntensiveSetCorrection = { reps?: number; weightKg?: number; rpe?: number | null };
 
 type Props = {
   state: IntensiveBlockState;
@@ -56,6 +58,7 @@ function RowEditor({
 }) {
   const [reps, setReps] = useState(record.reps != null ? String(record.reps) : '');
   const [weight, setWeight] = useState(record.weightKg != null ? String(fromKg(record.weightKg, weightUnit)) : '');
+  const [rpe, setRpe] = useState(record.rpe != null ? String(record.rpe) : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,7 +71,13 @@ function RowEditor({
       const kg = toKg(weightValue, weightUnit);
       if (kg !== record.weightKg) correction.weightKg = kg;
     }
-    if (correction.reps == null && correction.weightKg == null) {
+    const rpeValue = parseRpeInput(rpe);
+    if (rpeValue != null && (rpeValue < RPE_TARGET_SCALE.min || rpeValue > RPE_TARGET_SCALE.max)) {
+      setError(`RPE entre ${RPE_TARGET_SCALE.min} e ${RPE_TARGET_SCALE.max}.`);
+      return;
+    }
+    if ((rpe.trim() === '' || rpeValue != null) && rpeValue !== record.rpe) correction.rpe = rpeValue;
+    if (correction.reps == null && correction.weightKg == null && correction.rpe === undefined) {
       onCancel();
       return;
     }
@@ -91,7 +100,7 @@ function RowEditor({
           className={styles.smallInput}
           type="number"
           inputMode="numeric"
-          min={1}
+          min={MIN_REPS_INPUT}
           placeholder="reps"
           aria-label={`Repetições da série ${record.index}`}
           value={reps}
@@ -101,12 +110,24 @@ function RowEditor({
           className={styles.smallInput}
           type="number"
           inputMode="decimal"
-          min={0}
+          min={MIN_LOAD_INPUT}
           aria-label={`Carga da série ${record.index} (${weightUnit})`}
           value={weight}
           onChange={(event) => setWeight(event.target.value)}
         />
         <span className={styles.muted}>{weightUnit}</span>
+        <input
+          className={styles.smallInput}
+          type="number"
+          inputMode="decimal"
+          min={RPE_TARGET_SCALE.min}
+          max={RPE_TARGET_SCALE.max}
+          step={RPE_TARGET_SCALE.step}
+          placeholder="RPE"
+          aria-label={`RPE da série ${record.index}`}
+          value={rpe}
+          onChange={(event) => setRpe(event.target.value)}
+        />
       </div>
       <div className={styles.inlineRow}>
         <button type="button" className={styles.editButton} disabled={busy} onClick={save}>
@@ -173,6 +194,7 @@ export function IntensiveReview({ state, profile, weightUnit, loadSuffix = null,
                     {record.reps != null ? ' reps' : ''}
                   </span>
                   <span className={styles.cell}>{load}</span>
+                  <span className={styles.cell}>{record.rpe != null ? `RPE ${record.rpe.toLocaleString('pt-BR')}` : '—'}</span>
                   <span className={`${styles.cell} ${styles.status} ${STATUS_CLASS[status]}`}>{INTENSIVE_STATUS_LABEL[status]}</span>
                 </div>
                 {record.extraReps ? (

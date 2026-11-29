@@ -147,6 +147,8 @@ import { TemplateVersionHistoryPanel } from './TemplateVersionHistory';
 import { RedundancyDiagnosticPanel } from './RedundancyDiagnosticPanel';
 import { PeriodizationDraftPanel } from './PeriodizationDraftPanel';
 import { SlotDragPreview, SlotEditor } from './SlotEditor';
+import { RotationWeekSelector, clampRotationWeek } from './RotationWeekSelector';
+import { maxOptionsInSlots, slotsForRotationWeek } from '@/lib/alternative-rotation';
 import type { SortableData } from './sortable';
 
 // Em leitura todos os cards ficam expandidos (sem tocar no estado persistido).
@@ -222,7 +224,13 @@ export function WorkoutPlanTemplateBuilderClient() {
   // M10: payload dos previews memoizado por identidade de `slots` (antes era
   // recalculado a cada render, 2x). Como os campos de texto/número só promovem
   // o valor ao estado no blur, `slots` não muda a cada tecla.
-  const previewSlots = useMemo(() => slotsToPayload(slots), [slots]);
+  // #356: as prévias mostram o cenário de UMA semana da rotação (a posição segue valendo um exercício); o que é
+  // salvo continua `slotsToPayload(slots)` puro.
+  const [rotationWeekChoice, setRotationWeek] = useState(1);
+  const payloadSlots = useMemo(() => slotsToPayload(slots), [slots]);
+  const maxRotationOptions = useMemo(() => maxOptionsInSlots(payloadSlots), [payloadSlots]);
+  const rotationWeek = clampRotationWeek(rotationWeekChoice, maxRotationOptions);
+  const previewSlots = useMemo(() => slotsForRotationWeek(payloadSlots, rotationWeek), [payloadSlots, rotationWeek]);
   // M11: linha de ativação por item. MESMA query/queryKey das tabelas de
   // preview (o React Query deduplica — nenhuma requisição extra por linha nem
   // por slot); o cliente só casa `items[]` da resposta com as linhas.
@@ -296,6 +304,11 @@ export function WorkoutPlanTemplateBuilderClient() {
   // Avisos de segurança por item (PR-12) — vêm do GET do modelo e são
   // atualizados a cada save bem-sucedido. Não bloqueiam a edição.
   const [safetyWarnings, setSafetyWarnings] = useState<TemplateSafetyWarning[]>([]);
+  // Mesma contagem dos cards (item com aviso na opção 1 ou nas alternativas conta 1), não o nº de avisos.
+  const safetyItemCount = useMemo(
+    () => slots.reduce((n, slot, i) => n + countSlotSafetyWarnings(safetyWarnings, i, slot), 0),
+    [slots, safetyWarnings],
+  );
   // Rascunho gerado pelo Motor de Periodização (PR-17). Preenchido só quando a
   // tela foi aberta pelo modal de geração; `null` em qualquer outro caso —
   // inclusive num "Novo modelo" comum. Enquanto ele existe, NADA foi gravado:
@@ -1135,12 +1148,12 @@ export function WorkoutPlanTemplateBuilderClient() {
       )}
       </Grid>
 
-      {safetyWarnings.length > 0 && (
+      {safetyItemCount > 0 && (
         <Alert
           color="red"
           icon={<IconAlertTriangle size={16} />}
-          title={`Este modelo tem ${safetyWarnings.length} ${
-            safetyWarnings.length === 1 ? 'item a revisar' : 'itens a revisar'
+          title={`Este modelo tem ${safetyItemCount} ${
+            safetyItemCount === 1 ? 'item a revisar' : 'itens a revisar'
           } por segurança`}
         >
           <Text size="sm" c={BRAND.textPrimary}>
@@ -1370,6 +1383,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           ponderada (séries equivalentes, meta do tipo de treino). Nunca
           comparar um número de um painel com o outro. */}
       <Stack gap="md">
+        <RotationWeekSelector maxOptions={maxRotationOptions} week={rotationWeek} onChange={setRotationWeek} />
         <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
           <Title order={3} c={BRAND.textPrimary}>
             Metodologia de volume por grupo

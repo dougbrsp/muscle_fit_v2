@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { installWorkoutApi, LEGACY_SESSION, type MockWorkoutApi } from './mock-workout-api';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { installWorkoutApi, LEGACY_SESSION, MOCK_FST_TARGET_REPS, MOCK_TARGET_RPE, type MockWorkoutApi } from './mock-workout-api';
 
 /**
  * Resiliencia do Modo Treino em 390x844 (API mockada com estado). Cada teste
@@ -24,10 +24,16 @@ async function openWorkout(page: Page) {
   await expect(page.getByTestId('set-save')).toBeVisible();
 }
 
-/** Shell mobile: o "Sair" fica na folha da aba "Mais". */
+/**
+ * Shell mobile: o "Sair" fica na folha da aba "Mais" da navegacao inferior. O Modo Treino (tela cheia)
+ * nao tem essa navegacao e o export estatico sem NEXT_PUBLIC_MOBILE_UI abre o shell desktop; `?mobile=1`
+ * (flag de QA, persistida) liga o shell mobile numa rota comum.
+ */
 async function openLogout(page: Page) {
-  await page.getByRole('button', { name: 'Mais' }).click();
-  await page.getByText('Sair', { exact: true }).click();
+  await page.goto('/dashboard/?mobile=1');
+  const nav = page.getByRole('navigation', { name: 'Navegação principal' });
+  await nav.getByRole('button', { name: 'Mais', exact: true }).click();
+  await page.getByRole('dialog').getByText('Sair', { exact: true }).click();
 }
 
 /** Exercicio cujo grupo ainda nao foi ativado abre no aquecimento opcional; pula para a serie. */
@@ -214,7 +220,6 @@ test('logout apaga os dados locais do usuario e outra conta nao ve a sessao ante
   expect((await idbKeys(page)).some((k) => k.includes('v1:1:'))).toBe(true);
 
   // Logout real pelo shell mobile (390px): aba "Mais" > "Sair".
-  await page.goto('/dashboard/');
   await openLogout(page);
   await expect(page).toHaveURL(/\/$/);
   await expect.poll(async () => (await idbKeys(page)).filter((k) => k.includes('v1:1:')).length).toBe(0);
@@ -237,86 +242,248 @@ test('conta diferente nao herda a sessao legada do aparelho (404 de posse descar
   expect((await idbKeys(page)).filter((k) => k.includes('session'))).toEqual([]);
 });
 
-test('FST-7: 7 series, reducao de carga em um toque durante o descanso e carga efetiva gravada, sem RPE manual', async ({ page }) => {
-  await page.addInitScript((session) => {
-    window.localStorage.setItem(
-      'musclefit.workout-mode-session',
-      JSON.stringify({ ...session, advanced_mode: true, cancelled_exercise_ids: [7001, 7002] }),
-    );
-  }, LEGACY_SESSION);
+/**
+ * Sessao com so o item FST-7 (7003) ou so o rest-pause (7004) na fila. A semente vale so na 1a abertura
+ * (como `seedEquipmentPicker`): o reload mantem o estado ja migrado para o IndexedDB.
+ */
+async function seedOnly(page: Page, itemId: 7003 | 7004) {
+  const cancelled = [7001, 7002, 7003, 7004].filter((id) => id !== itemId);
+  await page.addInitScript(
+    ({ session, cancelledIds }) => {
+      if (window.localStorage.getItem('e2e-seeded-only')) return;
+      window.localStorage.setItem(
+        'musclefit.workout-mode-session',
+        JSON.stringify({ ...session, advanced_mode: true, cancelled_exercise_ids: cancelledIds }),
+      );
+      window.localStorage.setItem('e2e-seeded-only', '1');
+    },
+    { session: LEGACY_SESSION, cancelledIds: cancelled },
+  );
+}
+
+/** Abre o bloco FST-7 na tela da serie 1 (briefing do exercicio e briefing da tecnica). */
+async function openFstBlock(page: Page) {
+  await seedOnly(page, 7003);
   await page.goto('/modo-treino/');
   await page.getByTestId('briefing-start').click();
   await page.getByTestId('intensive-start').click();
+  await expect(page.getByTestId('intensive-set-label')).toContainText('Série 1 de 7');
+}
+
+/** Valor atual de um DragNumberField (`role=spinbutton`, nome = rotulo). */
+async function fieldValue(page: Page, label: string): Promise<number> {
+  return Number(await page.getByRole('spinbutton', { name: label, exact: true }).getAttribute('aria-valuenow'));
+}
+
+/**
+ * Toque humano numa tela do Modo Intensivo: a protecao contra toque fantasma ignora o clique que comeca logo
+ * depois da troca de tela, entao o teste espera a janela passar (mais que `INTENSIVE_SCREEN_SWAP_GUARD_MS`).
+ */
+async function tap(target: Locator) {
+  await target.page().waitForTimeout(700);
+  await target.click();
+}
+
+/** Exige que `read()` valha `expected` por 12 leituras seguidas (250 ms): pega envio tardio que um `expect` imediato perderia. */
+async function expectStableCount(read: () => number, expected: number) {
+  let stable = 0;
+  await expect
+    .poll(
+      async () => {
+        stable = read() === expected ? stable + 1 : 0;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return stable;
+      },
+      { timeout: 30_000, intervals: [0] },
+    )
+    .toBeGreaterThanOrEqual(12);
+}
+
+/** Toque em "Iniciar descanso": grava a serie com os valores iniciais e abre o descanso. */
+async function startFstRest(page: Page) {
+  await tap(page.getByTestId('intensive-start-rest'));
+  await expect(page.getByTestId('rest-clock')).toBeVisible();
+}
+
+test('FST-7: iniciar o descanso grava a serie (reps e RPE iniciais), reducao de carga em um toque no descanso vale a partir da proxima', async ({ page }) => {
+  await openFstBlock(page);
 
   for (let index = 1; index <= 7; index += 1) {
     await expect(page.getByTestId('intensive-set-label')).toContainText(`Série ${index} de 7`);
-    await page.getByTestId('intensive-reps-input').fill('10');
-    await page.getByTestId('intensive-complete-set').click();
-    if (index === 7) break;
-    await expect(page.getByTestId('rest-primary-cta')).toBeVisible();
-    // Registro durante o descanso curto: reduz a carga das proximas series em um toque.
-    if (index === 3) await page.getByTestId('quick-adjust-minus_step').click();
-    await page.getByTestId('rest-primary-cta').click();
+    // A serie e gravada ao iniciar o descanso, sem esperar o fim dele.
+    if (index === 7) {
+      await tap(page.getByTestId('intensive-start-rest')); // a ultima segue para a revisao, sem descanso
+      await expect.poll(() => api.fstBodies.length, { timeout: 20_000 }).toBe(index);
+      break;
+    }
+    await startFstRest(page);
+    await expect.poll(() => api.fstBodies.length, { timeout: 20_000 }).toBe(index);
+    // Descanso curto: reduz a carga das proximas series em um toque.
+    if (index === 3) await tap(page.getByTestId('quick-adjust-minus_step'));
+    await tap(page.getByTestId('rest-primary-cta'));
   }
 
-  await expect.poll(() => api.fstBodies.length, { timeout: 20_000 }).toBe(7);
   const weights = api.fstBodies.map((body) => Number(body.weight_kg));
   expect(weights.slice(0, 3)).toEqual([20, 20, 20]);
   expect(weights[3]).toBeLessThan(20); // a reducao vale a partir da 4a
   expect(weights.slice(3).every((w) => w === weights[3])).toBe(true);
   for (const body of api.fstBodies) {
-    expect(body.rpe).toBeNull(); // sem RPE manual por serie
+    expect(Number(body.rpe)).toBe(MOCK_TARGET_RPE); // RPE inicial = alvo do protocolo (valor do servidor)
+    expect(Number(body.reps)).toBe(MOCK_FST_TARGET_REPS); // reps iniciais vem do servidor, nao da constante de reserva
     expect(body.rpe_target_source).toBe('protocol'); // meta do protocolo vem do servidor, nao do cliente
   }
   expect(new Set(api.fstBodies.map((body) => body.client_key)).size).toBe(7);
+  expect(api.setPosts.filter((p) => p.status === 200)).toHaveLength(7); // nenhuma serie gravada duas vezes
 });
 
-test('troca de equipamento pelo nome no DESCANSO do bloco intensivo (#244): abre o seletor e o nome passa a ser o novo', async ({ page }) => {
-  api.useEquipmentPickerSeed();
-  await page.addInitScript((session) => {
-    window.localStorage.setItem(
-      'musclefit.workout-mode-session',
-      JSON.stringify({ ...session, advanced_mode: true, cancelled_exercise_ids: [7001, 7002] }),
-    );
-  }, LEGACY_SESSION);
+test('FST-7: editar reps e RPE durante o descanso vira PATCH ao exercicio real, sem regravar a serie', async ({ page }) => {
+  await openFstBlock(page);
+  await startFstRest(page);
+  await expect.poll(() => api.fstBodies.length).toBe(1);
+
+  const reps = await fieldValue(page, 'Repetições');
+  const rpe = await fieldValue(page, 'RPE');
+  await tap(page.getByRole('button', { name: 'Aumentar Repetições' }));
+  await tap(page.getByRole('button', { name: 'Diminuir RPE' }));
+
+  // Reps e RPE podem sair em 2 PATCHes: espera o ÚLTIMO já ter os dois valores editados.
+  await expect
+    .poll(
+      () => {
+        const last = api.patches[api.patches.length - 1];
+        return last != null && Number(last.body.reps) === reps + 1 && Number(last.body.rpe) < rpe;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  await expect
+    .poll(() => api.setsOf(503)[0]?.body.reps, { timeout: 20_000 })
+    .toBe(reps + 1);
+  const last = api.patches[api.patches.length - 1];
+  expect(last).toMatchObject({ exerciseId: '503', setNumber: 1 });
+  expect(Number(last.body.reps)).toBe(reps + 1);
+  expect(Number(last.body.rpe)).toBeLessThan(rpe);
+  expect(api.setPosts.filter((p) => p.status === 200)).toHaveLength(1); // so o POST original
+  expect(api.setsOf(503)).toHaveLength(1);
+});
+
+test('FST-7: recarregar a pagina durante o descanso retoma o descanso e a edicao, sem duplicar a serie', async ({ page }) => {
+  await openFstBlock(page);
+  await startFstRest(page);
+  await expect.poll(() => api.fstBodies.length).toBe(1);
+  const reps = await fieldValue(page, 'Repetições');
+  await tap(page.getByRole('button', { name: 'Aumentar Repetições' }));
+  await expect.poll(() => api.setsOf(503)[0]?.body.reps, { timeout: 20_000 }).toBe(reps + 1);
+
+  await page.reload();
+  await expect(page.getByTestId('rest-clock')).toBeVisible({ timeout: 20_000 });
+  expect(await fieldValue(page, 'Repetições')).toBe(reps + 1);
+  expect(api.setsOf(503)).toHaveLength(1);
+  expect(api.setPosts.filter((p) => p.status === 200)).toHaveLength(1);
+
+  // O descanso retomado segue para a serie 2 normalmente.
+  await tap(page.getByTestId('rest-primary-cta'));
+  await expect(page.getByTestId('intensive-set-label')).toContainText('Série 2 de 7');
+});
+
+test('FST-7 offline: editar durante o descanso de uma serie ainda na fila envia o valor final uma unica vez', async ({ page, context }) => {
+  await openFstBlock(page);
+  await startFstRest(page);
+  await expect.poll(() => api.fstBodies.length).toBe(1); // o exercicio ja existe no servidor
+  await tap(page.getByTestId('rest-primary-cta'));
+
+  api.setNetworkDown(true);
+  await context.setOffline(true);
+  await startFstRest(page);
+  await expect(page.getByTestId('sync-indicator')).toContainText('aguardando envio');
+  const reps = await fieldValue(page, 'Repetições');
+  await tap(page.getByRole('button', { name: 'Aumentar Repetições' }));
+  expect(api.fstBodies).toHaveLength(1); // nada chegou ao servidor offline
+
+  api.setNetworkDown(false);
+  await context.setOffline(false);
+  await expect.poll(() => api.setsOf(503).length, { timeout: 40_000 }).toBe(2);
+  // Edicao aplicada na operacao pendente ou como PATCH depois: o servidor termina com o valor final.
+  await expect.poll(() => api.setsOf(503).find((s) => s.set_number === 2)?.body.reps, { timeout: 40_000 }).toBe(reps + 1);
+  const posts = new Map<string, number>();
+  for (const post of api.setPosts.filter((p) => p.status === 200)) posts.set(post.client_key, (posts.get(post.client_key) ?? 0) + 1);
+  expect(Array.from(posts.values()).every((count) => count === 1)).toBe(true);
+  expect(posts.size).toBe(2);
+  expect(api.setPosts.filter((p) => p.status === 409)).toHaveLength(0);
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
+});
+
+test('rest-pause: pausa prescrita antes da etapa 1, RPE gravado por etapa, recarregar na pausa retoma e pular etapa nao grava', async ({ page }) => {
+  api.useRestPauseSeed();
+  await seedOnly(page, 7004);
   await page.goto('/modo-treino/');
   await page.getByTestId('briefing-start').click();
-  await page.getByTestId('intensive-start').click();
-  await page.getByTestId('intensive-reps-input').fill('10');
-  await page.getByTestId('intensive-complete-set').click();
-  await expect(page.getByTestId('rest-clock')).toBeVisible();
+  await skipWarmupIfShown(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await expect.poll(() => api.setsOf(504).length).toBe(1);
+  // A serie base abre as etapas SEM o descanso do item: a tela vai direto para a pausa prescrita da tecnica.
+  // Pausa prescrita ANTES da primeira etapa; recarregar nela retoma a pausa (nao pula para a etapa).
+  await expect(page.getByTestId('intensive-stage-rest')).toBeVisible();
+  await expect(page.getByTestId('intensive-pause-remaining')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('intensive-pause-remaining')).toBeVisible({ timeout: 20_000 });
+  expect(api.setsOf(504)).toHaveLength(1);
 
-  await page.getByTestId('intensive-equipment-swap').click();
+  await tap(page.getByTestId('intensive-stage-confirm')); // "Pular pausa"
+  await expect(page.getByTestId('intensive-application-label')).toContainText('1 de 2');
+  await tap(page.getByTestId('intensive-application-complete'));
+
+  // Etapa 1 gravada COM RPE; a transicao deixa editar o RPE (PATCH) e mostra a pausa da proxima.
+  await expect.poll(() => api.setsOf(504).length).toBe(2);
+  const stageRow = api.setsOf(504).find((s) => s.set_number === 2);
+  expect(Number(stageRow?.body.rpe)).toBe(MOCK_TARGET_RPE);
+  await expect(page.getByTestId('intensive-pause-remaining')).toBeVisible();
+  const rpe = await fieldValue(page, 'RPE');
+  await tap(page.getByRole('button', { name: 'Diminuir RPE' }));
+  await expect
+    .poll(() => api.patches.find((p) => p.exerciseId === '504' && p.setNumber === 2)?.body.rpe, { timeout: 20_000 })
+    .toBeLessThan(rpe);
+
+  // Etapa 2 pulada: avanca sem gravar nada.
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect(page.getByTestId('intensive-application-label')).toContainText('2 de 2');
+  await tap(page.getByTestId('intensive-skip-application'));
+  await expect(page.getByTestId('intensive-application')).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
+  // Sem ponto de sincronizacao alem do indicador: exige a contagem estavel por varios ciclos (POST tardio da etapa pulada falharia).
+  await expectStableCount(() => api.setsOf(504).length, 2);
+  const posts = new Map<string, number>();
+  for (const post of api.setPosts.filter((p) => p.status === 200)) posts.set(post.client_key, (posts.get(post.client_key) ?? 0) + 1);
+  expect(Array.from(posts.values()).every((count) => count === 1)).toBe(true);
+});
+
+test('troca de equipamento pelo nome na tela da serie do bloco intensivo (#244): abre o seletor e o nome passa a ser o novo', async ({ page }) => {
+  api.useEquipmentPickerSeed();
+  await openFstBlock(page);
+  // O descanso do bloco nao tem o nome do equipamento tocavel: a troca fica na tela da serie.
+  await startFstRest(page);
+  await tap(page.getByTestId('rest-primary-cta'));
+  await expect(page.getByTestId('intensive-set-label')).toContainText('Série 2 de 7');
+
+  await tap(page.getByTestId('intensive-equipment-swap'));
   await page.getByText('Crucifixo na polia').first().click();
   // Total -> por lado: a troca de convencao de carga pede confirmacao.
   await page.getByRole('button', { name: 'Confirmar' }).click();
   await expect(page.getByTestId('intensive-equipment-swap')).toContainText('Polia');
 });
 
-test('descanso do FST-7 vencido em segundo plano mostra "expirado ha mm:ss" ao voltar', async ({ page }) => {
+test('descanso do FST-7 vencido em segundo plano: ao voltar, a proxima serie aparece sem duplicar a anterior', async ({ page }) => {
   await page.clock.install();
-  await page.addInitScript((session) => {
-    window.localStorage.setItem(
-      'musclefit.workout-mode-session',
-      JSON.stringify({ ...session, advanced_mode: true, cancelled_exercise_ids: [7001, 7002] }),
-    );
-  }, LEGACY_SESSION);
-  await page.goto('/modo-treino/');
-  await page.getByTestId('briefing-start').click();
-  await page.getByTestId('intensive-start').click();
-  await page.getByTestId('intensive-reps-input').fill('10');
-  await page.getByTestId('intensive-complete-set').click();
-  await expect(page.getByTestId('rest-clock')).toBeVisible();
+  await openFstBlock(page);
+  await startFstRest(page);
 
   await page.clock.fastForward(50_000); // descanso de 30 s venceu ha ~20 s
   await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
-  await expect(page.getByTestId('rest-clock')).toHaveText('00:00');
-  const overdue = await page.getByTestId('rest-overdue').innerText();
-  const match = /expirado há (\d{2}):(\d{2})/i.exec(overdue);
-  expect(match).not.toBeNull();
-  const seconds = Number(match?.[1]) * 60 + Number(match?.[2]);
-  expect(seconds).toBeGreaterThanOrEqual(15);
-  expect(seconds).toBeLessThanOrEqual(25);
+  // Fluxo novo: o descanso vencido em segundo plano zera e o bloco segue sozinho para a serie 2, sem regravar a 1.
+  await expect(page.getByTestId('intensive-set-label')).toContainText('Série 2 de 7');
+  await expect(page.getByTestId('rest-clock')).toHaveCount(0);
+  expect(api.fstBodies).toHaveLength(1);
+  expect(api.setPosts.filter((p) => p.status === 200)).toHaveLength(1);
 });
 
 test('reabrir 100% offline restaura a tela do exercicio, aceita nova serie e sincroniza ao voltar a rede', async ({ page }) => {
@@ -695,25 +862,15 @@ test('Modo Intensivo offline: fica "salvando" ate o 2xx; recusa do servidor vira
   page,
   context,
 }) => {
-  await page.addInitScript((session) => {
-    window.localStorage.setItem(
-      'musclefit.workout-mode-session',
-      JSON.stringify({ ...session, advanced_mode: true, cancelled_exercise_ids: [7001, 7002] }),
-    );
-  }, LEGACY_SESSION);
-  await page.goto('/modo-treino/');
-  await page.getByTestId('briefing-start').click();
-  await page.getByTestId('intensive-start').click();
-  await page.getByTestId('intensive-reps-input').fill('10');
+  await openFstBlock(page);
   // 1a serie ja cria o exercicio; o corte de rede vem so depois dele existir.
-  await page.getByTestId('intensive-complete-set').click();
+  await startFstRest(page);
   await expect.poll(() => api.fstBodies.length).toBe(1);
-  await page.getByTestId('rest-primary-cta').click();
+  await tap(page.getByTestId('rest-primary-cta'));
 
   api.setNetworkDown(true);
   await context.setOffline(true);
-  await page.getByTestId('intensive-reps-input').fill('9');
-  await page.getByTestId('intensive-complete-set').click();
+  await startFstRest(page);
   await expect(page.getByTestId('sync-indicator')).toContainText('aguardando envio');
   expect(api.fstBodies).toHaveLength(1);
 
@@ -727,6 +884,39 @@ test('Modo Intensivo offline: fica "salvando" ate o 2xx; recusa do servidor vira
   await page.getByRole('button', { name: 'Manter o do servidor' }).click();
   await expect(page.getByTestId('sync-indicator')).toHaveCount(0);
   expect(api.fstBodies).toHaveLength(1); // descartada: nunca virou serie salva no servidor
+});
+
+test('encerrar com correcao do bloco nao enviada: o treino NAO e encerrado e a mensagem aparece; liberado o PATCH, encerra', async ({ page }) => {
+  await openFstBlock(page);
+  await startFstRest(page);
+  await expect.poll(() => api.fstBodies.length).toBe(1);
+
+  // A correcao (reps) falha no servidor: a edicao fica sem envio.
+  api.failPatches(500);
+  const reps = await fieldValue(page, 'Repetições');
+  await tap(page.getByRole('button', { name: 'Aumentar Repetições' }));
+  await expect.poll(() => api.patches.length, { timeout: 20_000 }).toBeGreaterThan(0);
+
+  // O descanso do bloco nao tem "Encerrar treino": encerra a tecnica, conclui a revisao e chega a transicao de exercicio.
+  // A correcao sem envio nao se perde ao sair do bloco (o outbox vem do mapa salvo de todos os itens).
+  await tap(page.getByTestId('intensive-end-technique'));
+  await tap(page.getByTestId('intensive-finish'));
+
+  // Encerrar: o PATCH e tentado de novo (prazo de espera de 15 s) e, ainda falhando, o treino segue aberto.
+  await expect(page.getByRole('heading', { name: 'Ficha concluída!' })).toBeVisible();
+  await tap(page.getByRole('button', { name: 'Encerrar treino', exact: true }));
+  await page.getByRole('button', { name: 'Confirmar encerramento' }).click();
+  const pendingMessage = 'Há séries ou correções que ainda não foram enviadas. Tente de novo quando a conexão voltar.';
+  await expect(page.getByTestId('finish-confirm').getByRole('alert')).toHaveText(pendingMessage, { timeout: 30_000 });
+  expect(api.finishCount()).toBe(0);
+
+  // Liberado o PATCH, encerrar de novo envia a correcao e encerra.
+  api.failPatches(null);
+  const patchesBefore = api.patches.length;
+  await page.getByRole('button', { name: 'Confirmar encerramento' }).click();
+  await expect.poll(() => api.patches.length, { timeout: 20_000 }).toBeGreaterThan(patchesBefore);
+  await expect.poll(() => api.finishCount(), { timeout: 30_000 }).toBe(1);
+  await expect.poll(() => api.setsOf(503)[0]?.body.reps, { timeout: 20_000 }).toBe(reps + 1);
 });
 
 test('logout com serie pendente pede confirmacao; cancelar mantem a fila, confirmar apaga', async ({ page }) => {
@@ -743,7 +933,6 @@ test('logout com serie pendente pede confirmacao; cancelar mantem a fila, confir
     else await dialog.dismiss();
   });
 
-  await page.goto('/dashboard/');
   await openLogout(page);
   await expect.poll(() => messages.length).toBe(1);
   expect(messages[0]).toMatch(/1 série não sincronizada/);
@@ -757,19 +946,11 @@ test('logout com serie pendente pede confirmacao; cancelar mantem a fila, confir
 });
 
 test('editar serie de exercicio criado offline: depois do sync o PATCH vai ao id REAL, nunca ao id local', async ({ page, context }) => {
-  await page.addInitScript((session) => {
-    window.localStorage.setItem(
-      'musclefit.workout-mode-session',
-      JSON.stringify({ ...session, advanced_mode: true, cancelled_exercise_ids: [7001, 7002] }),
-    );
-  }, LEGACY_SESSION);
-  await page.goto('/modo-treino/');
-  await page.getByTestId('briefing-start').click();
-  await page.getByTestId('intensive-start').click();
+  await openFstBlock(page);
 
   api.setNetworkDown(true);
   await context.setOffline(true);
-  await page.getByTestId('intensive-complete-set').click(); // sem reps: fica pendente para confirmar
+  await startFstRest(page); // serie e exercicio ficam na fila
   await expect(page.getByTestId('sync-indicator')).toContainText('aguardando envio');
   expect(api.exercisePosts).toHaveLength(0);
 
@@ -778,13 +959,12 @@ test('editar serie de exercicio criado offline: depois do sync o PATCH vai ao id
   await expect.poll(() => api.fstBodies.length, { timeout: 40_000 }).toBe(1);
   expect(api.exercisePosts.filter((p) => !p.duplicate)).toHaveLength(1);
 
-  // Confirma as reps pendentes pelo chip: PATCH ao exercicio real (503), nunca a um id negativo.
-  const chip = page.getByTestId('intensive-pending-chip');
-  await expect(chip).toBeVisible({ timeout: 20_000 });
-  await chip.getByRole('spinbutton').fill('9');
-  await chip.getByRole('button', { name: 'OK' }).click();
-  await expect.poll(() => api.patches.length, { timeout: 20_000 }).toBe(1);
-  expect(api.patches[0]).toMatchObject({ exerciseId: '503', body: { reps: 9 } });
+  // Edita as reps no descanso: PATCH ao exercicio real (503), nunca a um id local negativo.
+  const reps = await fieldValue(page, 'Repetições');
+  await tap(page.getByRole('button', { name: 'Aumentar Repetições' }));
+  await expect.poll(() => api.patches.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  expect(api.patches.every((p) => p.exerciseId === '503')).toBe(true);
+  expect(api.patches[api.patches.length - 1]).toMatchObject({ exerciseId: '503', body: { reps: reps + 1 } });
 });
 
 test('duas abas: "Tentar de novo" na segunda e fechar a primeira -> a segunda assume sozinha, uma vez so', async ({ page, context }) => {

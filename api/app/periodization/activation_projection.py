@@ -34,8 +34,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional
 
+from ..intelligence.dashboard.coercion import round_half_up
 from ..intelligence.methodology_volume import weekly_window_days
-from ..intelligence.volume_service import classify_weekly_volume_status
+from ..intelligence.volume_service import classify_weekly_volume_status, effective_activation_range
 
 # Codigos do relatorio (espelho dos de `validation.py`, que os reexporta; ficam
 # aqui para o modulo puro nao importar o validador, que importa FastAPI).
@@ -92,6 +93,9 @@ class ActivationProjectionRow:
     maximum: float
     window_days: int
     status: str
+    # Faixa com tolerancia (#355), do dono `effective_activation_range`; 2 casas.
+    effective_minimum: float = 0.0
+    effective_maximum: float = 0.0
 
 
 def sum_projected_by_group(preview_days: Iterable[Mapping[str, Any]]) -> dict[str, float]:
@@ -103,9 +107,11 @@ def sum_projected_by_group(preview_days: Iterable[Mapping[str, Any]]) -> dict[st
     projected: dict[str, float] = {}
     for day in preview_days or []:
         for group in day.get("groups") or []:
-            projected[group["muscle_group"]] = projected.get(group["muscle_group"], 0.0) + float(
-                group["total_equivalent"]
-            )
+            # #355: soma o bruto quando a previa o traz; senao o arredondado (previas antigas).
+            value = group.get("total_equivalent_raw")
+            if value is None:
+                value = group["total_equivalent"]
+            projected[group["muscle_group"]] = projected.get(group["muscle_group"], 0.0) + float(value)
     return projected
 
 
@@ -125,20 +131,25 @@ def project_activation(inputs: ActivationProjectionInputs) -> tuple[ActivationPr
         name = inputs.muscle_group_names.get(group_id)
         if not name:
             continue
-        total = round(projected.get(name, 0.0), 2)
-        minimum = round(float(values["min"]), 2)
-        maximum = round(float(values["max"]), 2)
+        # #355: classifica os valores BRUTOS; arredonda so o que sai no payload.
+        raw_total = projected.get(name, 0.0)
+        raw_min = float(values["min"])
+        raw_max = float(values["max"])
+        total = round(raw_total, 2)
+        minimum = round(raw_min, 2)
+        maximum = round(raw_max, 2)
         # Meta sem alvo explicito: o ponto medio da faixa (so a tolerancia do
         # alvo depende dele; os extremos que viram warning nao).
         raw_target = values.get("target")
-        target = float(raw_target) if raw_target is not None else (minimum + maximum) / 2.0
-        weekly = classify_weekly_volume_status(total, minimum, min(max(target, minimum), maximum), maximum)
+        target = float(raw_target) if raw_target is not None else (raw_min + raw_max) / 2.0
+        weekly = classify_weekly_volume_status(raw_total, raw_min, min(max(target, raw_min), raw_max), raw_max)
         if weekly == _WEEKLY_BELOW_MIN:
             status = PROJECTION_BELOW_MIN
         elif weekly == _WEEKLY_ABOVE_MAX:
             status = PROJECTION_ABOVE_MAX
         else:
             status = PROJECTION_WITHIN_TARGET
+        effective_min, effective_max = effective_activation_range(raw_min, raw_max)
         rows.append(
             ActivationProjectionRow(
                 muscle_group_id=group_id,
@@ -148,6 +159,8 @@ def project_activation(inputs: ActivationProjectionInputs) -> tuple[ActivationPr
                 maximum=maximum,
                 window_days=window_days,
                 status=status,
+                effective_minimum=round_half_up(effective_min),
+                effective_maximum=round_half_up(effective_max),
             )
         )
     return tuple(rows)
@@ -167,6 +180,7 @@ def activation_target_warnings(rows: Iterable[ActivationProjectionRow]) -> list[
                     "muscle_group_name": row.muscle_group_name,
                     "projected": row.projected,
                     "min": row.minimum,
+                    "effective_min": row.effective_minimum,
                     "window_days": row.window_days,
                 }
             )
@@ -178,6 +192,7 @@ def activation_target_warnings(rows: Iterable[ActivationProjectionRow]) -> list[
                     "muscle_group_name": row.muscle_group_name,
                     "projected": row.projected,
                     "max": row.maximum,
+                    "effective_max": row.effective_maximum,
                     "window_days": row.window_days,
                 }
             )

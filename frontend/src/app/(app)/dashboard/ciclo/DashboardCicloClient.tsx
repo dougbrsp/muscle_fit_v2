@@ -8,7 +8,7 @@ import { MuscleStatusBadge } from '@/components/dashboard/MuscleStatusBadge';
 import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { DashboardCardSkeleton, EmptyState, ErrorState } from '@/components/dashboard/states';
 import { dashboardKeys, fetchCycle } from '@/lib/dashboard-api';
-import { fmtSets } from '@/lib/dashboard-format';
+import { fmtFaixaAceita, fmtSets } from '@/lib/dashboard-format';
 import type { CycleSlot } from '@/lib/dashboard-v2-types';
 import { BRAND } from '@/theme';
 
@@ -157,15 +157,35 @@ export function DashboardCicloClient() {
                       </Table.Tr>
                     </Table.Thead>
                     <Table.Tbody>
-                      {data.coverage.map((row) => (
-                        <Table.Tr key={row.muscle_group_id}>
-                          <Table.Td fw={600}>{row.muscle_group}</Table.Td>
-                          <Table.Td>{fmtSets(row.target_weekly_sets)}</Table.Td>
-                          <Table.Td>{fmtSets(row.actual_weekly_sets)}</Table.Td>
-                          <Table.Td>{fmtSets(row.projected_weekly_sets)}</Table.Td>
-                          <Table.Td>{row.status ? <MuscleStatusBadge status={row.status} /> : '-'}</Table.Td>
-                        </Table.Tr>
-                      ))}
+                      {data.coverage.map((row) => {
+                        const aceita = fmtFaixaAceita(
+                          row.min_weekly_sets,
+                          row.max_weekly_sets,
+                          row.effective_min_weekly_sets,
+                          row.effective_max_weekly_sets,
+                        );
+                        return (
+                          <Table.Tr key={row.muscle_group_id}>
+                            <Table.Td fw={600}>{row.muscle_group}</Table.Td>
+                            <Table.Td>
+                              {fmtSets(row.target_weekly_sets)}
+                              {row.min_weekly_sets != null && row.max_weekly_sets != null && (
+                                <Text size="xs" c={BRAND.textMuted}>
+                                  mín {fmtSets(row.min_weekly_sets, 1)} · máx {fmtSets(row.max_weekly_sets, 1)}
+                                </Text>
+                              )}
+                              {aceita && (
+                                <Text size="xs" c={BRAND.textMuted}>
+                                  {aceita}
+                                </Text>
+                              )}
+                            </Table.Td>
+                            <Table.Td>{fmtSets(row.actual_weekly_sets)}</Table.Td>
+                            <Table.Td>{fmtSets(row.projected_weekly_sets)}</Table.Td>
+                            <Table.Td>{row.status ? <MuscleStatusBadge status={row.status} /> : '-'}</Table.Td>
+                          </Table.Tr>
+                        );
+                      })}
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>

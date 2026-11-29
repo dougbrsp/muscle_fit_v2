@@ -48,6 +48,7 @@ from ..domain.prescription_defaults import normalize_item_for_goal
 from ..domain.set_measures import is_rep_based
 from ..domain.training_goal import goal_value
 from ..domain.training_safety import TrainingSafety
+from .alternative_rotation import find_option, item_options
 from .deterministic_prescription import (
     gym_contexts_by_gym_equipment,
     MODE_B_ENGINE_VERSION,
@@ -87,7 +88,7 @@ def _plan_context(conn: Any, plan_id: int) -> Optional[dict[str, Any]]:
             "       i.advanced_technique_applications, i.advanced_technique_duration_seconds, "
             # Fix M97: o descanso do Modelo entra na auditoria dos ajustes ao
             # objetivo (`normalize_item_for_goal`); coluna da 058.
-            "       i.rest_seconds "
+            "       i.rest_seconds, i.alternatives_json "
             "FROM workout_plan_template_slot_items i "
             "JOIN workout_plan_template_slots s ON s.id = i.slot_id "
             # Slots da versao resolvida no SELECT acima (a da ficha, ou a
@@ -230,6 +231,11 @@ def match_rows_to_model_items(
        exercicio livre nao consumido cujo grupo e o PRIMARY do exercicio da
        linha (rascunho reordenado pelo usuario).
 
+    Alternativas (#356): depois da passagem 1 (so a OPCAO 1 de cada item),
+    a linha restante casa com o 1o item ainda livre que a tenha entre as
+    opcoes 2 e 3 - uma alternativa nunca rouba a posicao cuja opcao 1 e o
+    exercicio dela.
+
     Linha sem item (exercicio acrescentado a mao no rascunho) fica de fora."""
     from .. import progression_state as ps
 
@@ -242,6 +248,7 @@ def match_rows_to_model_items(
     used: dict[int, int] = {}
     matched: dict[int, dict[str, Any]] = {}
     unmatched: list[tuple[int, Mapping[str, Any]]] = []
+    alt_pending: list[tuple[int, Mapping[str, Any]]] = []
 
     for sequence, row in enumerate(rows, start=1):
         mapping_id = row.get("mapping_id")
@@ -251,9 +258,24 @@ def match_rows_to_model_items(
         position = used.get(int(mapping_id), 0)
         used[int(mapping_id)] = position + 1
         if not candidates:
-            unmatched.append((sequence, row))
+            alt_pending.append((sequence, row))
             continue
         index = candidates[position] if position < len(candidates) else candidates[-1]
+        consumed.add(index)
+        matched[int(row["workout_plan_exercise_id"])] = dict(items[index])
+
+    for sequence, row in alt_pending:
+        index = next(
+            (
+                i
+                for i, item in enumerate(items)
+                if i not in consumed and find_option(item, int(row["mapping_id"])) is not None
+            ),
+            None,
+        )
+        if index is None:
+            unmatched.append((sequence, row))
+            continue
         consumed.add(index)
         matched[int(row["workout_plan_exercise_id"])] = dict(items[index])
 
@@ -303,6 +325,19 @@ def substitution_audit_for_row(
     `raw_payload.generation_audit.substitutions[]`."""
     from . import exercise_substitution as subst
 
+    # #356: a linha pode ser qualquer opcao da posicao (rotacao semanal).
+    option = find_option(model_item, int(request.exercise_id), request.equipment_id)
+    if option is not None:
+        k, same_equipment = option
+        if same_equipment or request.equipment_id is None:
+            return None
+        return subst.equipment_substitution_audit(
+            reason=subst.REASON_EQUIPMENT_UNAVAILABLE_IN_GYM,
+            exercise_id=int(request.exercise_id),
+            from_equipment_id=item_options(model_item)[k][1],
+            to_equipment_id=int(request.equipment_id),
+            to_gym_equipment_id=int(row["preferred_equipment_id"]) if row.get("preferred_equipment_id") else None,
+        )
     model_exercise_id = int(model_item["mapping_id"]) if model_item.get("mapping_id") else None
     model_equipment_id = int(model_item["equipment_id"]) if model_item.get("equipment_id") else None
     if model_exercise_id is not None and model_exercise_id != int(request.exercise_id):

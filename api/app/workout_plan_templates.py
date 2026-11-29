@@ -599,6 +599,100 @@ def _validate_item_measure(slot_name: str, item: WorkoutPlanTemplateSlotItemIn) 
         )
 
 
+def _validate_item_alternatives(slot_name: str, item: WorkoutPlanTemplateSlotItemIn, volume_mode: str) -> None:
+    """Alternativas da posição (#356, opções 2 e 3): só em item `equipment` com
+    par fixo de Modelo `equipment_series`; pares distintos entre si e da opção 1.
+    Parte pura (sem banco); o catálogo é `_alternative_catalog_errors`."""
+    if not item.alternatives:
+        return
+    where = f"Slot '{slot_name}', item {item.item_order}"
+    if volume_mode != "equipment_series" or item.item_kind != "equipment":
+        raise HTTPException(
+            status_code=422,
+            detail=f"{where}: alternativas só são permitidas em item de equipamento de modelo 'equipment_series'.",
+        )
+    if not (item.mapping_id and item.equipment_id):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{where}: alternativas exigem o exercício e o equipamento da opção 1 preenchidos "
+            "(item em que o motor escolhe o exercício não aceita alternativas).",
+        )
+    seen = {(int(item.mapping_id), int(item.equipment_id))}
+    for alt in item.alternatives:
+        pair = (alt.mapping_id, alt.equipment_id)
+        if pair in seen:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{where}: as opções da posição devem ser pares exercício + equipamento distintos.",
+            )
+        seen.add(pair)
+
+
+def _existing_alternative_keys(existing: Optional[dict[str, Any]]) -> set[tuple[int, int, int]]:
+    """(grupo muscular, mapping_id, equipment_id) das alternativas da versão vigente: já salvas, não revalidadas no PUT."""
+    return {
+        (int(item["muscle_group_id"]), int(alt["mapping_id"]), int(alt["equipment_id"]))
+        for slot in (existing or {}).get("slots") or ()
+        for item in slot.get("items") or ()
+        if item.get("muscle_group_id")
+        for alt in item.get("alternatives") or ()
+    }
+
+
+def _alternative_catalog_errors(
+    conn, payload: WorkoutPlanTemplateIn, existing: Optional[dict[str, Any]] = None
+) -> list[str]:
+    """Catálogo das alternativas (#356): o par exercício–equipamento existe
+    ativo em `equipment_exercises` e o exercício tem PRIMARY no grupo da posição
+    (contribuições pelo dono `muscle_contribution_resolver`, o mesmo papel que a
+    substituição M6 exige). Só as alternativas; a opção 1 não é validada aqui.
+    Uma leitura de vínculos + as do resolvedor, para todas, e nenhuma sem alternativas.
+    `existing` (versão vigente, só no PUT): alternativa com o mesmo par no mesmo grupo muscular já salva é pulada."""
+    saved = _existing_alternative_keys(existing)
+    entries = [
+        (slot.name, item, n, alt)
+        for slot in payload.slots
+        for item in slot.items
+        for n, alt in enumerate(item.alternatives or (), start=2)
+        if (item.muscle_group_id, alt.mapping_id, alt.equipment_id) not in saved
+    ]
+    if not entries:
+        return []
+    from .intelligence.muscle_contribution_resolver import resolve_muscle_contributions_with_cursor
+
+    mapping_ids = {alt.mapping_id for *_, alt in entries}
+    equipment_ids = sorted({alt.equipment_id for *_, alt in entries})
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT equipment_id, exercise_id FROM equipment_exercises WHERE is_active = 1 "
+            f"AND equipment_id IN ({','.join(['%s'] * len(equipment_ids))})",
+            tuple(equipment_ids),
+        )
+        linked = {(int(r["exercise_id"]), int(r["equipment_id"])) for r in cur.fetchall() or []}
+        contributions = resolve_muscle_contributions_with_cursor(cur, mapping_ids, {})
+    errors: list[str] = []
+    for slot_name, item, n, alt in entries:
+        where = f"Slot '{slot_name}', item {item.item_order}, opção {n}"
+        if (alt.mapping_id, alt.equipment_id) not in linked:
+            errors.append(f"{where}: o exercício não existe ou não está vinculado ao equipamento escolhido.")
+        elif not any(
+            c.get("muscle_group_id") == item.muscle_group_id and str(c.get("role") or "").upper() == "PRIMARY"
+            for c in contributions.get(alt.mapping_id, ())
+        ):
+            errors.append(f"{where}: o exercício precisa trabalhar o grupo muscular da posição como principal.")
+    return errors
+
+
+def _validate_alternatives_catalog(payload: WorkoutPlanTemplateIn, existing: Optional[dict[str, Any]] = None) -> None:
+    """422 com a primeira violação de catálogo das alternativas NOVAS (create: todas; update: `existing` = vigente)."""
+    if not any(item.alternatives for slot in payload.slots for item in slot.items):
+        return
+    with transaction() as conn:
+        errors = _alternative_catalog_errors(conn, payload, existing)
+    if errors:
+        raise HTTPException(status_code=422, detail=errors[0])
+
+
 def _validate_template_payload(payload: WorkoutPlanTemplateIn, max_slots: int = MAX_TEMPLATE_SLOTS) -> None:
     if len(payload.slots) < 1:
         raise HTTPException(
@@ -694,6 +788,8 @@ def _validate_template_payload(payload: WorkoutPlanTemplateIn, max_slots: int = 
 
             if item.item_kind != "equipment":
                 _validate_item_measure(slot.name, item)
+
+            _validate_item_alternatives(slot.name, item, payload.volume_mode)
 
             if item.item_kind == "muscle_group":
                 if payload.volume_mode == "equipment_series":
@@ -1389,6 +1485,7 @@ def create_template(
         access_service.permission_scope(permissions_for_request(request, identity), TEMPLATE_RESOURCE, "editar")
     )
     _validate_template_payload(payload)
+    _validate_alternatives_catalog(payload)
     _validate_technique_codes(payload)
     # FST-7/GVT salvos com aplicações/pausa (antes da Fase 5, PR 5): gravados
     # zerados. A resposta devolve o Modelo relido, já sem os dois campos.
@@ -1542,6 +1639,7 @@ def update_template(
     # com a quantidade que já tem, mas não pode crescer.
     legacy_slots = len((existing or {}).get("slots") or [])
     _validate_template_payload(payload, max_slots=max(MAX_TEMPLATE_SLOTS, legacy_slots))
+    _validate_alternatives_catalog(payload, existing)
     _validate_technique_codes(payload)
     # FST-7/GVT salvos com aplicações/pausa (antes da Fase 5, PR 5): gravados
     # zerados. A resposta devolve o Modelo relido, já sem os dois campos.
@@ -1864,9 +1962,16 @@ def _item_names(cur, slots: list[dict[str, Any]]) -> dict[tuple[str, int], str]:
     itens: no maximo UMA consulta por catalogo (tres), so com os ids
     presentes. Separadas de proposito: um `UNION` entre tabelas de collations
     diferentes falha no MySQL."""
+    alts = [a for s in slots for i in s["items"] for a in i.get("alternatives") or ()]
     wanted = {
-        "ex": sorted({int(i["mapping_id"]) for s in slots for i in s["items"] if i.get("mapping_id")}),
-        "eq": sorted({int(i["equipment_id"]) for s in slots for i in s["items"] if i.get("equipment_id")}),
+        "ex": sorted(
+            {int(i["mapping_id"]) for s in slots for i in s["items"] if i.get("mapping_id")}
+            | {int(a["mapping_id"]) for a in alts}
+        ),
+        "eq": sorted(
+            {int(i["equipment_id"]) for s in slots for i in s["items"] if i.get("equipment_id")}
+            | {int(a["equipment_id"]) for a in alts}
+        ),
         "mg": sorted({int(i["muscle_group_id"]) for s in slots for i in s["items"] if i.get("muscle_group_id")}),
     }
     tables = {"ex": "exercise_catalog", "eq": "equipment", "mg": "muscle_groups"}
@@ -1907,6 +2012,14 @@ def get_template_version(template_id: int, version_id: int):
             item["muscle_group_name"] = (
                 nomes.get(("mg", int(item["muscle_group_id"]))) if item.get("muscle_group_id") else None
             )
+            item["alternatives"] = [
+                {
+                    **alt,
+                    "exercise_name": nomes.get(("ex", int(alt["mapping_id"]))),
+                    "equipment_name": nomes.get(("eq", int(alt["equipment_id"]))),
+                }
+                for alt in item.get("alternatives") or ()
+            ]
     return {
         "id": template_id,
         "name": live.get("name"),
@@ -1965,6 +2078,8 @@ def _revert_validation_errors(conn, version, slots: list[dict[str, Any]], curren
             check()
         except HTTPException as exc:
             errors.append(str(exc.detail))
+
+    errors.extend(_alternative_catalog_errors(conn, payload))
 
     if payload.volume_mode == "equipment_series" and has_safety_relevant_input(payload.slots):
         report = build_safety_report(conn, payload.slots)
@@ -2443,6 +2558,7 @@ def _compute_slot_activation(
     muscle_group_names: dict[int, str],
     catalog: Any = None,
     projected_sets: Optional[dict[int, float]] = None,
+    include_raw: bool = False,
 ) -> list[dict[str, Any]]:
     """Ativação de um slot: itens 'exercise' via a mesma fórmula de
     VolumeService.get_muscle_activation_for_exercises (que por sua vez usa
@@ -2453,7 +2569,11 @@ def _compute_slot_activation(
 
     `projected_sets` (posição do item em `slot.items` -> séries): ponto médio
     do orçamento do item 'muscle_group' com meta (ver `_project_item_budgets`);
-    nesses itens `sets_count` é ignorado, como no motor v2."""
+    nesses itens `sets_count` é ignorado, como no motor v2.
+
+    `include_raw` (opt-in, padrão falso = saída de sempre): cada grupo ganha
+    `total_equivalent_raw`, o total SEM arredondar (o validador de Modelo soma
+    o bruto; ver `activation_projection`)."""
     if slot.slot_type == "descanso":
         return []
 
@@ -2467,6 +2587,7 @@ def _compute_slot_activation(
     ]
 
     rows_by_group: dict[str, dict[str, float]] = {}
+    raw_by_group: dict[str, float] = {}
     if exercise_items:
         volume_service = VolumeService()
         for row in volume_service.get_muscle_activation_for_exercises(exercise_items):
@@ -2475,6 +2596,7 @@ def _compute_slot_activation(
                 "secondary_equivalent": float(row.get("secondary_equivalent") or 0.0),
                 "stabilizer_equivalent": float(row.get("stabilizer_equivalent") or 0.0),
             }
+            raw_by_group[row["muscle_group"]] = _row_total_raw(row)
 
     for item_index, item in enumerate(slot.items):
         if item.item_kind != "muscle_group" or not item.muscle_group_id:
@@ -2486,9 +2608,11 @@ def _compute_slot_activation(
             group_name,
             {"primary_equivalent": 0.0, "secondary_equivalent": 0.0, "stabilizer_equivalent": 0.0},
         )
-        bucket["primary_equivalent"] += _muscle_item_sets(item, item_index, projected_sets) * 1.0
+        item_sets = _muscle_item_sets(item, item_index, projected_sets) * 1.0
+        bucket["primary_equivalent"] += item_sets
+        raw_by_group[group_name] = raw_by_group.get(group_name, 0.0) + item_sets
 
-    return [
+    result = [
         {
             "muscle_group": group_name,
             "primary_equivalent": round(values["primary_equivalent"], 2),
@@ -2500,6 +2624,21 @@ def _compute_slot_activation(
         }
         for group_name, values in sorted(rows_by_group.items())
     ]
+    if include_raw:
+        for group in result:
+            group["total_equivalent_raw"] = raw_by_group[group["muscle_group"]]
+    return result
+
+
+def _row_total_raw(row: dict[str, Any]) -> float:
+    """Total bruto de uma linha de `get_muscle_activation_for_exercises`:
+    ordem do fallback: 1) `total_equivalent_raw` se existir; 2) senão
+    `total_equivalent` (arredondado); 3) só então a soma dos três papéis
+    (primary, secondary e stabilizer; linhas de dublê sem nenhum total)."""
+    for key in ("total_equivalent_raw", "total_equivalent"):
+        if row.get(key) is not None:
+            return float(row[key])
+    return sum(float(row.get(k) or 0.0) for k in ("primary_equivalent", "secondary_equivalent", "stabilizer_equivalent"))
 
 
 def _muscle_item_sets(
@@ -2573,7 +2712,10 @@ def _activation_input(item: WorkoutPlanTemplateSlotItemIn, catalog: Any) -> dict
 
 
 def _compute_slot_activation_equipment_series(
-    slot: WorkoutPlanTemplateSlotIn, catalog: Any = None, muscle_group_names: Optional[dict[int, str]] = None
+    slot: WorkoutPlanTemplateSlotIn,
+    catalog: Any = None,
+    muscle_group_names: Optional[dict[int, str]] = None,
+    include_raw: bool = False,
 ) -> list[dict[str, Any]]:
     """Ativação de um slot no modo `volume_mode='equipment_series'`: delega
     100% do cálculo a `VolumeService.get_muscle_activation_for_exercises` — o
@@ -2590,7 +2732,10 @@ def _compute_slot_activation_equipment_series(
 
     M101b: o item de exercício livre (`domain/free_exercise_item.is_free_exercise_item`) entra como
     primário puro do grupo (séries planejadas x 1,0), como o item
-    'muscle_group' em `_compute_slot_activation`."""
+    'muscle_group' em `_compute_slot_activation`.
+
+    `include_raw` (opt-in): cada grupo ganha `total_equivalent_raw`, sem
+    arredondar (no item livre soma o valor antes do `round`)."""
     if slot.slot_type == "descanso":
         return []
 
@@ -2628,6 +2773,7 @@ def _compute_slot_activation_equipment_series(
             "secondary_equivalent": row["secondary_equivalent"],
             "stabilizer_equivalent": row["stabilizer_equivalent"],
             "total_equivalent": row["total_equivalent"],
+            **({"total_equivalent_raw": _row_total_raw(row)} if include_raw else {}),
         }
         for row in rows
     }
@@ -2640,10 +2786,13 @@ def _compute_slot_activation_equipment_series(
                 "secondary_equivalent": 0.0,
                 "stabilizer_equivalent": 0.0,
                 "total_equivalent": 0.0,
+                **({"total_equivalent_raw": 0.0} if include_raw else {}),
             },
         )
         entry["primary_equivalent"] = round(float(entry["primary_equivalent"] or 0.0) + value, 2)
         entry["total_equivalent"] = round(float(entry["total_equivalent"] or 0.0) + value, 2)
+        if include_raw:
+            entry["total_equivalent_raw"] += value
     return [by_group[name] for name in sorted(by_group)]
 
 
@@ -2925,6 +3074,13 @@ def _item_prior_fatigue(
     dependencies=[Depends(require_permission("modelos.treino", "editar", min_scope="alunos"))],
 )
 def preview_activation(payload: WorkoutPlanTemplatePreviewIn):
+    return build_activation_preview(payload)
+
+
+def build_activation_preview(payload: WorkoutPlanTemplatePreviewIn, include_raw: bool = False):
+    """Corpo de `preview_activation`, separado da rota para que `include_raw`
+    (opt-in; cada `days[].groups[]` ganha `total_equivalent_raw`) não vire
+    parâmetro de query público."""
     filled_cycle = _build_cycle(payload.slots)
     cycle_length = len(filled_cycle)
 
@@ -2979,12 +3135,14 @@ def preview_activation(payload: WorkoutPlanTemplatePreviewIn):
             # a tela de edição do template nunca pode quebrar por causa do
             # preview — cai para ativação zerada neste dia.
             try:
-                groups = _compute_slot_activation_equipment_series(slot, catalog, muscle_group_names)
+                groups = _compute_slot_activation_equipment_series(
+                    slot, catalog, muscle_group_names, include_raw=include_raw
+                )
             except Exception:  # noqa: BLE001 - preview nunca pode quebrar a tela de edição
                 groups = []
         else:
             groups = _compute_slot_activation(
-                slot, muscle_group_names, catalog, projected_by_slot.get(slot.sequence)
+                slot, muscle_group_names, catalog, projected_by_slot.get(slot.sequence), include_raw=include_raw
             )
 
         days.append(

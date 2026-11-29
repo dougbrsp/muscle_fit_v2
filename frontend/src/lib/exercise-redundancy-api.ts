@@ -19,16 +19,44 @@ export type RedundancyPair = {
   limitations: string[];
 };
 
+/** Piso do nível dos pares devolvidos (`unknown` = o mais baixo); sem ele o piso é o do backend. */
+export type RedundancyMinLevel = 'unknown' | 'low' | 'moderate' | 'high' | 'near_duplicate';
+
+export type RedundancyOptionResistance = {
+  registered: boolean;
+  status: string;
+  status_label: string;
+  confidence: string;
+  confidence_label: string;
+  reliable: boolean;
+  components: { key: string; label: string; code: string; value_label: string; known: boolean }[];
+};
+
+/** Uma opção enviada (na ordem dos itens): resistência e músculos do par, prontos da API. */
+export type RedundancyOption = {
+  index: number;
+  mapping_id: number;
+  equipment_id: number | null;
+  in_catalog: boolean;
+  resistance: RedundancyOptionResistance;
+  contributions: { muscle_group_id: number; role: string }[];
+};
+
+export type RedundancyPreviewResponse = { items: RedundancyPair[]; options?: RedundancyOption[] };
+
 export function previewRedundancy(
   items: RedundancyPreviewItem[],
-  targetIndex: number,
+  targetIndex: number | undefined,
   signal?: AbortSignal,
-): Promise<{ items: RedundancyPair[] }> {
+  minLevel?: RedundancyMinLevel,
+): Promise<RedundancyPreviewResponse> {
   return apiFetch('/workout-plan-templates/redundancy-preview', {
     method: 'POST',
     body: JSON.stringify({
       items: items.map((i) => (i.equipment_id ? { mapping_id: i.mapping_id, equipment_id: i.equipment_id } : { mapping_id: i.mapping_id })),
-      target_index: targetIndex,
+      // Sem alvo = todos os pares (backend: target_index é opcional).
+      ...(targetIndex !== undefined ? { target_index: targetIndex } : {}),
+      ...(minLevel ? { min_level: minLevel } : {}),
     }),
     signal,
   });

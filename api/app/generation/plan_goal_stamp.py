@@ -51,7 +51,7 @@ PLAN_GOAL_CONTEXT_SQL = (
 # Itens do slot da versao (o override do objetivo; NULL = herda).
 SLOT_ITEMS_GOAL_SQL = (
     "SELECT i.item_order, i.item_kind, i.muscle_group_id, i.mapping_id, "
-    f"      i.{TRAINING_GOAL_COLUMN} "
+    f"      i.{TRAINING_GOAL_COLUMN}, i.equipment_id, i.alternatives_json "
     "FROM workout_plan_template_slot_items i "
     "JOIN workout_plan_template_slots s ON s.id = i.slot_id "
     "WHERE s.template_id = %s AND s.version_id = %s AND s.sequence = %s "

@@ -370,6 +370,17 @@ def _fmt(value: Optional[float], digits: int = 1) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
 
 
+def _wrap(text: str) -> str:
+    return f" ({text})" if text else ""
+
+
+def _accepted(configured: Optional[float], effective: Optional[float], prefix: str) -> str:
+    """Sufixo com o limite efetivo (calculado pelo dono) so quando difere do configurado."""
+    if effective is None or configured is None or effective == configured:
+        return ""
+    return f"{prefix} {_fmt(effective, 2)}"
+
+
 # ---------------------------------------------------------------------------
 # Regras v1 (§12)
 # ---------------------------------------------------------------------------
@@ -469,6 +480,7 @@ def rule_muscle_below_min_consecutive_weeks(ctx: InsightContext) -> list[dict[st
         weekly_now = _value(item["realized"]["weekly_effective_sets"])
         weekly_before = _value(before["realized"]["weekly_effective_sets"])
         minimum = _value(item["targets"]["min"])
+        effective_minimum = _value(item["targets"].get("effective_min"))
         name = item["muscle_group"]
         out.append(
             _insight(
@@ -477,7 +489,8 @@ def rule_muscle_below_min_consecutive_weeks(ctx: InsightContext) -> list[dict[st
                 status=_BELOW_MIN,
                 severity=Severity.ATTENTION,
                 answer=(
-                    f"{name} ficou abaixo do mínimo de {_fmt(minimum)} séries/sem nas duas últimas semanas "
+                    f"{name} ficou abaixo do mínimo de {_fmt(minimum)}{_wrap(_accepted(minimum, effective_minimum, 'aceito a partir de'))} "
+                    f"séries/sem nas duas últimas semanas "
                     f"({_fmt(weekly_before)} → {_fmt(weekly_now)} séries/sem)."
                 ),
                 evidence=[
@@ -491,6 +504,14 @@ def rule_muscle_below_min_consecutive_weeks(ctx: InsightContext) -> list[dict[st
                     ),
                     _evidence(
                         "target_min_weekly_sets", minimum, minimum, unit="séries/sem", nature=DataNature.PLANNED
+                    ),
+                    # Limite com tolerancia que de fato decidiu o status (vem do item).
+                    _evidence(
+                        "target_effective_min_weekly_sets",
+                        effective_minimum,
+                        effective_minimum,
+                        unit="séries/sem",
+                        nature=DataNature.PLANNED,
                     ),
                 ],
                 basis="weekly_target_min_two_consecutive_weeks",
@@ -608,6 +629,7 @@ def rule_muscle_above_max_readiness_strained(ctx: InsightContext) -> list[dict[s
 
         weekly = _value(item["realized"]["weekly_effective_sets"])
         maximum = _value(item["targets"]["max"])
+        effective_maximum = _value(item["targets"].get("effective_max"))
         recovery_pct = _value(readiness.get("recovery_pct"))
         remaining_hours = _value(readiness.get("remaining_hours"))
         name = item["muscle_group"]
@@ -619,7 +641,7 @@ def rule_muscle_above_max_readiness_strained(ctx: InsightContext) -> list[dict[s
                 status=_ABOVE_MAX,
                 severity=Severity.ATTENTION,
                 answer=(
-                    f"{name} está em {_fmt(weekly)} séries/sem (máximo {_fmt(maximum)}) e o modelo de "
+                    f"{name} está em {_fmt(weekly)} séries/sem (máximo {_fmt(maximum)}{_accepted(maximum, effective_maximum, ', aceito até')}) e o modelo de "
                     f"prontidão o classifica como {readiness.get('readiness_status')}"
                     + (f" ({_fmt(recovery_pct, 0)}% recuperado)." if recovery_pct is not None else ".")
                 ),
@@ -631,6 +653,13 @@ def rule_muscle_above_max_readiness_strained(ctx: InsightContext) -> list[dict[s
                         unit="séries/sem",
                         nature=DataNature.DERIVED,
                         observed_at=ctx.window.date_to,
+                    ),
+                    _evidence(
+                        "target_effective_max_weekly_sets",
+                        effective_maximum,
+                        effective_maximum,
+                        unit="séries/sem",
+                        nature=DataNature.PLANNED,
                     ),
                     _evidence("recovery_pct", None, recovery_pct, unit="%", nature=DataNature.INFERRED),
                 ],

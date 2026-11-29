@@ -74,6 +74,7 @@ from .domain.nutrition.daily_target import (
 from .domain.nutrition.plan import (
     ERR_INVALID_CODE,
     FIELD_CARB_CYCLE_POLICY,
+    MANUAL_TRAINING_MODE_KEY,
     PROJECTION_TRAINING_WINDOW_DAYS,
     PlanSettings,
     PublishedPlanRef,
@@ -85,7 +86,14 @@ from .domain.nutrition.subject import NAVY_SITE_FIELDS, Reading, ResolvedSubject
 from .intelligence.dashboard.time_windows import user_today_for
 from .intervals_activity_kind import classify
 from .nutrition_adjustments import load_corrections
-from .nutrition_energy_service import EnergyHistory, _as_datetime, corrections_of, energy_key, load_history
+from .nutrition_energy_service import (
+    APP_SESSIONS_SQL,
+    EnergyHistory,
+    _as_datetime,
+    corrections_of,
+    energy_key,
+    load_history,
+)
 from .nutrition_schema import has_plan_energy_columns, has_plan_policy_column
 
 logger = logging.getLogger(__name__)
@@ -190,12 +198,7 @@ _SITES_SQL = (
 DONE_SESSION_STATUS = SESSION_STATUS_DONE  # reexportado: `nutrition_days` importa daqui
 # `intervals_activity_id`: a atividade do Intervals vinculada à sessão (no máximo uma: `activity_intervals_link` é único
 # por `activity_id`), para a correção manual dela valer na kcal da sessão.
-_SESSIONS_SQL = (
-    "SELECT a.local_date, a.calories_kcal, a.duration_seconds, a.started_at, l.intervals_activity_id "
-    "FROM activities a "
-    "LEFT JOIN activity_intervals_link l ON l.activity_id = a.id AND l.user_id = a.user_id "
-    f"WHERE a.user_id = %s AND a.session_status = '{DONE_SESSION_STATUS}' AND a.local_date BETWEEN %s AND %s"
-)
+_SESSIONS_SQL = APP_SESSIONS_SQL  # o mesmo texto serve ao provisório do gasto adaptativo (#364): um critério só
 
 
 # Atividades do Intervals do dia que NÃO são o treino de `activities` (sem vínculo `activity_intervals_link`: a
@@ -273,7 +276,7 @@ def settings_from_row(row: dict[str, Any]) -> PlanSettings:
     modo_manual = None
     if isinstance(manual, dict):  # o modo mora junto das gramas no JSON (sem coluna nova)
         manual = dict(manual)
-        modo_manual = manual.pop("training_mode", None)
+        modo_manual = manual.pop(MANUAL_TRAINING_MODE_KEY, None)
     dias_ciclo = stored_cycle_days(_json_value(row.get("carb_cycling_json")))
     # Só a coluna (123); nula = política padrão (o `build_plan_settings` trata None). A chave `policy` antiga é ignorada.
     politica_ciclo = row.get("carb_cycle_policy")

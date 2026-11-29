@@ -38,7 +38,7 @@ from ...domain.deload import deload_source_label, deload_source_value
 from ...domain.set_measures import sql_duration_seconds, sql_is_rep_based
 from ...domain.training_goal import goal_value, goals_in, is_default
 from ...domain.effective_intensity import rpe_vs_expected_counts
-from ...set_types import is_working_set, sql_is_working, sql_not_preparatory, sql_set_confirmed
+from ...set_types import is_working_set, sql_counts_for_rpe, sql_is_working, sql_not_preparatory, sql_set_confirmed
 from ...template_versions import plan_version_expr
 from ...timezones import DEFAULT_TIMEZONE
 from ..dashboard.time_windows import TRAINED_AT_TOKEN, with_trained_at
@@ -56,6 +56,8 @@ EXCLUDED_CONVENTIONS: frozenset[LoadConvention] = TONNAGE_EXCLUDED_CONVENTIONS
 _CANONICAL = "COALESCE(elm.canonical_exercise_id, e.mapping_id)"
 _WORK = sql_work_unit("es.set_type")
 _WORKING = sql_is_working("es.set_type")
+# Media de RPE: aplicacao de tecnica fora (regra do dono, `set_types`).
+_RPE_COUNTS = sql_counts_for_rpe("es.set_type")
 
 # Uma linha por (dia, linha de `exercises`). Sem o JOIN de contribuicoes: aqui
 # a serie conta UMA vez (equipamento nao e grupo). `equipment_exercises` tem
@@ -82,8 +84,8 @@ SELECT
   COUNT(es.id)                                              AS physical_sets,
   SUM({_WORK})                                              AS work_units,
   {sql_application_rows("es.set_type")}                     AS technique_rows,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END)  AS rpe_sum,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)       AS rpe_n,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
   SUM(CASE WHEN {_WORKING} THEN 1 ELSE 0 END)               AS working_sets,
   SUM(CASE WHEN {_WORKING} THEN COALESCE(es.reps, 0) ELSE 0 END) AS reps_sum,
   SUM(CASE WHEN {_WORKING} AND {sql_is_rep_based('es.measure')} THEN COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0) ELSE 0 END) AS tonnage_kg,
@@ -179,8 +181,8 @@ SESSION_RPE_SQL = f"""
 SELECT
   a.id                                                      AS activity_id,
   COUNT(es.id)                                              AS physical_sets,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END)  AS rpe_sum,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)       AS rpe_n
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n
 FROM activities a
 JOIN exercises e ON e.activity_id = a.id
 JOIN exercise_sets es ON es.exercise_id = e.id AND {sql_set_confirmed('es.reps_pending')}

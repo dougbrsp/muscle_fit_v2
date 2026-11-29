@@ -277,3 +277,14 @@ def test_lacuna_aberta_ate_o_ultimo_sync_tambem_e_barrada_fora_da_janela():
     primeira = date(2026, 9, 1)  # depois dela, 80 dias sem atividade até o sync; 02/09 a 09/09 fora da janela
     resumo = ae.summarize_days([_forca_em(primeira, "a")], TMB, [primeira + timedelta(days=i) for i in range(9)], sync, primeira)
     assert resumo[0].confirmed and all(not item.confirmed for item in resumo[1:])
+
+
+def test_total_provisorio_ignora_a_confirmacao_e_nao_muda_o_total_do_dia():
+    """#364: `active_kcal` segue nulo até confirmar; o provisório soma as que contam, igual ao confirmado depois."""
+    itens = [_raw("a1", kcal=300.0, modo="active"), _raw("a1", kcal=300.0, modo="active")]  # duplicata certa conta uma
+    pendente = _dia(itens, sync=None)
+    assert pendente.active_kcal is None and not pendente.confirmed
+    assert pendente.provisional_active_kcal == 300.0
+    assert pendente.to_dict()["provisional_active_kcal"] == 300.0
+    confirmado = _dia(itens)
+    assert confirmado.active_kcal == confirmado.provisional_active_kcal == 300.0

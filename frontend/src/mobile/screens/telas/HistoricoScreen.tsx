@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { NewWorkoutModal } from '@/components/NewWorkoutModal';
 import { apiFetch } from '@/lib/api';
 import { formatDateOrDash, formatNumberOrDash } from '@/lib/format';
+import { invalidateNutritionAfterActivityChange } from '@/lib/nutrition-api';
 import {
   ApiList,
   buildStartedAt,
@@ -117,6 +118,7 @@ export function HistoricoScreen() {
       setConfirmDelete(false);
       setSelected(null);
       await queryClient.invalidateQueries({ queryKey: ['activities'] });
+      invalidateNutritionAfterActivityChange(queryClient);
     },
   });
 

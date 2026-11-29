@@ -1,18 +1,23 @@
 'use client';
 
 import { IconCheck } from '@tabler/icons-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import { formatWeight, type WeightUnit } from '@/lib/weight-units';
+import { useRef, useState, type ReactNode } from 'react';
+import { getAdvancedTechniqueApplicationNoun } from '@/lib/advanced-techniques';
+import { newIdempotencyKey } from '@/lib/exercise-cards';
+import type { WeightUnit } from '@/lib/weight-units';
 import {
-  intensivePauseHoldsCompletion,
-  pauseRemainingSeconds,
-  type IntensivePause,
+  intensiveRestSeconds,
+  intensiveStagesInitialPause,
+  intensiveStagesLabel,
   type IntensivePlannedLoad,
   type IntensiveProfile,
+  type IntensiveStagesEvent,
+  type IntensiveStagesState,
 } from '@/lib/workout-mode-intensive';
 import type { LoadAdjustSource } from '@/lib/workout-mode-load-suggestions';
-import { intensiveTargetRpeText } from './IntensiveBriefing';
-import { parseRepsInput } from './IntensiveSetEntry';
+import { IntensivePrescribedTarget, IntensiveSyncNotice, IntensiveTapGuard, useFocusOnMount } from './IntensiveRest';
+import { IntensiveLoadField } from './IntensiveSetEntry';
+import { IntensiveStageRest } from './IntensiveStageRest';
 import { QuickLoadAdjustment } from './QuickLoadAdjustment';
 import type { WorkoutIconAction } from './ui/IconAction';
 import { EquipmentSwapButton } from './ui/ExerciseTitleRow';
@@ -27,75 +32,27 @@ export function applicationLoadSourceText(source: LoadAdjustSource | null): stri
   return null;
 }
 
-/** Relógio de parede só enquanto a pausa corre (o tempo vem de `endsAt`, nunca de um contador). */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return undefined;
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [active]);
-  return now;
-}
-
-/** Pausa curta do rest-pause (a da prescrição): cronômetro sem início automático do próximo mini-bloco. */
-export function IntensivePauseBanner({
-  pause,
-  nextLabel,
-  skipped = false,
-}: {
-  pause: IntensivePause;
-  nextLabel: string;
-  /** "Pular pausa" tocado: mostra pronto sem esperar o cronômetro. */
-  skipped?: boolean;
-}) {
-  const [running, setRunning] = useState(!skipped);
-  const now = useNow(running && !skipped);
-  const remaining = skipped ? 0 : pauseRemainingSeconds(pause.endsAt, now);
-  useEffect(() => {
-    if (remaining <= 0) setRunning(false);
-  }, [remaining]);
-  return (
-    <div className={styles.stretch} role="timer" aria-live="polite" data-testid="intensive-pause">
-      {remaining > 0 ? (
-        <>
-          <span className={styles.tileLabel}>Pausa · {pause.totalSeconds}s</span>
-          <span className={styles.load} data-testid="intensive-pause-remaining">
-            {remaining}s
-          </span>
-          <span className={styles.info}>Respire. Mesma carga no {nextLabel.toLowerCase()}.</span>
-        </>
-      ) : (
-        <span className={styles.headline} data-testid="intensive-pause-ready">
-          Pronto para o {nextLabel.toLowerCase()}
-        </span>
-      )}
-    </div>
-  );
-}
-
 type Props = {
+  state: IntensiveStagesState;
   profile: IntensiveProfile;
-  /** "Drop 2 de 3" / "Mini-bloco 1 de 4". */
-  stageLabel: string;
-  /** Nome curto da etapa ("Drop", "Mini-bloco") para o CTA. */
-  stageNoun: string;
+  /** Carga da etapa atual: `intensiveStagePlannedLoad(state, { profile, protocolKg, key: stageKey })`. */
   planned: IntensivePlannedLoad;
+  /** Chave do ajuste da etapa atual (`intensiveApplicationKey(item, âncora, etapa)`). */
+  stageKey: string;
+  /** `set_number` físico da próxima linha gravada. */
+  nextSetNumber: number;
   weightUnit: WeightUnit;
   loadIncrementKg: number | null | undefined;
   loadSuffix?: string | null;
-  /** Etapas já feitas neste bloco ("Drop 1: 8 reps · 40 kg"). */
-  appliedItems?: string[];
-  /** Pausa do rest-pause em curso (null = sem pausa: drop set não tem descanso). */
-  pause?: IntensivePause | null;
-  saving: boolean;
+  dispatch: (event: IntensiveStagesEvent) => void;
+  onRetry: (clientKey: string) => void;
   error?: string | null;
-  canUndo: boolean;
-  onAdjust: (kg: number, source: LoadAdjustSource) => void;
-  onUndo: () => void;
-  onComplete: (reps: number | null) => void;
-  onSkipApplication?: () => void;
+  /**
+   * "Pular {etapa}": recebe o `SKIP_STAGE` já montado com `phase`/`stage` da
+   * tela (toque repetido é ignorado pelo reducer) e deve repassá-lo ao
+   * reducer das etapas. Ausente = o card despacha o evento em `dispatch`.
+   */
+  onSkipApplication?: (event: Extract<IntensiveStagesEvent, { type: 'SKIP_STAGE' }>) => void;
   iconActions?: WorkoutIconAction[];
   beforeActions?: ReactNode;
   /** Nome do equipamento como botão de troca (mesmo handler do "Trocar"); sem os dois, não aparece. */
@@ -103,70 +60,51 @@ type Props = {
   onEquipmentSwap?: () => void;
 };
 
-/**
- * Etapa da técnica no Modo Intensivo (drop set / rest-pause): a etapa atual em
- * destaque, a carga da etapa (a do protocolo, pronta do dono
- * `session_loads`), o ajuste imediato por fadiga, reps com um toque e o
- * RPE-alvo automático (sem RPE individual). Drop set não tem descanso; o
- * rest-pause mostra a pausa da prescrição. Não grava nada: a tela dona faz o
- * POST (`intensiveApplicationPayload`).
- */
-export function IntensiveApplicationCard({
+function StageEntry({
+  state,
   profile,
-  stageLabel,
-  stageNoun,
   planned,
+  stageKey,
+  nextSetNumber,
   weightUnit,
   loadIncrementKg,
-  loadSuffix = null,
-  appliedItems = [],
-  pause = null,
-  saving,
-  error = null,
-  canUndo,
-  onAdjust,
-  onUndo,
-  onComplete,
+  loadSuffix,
+  dispatch,
+  error,
   onSkipApplication,
-  iconActions = [],
-  beforeActions = null,
-  equipmentName = null,
+  iconActions,
+  beforeActions,
+  equipmentName,
   onEquipmentSwap,
-}: Props) {
-  const [repsText, setRepsText] = useState('');
-  const reps = parseRepsInput(repsText);
+}: Omit<Props, 'onRetry'>) {
+  const titleRef = useFocusOnMount<HTMLHeadingElement>();
+  const [clientKey] = useState(newIdempotencyKey);
+  const sent = useRef(false);
+  const noun = getAdvancedTechniqueApplicationNoun(profile.techniqueCode);
   const sourceText = applicationLoadSourceText(planned.source);
-  // "Concluir" só depois da pausa ou com "Pular pausa" explícito (fim da pausa
-  // marcado por `endsAt`: uma pausa nova não herda o pulo da anterior).
-  const [skippedPauseEndsAt, setSkippedPauseEndsAt] = useState<number | null>(null);
-  const pauseSkipped = pause != null && skippedPauseEndsAt === pause.endsAt;
-  const [pauseNow, setPauseNow] = useState(() => Date.now());
-  const pauseHolds = intensivePauseHoldsCompletion(pause, pauseNow, pauseSkipped);
-  useEffect(() => {
-    if (!pauseHolds || !pause) return undefined;
-    const id = window.setTimeout(() => setPauseNow(Date.now()), Math.max(0, pause.endsAt - Date.now()) + 50);
-    return () => window.clearTimeout(id);
-  }, [pauseHolds, pause]);
 
-  function step(delta: number) {
-    if (reps == null) {
-      if (delta > 0) setRepsText('1');
-      return;
-    }
-    const next = reps + delta;
-    setRepsText(next > 0 ? String(next) : '');
+  function complete() {
+    if (sent.current) return;
+    sent.current = true;
+    const pause = intensiveRestSeconds(profile);
+    dispatch({ type: 'COMPLETE_STAGE', clientKey, setNumber: nextSetNumber, now: Date.now(), planned, pauseSeconds: pause > 0 ? pause : null });
   }
 
+  function skip() {
+    const event = { type: 'SKIP_STAGE' as const, now: Date.now(), phase: state.phase, stage: state.currentStage };
+    if (onSkipApplication) onSkipApplication(event);
+    else dispatch(event);
+  }
+
+  const canUndo = state.adjustment?.key === stageKey && state.adjustment.undo.length > 0;
+
   return (
-    <>
-      {pause && <IntensivePauseBanner key={pause.endsAt} pause={pause} nextLabel={stageNoun} skipped={pauseSkipped} />}
-      <section className={styles.card} aria-label={stageLabel} data-testid="intensive-application">
-        <div className={styles.setHeader}>
-          <span className={styles.setLabel} data-testid="intensive-application-label">
-            {stageLabel}
-          </span>
-          <span className={styles.headline}>{profile.techniqueName}</span>
-        </div>
+    <IntensiveTapGuard state={state}>
+      <section className={`${styles.card} ${styles.screen}`} aria-labelledby="intensive-stage-title" data-testid="intensive-application">
+        <span className={styles.headline}>{profile.techniqueName}</span>
+        <h2 id="intensive-stage-title" ref={titleRef} tabIndex={-1} className={styles.stepTitle} data-testid="intensive-application-label">
+          {intensiveStagesLabel(state)}
+        </h2>
         {equipmentName && onEquipmentSwap && (
           <EquipmentSwapButton
             equipmentName={equipmentName}
@@ -175,102 +113,92 @@ export function IntensiveApplicationCard({
             testId="intensive-equipment-swap"
           />
         )}
-        {appliedItems.length > 0 && (
-          <ul className={styles.steps} data-testid="intensive-application-done">
-            {appliedItems.map((item) => (
-              <li key={item} className={styles.muted}>
-                {item}
-              </li>
-            ))}
-          </ul>
+        <IntensiveLoadField
+          kg={planned.kg}
+          weightUnit={weightUnit}
+          loadIncrementKg={loadIncrementKg}
+          loadSuffix={loadSuffix}
+          label={`Carga do ${noun.toLowerCase()}`}
+          onChange={(kg) => dispatch({ type: 'ADJUST_STAGE_LOAD', key: stageKey, base: planned, kg, source: 'manual' })}
+        />
+        {sourceText && (
+          <span className={styles.info} data-testid="intensive-application-source">
+            {sourceText}
+          </span>
         )}
-        <div>
-          <span className={styles.tileLabel}>Carga {profile.loadConstant ? '(constante)' : 'desta etapa'}</span>
-          <div className={styles.load} data-testid="intensive-application-load">
-            {planned.kg != null ? formatWeight(planned.kg, weightUnit) : '—'}
-            {planned.kg != null && loadSuffix && <span className={styles.loadSuffix}>{loadSuffix}</span>}
-          </div>
-          {sourceText && (
-            <span className={styles.info} data-testid="intensive-application-source">
-              {sourceText}
-            </span>
-          )}
-        </div>
-        <div>
-          <span className={styles.tileLabel}>Repetições</span>
-          <div className={styles.repsStepper}>
-            <button
-              type="button"
-              className={styles.stepButton}
-              aria-label="Diminuir repetições"
-              onClick={() => step(-1)}
-              disabled={reps == null}
-            >
-              −
-            </button>
-            <input
-              className={styles.repsInput}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              placeholder="—"
-              aria-label="Repetições feitas"
-              value={repsText}
-              onChange={(event) => setRepsText(event.target.value)}
-              data-testid="intensive-application-reps"
-            />
-            <button type="button" className={styles.stepButton} aria-label="Aumentar repetições" onClick={() => step(1)}>
-              +
-            </button>
-          </div>
-        </div>
-        <span className={styles.info} data-testid="intensive-application-rpe">
-          RPE-alvo automático: <strong>{intensiveTargetRpeText(profile.targetRpe)}</strong> · sem RPE por etapa
-          {reps == null && ' · sem reps, a etapa fica pendente para confirmar depois'}
-        </span>
         {profile.allowsFatigueDrop && (
+          // Passos (−1 incremento, −5%, −10%) e a conta vêm do espelho do dono (`session_loads.quick_load_adjust`).
           <QuickLoadAdjustment
             plannedKg={planned.kg}
             weightUnit={weightUnit}
             loadIncrementKg={loadIncrementKg}
             loadSuffix={loadSuffix}
-            label={`Carga do ${stageNoun.toLowerCase()}`}
+            label={`Carga do ${noun.toLowerCase()}`}
             canUndo={canUndo}
-            disabled={saving}
-            onAdjust={onAdjust}
-            onUndo={onUndo}
+            onAdjust={(kg, source) => dispatch({ type: 'ADJUST_STAGE_LOAD', key: stageKey, base: planned, kg, source })}
+            onUndo={() => dispatch({ type: 'UNDO_STAGE_LOAD', key: stageKey })}
           />
         )}
+        <IntensivePrescribedTarget profile={profile} />
       </section>
       {beforeActions}
       <WorkoutActionBar
-        primaryLabel={`Concluir ${stageNoun.toLowerCase()}`}
+        primaryLabel={`Concluir ${noun.toLowerCase()}`}
         primaryIcon={<IconCheck size={20} />}
-        onPrimary={() => {
-          if (!pauseHolds) onComplete(reps);
-        }}
-        primaryLoading={saving}
-        primaryDisabled={pauseHolds}
+        onPrimary={complete}
         primaryTestId="intensive-application-complete"
         notice={
           error ? (
             <span role="alert" data-testid="intensive-application-error">
               {error}
             </span>
-          ) : pauseHolds ? (
-            <span data-testid="intensive-pause-hold">Aguarde o fim da pausa ou toque em &quot;Pular pausa&quot;.</span>
           ) : null
         }
         iconActions={iconActions}
-        secondary={[
-          ...(pauseHolds && pause
-            ? [{ key: 'skip-pause', label: 'Pular pausa', onClick: () => setSkippedPauseEndsAt(pause.endsAt), testId: 'intensive-skip-pause' }]
-            : []),
-          ...(onSkipApplication
-            ? [{ key: 'skip-application', label: `Pular ${stageNoun.toLowerCase()}`, onClick: onSkipApplication, testId: 'intensive-skip-application' }]
-            : []),
-        ]}
+        secondary={[{ key: 'skip-application', label: `Pular ${noun.toLowerCase()}`, onClick: skip, testId: 'intensive-skip-application' }]}
       />
+    </IntensiveTapGuard>
+  );
+}
+
+/**
+ * Etapas da técnica no Modo Intensivo (drop set / rest-pause), pelo estado
+ * `intensiveStagesReducer`: na ETAPA, "Drop/Mini-bloco X de Y" em destaque, a
+ * carga da etapa com ajuste e "Concluir" (`COMPLETE_STAGE`, registra com os
+ * valores iniciais); na TRANSICAO, `IntensiveStageRest` (registro editável e
+ * pausa ou confirmação); na PAUSA_INICIAL, a mesma tela de pausa sem
+ * registro. CONCLUIDA mostra um aviso simples (a tela dona segue quando a
+ * atividade atualizar; offline, o aviso evita a tela em branco).
+ * Não grava nada: a tela dona envia o que `intensiveOutbox(state)` apontar.
+ */
+export function IntensiveApplicationCard({ onRetry, ...props }: Props) {
+  const { state } = props;
+  if (state.phase === 'CONCLUIDA') {
+    return (
+      <>
+        <IntensiveSyncNotice records={state.records} onRetry={onRetry} />
+        <section className={styles.card} role="status" data-testid="intensive-stages-done">
+          <span className={styles.headline}>{props.profile.techniqueName}</span>
+          <span className={styles.info}>Técnica concluída. Seguindo para o próximo passo…</span>
+        </section>
+      </>
+    );
+  }
+  const inPause = state.phase === 'TRANSICAO' || intensiveStagesInitialPause(state) != null;
+  return (
+    <>
+      <IntensiveSyncNotice records={state.records} onRetry={onRetry} />
+      {inPause ? (
+        <IntensiveStageRest
+          key={state.transitionKey ?? state.pause?.key ?? ''}
+          state={state}
+          profile={props.profile}
+          dispatch={props.dispatch}
+          iconActions={props.iconActions}
+        />
+      ) : (
+        <StageEntry key={state.currentStage} {...props} />
+      )}
     </>
   );
 }

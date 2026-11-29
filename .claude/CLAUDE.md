@@ -88,6 +88,7 @@ graphify merge-graphs ./api/graphify-out/graph.json ./frontend/graphify-out/grap
 ## Fluxo do Tech Lead
 
 - Planejamento e execução acontecem na sessão principal do Tech Lead, por pedido direto ou `/ship`. O Tech Lead roda as ferramentas internas e apresenta decisões no formulário da conversa. Contrato em `.claude/harness/OPERACAO.md`.
-- Use agentes locais pelo nome, uma escrita por vez, revisões independentes e validação dirigida na branch de trabalho. O /ship não promove produção.
+- Use agentes locais pelo nome. Frentes independentes rodam em PARALELO, cada agente de escrita no seu worktree e na sua branch (regra permanente, pedido do usuário em 2026-11-29). O Tech Lead coordena, integra e resolve os conflitos; quando envolver código, delega a resolução a especialista.
+- Dentro de cada worktree, uma tarefa de escrita por vez e tarefas dependentes em sequência; revisões independentes e validação dirigida em cada branch. O /ship não promove produção.
 - Preserve `/atualizar-dev` e `/promover-producao` como comandos manuais separados. Execute-os na sessão apropriada e fora de uma entrega /ship ativa. Promoção requer autorização específica.
 - Registre ADRs em `docs/adr/` quando o trabalho mudar um contrato ou uma decisão de arquitetura, além do mapa dos motores quando afetado. Os checkpoints de execução ficam locais e fora do Git.

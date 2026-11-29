@@ -950,11 +950,13 @@ def _load_activation_projection_inputs(
     from ..workout_plan_templates import (
         WorkoutPlanTemplatePreviewIn,
         _load_muscle_group_names,
-        preview_activation,
+        build_activation_preview,
     )
 
-    preview = preview_activation(
-        WorkoutPlanTemplatePreviewIn(slots=template.slots, volume_mode=template.volume_mode)
+    # include_raw (#355): a projecao soma o bruto por parcela, nao o arredondado.
+    preview = build_activation_preview(
+        WorkoutPlanTemplatePreviewIn(slots=template.slots, volume_mode=template.volume_mode),
+        include_raw=True,
     )
     names = _load_muscle_group_names(set(targets))
     return ActivationProjectionInputs(

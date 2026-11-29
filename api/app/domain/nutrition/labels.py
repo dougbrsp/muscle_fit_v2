@@ -79,6 +79,12 @@ ACTIVITY_LEVEL_LABELS: Final[Mapping[ActivityLevel, str]] = {
     ActivityLevel.VERY_ACTIVE: "Muito ativo",
 }
 
+# Direção do ajuste calórico percentual (#372) nas estratégias que aceitam o modo (`strategy.balance_share_max_for`).
+BALANCE_DIRECTION_LABELS: Final[Mapping[Strategy, str]] = {
+    Strategy.CUTTING: "Déficit",
+    Strategy.BULKING: "Superávit",
+}
+
 STRATEGY_LABELS: Final[Mapping[Strategy, str]] = {
     Strategy.CUTTING: "Cutting",
     Strategy.BULKING: "Bulking",
@@ -280,7 +286,11 @@ TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_CONFIDENCE_MEDIUM: "Confiança média: o gasto adaptativo ainda está ganhando peso.",
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ACTIVITY_PENDING: "Atividades deste dia ainda não sincronizadas: sem ajuste pela atividade.",
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_HISTORY_UNAVAILABLE: "Não foi possível ler o histórico agora: este dia mostra só a estimativa inicial.",
-    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN: "Dia em andamento: o ajuste pela atividade só entra quando o dia fechar e sincronizar.",
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN: "Dia em andamento: sem ajuste pela atividade neste cálculo.",
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PROVISIONAL: (
+        "Ajuste provisório: usa a atividade registrada até agora e se confirma quando o dia fechar e sincronizar."
+    ),
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: "Sem ajuste pela atividade: falta atividade do dia ou histórico para comparar.",
 }
 
 
@@ -349,10 +359,12 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.FLAG_PARTIAL_DAYS_EXCLUDED: "Dias com registro parcial ficaram fora da média.",
     adaptive_energy_mod.FLAG_UPDATE_SUSPENDED: "Atualização do gasto adaptativo suspensa (veja os motivos).",
     adaptive_energy_mod.FLAG_ADAPTIVE_UNAVAILABLE: "Gasto adaptativo ainda indisponível; usando a estimativa inicial.",
-    adaptive_energy_mod.FLAG_ADJUSTMENT_CLAMPED: "Ajuste diário pelas atividades limitado ao máximo permitido.",
+    adaptive_energy_mod.FLAG_ADJUSTMENT_CLAMPED: "Ajuste diário pelas atividades limitado à faixa permitida.",
     adaptive_energy_mod.FLAG_UPDATE_CLAMPED: "Atualização do gasto limitada ao passo máximo permitido.",
     adaptive_energy_mod.FLAG_HISTORY_UNAVAILABLE: "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
-    adaptive_energy_mod.FLAG_DAY_IN_PROGRESS: "Dia em andamento: o ajuste pela atividade só entra quando o dia fechar e sincronizar.",
+    adaptive_energy_mod.FLAG_DAY_IN_PROGRESS: (
+        "Dia em andamento: o ajuste pela atividade ainda pode mudar até o dia fechar e sincronizar."
+    ),
     weight_trend_mod.FLAG_WEIGHT_MISSING: "Sem pesagem no período.",
     weight_trend_mod.FLAG_WEIGHT_INVALID_READINGS: "Pesagens inválidas foram ignoradas.",
     weight_trend_mod.FLAG_WEIGHT_OUTLIER: "Uma pesagem atípica foi desconsiderada.",
@@ -419,6 +431,33 @@ ACTIVITY_KCAL_CLASSIFICATION_LABELS: Final[Mapping[str, str]] = {
     activity_mod.KCAL_CLASSIFICATION_MANUAL: "Manual",
 }
 # Origem da atividade, indexada pelo valor de `source` do payload.
+# Ajuste pela atividade do dia (#364): estado (`adaptive_energy.ADJUSTMENT_STATE_*`), origem e natureza da parcela
+# provisória e uso do retrato (plano vigente × simulação). A tela só exibe estes textos.
+ADJUSTMENT_STATE_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.ADJUSTMENT_STATE_PROVISIONAL: "Provisório: com a atividade registrada até agora",
+    adaptive_energy_mod.ADJUSTMENT_STATE_CONFIRMED: "Confirmado: com a atividade sincronizada do dia",
+    adaptive_energy_mod.ADJUSTMENT_STATE_NO_DATA: "Sem dados para ajustar: falta atividade do dia ou histórico para comparar",
+}
+PROVISIONAL_ACTIVITY_TITLE: Final[str] = "Atividade computada até agora"
+PROVISIONAL_ORIGIN_IMPORTED: Final[str] = "imported"
+PROVISIONAL_ORIGIN_APP_ONLY: Final[str] = "app_only"
+PROVISIONAL_ORIGIN_LABELS: Final[Mapping[str, str]] = {
+    PROVISIONAL_ORIGIN_IMPORTED: "Atividade importada do Intervals",
+    PROVISIONAL_ORIGIN_APP_ONLY: "Treino do app (sem atividade no Intervals; vale só até o dia confirmar)",
+}
+PROVISIONAL_KCAL_NATURE_REPORTED: Final[str] = "reported"
+PROVISIONAL_KCAL_NATURE_ESTIMATED: Final[str] = "estimated"
+PROVISIONAL_KCAL_NATURE_LABELS: Final[Mapping[str, str]] = {
+    PROVISIONAL_KCAL_NATURE_REPORTED: "Calorias informadas",
+    PROVISIONAL_KCAL_NATURE_ESTIMATED: "Calorias estimadas pela duração do treino",
+}
+ADJUSTMENT_USAGE_LIVE: Final[str] = "live"
+ADJUSTMENT_USAGE_PREVIEW: Final[str] = "preview"
+ADJUSTMENT_USAGE_LABELS: Final[Mapping[str, str]] = {
+    ADJUSTMENT_USAGE_LIVE: "Em uso no plano vigente",
+    ADJUSTMENT_USAGE_PREVIEW: "Simulação (prévia do plano)",
+}
+
 ACTIVITY_SOURCE_LABELS: Final[Mapping[str, str]] = {
     activity_mod.FINGERPRINT_SOURCE_DEFAULT: "Intervals",
 }
@@ -695,6 +734,9 @@ PLAN_FIELD_LABELS: Final[Mapping[str, str]] = {
     plan_mod.FIELD_ENERGY_PARAMS: "Parâmetros de energia",
     plan_mod.FIELD_MANUAL_TRAINING_MODE: "Gramas manuais e treino",
     plan_mod.FIELD_CARB_CYCLE_POLICY: "Política do ciclo de carboidrato",
+    plan_mod.FIELD_BALANCE_SHARE: "Ajuste calórico (% do gasto)",
+    plan_mod.FIELD_FAT_G_PER_KG: "Gordura (g/kg)",
+    plan_mod.FIELD_CALORIE_BALANCE: "Ajuste calórico percentual",
     "maintenance_kcal_adjust": "Ajuste da manutenção (kcal por dia)",
     "manual_macros": "Gramas manuais",
     "cycle_kinds": "Dias de mais e menos gasto",
@@ -817,6 +859,9 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     strategy_mod.CLAMP_MAX_DEFICIT_SHARE: (
         f"Déficit limitado a {_percent(strategy_mod.CUT_MAX_DEFICIT_SHARE)} do gasto total."
     ),
+    strategy_mod.CLAMP_MAX_SURPLUS_SHARE: (
+        f"Superávit limitado a {_percent(strategy_mod.BALANCE_SURPLUS_MAX_SHARE)} do gasto total."
+    ),
     strategy_mod.CLAMP_MIN_INTAKE_BMR_MULTIPLE: "Ingestão elevada ao piso do cutting (TMB).",
     strategy_mod.CLAMP_MIN_KCAL_BLOCK: "Ingestão elevada ao piso de energia (TMB).",
     # Entrada do plano.
@@ -856,6 +901,36 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     ),
     plan_mod.ERR_DRAFT_LIMIT: "Você atingiu o limite de rascunhos: apague um para criar outro.",
     plan_mod.ERR_MANUAL_REQUIRES_WEIGHT: "Para salvar gramas manuais, registre seu peso: sem ele o motor não confere as faixas em g/kg.",
+    # Ajuste calórico percentual (#372).
+    plan_mod.ERR_BALANCE_WITH_MANUAL: (
+        "O ajuste calórico percentual e as gramas manuais não valem juntos: escolha um dos dois."
+    ),
+    plan_mod.ERR_BALANCE_WITH_PRIORITY: (
+        "Com o ajuste calórico percentual a gordura fica em g/kg e a prioridade de macros não se aplica: "
+        "volte a prioridade para a equilibrada."
+    ),
+    plan_mod.ERR_BALANCE_REQUIRES_WEIGHT: (
+        "Registre seu peso: sem ele a proteína e a gordura em g/kg não são calculadas e o plano não pode ser publicado."
+    ),
+    plan_mod.ERR_BALANCE_REQUIRES_TDEE: (
+        "Sem o gasto do dia o ajuste percentual não tem base: complete os dados do gasto para publicar o plano."
+    ),
+    strategy_mod.LIMIT_BALANCE_SHARE_IGNORED_MAINTENANCE: (
+        "Na manutenção o ajuste percentual não se aplica: a meta segue o gasto do dia."
+    ),
+    dt_mod.LIMIT_FAT_COMPENSATION_IGNORED_FAT_G_PER_KG: (
+        "Com a gordura em g/kg, a compensação pela gordura não se aplica: o ciclo varia as calorias pelo carboidrato."
+    ),
+    dt_mod.LIMIT_BALANCE_SHARE_IGNORED_PHASE: (
+        "Pausa de dieta ou refeed: o percentual não se aplica neste dia; proteína e gordura seguem em g/kg."
+    ),
+    plan_mod.WARN_BALANCE_WITH_CYCLE: (
+        "Com o ciclo de carboidratos, os dias alto e baixo variam as calorias em torno da meta do percentual; "
+        "proteína e gordura seguem em g/kg."
+    ),
+    f"{strategy_mod.LIMIT_PARAM_OUT_OF_RANGE}:{plan_mod.FIELD_BALANCE_SHARE}": (
+        "Ajuste calórico (% do gasto): informe um valor acima de zero e até o máximo da estratégia."
+    ),
     # Janelas de recálculo.
     dt_mod.ERR_DATE_FROM_FROZEN: (
         f"Dias com mais de {dt_mod.TARGET_FREEZE_LAG_DAYS - 1} dia(s) no passado já estão congelados e não são recalculados."
@@ -1120,6 +1195,9 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     wc_mod.REASON_ADAPTIVE_INFORMATIVE: (
         "No modo adaptativo o gasto já se corrige com os seus registros: este check-in é só informativo e não propõe mudança de meta."
     ),
+    wc_mod.REASON_CALORIE_BALANCE_NO_PROPOSAL: (
+        "No ajuste calórico percentual o check-in não propõe mudança automática: ajuste o percentual no plano, se quiser."
+    ),
     # Meta lida pelo diário (L4, `daily_target.diary_target_action`).
     dt_mod.LIMIT_TARGET_BACKFILLED: (
         "Meta calculada depois que o dia congelou (ninguém abriu o diário a tempo), com os dados disponíveis no dia "
@@ -1219,6 +1297,27 @@ PREFIXED_LIMITATION_LABELS: Final[Mapping[str, str]] = {
     cc_mod.ERR_DUPLICATE_WEEKDAY: "Dia da semana repetido: {field}.",
     cc_mod.ERR_INVALID_DAY_KIND: "Tipo de dia inválido ({field}).",
     plan_mod.ERR_PARAM_NOT_APPLICABLE: "{field}: não se aplica a esta estratégia.",
+    # Ajuste calórico percentual (#372): `<código>:<campo>`.
+    plan_mod.ERR_BALANCE_INCOMPLETE: "{field}: obrigatório no ajuste calórico percentual (percentual e gordura em g/kg andam juntos).",
+    plan_mod.ERR_BALANCE_REPLACES_FIELD: "{field}: não vale com o ajuste calórico percentual, que define a meta. Retire o campo.",
+    plan_mod.ERR_BALANCE_PROTEIN_FAT_EXCESS: (
+        "{field}: proteína e gordura passam da meta calórica do dia. Reduza a proteína ou a gordura em g/kg para publicar."
+    ),
+    plan_mod.ERR_BALANCE_BLOCKED_BELOW: "{field}: abaixo do mínimo seguro com a meta de hoje. Ajuste para publicar.",
+    plan_mod.ERR_BALANCE_BLOCKED_ABOVE: "{field}: acima do máximo aceito com a meta de hoje. Ajuste para publicar.",
+    # Só no dia sem treino (`plan.calorie_balance_checks` com `rest_day`): hoje a conta fecha, o descanso não.
+    plan_mod.ERR_BALANCE_PROTEIN_FAT_EXCESS_REST_DAY: (
+        "{field}: num dia sem treino a meta calórica cai e proteína e gordura passam dela. "
+        "Reduza a proteína ou a gordura em g/kg para publicar."
+    ),
+    plan_mod.ERR_BALANCE_BLOCKED_BELOW_REST_DAY: (
+        "{field}: num dia sem treino a meta calórica cai e o valor fica abaixo do mínimo seguro. Ajuste para publicar."
+    ),
+    plan_mod.ERR_BALANCE_BLOCKED_ABOVE_REST_DAY: (
+        "{field}: num dia sem treino a meta calórica cai e o valor fica acima do máximo aceito. Ajuste para publicar."
+    ),
+    plan_mod.WARN_BALANCE_BELOW_RANGE: "{field}: abaixo da faixa recomendada da estratégia com a meta de hoje. Publica, mas confira.",
+    plan_mod.WARN_BALANCE_ABOVE_RANGE: "{field}: acima da faixa recomendada da estratégia com a meta de hoje. Publica, mas confira.",
     # Sugestão de metas por IA (N6): o que a revisão do motor recusou.
     ps_mod.ERR_SUGGESTION_FIELD_FORBIDDEN: "{field}: a IA não pode sugerir este campo.",
     ps_mod.ERR_SUGGESTION_FIELD_MISSING: "{field}: faltou na resposta da IA.",

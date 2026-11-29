@@ -31,6 +31,7 @@ import {
   type SuggestedProgressionResponse,
   type WorkoutPlanExercise,
 } from '@/lib/workout-plans-types';
+import { optionBadgeText, type RotationAuditEntry } from '@/lib/alternative-rotation';
 import { fetchSuggestedProgressionPatch } from '@/lib/suggested-progression-apply';
 import { DEFAULT_REPS_TARGET, DEFAULT_RPE_TARGET } from '@/lib/prescription-defaults';
 import { rpePerSetPatch, rpePerSetView } from '@/lib/plan-rpe-per-set';
@@ -115,6 +116,8 @@ type Props = {
    * (`POST /workout-plans/exercise-swap-options`). Ausente = sem restrição.
    */
   draftSwapOptions?: DraftSwapOptions;
+  /** Rascunho gerado: auditoria da rotação por `mapping_id` escolhido (selo "Opção k de N"). Ausente = sem selo. */
+  rotationAudit?: Map<number, RotationAuditEntry>;
 };
 
 // Sem digitação (foco/clique num campo já preenchido) a lista mostra todas as
@@ -208,6 +211,28 @@ export function prescriptionBadges(exercise: WorkoutPlanExercise) {
   return badges;
 }
 
+// #356: selo "Opção k de N" da linha que é o exercício escolhido pela rotação semanal. Casa pelo
+// `mapping_id` de GERAÇÃO da linha (nunca por posição): linha trocada pelo usuário não é mais a opção da rotação.
+// Texto e motivo vêm de `alternative-rotation.ts` (espelho do backend); canal próprio, sem o de "substituído".
+export function rotationBadge(
+  exercise: Pick<WorkoutPlanExercise, 'mapping_id'> & DraftRowKey,
+  rotationAudit?: Map<number, RotationAuditEntry>,
+) {
+  const mappingId = exercise.generated_mapping_id ?? exercise.mapping_id;
+  const entry = mappingId == null ? undefined : rotationAudit?.get(mappingId);
+  if (!entry) return null;
+  const week = entry.rotationWeek != null ? `Semana ${entry.rotationWeek} da rotação.` : 'Rotação semanal.';
+  const tooltip = entry.isFallback
+    ? `${week} ${entry.reasonLabel ?? 'Opção prevista não usada'}: prevista a opção ${entry.predictedOption}, usada a opção ${entry.chosenOption}.`
+    : week;
+  return {
+    key: 'rotation',
+    color: entry.isFallback ? 'yellow' : 'gray',
+    label: optionBadgeText(entry.chosenOption, entry.optionsCount),
+    tooltip,
+  };
+}
+
 export function progressionBadge(progression?: WorkoutPlanExercise['progression']) {
   if (progression === 'increased') return <Badge color="green" variant="light">Carga subiu</Badge>;
   if (progression === 'decreased') return <Badge color="red" variant="light">Carga caiu</Badge>;
@@ -290,6 +315,7 @@ export function ExercisesTable({
   readOnly = false,
   swapOptions,
   draftSwapOptions,
+  rotationAudit,
 }: Props) {
   // Nomes das técnicas vêm do catálogo (GET /advanced-techniques); o hook
   // dispara a carga e re-renderiza os badges quando ela chega.
@@ -546,7 +572,8 @@ export function ExercisesTable({
               const configBadges = advancedConfigBadges(exercise);
               const swapEligibility = rowSwapEligibility(exercise as WorkoutPlanExercise & DraftRowKey, swapOptions, draftSwapOptions);
               const rowOptions = filterBySwapEligibility(exerciseAutocompleteData, swapEligibility);
-              const prescBadges = prescriptionBadges(exercise);
+              const rotBadge = rotationBadge(exercise, rotationAudit);
+              const prescBadges = rotBadge ? [rotBadge, ...prescriptionBadges(exercise)] : prescriptionBadges(exercise);
               const breakdown = activationBreakdown[index];
               // Mesmas condições dos antigos botões da coluna Ações: ficha (linha salva) ou rascunho (linha nova), sempre vinculada ao catálogo.
               const openEquipmentSwap =

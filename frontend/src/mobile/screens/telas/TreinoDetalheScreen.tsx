@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Collapse, Group, NumberInput, Select, SimpleGrid,
 import { useDisclosure } from '@mantine/hooks';
 import { IconAlertTriangle, IconCheck, IconChevronDown, IconChevronUp, IconEdit, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateNutritionAfterActivityChange } from '@/lib/nutrition-api';
 import { useParams, useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { EquipmentPhoto } from '@/components/EquipmentPhoto';
@@ -223,6 +224,7 @@ export function TreinoDetalheScreen() {
     await queryClient.invalidateQueries({ queryKey: ['activity-detail', activityId] });
     await queryClient.invalidateQueries({ queryKey: ['activities'] });
     await queryClient.invalidateQueries({ queryKey: ['muscle-activation-by-activity', activityId] });
+    invalidateNutritionAfterActivityChange(queryClient);
   }
 
   const trainingGoalsQuery = useTrainingGoals();

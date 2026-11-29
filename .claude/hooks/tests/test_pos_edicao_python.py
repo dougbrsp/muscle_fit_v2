@@ -4,41 +4,9 @@ import shutil
 from pathlib import Path
 
 import pytest
-from conftest import RAIZ_REPO, rodar_hook
-
-import pos_edicao_python as h
+from conftest import rodar_hook
 
 PRECISA_RUFF = pytest.mark.skipif(shutil.which("ruff") is None, reason="ruff fora do PATH")
-
-
-# --- funcoes puras -------------------------------------------------------------
-
-
-def test_mapa_real_cobre_os_donos_conhecidos() -> None:
-    mapa = RAIZ_REPO / h.MAPA
-    if not mapa.is_file():
-        pytest.skip("O mapa real fica no checkout do MuscleFit.")
-    sufixos = h.sufixos_do_mapa(mapa.read_text(encoding="utf-8"))
-    for rel in (
-        "api/app/domain/e1rm.py",
-        "api/app/domain/next_set_load.py",
-        "api/app/intelligence/volume_service.py",
-        "api/app/periodization/limits.py",
-    ):
-        assert h.e_dominio_de_motor(rel, sufixos), rel
-
-
-def test_fora_do_dominio_e_testes_citados_nao_contam() -> None:
-    sufixos = h.sufixos_do_mapa("dono `domain/e1rm.py`; teste `test_rpe10_lote6_uma_voz.py`")
-    assert not h.e_dominio_de_motor("api/app/routers/auth.py", sufixos)
-    assert not h.e_dominio_de_motor("api/tests/unit/test_rpe10_lote6_uma_voz.py", sufixos)
-    assert not h.e_dominio_de_motor("api/app/domain/xe1rm.py", sufixos)  # sufixo exige `/`
-    assert h.e_dominio_de_motor("api/tests/unit/test_guarda_fontes_da_verdade.py", sufixos)
-
-
-def test_token_com_argumentos_no_mapa() -> None:
-    sufixos = h.sufixos_do_mapa("`api/tests/x.py --gravar` e `generation/mode_a.py::f`")
-    assert "generation/mode_a.py" in sufixos
 
 
 # --- checkout falso (vale para worktrees: a raiz vem do caminho do arquivo) ---------
@@ -80,21 +48,21 @@ def test_ruff_falha_bloqueia(tmp_path: Path) -> None:
 
 @PRECISA_RUFF
 def test_arquivo_limpo_fora_do_motor_passa(tmp_path: Path) -> None:
-    repo = _checkout(tmp_path, GUARDA_FALHA)  # guarda vermelha, mas nao e motor: nao roda
+    repo = _checkout(tmp_path, GUARDA_FALHA)  # a guarda global nunca roda no hook de edicao
     arq = repo / "api" / "app" / "routers" / "x.py"
     arq.write_text("def f():\n    return 1\n", encoding="utf-8")
     r = rodar_hook("pos_edicao_python.py", _payload(arq))
     assert r.returncode == 0, r.stderr
 
 
-def test_motor_com_guarda_vermelha_bloqueia(tmp_path: Path) -> None:
+@PRECISA_RUFF
+def test_motor_nao_dispara_guarda_global_durante_edicao(tmp_path: Path) -> None:
     repo = _checkout(tmp_path, GUARDA_FALHA)
     arq = repo / "api" / "app" / "domain" / "e1rm.py"
     arq.write_text("X = 1\n", encoding="utf-8")
     r = rodar_hook("pos_edicao_python.py", _payload(arq))
-    assert r.returncode == 2
-    assert "guarda das fontes da verdade falhou" in r.stderr
-    assert "reps > 15 fora do dono" in r.stderr
+    assert r.returncode == 0, r.stderr
+    assert "guarda" not in r.stderr
 
 
 def test_motor_com_guarda_verde_passa(tmp_path: Path) -> None:
@@ -105,11 +73,12 @@ def test_motor_com_guarda_verde_passa(tmp_path: Path) -> None:
     assert r.returncode == 0, r.stderr
 
 
-def test_editar_o_teste_da_guarda_roda_a_guarda(tmp_path: Path) -> None:
+@PRECISA_RUFF
+def test_editar_o_teste_da_guarda_faz_apenas_lint(tmp_path: Path) -> None:
     repo = _checkout(tmp_path, GUARDA_FALHA)
     arq = repo / "api" / "tests" / "unit" / "test_guarda_fontes_da_verdade.py"
     r = rodar_hook("pos_edicao_python.py", _payload(arq))
-    assert r.returncode == 2
+    assert r.returncode == 0, r.stderr
 
 
 def test_vendor_e_fora_de_api_sao_ignorados(tmp_path: Path) -> None:
@@ -144,13 +113,15 @@ def test_json_inesperado_nunca_trava(entrada: str) -> None:
     assert rodar_hook("pos_edicao_python.py", entrada).returncode == 0
 
 
+@PRECISA_RUFF
 def test_caminho_git_bash(tmp_path: Path) -> None:
-    repo = _checkout(tmp_path, GUARDA_FALHA)
+    repo = _checkout(tmp_path, GUARDA_OK)
     arq = repo / "api" / "app" / "domain" / "e1rm.py"
-    arq.write_text("X = 1\n", encoding="utf-8")
+    arq.write_text("def f():\n    return nome_indefinido\n", encoding="utf-8")
     p = str(arq).replace("\\", "/")
     if len(p) > 2 and p[1] == ":":
         p = "/" + p[0].lower() + p[2:]
     r = rodar_hook("pos_edicao_python.py", {"tool_input": {"file_path": p}})
-    assert r.returncode == 2
+    assert r.returncode == 2, r.stderr
+    assert "F821" in r.stderr
 

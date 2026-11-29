@@ -51,6 +51,17 @@ def _window(days: int = 28) -> WindowInfo:
     )
 
 
+def test_item_vazio_traz_faixa_efetiva_do_dono_ou_none_no_template_plan():
+    from app.intelligence.dashboard.muscle_summary_service import _effective_range_2dp, _empty_item
+
+    assert _effective_range_2dp(16.0, 20.0) == (15.52, 20.6)
+    assert _effective_range_2dp(None, None) == (None, None)
+    plano = _empty_item(1, "Peitoral", _window(), template_plan=True)["targets"]
+    assert plano["effective_min"]["value"] is None and plano["effective_max"]["value"] is None
+    generico = _empty_item(1, "Peitoral", _window())["targets"]
+    assert generico["effective_min"]["value"] == round(DASHBOARD_FALLBACK_MIN_SETS * 0.97, 2)
+
+
 # ---------------------------------------------------------------------------
 # 1) Realizado x planejado x projetado
 # ---------------------------------------------------------------------------
@@ -408,3 +419,26 @@ def test_contribuicao_empate_mantem_ordem_de_aparicao_e_sem_sessoes_vazio():
     b = {**_CRUCIFIXO, "exercise_id": 21, "name": "B"}
     assert [c["name"] for c in _exercise_contributions([_sessao(1, [a, b])])] == ["A", "B"]
     assert _exercise_contributions([]) == []
+
+
+@pytest.mark.parametrize("semanal,status,mostrado", [(20.604, "ABOVE_MAX", 20.6), (15.516, "BELOW_MIN", 15.52)])
+def test_item_classifica_taxa_semanal_bruta_e_payload_arredondado(monkeypatch, semanal, status, mostrado):
+    """#355: a taxa semanal de 7 dias (janela = 7) classifica sem arredondar."""
+    from app.intelligence.dashboard import muscle_summary_service as mss
+
+    role_row = {
+        "muscle_group_id": 1, "role": "PRIMARY", "sets_count": semanal, "stimulus_sets": semanal,
+        "fatigue_sets": semanal, "rpe_sum": 0, "rpe_n": 0,
+    }
+    monkeypatch.setattr(mss, "_rows", lambda conn, sql, params: [role_row] if sql is mss.ROLE_TOTALS_SQL else [])
+    monkeypatch.setattr(mss, "_exercise_names", lambda conn, ids: {})
+    monkeypatch.setattr(mss, "_planned_by_group", lambda user_id, window: {})
+    monkeypatch.setattr(mss, "_projected_by_group", lambda *a, **k: ({}, 0, None))
+    items, _, _ = mss._build_items(
+        object(), user_id=1, window=_window(7), targets_by_group={1: {"min": 16.0, "target": 18.0, "max": 20.0}},
+        target_source=TargetSource.EXPLICIT, include_readiness=False, now_local=datetime(2026, 9, 22, 12, 0),
+        status_only=True, group_names={1: "Peito"},
+    )
+    item = items[0]
+    assert item["status"] == status
+    assert item["realized"]["weekly_effective_sets"]["value"] == mostrado

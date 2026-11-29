@@ -35,7 +35,7 @@ export type MinTargetMaxScale = {
   /** Posição do projetado somado ao realizado (marca separada, nunca somada
    * no número exibido); `null` quando não há projeção. */
   projectedPct: number | null;
-  /** O realizado passou do máximo (a barra precisa dizer isso). */
+  /** O status pronto da API é ABOVE_MAX (a barra precisa dizer isso). */
   overflow: boolean;
 };
 
@@ -50,6 +50,8 @@ export function minTargetMaxScale(input: {
   max: number | null;
   actual: number | null;
   projected?: number | null;
+  /** Status pronto da API: só ele diz se passou do máximo (a margem é do backend). */
+  status?: string | null;
 }): MinTargetMaxScale {
   const min = input.min ?? 0;
   const target = input.target ?? 0;
@@ -72,7 +74,7 @@ export function minTargetMaxScale(input: {
     actualPct: actual == null ? null : pct(actual, scaleMax),
     projectedPct:
       projected == null || projected <= 0 ? null : pct((actual ?? 0) + projected, scaleMax),
-    overflow: actual != null && max > 0 && actual > max,
+    overflow: actual != null && input.status === 'ABOVE_MAX',
   };
 }
 

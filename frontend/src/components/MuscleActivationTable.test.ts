@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { MuscleActivationAssessment, MuscleActivationRow } from '@/lib/analytics-types';
 import { plannedSeverityVisual, statusVisual } from '@/lib/dashboard-status';
 import { theme } from '@/theme';
-import { MuscleActivationTable } from './MuscleActivationTable';
+import { MuscleActivationTable, assessmentTooltip } from './MuscleActivationTable';
 
 /**
  * Tabela "Ativação muscular" de `/registro-exercicios/[activityId]`: só desenha
@@ -104,5 +104,19 @@ describe('MuscleActivationTable', () => {
     const { severity: _omit, ...semCampo } = slot('ON_TARGET', null);
     const html = render([row('Costas', 10, semCampo as MuscleActivationAssessment)]);
     expect(html).toContain('aria-label="No planejado"');
+  });
+});
+
+describe('assessmentTooltip', () => {
+  const tipo: MuscleActivationAssessment = {
+    status: 'ON_TARGET', status_domain: 'weeklyVolume', target_source: 'training_type',
+    target_sets: 18, max_sets: 20, min_sets: 16, effective_min_sets: 15.52, effective_max_sets: 20.6,
+  };
+  it('informa a faixa com margem quando vem da API', () => {
+    expect(assessmentTooltip(row('Costas', 17, tipo), tipo, 'Na meta')).toContain('aceito de 15,52 até 20,6 com margem');
+  });
+  it('sem os campos novos mantém o texto anterior', () => {
+    const { effective_min_sets: _a, effective_max_sets: _b, ...antigo } = tipo;
+    expect(assessmentTooltip(row('Costas', 17, antigo as MuscleActivationAssessment), antigo as MuscleActivationAssessment, 'Na meta')).not.toContain('margem');
   });
 });

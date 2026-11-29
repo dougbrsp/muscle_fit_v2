@@ -59,6 +59,7 @@ if __name__ == "__main__":  # execução direta (--gravar): `app` importável se
 from app.domain import body_measurement_sites as bms  # noqa: E402
 from app.domain import intensity_density as idd  # noqa: E402
 from app.domain import nutrition  # noqa: E402
+from app.generation import alternative_rotation as altrot  # noqa: E402
 from app.domain import intensity_status_labels as isl  # noqa: E402
 from app.domain import technique_accounting as ta  # noqa: E402
 from app.domain import next_set_load as nsl  # noqa: E402
@@ -115,7 +116,8 @@ def constantes() -> dict[str, Any]:
             "api/app/intelligence/methodology_volume.py (modo de contagem do volume), "
             "api/app/domain/body_measurement_sites.py (locais de medida, L0 de nutrição), "
             "api/app/domain/nutrition (bloco nutrition, L1 de nutrição) e "
-            "api/app/domain/set_measures.py (bloco set_measures, Lote T1 das medidas de série). "
+            "api/app/domain/set_measures.py (bloco set_measures, Lote T1 das medidas de série) e "
+            "api/app/generation/alternative_rotation.py (bloco alternative_rotation, #356 fase C). "
             "Não edite à mão: mude o dono e regenere. "
             "M76 Lote 1b (C7, C10), Lote 3c (pesos por papel, C13), Lote 4c (E7, E8), RPE 10 Lotes 1 (P1) e 6 (P9) "
             "e espelhos de intensidade × densidade (E13) e de técnica (2026-10-13)."
@@ -197,6 +199,9 @@ def constantes() -> dict[str, Any]:
         "rpe_target_scale": th.export_rpe_scale_for_frontend(),
         # 2026-11-16: limiares do status de progressão que as frases de motivo do FE citam
         # (dono `metrics_registry.THRESHOLDS`; teto do e1RM em `domain/e1rm.py`). Percentuais inteiros.
+        # 2026-11-28 (#356, fase C): limite de opções por posição, opção de cada semana da
+        # rotação e rótulos dos motivos (dono `generation/alternative_rotation.py`).
+        "alternative_rotation": altrot.export_for_frontend(),
         "progression_thresholds": {
             "same_load_tolerance": THRESHOLDS["same_load_tolerance_pct"],
             "same_load_tolerance_percent": round(THRESHOLDS["same_load_tolerance_pct"] * 100),

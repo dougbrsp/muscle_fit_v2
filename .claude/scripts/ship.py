@@ -22,6 +22,7 @@ RISKS = {"motores", "producao", "seguranca"}
 PROTECTED_BRANCHES = {"develop", "main", "master"}
 MAX_TASKS = 6
 MAX_REWORK = 5
+VERIFY_TIMEOUT = 1800  # tem de ser maior que verify.LONG_STEPS_TIMEOUT
 MAX_GATES = 3
 
 
@@ -232,6 +233,20 @@ def show(state, tasks):
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
+IDENTITY_CHANGED = ("Branch ou origin/develop mudou. Preserve o diff, registre a tarefa ativa como bloqueada "
+                    "(report com status blocked) e arquive; replaneje em nova execução.")
+
+
+def block_on_identity_change(state, args):
+    """Única saída com a identidade divergente: report blocked da tarefa ativa, sem commit nem snapshot."""
+    data = json_file(args.file) if args.command == "report" else None
+    require(isinstance(data, dict) and data.get("status") == "blocked" and nonempty(data.get("evidence"))
+            and state["phase"] == "execute" and state["active"] == args.id, IDENTITY_CHANGED)
+    state["history"].append({"task": args.id, "round": state["round"], **data, "identity_changed": True})
+    state.update(phase="blocked", active=None,
+                 reason=f"Branch ou origin/develop mudou com a tarefa {args.id} ativa: {data['evidence']}")
+
+
 def run(args):
     state_path = STATE / "state.json"
     command = args.command
@@ -260,9 +275,10 @@ def run(args):
             state_path.replace(STATE / f'{state["id"]}.json')
             return
         if command != "cancel":
-            require(repo_identity() == (state["branch"], state["base"]),
-                    "Branch ou origin/develop mudou. Preserve o diff e replaneje em nova execução.")
-            advance(state, tasks, args)
+            if repo_identity() == (state["branch"], state["base"]):
+                advance(state, tasks, args)
+            else:
+                block_on_identity_change(state, args)
         else:
             require(sys.stdin.isatty(), "Cancele no terminal do usuário, após parar os agentes.")
             require(input(f'Confirme digitando o ID {state["id"]}: ').strip() == state["id"], "Cancelamento abortado.")
@@ -484,7 +500,7 @@ def advance(state, tasks, args):
         with log.open("wb") as output:
             try:
                 result = subprocess.run([sys.executable, str(ROOT / ".claude/scripts/verify.py"),
-                                         "--targets", str(targets)], cwd=ROOT, timeout=900,
+                                         "--targets", str(targets)], cwd=ROOT, timeout=VERIFY_TIMEOUT,
                                         stdout=output, stderr=subprocess.STDOUT)
                 code = result.returncode
             except subprocess.TimeoutExpired:

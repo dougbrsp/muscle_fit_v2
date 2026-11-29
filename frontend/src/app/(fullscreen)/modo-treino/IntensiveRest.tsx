@@ -1,17 +1,27 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import {
+  intensiveBlockLabel,
+  intensivePrescribedTarget,
+  intensiveRestRecord,
+  intensiveStepLabel,
+  intensiveStretchMessage,
+  intensiveTapAllowed,
+  type IntensiveBlockState,
+  type IntensiveProfile,
+  type IntensiveSetRecord,
+} from '@/lib/workout-mode-intensive';
 import type { WeightUnit } from '@/lib/weight-units';
-import type { IntensiveBlockState, IntensiveProfile, IntensiveSetRecord } from '@/lib/workout-mode-intensive';
-import { clampReducedReps, pendingRepsRecords, reducibleRecord } from '@/lib/workout-mode-intensive';
-import { parseRepsInput } from './IntensiveSetEntry';
+import { RPE_TARGET_SCALE } from '@/lib/workout-plan-template-form';
+import { DragNumberField } from './DragNumberField';
 import { RestTimerHero } from './RestTimer';
-import { EquipmentSwapButton } from './ui/ExerciseTitleRow';
 import type { WorkoutIconAction } from './ui/IconAction';
 import styles from './intensive.module.css';
 
-export const INTENSIVE_READY_NOTE = 'Pronto para a próxima série';
-export const INTENSIVE_READY_CTA = 'Iniciar próxima série';
+/** Validade de entrada dos campos (não é regra de treino): o estado aceita reps inteiras >= 1 e carga >= 0. */
+export const MIN_REPS_INPUT = 1;
+export const MIN_LOAD_INPUT = 0;
 
 /**
  * Séries que o servidor ainda não confirmou: gravando (discreto) ou com erro
@@ -24,7 +34,7 @@ export function IntensiveSyncNotice({
 }: {
   records: ReadonlyArray<IntensiveSetRecord>;
   onRetry: (clientKey: string) => void;
-  /** Falha ao corrigir reps (PATCH): fica na tela mesmo quando o stepper some com o fim do descanso. */
+  /** Falha ao corrigir (PATCH): fica na tela mesmo quando o campo some com o fim do descanso. */
   correctionError?: string | null;
 }) {
   const failed = records.filter((record) => record.sync === 'error');
@@ -56,213 +66,178 @@ export function IntensiveSyncNotice({
   );
 }
 
-/** Chip "Repetições pendentes": confirma as reps inline (PATCH), sem pausar o cronômetro. */
-export function PendingRepsChip({
-  records,
-  onConfirm,
-}: {
-  records: ReadonlyArray<IntensiveSetRecord>;
-  onConfirm: (record: IntensiveSetRecord, reps: number) => Promise<void>;
-}) {
-  const pending = records.filter((record) => record.reps == null);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  if (pending.length === 0) return null;
+/**
+ * Proteção contra toque fantasma na troca automática de tela: um clique cujo
+ * `pointerdown` começou antes de `phaseSince` + a janela do módulo
+ * (`intensiveTapAllowed`) não chega aos botões da tela nova. Clique de teclado
+ * (`detail === 0`, sem ponteiro) sempre passa.
+ */
+export function useIntensiveTapGuard(state: { phaseSince: number }) {
+  const lastDown = useRef<number | null>(null);
+  return {
+    onPointerDownCapture: () => {
+      lastDown.current = Date.now();
+    },
+    onClickCapture: (event: MouseEvent) => {
+      if (event.detail === 0) return;
+      if (lastDown.current != null && intensiveTapAllowed(state, lastDown.current)) return;
+      event.stopPropagation();
+      event.preventDefault();
+    },
+  };
+}
 
-  async function confirm(record: IntensiveSetRecord) {
-    const reps = parseRepsInput(drafts[record.clientKey] ?? '');
-    if (reps == null) return;
-    setBusy(record.clientKey);
-    setError(null);
-    try {
-      await onConfirm(record, reps);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível confirmar as repetições.');
-    } finally {
-      setBusy(null);
-    }
-  }
-
+/** Wrapper sem caixa (`display: contents`) com a proteção de toque. */
+export function IntensiveTapGuard({ state, children }: { state: { phaseSince: number }; children: ReactNode }) {
+  const guard = useIntensiveTapGuard(state);
   return (
-    <div className={styles.pendingChip} data-testid="intensive-pending-chip">
-      <span>Repetições pendentes ({pending.length})</span>
-      {pending.map((record) => (
-        <div key={record.clientKey} className={styles.inlineRow}>
-          <span>Série {record.index}</span>
-          <input
-            className={styles.smallInput}
-            type="number"
-            inputMode="numeric"
-            min={1}
-            placeholder="reps"
-            aria-label={`Repetições da série ${record.index}`}
-            value={drafts[record.clientKey] ?? ''}
-            onChange={(event) => setDrafts((prev) => ({ ...prev, [record.clientKey]: event.target.value }))}
-          />
-          <button
-            type="button"
-            className={styles.editButton}
-            disabled={busy != null || record.sync === 'saving'}
-            onClick={() => confirm(record)}
-          >
-            {busy === record.clientKey ? 'Salvando…' : 'OK'}
-          </button>
-        </div>
-      ))}
-      {error && (
-        <span className={styles.statusError} role="alert">
-          {error}
+    <div className={styles.tapGuard} {...guard}>
+      {children}
+    </div>
+  );
+}
+
+/** Foco no título da tela nova (não no botão de ação), uma vez por montagem. */
+export function useFocusOnMount<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+  }, []);
+  return ref;
+}
+
+/**
+ * Repetições e RPE do registro em números grandes (arrasto vertical, botões,
+ * teclado). Passo e escala do RPE: `RPE_TARGET_SCALE` (espelho do backend).
+ * Reps: passo de uma repetição (inteiro); sem mínimo/máximo no controle, a
+ * validação (inteiro > 0) é do reducer. Sem RPE no registro (snapshot sem
+ * RPE-alvo) o campo não tem valor de partida: fica para a revisão.
+ */
+export function IntensiveRecordFields({
+  record,
+  onChange,
+}: {
+  record: IntensiveSetRecord;
+  onChange: (patch: { reps?: number; rpe?: number }) => void;
+}) {
+  return (
+    <div className={styles.recordFields} data-testid="intensive-record-fields">
+      {record.reps != null ? (
+        <DragNumberField label="Repetições" value={record.reps} step={1} min={MIN_REPS_INPUT} onChange={(reps) => onChange({ reps })} />
+      ) : (
+        <span className={styles.info} data-testid="intensive-reps-pending">
+          Repetições pendentes: confirme na revisão.
+        </span>
+      )}
+      {record.rpe != null ? (
+        <DragNumberField
+          label="RPE"
+          value={record.rpe}
+          step={RPE_TARGET_SCALE.step}
+          min={RPE_TARGET_SCALE.min}
+          max={RPE_TARGET_SCALE.max}
+          onChange={(rpe) => onChange({ rpe })}
+        />
+      ) : (
+        <span className={styles.info} data-testid="intensive-rpe-empty">
+          RPE: — (registre na revisão)
         </span>
       )}
     </div>
   );
 }
 
-/**
- * Relógio contínuo: a série recém-gravada foi assumida no topo das reps; aqui
- * o usuário só REDUZ (ou volta até o topo). Corrige por PATCH, sem tocar no
- * cronômetro.
- */
-export function ReduceRepsStepper({
-  state,
-  onReduce,
-}: {
-  state: IntensiveBlockState;
-  onReduce: (record: IntensiveSetRecord, reps: number) => Promise<void>;
-}) {
-  const [busy, setBusy] = useState(false);
-  const record = reducibleRecord(state);
-  if (!record || record.reps == null) return null;
-  const current = record.reps;
-  const lower = clampReducedReps(state, current - 1);
-  const higher = clampReducedReps(state, current + 1);
-
-  async function change(next: number | null) {
-    if (next == null || !record) return;
-    setBusy(true);
-    try {
-      await onReduce(record, next);
-    } catch {
-      // O aviso vem do bloco (`correctionError`), que sobrevive ao fim do descanso.
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Em `saving` a série ainda está na fila offline: a redução edita a operação pendente.
-  const disabled = busy;
+/** Alvo PRESCRITO, identificado à parte do registro. */
+export function IntensivePrescribedTarget({ profile }: { profile: Pick<IntensiveProfile, 'repsTarget' | 'targetRpe'> }) {
+  const target = intensivePrescribedTarget(profile);
+  if (target.repsTarget == null && target.rpe == null) return null;
   return (
-    <div className={styles.inlineRow} data-testid="intensive-reduce-reps">
-      <span>Série {record.index}: repetições feitas</span>
-      <button
-        type="button"
-        className={styles.editButton}
-        aria-label="Menos uma repetição"
-        disabled={disabled || lower == null}
-        onClick={() => change(lower)}
-      >
-        −
-      </button>
-      <strong data-testid="intensive-reduce-reps-value">{current}</strong>
-      <button
-        type="button"
-        className={styles.editButton}
-        aria-label="Mais uma repetição"
-        disabled={disabled || higher == null}
-        onClick={() => change(higher)}
-      >
-        +
-      </button>
-    </div>
+    <span className={styles.target} data-testid="intensive-prescribed-target">
+      Alvo prescrito:
+      {target.repsTarget != null && <strong> {target.repsTarget} reps</strong>}
+      {target.repsTarget != null && target.rpe != null && ' ·'}
+      {target.rpe != null && <strong> RPE {target.rpe.toLocaleString('pt-BR')}</strong>}
+    </span>
   );
 }
 
 type Props = {
   state: IntensiveBlockState;
   profile: IntensiveProfile;
+  /** `planExercise.muscle_primary` (rótulo legível) para a mensagem de alongamento. */
+  musclePrimary: string | null;
   weightUnit: WeightUnit;
-  /** Ajuste rápido (não mexe no cronômetro). */
+  /** Ajuste da carga das próximas séries (não mexe no cronômetro). */
   adjustSlot?: ReactNode;
   iconActions?: WorkoutIconAction[];
   onRestAdjusted: (endsAt: number, totalSeconds: number) => void;
-  onRestExpired: () => void;
-  /** Pular o descanso (contando) ou iniciar a próxima série (zerado). */
-  onContinue: (skipped?: boolean) => void;
+  /** Contador zerado: o bloco avança sozinho para a próxima série. */
+  onRestExpired: (now: number, restKey: string) => void;
+  /** "Pular descanso". */
+  onSkipRest: (now: number) => void;
+  onUpdateRecord: (clientKey: string, patch: { reps?: number; rpe?: number }) => void;
   onRetry: (clientKey: string) => void;
-  onConfirmReps: (record: IntensiveSetRecord, reps: number) => Promise<void>;
-  /** Relógio contínuo: reduz as reps da série recém-gravada (PATCH). */
-  onReduceReps?: (record: IntensiveSetRecord, reps: number) => Promise<void>;
   correctionError?: string | null;
-  /** Nome do equipamento atual e a troca; só aparece com os dois. */
-  equipmentName?: string | null;
-  onEquipmentClick?: () => void;
 };
 
 /**
- * Descanso do bloco: o `RestTimerHero` de sempre (fim absoluto `endsAt`,
- * ±15 s, bipe/vibração) sobre o descanso do PRÓPRIO bloco. Zerar não inicia a
- * série: mostra "Pronto para a próxima série" e o CTA "Iniciar próxima série".
+ * Descanso do bloco: o `RestTimerHero` de sempre (fim absoluto, ±15 s,
+ * bipe/vibração, recálculo ao voltar do segundo plano) com o intervalo da
+ * prescrição; zerar avança sozinho (`REST_EXPIRED`). No meio: a mensagem de
+ * alongamento (só quando o seletor devolve texto, FST-7), Repetições e RPE do
+ * registro da série que acabou e o alvo prescrito à parte. Editar não toca no
+ * relógio (o hero vive no próprio estado, chaveado por `rest.key`).
  */
 export function IntensiveRest({
   state,
   profile,
+  musclePrimary,
   weightUnit,
   adjustSlot = null,
   iconActions = [],
   onRestAdjusted,
   onRestExpired,
-  onContinue,
+  onSkipRest,
+  onUpdateRecord,
   onRetry,
-  onConfirmReps,
-  onReduceReps,
   correctionError = null,
-  equipmentName = null,
-  onEquipmentClick,
 }: Props) {
+  const titleRef = useFocusOnMount<HTMLHeadingElement>();
   const rest = state.rest;
+  const record = intensiveRestRecord(state);
   if (!rest) return null;
-  const continuous = state.continuous != null;
-  const lastIndex = state.records[state.records.length - 1]?.index ?? 0;
+  const stretch = intensiveStretchMessage(profile, musclePrimary);
+  const restKey = rest.key;
   return (
-    <>
+    <IntensiveTapGuard state={state}>
       <IntensiveSyncNotice records={state.records} onRetry={onRetry} correctionError={correctionError} />
       <RestTimerHero
-        restKey={rest.key}
+        restKey={restKey}
         initialSeconds={rest.totalSeconds}
-        getStored={() => ({ rest_key: rest.key, rest_ends_at: rest.endsAt, total_seconds: rest.totalSeconds })}
+        getStored={() => ({ rest_key: restKey, rest_ends_at: rest.endsAt, total_seconds: rest.totalSeconds })}
         onEndsAtChange={onRestAdjusted}
-        onExpired={onRestExpired}
-        onFinish={(skipped) => onContinue(skipped)}
+        onExpired={() => onRestExpired(Date.now(), restKey)}
+        onFinish={(skipped) => (skipped ? onSkipRest(Date.now()) : onRestExpired(Date.now(), restKey))}
         isExerciseTransition={false}
         hasNextExercise
-        readyOnZero={continuous ? null : { note: INTENSIVE_READY_NOTE, ctaLabel: INTENSIVE_READY_CTA }}
-        phaseBadge={
-          continuous ? { eyebrow: 'Descanso', progress: `${lastIndex}/${state.totalSets}`, ctaLabel: 'Pular descanso' } : null
-        }
-        nextSet={{ label: `Série ${state.currentSet} de ${state.totalSets}`, weightKg: state.planned.kg }}
+        nextSet={{ label: intensiveBlockLabel(state), weightKg: state.planned.kg }}
         weightUnit={weightUnit}
         iconActions={iconActions}
       >
-        <section className={styles.card} aria-label="Durante o descanso" data-testid="intensive-rest-panel">
-          {profile.stretchGuidance && (
+        <section className={styles.card} aria-labelledby="intensive-rest-title" data-testid="intensive-rest-panel">
+          <h2 id="intensive-rest-title" ref={titleRef} tabIndex={-1} className={styles.screenTitle}>
+            {record ? `${intensiveStepLabel(state.techniqueCode, record.index, state.totalSets)} registrada` : 'Descanso'}
+          </h2>
+          {stretch && (
             <span className={styles.stretch} data-testid="intensive-stretch">
-              {profile.stretchGuidance}
+              {stretch}
             </span>
           )}
-          {equipmentName && onEquipmentClick && (
-            <EquipmentSwapButton
-              equipmentName={equipmentName}
-              onClick={onEquipmentClick}
-              className={styles.equipmentSwap}
-              testId="intensive-equipment-swap"
-            />
-          )}
-          {continuous && onReduceReps && <ReduceRepsStepper state={state} onReduce={onReduceReps} />}
+          {record && <IntensiveRecordFields record={record} onChange={(patch) => onUpdateRecord(record.clientKey, patch)} />}
+          <IntensivePrescribedTarget profile={profile} />
           {adjustSlot}
-          <PendingRepsChip records={pendingRepsRecords(state)} onConfirm={onConfirmReps} />
         </section>
       </RestTimerHero>
-    </>
+    </IntensiveTapGuard>
   );
 }

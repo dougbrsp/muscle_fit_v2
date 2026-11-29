@@ -43,6 +43,7 @@ import {
   type DraftSwapOptionsResponse,
 } from '@/lib/exercise-swap-options';
 import { EquipmentSwapModal } from './EquipmentSwapModal';
+import { rotationAuditByMapping } from '@/lib/alternative-rotation';
 import { ExercisesTable } from './ExercisesTable';
 import { MuscleActivationPreview } from './MuscleActivationPreview';
 import { GenerationWarnings } from './GenerationWarnings';
@@ -165,6 +166,7 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
       }),
     enabled: generatedIds.length > 0,
   });
+  const rotationAudit = useMemo(() => rotationAuditByMapping(draft), [draft]);
   const draftSwapOptions = draftSwapOptionsState(swapOptionsQuery, generatedIds.length > 0);
 
   const createMutation = useMutation({
@@ -347,13 +349,14 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
               </Group>
             </Group>
 
-            <GenerationWarnings draft={draft} />
+            <GenerationWarnings draft={draft} rotationAudit={rotationAudit} />
 
             <Divider label="Exercícios" />
             <ExercisesTable
               exercises={draftExercises}
               onChange={setDraftExercises}
               draftSwapOptions={draftSwapOptions}
+              rotationAudit={rotationAudit}
               onPickDraftEquipment={gymId ? setEquipmentRow : undefined}
             />
             {gymId && (

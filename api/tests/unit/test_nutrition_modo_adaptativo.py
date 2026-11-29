@@ -233,7 +233,7 @@ def test_contexto_adaptativo_leva_a_estimativa_ao_hash_e_a_meta_leva_o_retrato()
     assert day_context_for(est.day, est.day, energy_estimate=outro).to_dict() != d
     meta = _meta(_plano(), est.day, est).to_dict()
     json.dumps(meta, default=str)
-    assert meta["energy"]["algorithm_version"] == "adaptive-v1"
+    assert meta["energy"]["algorithm_version"] == "adaptive-v2"
     assert meta["tdee_basis"] == "adaptive"
     assert meta["tdee"]["adaptive"]["base_kcal"] == est.base_kcal
 
@@ -449,3 +449,104 @@ def test_contexto_com_historico_indisponivel_usa_a_estimativa_inicial_marcada():
     # Com estimativa pronta o sinal não a substitui.
     est = ae.bootstrap_only_estimate(D0, BMR)
     assert compute_daily_target(SUJEITO, _plano().plan_params(), replace(ctx, energy_estimate=est)).energy is not None
+
+
+# --- ajuste provisório do dia (#364) -----------------------------------------
+
+HOJE = D0 + timedelta(days=39)
+PA = ae.ProvisionalActivity
+
+
+def _prov(dia: date, kcal: float, app: float = 0.0) -> dict[date, ae.ProvisionalActivity]:
+    return {dia: PA(imported_kcal=kcal, app_only_kcal=app)}
+
+
+def _estados_hoje_aberto():
+    """Hoje (i=39) ainda não confirmado; a média confirmada é 600."""
+    return _estados(40, ativas=lambda i: None if i == 39 else 600.0, confirmado=lambda i: i != 39)
+
+
+def test_provisorio_hoje_acima_da_media_da_ajuste_positivo_com_teto():
+    estados = _estados_hoje_aberto()
+    est = ae.estimate_for_day(estados, HOJE, HOJE, _prov(HOJE, 800.0, 100.0))
+    assert est.adjustment_kcal == pytest.approx((900.0 - 600.0) * ae.ACTIVITY_ADJUSTMENT_COEFFICIENT)
+    assert est.snapshot["activity_adjustment_state"] == ae.ADJUSTMENT_STATE_PROVISIONAL == est.adjustment_state
+    assert est.snapshot["provisional_imported_calories"] == 800.0 and est.snapshot["provisional_app_only_calories"] == 100.0
+    assert est.provisional_activity_kcal == 900.0 and est.day_open and not est.activity_pending
+    assert ae.FLAG_ACTIVITY_PENDING not in est.snapshot["data_quality_flags"]
+    teto = ae.estimate_for_day(estados, HOJE, HOJE, _prov(HOJE, 5000.0))
+    assert teto.adjustment_kcal == ae.ACTIVITY_ADJUSTMENT_MAX_KCAL
+    assert ae.FLAG_ADJUSTMENT_CLAMPED in teto.snapshot["data_quality_flags"]
+    assert est.to_dict()["adjustment_state"] == ae.ADJUSTMENT_STATE_PROVISIONAL
+
+
+@pytest.mark.parametrize("total", [0.0, 100.0])
+def test_provisorio_abaixo_da_media_ou_sem_atividade_nunca_reduz(total):
+    est = ae.estimate_for_day(_estados_hoje_aberto(), HOJE, HOJE, _prov(HOJE, total))
+    assert est.adjustment_kcal == 0.0 and est.estimated_kcal == est.base_kcal
+    assert est.snapshot["activity_adjustment_state"] == (ae.ADJUSTMENT_STATE_NO_DATA if total == 0 else ae.ADJUSTMENT_STATE_PROVISIONAL)
+    assert ae.FLAG_ADJUSTMENT_CLAMPED not in est.snapshot["data_quality_flags"]  # piso não é "limitado à faixa permitida"
+
+
+def test_provisorio_flag_de_limite_so_no_teto():
+    estados = _estados_hoje_aberto()
+    meio = ae.estimate_for_day(estados, HOJE, HOJE, _prov(HOJE, 800.0))
+    assert 0.0 < meio.adjustment_kcal < ae.ACTIVITY_ADJUSTMENT_MAX_KCAL
+    assert ae.FLAG_ADJUSTMENT_CLAMPED not in meio.snapshot["data_quality_flags"]
+    teto = ae.estimate_for_day(estados, HOJE, HOJE, _prov(HOJE, 5000.0))
+    assert ae.FLAG_ADJUSTMENT_CLAMPED in teto.snapshot["data_quality_flags"]
+
+
+def test_provisorio_sem_media_historica_nao_ajusta():
+    estados = _estados(1, ativas=lambda i: None, confirmado=lambda i: False)
+    est = ae.estimate_for_day(estados, D0, D0, _prov(D0, 900.0))
+    assert est.adjustment_kcal == 0.0 and est.snapshot["activity_adjustment_state"] == ae.ADJUSTMENT_STATE_NO_DATA
+
+
+def test_no_data_informa_a_atividade_do_dia_sem_mexer_em_ajuste_gasto_nem_hash():
+    estados = _estados(1, ativas=lambda i: None, confirmado=lambda i: False)
+    com = ae.estimate_for_day(estados, D0, D0, {D0: PA(700.0, 200.0, 2, 1)})
+    sem = ae.estimate_for_day(estados, D0, D0, {D0: PA(0.0)})
+    snap = com.snapshot
+    assert snap["activity_adjustment_state"] == ae.ADJUSTMENT_STATE_NO_DATA
+    assert (snap["provisional_activity_calories"], snap["provisional_imported_calories"]) == (900.0, 700.0)
+    assert (snap["provisional_app_only_calories"], snap["provisional_app_only_sessions"]) == (200.0, 2)
+    assert snap["provisional_app_only_estimated_sessions"] == 1
+    assert sem.snapshot["provisional_activity_calories"] is None and sem.snapshot["provisional_app_only_sessions"] is None
+    assert (com.adjustment_kcal, com.estimated_kcal, com.to_dict()) == (sem.adjustment_kcal, sem.estimated_kcal, sem.to_dict())
+
+
+def test_dia_anterior_nao_confirmado_mantem_o_provisorio_ate_a_idade_maxima():
+    estados = _estados(40, ativas=lambda i: None if i in (37, 38) else 600.0, confirmado=lambda i: i not in (37, 38))
+    ontem, antes = D0 + timedelta(days=38), D0 + timedelta(days=37)
+    est = ae.estimate_for_day(estados, ontem, HOJE, {ontem: PA(900.0), antes: PA(900.0)})
+    assert est.adjustment_kcal > 0 and not est.day_open and not est.activity_pending
+    velho = ae.estimate_for_day(estados, antes, HOJE, {antes: PA(900.0)})
+    assert velho.adjustment_kcal == 0.0 and velho.activity_pending
+    assert velho.snapshot["activity_adjustment_state"] == ae.ADJUSTMENT_STATE_NO_DATA
+
+
+def test_dia_anterior_confirmado_usa_o_confirmado_mesmo_negativo_e_ignora_provisorio():
+    estados = _estados(40, ativas=lambda i: 0.0 if i == 38 else 600.0)
+    ontem = D0 + timedelta(days=38)
+    est = ae.estimate_for_day(estados, ontem, HOJE, _prov(ontem, 5000.0))
+    assert est.adjustment_kcal < 0 and est.snapshot["activity_adjustment_state"] == ae.ADJUSTMENT_STATE_CONFIRMED
+    assert est.provisional_activity_kcal is None and "adjustment_state" not in est.to_dict()
+
+
+def test_sem_o_parametro_o_retrato_e_o_hash_nao_ganham_campos():
+    estados = _estados_hoje_aberto()
+    puro = ae.estimate_for_day(estados, HOJE, HOJE)
+    assert puro.adjustment_kcal == 0.0 and puro.adjustment_state is None
+    assert "activity_adjustment_state" not in puro.snapshot and "adjustment_state" not in puro.to_dict()
+    vazio = ae.estimate_for_day(estados, HOJE, HOJE, {})
+    assert vazio.to_dict() == puro.to_dict()  # com o mapa informado mas sem dado: hash igual ao puro
+
+
+def test_provisorio_nao_altera_replay_nem_calibracao():
+    # O provisório só entra em estimate_for_day: os estados do replay são os mesmos objetos de entrada.
+    assert _estados_hoje_aberto() == _estados_hoje_aberto()
+    estados = _estados_hoje_aberto()
+    ae.estimate_for_day(estados, HOJE, HOJE, _prov(HOJE, 5000.0))
+    assert estados == _estados_hoje_aberto()
+    assert estados[-1].activity_today_kcal is None and estados[-1].activity_average_kcal == 600.0

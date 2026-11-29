@@ -63,7 +63,11 @@ def redundancy_preview(payload: RedundancyPreviewIn) -> dict[str, Any]:
             **red.to_dict(result),
         })
     out.sort(key=lambda r: (-red.level_rank(r["level"]), r["a_index"], r["b_index"]))
-    return {"items": out}
+    options = [
+        red.option_to_dict(n, int(i.mapping_id), int(i.equipment_id) if i.equipment_id else None, candidates[n])
+        for n, i in enumerate(items)
+    ]
+    return {"items": out, "options": options}
 
 
 @router.get("/{template_id}/redundancy-diagnostic")

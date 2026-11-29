@@ -81,8 +81,15 @@ describe('minTargetMaxScale', () => {
     expect(escala.overflow).toBe(false);
   });
 
+  it('overflow vem do status da API, não de comparar com o máximo configurado', () => {
+    const dentro = minTargetMaxScale({ min: 16, target: 18, max: 20, actual: 20.3, status: 'BETWEEN_TARGET_MAX' });
+    expect(dentro.overflow).toBe(false);
+    const sem = minTargetMaxScale({ min: 16, target: 18, max: 20, actual: 25 });
+    expect(sem.overflow).toBe(false);
+  });
+
   it('mantém visível um realizado acima do máximo, em vez de encostar na borda', () => {
-    const escala = minTargetMaxScale({ min: 6, target: 9, max: 20, actual: 22 });
+    const escala = minTargetMaxScale({ min: 6, target: 9, max: 20, actual: 22, status: 'ABOVE_MAX' });
     expect(escala.overflow).toBe(true);
     expect(escala.actualPct).toBeGreaterThan(escala.maxPct);
     expect(escala.actualPct).toBeLessThan(100);

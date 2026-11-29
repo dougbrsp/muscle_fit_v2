@@ -4,6 +4,7 @@ from typing import Any, ClassVar, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from .domain.training_goal import optional_goal_value
+from .generation.alternative_rotation import MAX_OPTIONS
 from .domain.training_history import compose_rpe_target, normalize_rpe_target
 from .domain.prescription_defaults import DEFAULT_MAX_REST_SECONDS, DEFAULT_MIN_REST_SECONDS
 from .domain.set_measures import MEASURE_UNKNOWN, item_validation_message, parse_measure
@@ -438,6 +439,11 @@ class WorkoutPlanGenerateIn(BaseModel):
     template_slot_sequence: Optional[int] = None
 
 
+class SlotItemAlternativeIn(BaseModel):
+    mapping_id: int = Field(gt=0)
+    equipment_id: int = Field(gt=0)
+
+
 class WorkoutPlanTemplateSlotItemIn(BaseModel):
     item_order: int
     # 'muscle_group' | 'exercise' | 'cardio' | 'equipment' — livre (mesma
@@ -452,6 +458,8 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
     # FK para equipment(id) — só usado por item_kind='equipment' (modo
     # volume_mode='equipment_series').
     equipment_id: Optional[int] = None
+    # Opções 2 e 3 da posição (#356); a opção 1 é o par do próprio item.
+    alternatives: list[SlotItemAlternativeIn] = Field(default_factory=list, max_length=MAX_OPTIONS - 1)
     sets_count: Optional[int] = 3
     reps_target: Optional[str] = None
     rpe_target: Optional[str] = None

@@ -559,6 +559,12 @@ class DayActivity:
         return tuple(a for a in self.activities if a.counts_in_total)
 
     @property
+    def provisional_active_kcal(self) -> float:
+        """Total PROVISÓRIO (#364): soma das que contam no total, ignorando a confirmação do dia. Não substitui
+        `active_kcal` (que segue nulo até confirmar) e nunca alimenta média nem calibração."""
+        return float(sum(a.active_kcal or 0.0 for a in self.counted))
+
+    @property
     def has_possible_duplicates(self) -> bool:
         return any(ActivityFlag.POSSIBLE_DUPLICATE in a.flags for a in self.activities)
 
@@ -573,6 +579,7 @@ class DayActivity:
             "sync_status": self.sync_status,
             "confirmation_source": self.confirmation_source,
             "active_kcal": _rounded(self.active_kcal),
+            "provisional_active_kcal": _rounded(self.provisional_active_kcal),
             "counted_activities": len(self.counted),
             "has_possible_duplicates": self.has_possible_duplicates,
             "reduced_precision": self.reduced_precision,

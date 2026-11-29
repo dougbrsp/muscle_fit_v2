@@ -1,5 +1,5 @@
 {
-  "_comment": "GERADO por api/tests/unit/test_m76_lote1b_espelhos_fe.py (--gravar) a partir de api/app/domain/session_loads.py, api/app/domain/training_safety.py, api/app/intelligence/muscle_contribution_resolver.py e api/app/domain/progression_status_labels.py, api/app/domain/prescription_defaults.py e api/app/periodization/time_estimate.py e limits.py, api/app/domain/intensity_status_labels.py, api/app/domain/exercise_briefing.py (DECISION_LABELS), api/app/domain/set_evaluation_categories.py, api/app/domain/next_set_load.py, api/app/engine_decision_context.py, api/app/domain/intensity_density.py e api/app/domain/technique_accounting.py (pontos de esforço de api/app/intelligence/muscle_recovery_service.py) e api/app/intelligence/methodology_volume.py (modo de contagem do volume), api/app/domain/body_measurement_sites.py (locais de medida, L0 de nutrição), api/app/domain/nutrition (bloco nutrition, L1 de nutrição) e api/app/domain/set_measures.py (bloco set_measures, Lote T1 das medidas de série). Não edite à mão: mude o dono e regenere. M76 Lote 1b (C7, C10), Lote 3c (pesos por papel, C13), Lote 4c (E7, E8), RPE 10 Lotes 1 (P1) e 6 (P9) e espelhos de intensidade × densidade (E13) e de técnica (2026-10-13).",
+  "_comment": "GERADO por api/tests/unit/test_m76_lote1b_espelhos_fe.py (--gravar) a partir de api/app/domain/session_loads.py, api/app/domain/training_safety.py, api/app/intelligence/muscle_contribution_resolver.py e api/app/domain/progression_status_labels.py, api/app/domain/prescription_defaults.py e api/app/periodization/time_estimate.py e limits.py, api/app/domain/intensity_status_labels.py, api/app/domain/exercise_briefing.py (DECISION_LABELS), api/app/domain/set_evaluation_categories.py, api/app/domain/next_set_load.py, api/app/engine_decision_context.py, api/app/domain/intensity_density.py e api/app/domain/technique_accounting.py (pontos de esforço de api/app/intelligence/muscle_recovery_service.py) e api/app/intelligence/methodology_volume.py (modo de contagem do volume), api/app/domain/body_measurement_sites.py (locais de medida, L0 de nutrição), api/app/domain/nutrition (bloco nutrition, L1 de nutrição) e api/app/domain/set_measures.py (bloco set_measures, Lote T1 das medidas de série) e api/app/generation/alternative_rotation.py (bloco alternative_rotation, #356 fase C). Não edite à mão: mude o dono e regenere. M76 Lote 1b (C7, C10), Lote 3c (pesos por papel, C13), Lote 4c (E7, E8), RPE 10 Lotes 1 (P1) e 6 (P9) e espelhos de intensidade × densidade (E13) e de técnica (2026-10-13).",
   "session_loads": {
     "default_load_step_kg": 2.5,
     "warmup_load_factors": [
@@ -1158,10 +1158,10 @@
         "partial_days_excluded": "Dias com registro parcial ficaram fora da média.",
         "update_suspended": "Atualização do gasto adaptativo suspensa (veja os motivos).",
         "adaptive_unavailable": "Gasto adaptativo ainda indisponível; usando a estimativa inicial.",
-        "activity_adjustment_clamped": "Ajuste diário pelas atividades limitado ao máximo permitido.",
+        "activity_adjustment_clamped": "Ajuste diário pelas atividades limitado à faixa permitida.",
         "adaptive_update_clamped": "Atualização do gasto limitada ao passo máximo permitido.",
         "history_unavailable": "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
-        "day_in_progress": "Dia em andamento: o ajuste pela atividade só entra quando o dia fechar e sincronizar.",
+        "day_in_progress": "Dia em andamento: o ajuste pela atividade ainda pode mudar até o dia fechar e sincronizar.",
         "weight_missing": "Sem pesagem no período.",
         "weight_invalid_readings_ignored": "Pesagens inválidas foram ignoradas.",
         "weight_outlier": "Uma pesagem atípica foi desconsiderada.",
@@ -1214,6 +1214,26 @@
       },
       "activity_source": {
         "intervals_icu": "Intervals"
+      },
+      "adjustment_state": {
+        "provisional": "Provisório: com a atividade registrada até agora",
+        "confirmed": "Confirmado: com a atividade sincronizada do dia",
+        "no_data": "Sem dados para ajustar: falta atividade do dia ou histórico para comparar"
+      },
+      "provisional_origin": {
+        "imported": "Atividade importada do Intervals",
+        "app_only": "Treino do app (sem atividade no Intervals; vale só até o dia confirmar)"
+      },
+      "provisional_kcal_nature": {
+        "reported": "Calorias informadas",
+        "estimated": "Calorias estimadas pela duração do treino"
+      },
+      "adjustment_usage": {
+        "live": "Em uso no plano vigente",
+        "preview": "Simulação (prévia do plano)"
+      },
+      "provisional_text": {
+        "title": "Atividade computada até agora"
       }
     },
     "adaptive_codes": {
@@ -1226,6 +1246,15 @@
       "kcal_classification_auto": "auto",
       "kcal_classification_manual": "reclassify",
       "activity_source_intervals": "intervals_icu",
+      "adjustment_state_provisional": "provisional",
+      "adjustment_state_confirmed": "confirmed",
+      "adjustment_state_no_data": "no_data",
+      "provisional_origin_imported": "imported",
+      "provisional_origin_app_only": "app_only",
+      "provisional_kcal_nature_reported": "reported",
+      "provisional_kcal_nature_estimated": "estimated",
+      "day_sync_status_confirmed": "confirmed",
+      "day_sync_status_pending": "pending",
       "notice_meal_item_low_confidence": "meal_item_low_confidence"
     },
     "notices": {
@@ -1330,6 +1359,48 @@
           500
         ],
         "maintenance_kcal_adjust_default": 0
+      },
+      "calorie_balance": {
+        "key": "calorie_balance",
+        "share_key": "share",
+        "fat_g_per_kg_key": "fat_g_per_kg",
+        "replaces_fields": [
+          "weekly_rate_share",
+          "surplus_share",
+          "carb_min_g_per_kg"
+        ],
+        "share_max": {
+          "cutting": 0.25,
+          "bulking": 0.2
+        },
+        "direction_labels": {
+          "cutting": "Déficit",
+          "bulking": "Superávit"
+        },
+        "fat_g_per_kg_warning_range": {
+          "bulking": [
+            0.5,
+            1.5
+          ]
+        },
+        "g_per_kg_decimals": 2,
+        "percent_decimals": 2,
+        "labels": {
+          "calorie_balance_with_manual_targets": "O ajuste calórico percentual e as gramas manuais não valem juntos: escolha um dos dois.",
+          "calorie_balance_with_macro_priority": "Com o ajuste calórico percentual a gordura fica em g/kg e a prioridade de macros não se aplica: volte a prioridade para a equilibrada.",
+          "calorie_balance_requires_weight": "Registre seu peso: sem ele a proteína e a gordura em g/kg não são calculadas e o plano não pode ser publicado.",
+          "calorie_balance_requires_tdee": "Sem o gasto do dia o ajuste percentual não tem base: complete os dados do gasto para publicar o plano.",
+          "param_not_applicable:balance_share": "Ajuste calórico (% do gasto): não se aplica a esta estratégia.",
+          "calorie_balance_incomplete:balance_share": "Ajuste calórico (% do gasto): obrigatório no ajuste calórico percentual (percentual e gordura em g/kg andam juntos).",
+          "calorie_balance_incomplete:fat_g_per_kg": "Gordura (g/kg): obrigatório no ajuste calórico percentual (percentual e gordura em g/kg andam juntos).",
+          "param_out_of_range:balance_share": "Ajuste calórico (% do gasto): informe um valor acima de zero e até o máximo da estratégia.",
+          "param_out_of_range:fat_g_per_kg": "Gordura (g/kg): fora da faixa da fonte.",
+          "calorie_balance_protein_fat_above_target:protein_g_per_kg": "Proteína (g/kg): proteína e gordura passam da meta calórica do dia. Reduza a proteína ou a gordura em g/kg para publicar.",
+          "calorie_balance_protein_fat_above_target:fat_g_per_kg": "Gordura (g/kg): proteína e gordura passam da meta calórica do dia. Reduza a proteína ou a gordura em g/kg para publicar.",
+          "calorie_balance_protein_fat_above_target_rest_day:protein_g_per_kg": "Proteína (g/kg): num dia sem treino a meta calórica cai e proteína e gordura passam dela. Reduza a proteína ou a gordura em g/kg para publicar.",
+          "calorie_balance_protein_fat_above_target_rest_day:fat_g_per_kg": "Gordura (g/kg): num dia sem treino a meta calórica cai e proteína e gordura passam dela. Reduza a proteína ou a gordura em g/kg para publicar.",
+          "calorie_balance_with_cycle": "Com o ciclo de carboidratos, os dias alto e baixo variam as calorias em torno da meta do percentual; proteína e gordura seguem em g/kg."
+        }
       },
       "refeed_days_per_week_default": 2,
       "max_cut_weeks_without_break": 8,
@@ -1717,6 +1788,32 @@
     "min": 1.0,
     "max": 10.0,
     "step": 0.5
+  },
+  "alternative_rotation": {
+    "kind": "ALTERNATIVE_ROTATION",
+    "max_options": 3,
+    "option_by_week": {
+      "1": [
+        1,
+        1,
+        1
+      ],
+      "2": [
+        1,
+        2,
+        1
+      ],
+      "3": [
+        1,
+        2,
+        3
+      ]
+    },
+    "reason_labels": {
+      "WEEKLY_ROTATION": "Rotação da semana",
+      "OPTION_UNAVAILABLE_IN_GYM": "Opção prevista indisponível na academia",
+      "OPTION_TAKEN_IN_SLOT": "Opção prevista já usada em outra posição"
+    }
   },
   "progression_thresholds": {
     "same_load_tolerance": 0.02,

@@ -5,8 +5,11 @@
 
 import { apiFetch, ApiError } from './api';
 import { ASYNC_JOB_POLL_TIMEOUT_MS, dispatchAndPollJob, pollAsyncJob } from './async-job-poll';
+import type { QueryClient } from '@tanstack/react-query';
 import { blobToBase64 } from './base64';
 import { resizeImageForUpload } from './image-resize';
+import { checkinKeys } from './nutrition-checkin';
+import { dashboardKeys } from './nutrition-dashboard';
 import { LABEL_PHOTO, MEAL_PHOTO } from './nutrition-constants';
 import type {
   AiQuota,
@@ -607,4 +610,15 @@ export function barcodeConflict(error: unknown): { foodId: number; foodName: str
  */
 export function isNoPublishedPlan(error: unknown): boolean {
   return nutritionErrorCode(error) === 'no_published_plan';
+}
+
+/**
+ * Chegada, edição, exclusão ou vínculo de atividade muda a meta de hoje (gasto adaptativo): invalida o diário
+ * (inclui `/nutrition/today`), o painel e o check-in. Devolve a promessa das invalidações (quem ignora o retorno não espera; a mutação que a devolve só sai de pendente depois). Mesmas chaves de `targetsChangedKeys`
+ * (nutrition-plan-form, que importa este módulo: por isso a lista não é reaproveitada daqui) sem `myPlan`, que não muda.
+ */
+export function invalidateNutritionAfterActivityChange(queryClient: QueryClient): Promise<void> {
+  return Promise.all(
+    [diaryKeys.all, dashboardKeys.all, checkinKeys.all].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  ).then(() => undefined);
 }

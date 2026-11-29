@@ -168,6 +168,27 @@ _ROTULOS_SITE = (
     r"|(?:Coxa|Panturrilha) (?:esquerda|direita))"
 )
 
+# Nome de mínimo/máximo/meta por SEGMENTO de identificador (início/fim, `_`, ponto ou camelCase):
+# `min_sets`, `maxSets`, `row.max`, `MAX_SETS`, `targets.max.value` casam; `minutes`, `metadata`,
+# `maximize` não. O padrão `tolerancia_faixa_ativacao` usa estes pedaços.
+_SEG_FAIXA = (
+    r"(?:(?<![A-Za-z])(?:min|max|targets?|meta|alvo|faixa|range)(?![a-z])"
+    r"|(?<=[a-z0-9_])(?:Min|Max|Targets?|Meta|Alvo|Faixa|Range)(?![a-z])"
+    r"|(?<![A-Za-z])(?:MIN|MAX|TARGETS?|META|ALVO|FAIXA|RANGE)(?![A-Za-z]))"
+)
+# Chave de string com segmento de faixa: `row["max"]`, `row['min_sets']`, `t.get("max")`.
+_CHAVE_FAIXA = (
+    rf"""(?:\[\s*["'](?=\w*{_SEG_FAIXA})\w+["']\s*\]"""
+    rf"""|\.get\(\s*["'](?=\w*{_SEG_FAIXA})\w+["']\s*(?:,[^)]*)?\))"""
+)
+_NOME_FAIXA = (
+    rf"(?:(?<![\w.])[\w.]+{_CHAVE_FAIXA}"
+    rf"|(?<![\w.])(?=[\w.]*{_SEG_FAIXA})[\w.]+\)?(?:\[[^\]]*\])?)"
+)
+_NOME_FAIXA_A_DIREITA = rf"(?:[\w.]+{_CHAVE_FAIXA}|(?=[\w.]*{_SEG_FAIXA})[\w.]+)"
+_FATOR_FAIXA = r"(?:0\.97|1\.03)(?![\w.])"
+_PCT_FAIXA = r"(?:0\.03|ACTIVATION_RANGE_TOLERANCE_PCT)(?![\w.])"
+
 PADROES: tuple[Padrao, ...] = (
     Padrao(
         chave="epley",
@@ -512,6 +533,49 @@ PADROES: tuple[Padrao, ...] = (
         inventario="E6",
         linguagens=frozenset({"ts"}),
         dono_pendente="intelligence/methodology_realized.py (backend)",
+    ),
+    Padrao(
+        chave="tolerancia_faixa_ativacao",
+        regra="margem de 3% da faixa da Meta de Ativação (mín × 0,97 / máx × 1,03) fora do dono",
+        # Issue #355 (2026-11-28): dono `volume_service.effective_activation_range`
+        # (`ACTIVATION_RANGE_TOLERANCE_PCT`); telas só leem a faixa efetiva da API.
+        # Acusa qualquer nome com segmento min/max/target/meta/alvo/faixa/range (também chave de
+        # string `row["max"]`/`.get("max")`) multiplicado ou dividido por 0,97/1,03: `calories * 1.03`
+        # não casa, mas `target_calories * 1.03` e `meta_kcal * 1.03` casam. Se código legítimo de
+        # outro domínio casar, renomeia-se a variável ou ajusta-se a regex, nunca a allowlist.
+        # Nome casado por segmento (não por substring) e com acesso por atributo; cobre o fator
+        # dos dois lados, a divisão, `(1 ± 0.03)` e a soma ou subtração de nome × 0,03 (o ramo não
+        # exige o mesmo nome dos dois lados: `a + max_sets * 0.03` casa). Limite conhecido:
+        # identificador em PascalCase puro no início (`MaxSets * 1.03`) não casa.
+        regex=re.compile(
+            rf"{_NOME_FAIXA}\s*[*/]\s*{_FATOR_FAIXA}"
+            rf"|(?<![\w.]){_FATOR_FAIXA}\s*\*\s*{_NOME_FAIXA_A_DIREITA}"
+            rf"|{_NOME_FAIXA}\s*\*\s*\(\s*1\s*[-+]\s*{_PCT_FAIXA}\s*\)"
+            rf"|[+-]\s*{_NOME_FAIXA_A_DIREITA}\)?(?:\[[^\]]*\])?\s*\*\s*{_PCT_FAIXA}"
+            rf"|[+-]\s*{_PCT_FAIXA}\s*\*\s*{_NOME_FAIXA_A_DIREITA}"
+        ),
+        donos=("api/app/intelligence/volume_service.py",),
+        inventario="E4",
+    ),
+    Padrao(
+        chave="rotacao_alternativas_fora_do_dono",
+        regra="rotação semanal das alternativas da posição (semana decorrida módulo nº de opções; segunda-feira da semana da rotação) fora do dono",
+        # Issue #356 (2026-11-28, fase B): dono `generation/alternative_rotation.py`
+        # (`option_index`, `rotation_week`, `week_monday`); geração, congelamento, planejado e
+        # telas só pedem a opção da semana. Pega `(week - 1) % n_options`, o `weekday()` na mesma
+        # linha de nome de rotação/alternativa/opção e a redefinição de `rotation_week`/`option_index`.
+        # Só Python: o FE (fase C) mostra "semana 1: A, semana 2: B" pela ordem da lista, que não é a
+        # conta, e o índice de carrossel não casa. Os `week_start` de cardio, nutrição e volume não casam.
+        regex=re.compile(
+            r"\(\s*\w*(?:week|semana)\w*\s*-\s*1\s*\)\s*%\s*\w*(?:option|opcoes|opcao|alternativ|n_alt)\w*"
+            r"|\b\w*(?:rotation|rotacao|alternativ|option)\w*[^#\n]*\.weekday\(\)"
+            r"|\.weekday\(\)[^#\n]*\b\w*(?:rotation|rotacao|alternativ|option)\w*"
+            r"|\bdef\s+(?:rotation_week|option_index)\b"
+        ),
+        donos=("api/app/generation/alternative_rotation.py",),
+        inventario="#356",
+        linguagens=frozenset({"py"}),
+        escopo=("api/app/",),
     ),
     Padrao(
         chave="fadiga_previa",
@@ -2119,18 +2183,26 @@ PADROES: tuple[Padrao, ...] = (
     Padrao(
         chave="gasto_adaptativo_sombra",
         regra="constante do gasto adaptativo (suavização 0,20 e passo de 75 kcal, ajuste diário 0,60 com limites -250/+300, "
-        "confiança 7/14 dias, mínimo de dias completos, fração 0,70 da TMB, limites de plausibilidade, horizonte do replay) "
-        "ou a conta (`× 0,60` na atividade, `anterior ± 75`, `TMB × 1,20`) redefinidas fora do dono",
+        "confiança 7/14 dias, mínimo de dias completos, fração 0,70 da TMB, limites de plausibilidade, horizonte do replay, "
+        "piso e idade máxima do ajuste provisório, códigos do estado do ajuste) "
+        "ou a conta (`× 0,60` na atividade ou na atividade provisória, `anterior ± 75`, `TMB × 1,20`) redefinidas fora do dono",
         # 2026-11-05 (nutrição adaptativa, lote A, §94): dono `adaptive_energy` (estimador com estado, em sombra). O serviço
         # só monta as entradas e lê `to_public_dict`; a tela só exibe `confidence_level` e os kcal prontos. Defaults de
         # desenho nomeados no dono, sem fonte bibliográfica. A forma `nome = número` exige o NOME da constante, então
         # `opacity: 0.6` e afins no CSS não casam; as formas de conta exigem a palavra do domínio ao lado do número.
+        # 2026-11-28 (#364): o ajuste provisório do dia (piso 0, idade máxima 1 dia, estados `provisional`/`confirmed`/`no_data`)
+        # é do mesmo dono; a conta do provisório é a MESMA `× 0,60`, já acusada pela forma `activity`, e ganha a forma
+        # `provisional`/`provisório` por segurança. Rótulos e serviço só leem `ADJUSTMENT_STATE_*` do dono.
         regex=re.compile(
-            r"\b(?:EXPENDITURE_ALPHA|EXPENDITURE_MAX_STEP_KCAL|ACTIVITY_ADJUSTMENT_COEFFICIENT|ACTIVITY_ADJUSTMENT_MIN_KCAL"
+            r"\b(?:EXPENDITURE_ALPHA|ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL|ACTIVITY_PROVISIONAL_MAX_AGE_DAYS"
+            r"|EXPENDITURE_MAX_STEP_KCAL|ACTIVITY_ADJUSTMENT_COEFFICIENT|ACTIVITY_ADJUSTMENT_MIN_KCAL"
             r"|ACTIVITY_ADJUSTMENT_MAX_KCAL|CONFIDENCE_FLOOR_DAYS|CONFIDENCE_RAMP_DAYS|MIN_COMPLETE_DAYS_IN_WINDOW"
             r"|COMPLETE_MIN_INTAKE_BMR_SHARE|MAX_PLAUSIBLE_WEEKLY_CHANGE_KG|OBSERVED_BMR_SHARE_RANGE|SUSPENDED_CONFIDENCE_CAP"
             r"|CONFIDENCE_MEDIUM_FROM|CONFIDENCE_HIGH_FROM|REPLAY_HISTORY_DAYS|BOOTSTRAP_ACTIVITY_FACTOR)"
             r"\s*(?::[^=\n]+)?=\s*[\d(\[\-]"
+            r"""|\bADJUSTMENT_STATE_\w+\s*(?::[^=\n]+)?=\s*["']"""
+            r"|\b\w*(?:provisional|provisorio|provisório)\w*\s*\*\s*0[.,]60?\b"
+            r"|\b0[.,]60?\s*\*\s*\w*(?:provisional|provisorio|provisório)"
             r"|\b(?:smoothed|adaptive|previous)\w*\s*[-+]\s*75\b"
             r"|-250(?:\.0)?\s*,\s*\+?300(?:\.0)?\b"
             r"|\b\w*(?:adaptive|observed|observado|adaptativo)\w*\s*\*\s*0[.,]20?\b"
@@ -2141,6 +2213,75 @@ PADROES: tuple[Padrao, ...] = (
         ),
         donos=("api/app/domain/nutrition/adaptive_energy.py",),
         inventario="NUT-ADAPT (§94)",
+    ),
+    Padrao(
+        chave="provisorio_so_app",
+        regra="a regra da parcela só do app no gasto adaptativo refeita fora do dono: somar a parcela só do app à atividade ou ao gasto "
+        "(`imported_kcal + app_only_kcal`), comparar a idade do dia com `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS` ou aplicar o piso "
+        "`ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL` (`max(0, ...)` com o ajuste provisório)",
+        # 2026-11-29 (#364, #370): treino lançado só no app entra SÓ no ajuste provisório do dia. Donos: `energy_expenditure`
+        # (`app_only_provisional`: quais sessões contam e por quanto) e `adaptive_energy` (`ProvisionalActivity`,
+        # `in_provisional_window`, `estimate_for_day`: como a parcela entra e até que idade). O serviço só monta entradas;
+        # as telas só exibem `provisional_app_only_calories`. A soma casa só com `+` colado a um nome com `app_only`/`appOnly`
+        # (leitura, atribuição de campo e `nome=` não casam). Limites conhecidos: soma por `sum(...)`/`reduce`, por f-string ou
+        # com nome sem `app_only`; a idade comparada com o número `1` solto; o piso feito com `if x < 0` ou com `max` quebrado em
+        # linhas; só `max(0, ...)` com `provisional` no mesmo parêntese.
+        regex=re.compile(
+            r"\b\w*(?:app_?only|appOnly)\w*\s*\+\s*[\w.(]"
+            r"|[\w)\]]\s*\+\s*\w*(?:app_?only|appOnly)\w*\b(?!\s*[:=(])"
+            r"|(?:[<>]=?)\s*(?:\w+\.)*ACTIVITY_PROVISIONAL_MAX_AGE_DAYS\b"
+            r"|\b(?:\w+\.)*ACTIVITY_PROVISIONAL_MAX_AGE_DAYS\s*[<>]"
+            r"|\b(?:max|min|clamp|_clamp|Math\.max|Math\.min)\s*\([^)\n]*\bACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL\b"
+            r"|\b(?:max|Math\.max)\s*\(\s*0(?:\.0)?\s*,[^)\n]*(?:provisional|provisorio|provisório)"
+            r"|\b(?:max|Math\.max)\s*\([^)\n]*(?:provisional|provisorio|provisório)\w*[^)\n]*,\s*0(?:\.0)?\s*\)",
+            re.I,
+        ),
+        # Dono único da guarda: `adaptive_energy` (a guarda exige que a regex veja a regra no dono, e `energy_expenditure`,
+        # que só escolhe as sessões e a kcal, não tem soma, idade nem piso do provisório). Qualquer forma nova ali é acusada.
+        donos=("api/app/domain/nutrition/adaptive_energy.py",),
+        inventario="NUT-ADAPT (#364)",
+    ),
+    Padrao(
+        chave="balanco_percentual",
+        regra="a regra do ajuste calórico percentual e de proteína/gordura em g/kg refeita fora do dono: aplicar a fração ao gasto "
+        "(`tdee * (1 - share)`, `gasto * (1 + balance_share)`), converter g/kg de proteína ou gordura em gramas "
+        "(`weight_kg * fat_g_per_kg`) ou tirar o carboidrato do restante (`(kcal - 4 * protein_g - 9 * fat_g) / 4`)",
+        # 2026-11-29 (#372, ADR 0041): meta = gasto do dia × (1 − fração) no déficit e × (1 + fração) no superávit
+        # (`strategy._balance_target`, tetos `CUT_MAX_DEFICIT_SHARE`/`BALANCE_SURPLUS_MAX_SHARE`, pisos `_intake_floors`);
+        # gramas por kg e carboidrato pelo restante em `macros.macro_split`; entrada e validações em `plan`. Rotas, check-in
+        # e telas só consomem; no frontend só a conversão de unidade percentual <-> fração (`/ 100`, `* 100`, sem gasto).
+        # Donos listados: `strategy.py` (`tdee_kcal * (1.0 + sinal * fracao)`) e `macros.py` (`params.fat_g_per_kg * peso`;
+        # o carboidrato pelo restante mora só em `macros.carb_remainder_g`: `(kcal - protein_g * KCAL_PER_G_PROTEIN - fat_g * KCAL_PER_G_FAT)
+        # / KCAL_PER_G_CARB`); `plan.py` só valida a forma e não tem as contas. `carb_cycling.py` não é dono: chama
+        # `carb_remainder_g(...)` e a chamada não casa; forma nova da conta ali é acusada.
+        # A fração aplicada ao gasto só casa com nome em minúsculas (`share`, `fracao`, `balance_share`, `pct`...): constante
+        # nomeada (`CUT_MAX_DEFICIT_SHARE`, `MAINT_TOLERANCE_SHARE`) em `weekly_checkin` e `strategy` é regra de outro dono e
+        # não casa. A proteína por kg já era multiplicada só em `macros` (nenhum outro padrão barrava a conta; os exemplos
+        # de `kcal_por_grama` e do formulário só cobrem literais). Limites conhecidos: nomes sem `tdee`/`gasto`/`expenditure`
+        # (`energia * (1 - share)`), a fração em outra linha ou vinda de `x[0]`, gramas por kg com nome sem
+        # `fat_g_per_kg`/`protein_g_per_kg` (`g_kg * peso`), carboidrato pelo restante por `sum(...)` ou em linhas separadas
+        # (o dono tem a forma em duas linhas e casa pela parte proteína-menos-gordura).
+        regex=re.compile(
+            r"\b\w*(?:tdee|Tdee|TDEE|gasto|Gasto|expenditure|Expenditure)\w*\s*\*\s*\(\s*1(?:\.0)?\s*[-+]\s*"
+            r"(?:[\w.]+\s*\*\s*)?(?:\w+\.)*(?=[a-z])\w*?(?:balance|Balance|share|Share|deficit|Deficit|surplus|Surplus"
+            r"|percent|Percent|pct|Pct|frac)\w*(?:\s*/\s*100(?:\.0)?)?"
+            r"|\(\s*1(?:\.0)?\s*[-+]\s*(?:\w+\.)*(?=[a-z])\w*?(?:balance|Balance|share|Share|deficit|Deficit|surplus|Surplus"
+            r"|percent|Percent|pct|Pct|frac)\w*(?:\s*/\s*100(?:\.0)?)?\s*\)\s*\*\s*\w*(?:tdee|Tdee|TDEE|gasto|Gasto)"
+            r"|\b\w*(?:tdee|Tdee|TDEE|gasto|Gasto)\w*\s*\*\s*(?:\w+\.)*\w*(?:balance_share|balanceShare)\b"
+            r"|\b(?:\w+\.)*\w*(?:fat_g_per_kg|fatGPerKg|protein_g_per_kg|proteinGPerKg)\w*\s*\*\s*\(?\s*[\w.]*"
+            r"(?:weight|Weight|peso|Peso|kg|Kg|ffm|Ffm)\w*"
+            r"|\b[\w.]*(?:weight|Weight|peso|Peso|_kg|Kg|ffm|Ffm)\w*\s*\*\s*(?:\w+\.)*\w*"
+            r"(?:fat_g_per_kg|fatGPerKg|protein_g_per_kg|proteinGPerKg)"
+            r"|\*\s*(?:4(?:\.0)?|[\w.]*KCAL_PER_G_PROTEIN)\s*-\s*[\w.]*(?i:fat|gord)\w*\s*\*\s*(?:9(?:\.0)?|[\w.]*KCAL_PER_G_FAT)\b"
+            r"|\b(?:4(?:\.0)?|[\w.]*KCAL_PER_G_PROTEIN)\s*\*\s*[\w.]*(?i:prot)\w*\s*-\s*"
+            r"(?:9(?:\.0)?|[\w.]*KCAL_PER_G_FAT)\s*\*\s*[\w.]*(?i:fat|gord)"
+            r"|-\s*[\w.]*(?i:fat|gord)\w*\s*\*\s*(?:9(?:\.0)?|[\w.]*KCAL_PER_G_FAT)\s*\)\s*/\s*(?:4(?:\.0)?|[\w.]*KCAL_PER_G_CARB)\b"
+        ),
+        donos=(
+            "api/app/domain/nutrition/strategy.py",
+            "api/app/domain/nutrition/macros.py",
+        ),
+        inventario="NUT-BALANCO (#372)",
     ),
     Padrao(
         chave="peso_tendencia",
@@ -2472,6 +2613,35 @@ PADROES: tuple[Padrao, ...] = (
         inventario="#344",
         escopo=("api/app/nutrition_plans.py", "frontend/src/components/nutrition/PlanComparison*"),
     ),
+    Padrao(
+        chave="rpe_medio_sem_regra",
+        regra="média, soma, contagem de RPE ou RPE alto em SQL sem a regra do dono (aplicação de técnica fora): "
+        "`AVG(es.rpe)`, `SUM(t.rpe)`, `THEN es.rpe ELSE 0 END`, `CASE WHEN es.rpe >= ...`, `COUNT(es.rpe)`, "
+        "`WHEN es.rpe IS NOT NULL THEN 1` ou `es.rpe BETWEEN` sem `sql_counts_for_rpe`",
+        # 2026-11-29 (#366, mapa §111): rest-pause, drop set e repetição forçada (`TECHNIQUE_APPLICATION_SET_TYPES`) não
+        # contam para a média de RPE nem para o RPE alto; FST-7/GVT contam. O SQL usa `sql_avg_rpe(...)` (a expressão
+        # inteira) ou `sql_counts_for_rpe(...)` interpolado na mesma linha (`{_RPE_COUNTS}`, `{_ES_COUNTS_FOR_RPE}`,
+        # `{rpe_counts}`): por isso as formas `THEN`/`WHEN`/`WHERE` só casam quando a linha não cita `rpe_counts` nem
+        # `counts_for_rpe`. `AVG(x.rpe)`/`SUM(x.rpe)` casam sempre (a condição não cabe dentro do agregado direto).
+        # Não casam: `AVG(avg_rpe)` (média de `exercises.avg_rpe`, já gravado com a regra), `GROUP BY ... es.rpe`
+        # (curva de e1RM), a listagem do RPE de cada série e as somas em Python. Limites conhecidos: condição numa
+        # linha e o `THEN es.rpe` na seguinte, ou nome da condição sem `rpe_counts`/`counts_for_rpe`.
+        # 2026-11-29 (L90): contagem (`COUNT(es.rpe)`, `WHEN es.rpe IS NOT NULL THEN 1`) e faixa (`es.rpe BETWEEN`)
+        # seguem a mesma exceção da linha que cita a condição. `COUNT(t.rpe)` não casa: `t` é a subconsulta de
+        # `muscle_groups_mapped._load_rows_sql`, cujo `rpe` já sai de `sql_counts_for_rpe` (o par do `SUM(t.rpe)`).
+        regex=re.compile(
+            r"\b(?:AVG|SUM)\(\s*(?:\w+\.)?rpe\s*\)"
+            r"|^(?!.*(?:rpe_counts|counts_for_rpe)).*?(?:\bTHEN\s+(?:\w+\.)?rpe\s+(?:ELSE\s+0(?:\.0)?\s+)?END\b"
+            r"|\b(?:WHEN|WHERE)\s+(?:\w+\.)?rpe\s*>"
+            r"|\bCOUNT\(\s*(?!t\.)(?:\w+\.)?rpe\s*\)"
+            r"|\bWHEN\s+(?:\w+\.)?rpe\s+IS\s+NOT\s+NULL\s+THEN\s+1\b"
+            r"|\b(?:\w+\.)?rpe\s+BETWEEN\b)",
+            re.I,
+        ),
+        donos=("api/app/set_types.py",),
+        inventario="#366 (RPE sem técnica)",
+        linguagens=frozenset({"py"}),
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2596,6 +2766,8 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     # bloco 1 nível); desde o Lote 4b só desenha `/analytics/methodology-realized`.
     "muito_abaixo_planejado": {},  # E4 (2026-10-07): só `volume_service.FAR_BELOW_PLANNED_RATIO`
     "metodologia_no_fe": {},
+    "tolerancia_faixa_ativacao": {},  # #355: só `volume_service.effective_activation_range`
+    "rotacao_alternativas_fora_do_dono": {},  # #356: só `alternative_rotation.option_index`
     # IA-06 (2026-10-08): prompts e RAG sem número de domínio à mão.
     "exposicoes_minimas": {},  # `report_ai` interpola PLATEAU_MIN_EXPOSURES
     # HABILIDADES_TREINO (HAB-042/043) e COSTAS remetem a `session_loads`.
@@ -2695,6 +2867,13 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "gasto_adaptativo_sombra": {},  # NUT-ADAPT (2026-11-05): nasce vazia (o serviço monta entradas e lê `to_public_dict`)
     "peso_tendencia": {},  # NUT-ADAPT (2026-11-05): nasce vazia
     "atividades_normalizadas": {},  # NUT-ADAPT (2026-11-05): nasce vazia
+    "provisorio_so_app": {},  # NUT-ADAPT (2026-11-29, #364/#370): nasce vazia
+    "balanco_percentual": {},  # NUT-BALANCO (2026-11-29, #372): nasce vazia
+    # #366 (2026-11-29, §111): só a forma que a linha não distingue; permanente, nunca cresce.
+    "rpe_medio_sem_regra": {
+        # `SUM(t.rpe)` sobre a subconsulta `t`, cujo `rpe_expr` já aplica `sql_counts_for_rpe` (`_load_rows_sql`).
+        "api/app/muscle_groups_mapped.py": 1,
+    },
     "padrao_modo_caloria": {},  # NUT-ACABAMENTO (2026-11-18): nasce vazia
     "registro_execucoes_sync": {},  # NUT-ADAPT (2026-11-06): nasce vazia
     "composicao_gasto_previa": {},  # NUT-ADAPT (2026-11-05): nasce vazia
@@ -3263,6 +3442,33 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "weeklyRangeFor(volumeClass)", "const resolve = makeBlockResolver(groups);"),
         ("toRangeStatus(item.weekly_status)", "formatRange(row.weeklyRange)", "frequency_bucket_for(x)"),
     ),
+    "tolerancia_faixa_ativacao": (
+        ("effective_max = max_sets * 1.03", "const limite = target.max * 1.03;", "min_sets * 0.97",
+         "1.03 * weeklyMax", "lo = meta_min * (1 - 0.03)", "faixa_max * (1 + 0.03)",
+         "limite = 1.03 * row.max", "limite = targets.max.value * 1.03", "lo = min_sets / 0.97",
+         "hi = row.max / 1.03", "hi = max_sets + max_sets * 0.03", "lo = min_sets - min_sets * 0.03",
+         "hi = weeklyMax + 0.03 * weeklyMax", "hi = MAX_SETS * 1.03",
+         "hi = max_sets * (1 + ACTIVATION_RANGE_TOLERANCE_PCT)",
+         "limite = maxSets * 1.03", "lo = weeklyMinSets * 0.97", "x = targetMin * 0.97",
+         'hi = row["max"] * 1.03', "lo = row['min'] * 0.97", 't.get("max") * 1.03',
+         'hi = row["max_sets"] * 1.03', 'hi = 1.03 * row["max"]', 'lo = targets["min"] * 0.97',
+         "lo = min_sets / 0.97", "hi = 1.03 * row.max",
+         # falso positivo conhecido e aceito: nome de nutrição com segmento `target`
+         "kcal = target_calories * 1.03"),
+        ("calories * 1.03", "load_kg * 1.03", "effective_activation_range(lo, hi)",
+         "ACTIVATION_RANGE_TOLERANCE_PCT = 0.03", "max_sets * 1.1", "ratio * 0.97",
+         "minutes * 1.03", "metadata * 0.97", "maximize * 1.03", "total = minutes + minutes * 0.03",
+         "x = 1.03 * metadata", "row.minutes / 0.97", "rangeless * 1.03",
+         "maximizeSets * 1.03", "minutesTotal * 1.03", "MAXIMUM * 1.03",
+         'm = row["minutes"] * 1.03', 'm = d.get("metadata") * 0.97'),
+    ),
+    "rotacao_alternativas_fora_do_dono": (
+        ("idx = (week - 1) % n_options", "return (semana - 1) % len_opcoes", "i = (rotation_week - 1) % options_count",
+         "monday = day - timedelta(days=alternative_day.weekday())", "def rotation_week(base, day):",
+         "def option_index(base, day, n):"),
+        ("week_start = today - timedelta(days=today.weekday())", "(week - 1) % 7", "rotation.option_index(base, day, n)",
+         "idx = (slide - 1) % slides", "return day - timedelta(days=day.weekday())", "def week_monday_label(x):"),
+    ),
     "fadiga_previa": (
         ("PRIOR_FATIGUE_SATURATION_SETS: Final[float] = 9.0", "const PRIOR_FATIGUE_HEAVY = 6;",
          "if (item.prior_fatigue.level >= 0.66) return 'red';", "priorFatigue?.level > 0.3",
@@ -3738,9 +3944,62 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("EXPENDITURE_ALPHA: Final[float] = 0.20", "ACTIVITY_ADJUSTMENT_COEFFICIENT = 0.6", "const EXPENDITURE_MAX_STEP_KCAL = 75;",
          "ACTIVITY_ADJUSTMENT_MIN_KCAL: Final[float] = -250.0", "CONFIDENCE_RAMP_DAYS = 14", "REPLAY_HISTORY_DAYS = 90",
          "adj = clamp(x, -250, 300)", "novo = previous_adaptive + 75", "suave = 0.2 * observed + y",
-         "ajuste = delta_activity * 0.60", "gasto = tmb * 1.2", "COMPLETE_MIN_INTAKE_BMR_SHARE = 0.7"),
+         "ajuste = delta_activity * 0.60", "gasto = tmb * 1.2", "COMPLETE_MIN_INTAKE_BMR_SHARE = 0.7",
+         # #364: ajuste provisório do dia
+         "ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL: Final[float] = 0.0", "ACTIVITY_PROVISIONAL_MAX_AGE_DAYS = 1",
+         "const ACTIVITY_PROVISIONAL_MAX_AGE_DAYS = 2;", 'ADJUSTMENT_STATE_PROVISIONAL: Final[str] = "provisional"',
+         "ADJUSTMENT_STATE_NO_DATA = 'no_data'", "ajuste = provisorio_kcal * 0.6", "const adj = 0.6 * provisionalKcal;"),
         ("opacity: 0.6", "const alpha = 0.2;", "from .adaptive_energy import EXPENDITURE_ALPHA", "EXPENDITURE_ALPHA * observado_kcal",
-         "BOOTSTRAP_ACTIVITY_FACTOR = NON_EXERCISE_ACTIVITY_FACTORS[x]", "margin: 0.6em", "adaptive_kcal + estimate"),
+         "BOOTSTRAP_ACTIVITY_FACTOR = NON_EXERCISE_ACTIVITY_FACTORS[x]", "margin: 0.6em", "adaptive_kcal + estimate",
+         "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS", "(today - day).days <= adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
+         "estado = adaptive_mod.ADJUSTMENT_STATE_PROVISIONAL", "ADJUSTMENT_STATE_LABELS[ADJUSTMENT_STATE_PROVISIONAL]",
+         "provisional_kcal + app_only", "const provisional = ativ.provisional_active_kcal;"),
+    ),
+    "provisorio_so_app": (
+        ("total = imported_kcal + app_only_kcal", "const soma = importedKcal + appOnlyKcal;",
+         "ativ = provisional_imported_calories + provisional_app_only_calories", "gasto = base + app_only.kcal",
+         "if (today - day).days <= ACTIVITY_PROVISIONAL_MAX_AGE_DAYS:", "ok = idade < adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
+         "ajuste = max(0, provisional_kcal - media)", "ajuste = Math.max(0, provisionalKcal);",
+         "ajuste = max(ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL, bruto)", "ajuste = max(provisional_adjustment, 0.0)"),
+        ("provisional_app_only_calories=so_app.kcal", "app_only_kcal=so_app.kcal,", "const app = estado.provisional_app_only_calories;",
+         "if (!prov.provisional_app_only_sessions) return null;", "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
+         "elegivel = in_provisional_window(day, today)", "retrato['provisional_app_only_calories'] = None",
+         "app_only_sessions: int = 0", "total = imported_kcal + extra", "x = max(0, saldo)"),
+    ),
+    "balanco_percentual": (
+        ("alvo = tdee * (1 - share)", "kcal = gasto * (1 + balance_share)", "const alvo = tdeeKcal * (1 - share);",
+         "kcal = tdee_kcal * (1 - percent / 100)", "meta = tdee_kcal * (1.0 + sinal * fracao)", "x = expenditure * (1 - deficit_share)",
+         "const kcal = tdeeKcal * (1 + surplusShare / 100);", "kcal = (1 - share) * tdee",
+         "gordura_g = weight_kg * fat_g_per_kg", "const g = fatGPerKg * weightKg;", "prot = protein_g_per_kg * weight",
+         "gordura = params.fat_g_per_kg * peso", "restante = energia - proteina * KCAL_PER_G_PROTEIN - gordura * KCAL_PER_G_FAT",
+         "carb = (kcal - 4 * protein_g - 9 * fat_g) / 4", "const carb = (kcal - protein * 4 - fat * 9) / 4;",
+         "carb_g = (kcal - protein_g * KCAL_PER_G_PROTEIN - fat_g * KCAL_PER_G_FAT) / KCAL_PER_G_CARB",
+         "return (kcal - protein_g * KCAL_PER_G_PROTEIN - fat_g * KCAL_PER_G_FAT) / KCAL_PER_G_CARB"),
+        ("piso = tdee_base * (1.0 - CUT_MAX_DEFICIT_SHARE)", "faixa = (tdee * (1.0 - MAINT_TOLERANCE_SHARE), tdee)",
+         "piso = tdee_ref * (1.0 + faixa[0])", "const pct = balancePercentToShare(percent);", "share = percent / 100",
+         "percent = share * 100", "const pct = Math.round(share * 100);", "tdee = comp.target.tdee.kcal",
+         "from .macros import KCAL_PER_G_FAT", "fat = balance.fat_g_per_kg", "label = `${fatGPerKg} g/kg`",
+         "gordura = fat_kcal_share * energia / KCAL_PER_G_FAT", "fat_g_per_kg: Optional[float] = None",
+         "gordura = (energia - proteina * KCAL_PER_G_PROTEIN - carbo * KCAL_PER_G_CARB) / KCAL_PER_G_FAT",
+         "total = protein_g * KCAL_PER_G_PROTEIN + fat_g * KCAL_PER_G_FAT", "x = ritmo * peso",
+         "carbo_bruto = carb_remainder_g(kcal_dia, proteina, gordura)"),
+    ),
+    "rpe_medio_sem_regra": (
+        ("ROUND(AVG(es.rpe), 2) AS avg_rpe", "AVG(s.rpe)", "AVG( es.rpe )", "avg(rpe)", "SUM(es.rpe) AS rpe_sum",
+         "SUM(t.rpe) AS rpe_sum,", "SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,",
+         "ROUND(AVG(CASE WHEN es.set_type = 'working' THEN es.rpe END), 2)",
+         "SUM(CASE WHEN es.rpe >= 9 THEN 1 ELSE 0 END) AS high_rpe_sets", "WHERE s.rpe >= %s AND x = 1",
+         "COUNT(es.rpe) AS rpe_count", "count( rpe )", "SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)",
+         "MAX(CASE WHEN es.rpe BETWEEN 9 AND 10 THEN 1 ELSE 0 END) AS had_rpe_9_10", "AND s.rpe BETWEEN %s AND %s"),
+        ("{_ES_AVG_RPE} AS avg_rpe", "{_SQL_AVG_RPE},", "{sql_avg_rpe('es.set_type')} AS avg_rpe",
+         "SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,",
+         "SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets",
+         "f\"WHERE s.rpe >= %s AND {sql_counts_for_rpe('s.set_type')}\"", "rpe_expr = f\"CASE WHEN {rpe_counts} THEN {rpe_expr} END\"",
+         "SELECT ROUND(AVG(avg_rpe), 2) AS avg_rpe", "SELECT AVG(avg_rpe) AS avg_rpe FROM exercises",
+         "GROUP BY a.local_date, es.weight_kg, es.reps, es.rpe", "es.rpe,", "COUNT(t.rpe) AS rpe_count",
+         "SUM(CASE WHEN es.rpe IS NOT NULL AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END)",
+         "MAX(CASE WHEN es.rpe BETWEEN 9 AND 10 AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS had_rpe_9_10",
+         "COUNT(es.id) AS sets_count", "avg_rpe BETWEEN 1 AND 10", "rpe_sum = sum(to_float(row.get('rpe_sum')) or 0.0 for row in rows)", "MAX(es.rpe) AS max_rpe"),
     ),
     "peso_tendencia": (
         ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 21", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",
@@ -4474,6 +4733,7 @@ def test_a_guarda_enxerga_a_regra_no_dono():
         "objetivo_treino_filtro_sql",  # o dono monta o fragmento pela constante TRAINING_GOAL_COLUMN, sem o nome literal
         "deload_filtro_sql",  # o dono monta o fragmento pela constante DELOAD_SOURCE_COLUMN, sem o nome literal
         "aprimoramento_tecnica_chave_literal",  # proibição pura: o dono lê o valor recebido, sem chave literal
+        "rpe_medio_sem_regra",  # o dono gera a média e a condição por interpolação (`sql_avg_rpe`, `sql_counts_for_rpe`)
         "medida_serie",  # o dono Python casa pelo Enum (`DURATION = "duration"`); o espelho TS lê o JSON e compara por `MEASURE_VALUES`, sem literal
     }
     for padrao in PADROES:

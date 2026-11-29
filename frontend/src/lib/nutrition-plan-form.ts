@@ -2,11 +2,11 @@
 // nada; o motor valida na API (400 com o código) e devolve os avisos. Aqui ficam apenas as regras
 // de FORMULÁRIO: gramas manuais mandam sobre a prioridade, e dias desligados viram null.
 
-import { DEFAULT_MACRO_PRIORITY, DEFAULT_MANUAL_TRAINING_MODE, type NutritionCode } from './nutrition-constants';
+import { CALORIE_BALANCE_RANGES, DEFAULT_MACRO_PRIORITY, DEFAULT_MANUAL_TRAINING_MODE, type NutritionCode } from './nutrition-constants';
 import { diaryKeys, nutritionKeys } from './nutrition-api';
 import { checkinKeys } from './nutrition-checkin';
 import { dashboardKeys } from './nutrition-dashboard';
-import type { NutritionManualTargetsInput } from './nutrition-types';
+import type { NutritionCalorieBalance, NutritionManualTargetsInput, NutritionPlanSettingsPayload } from './nutrition-types';
 
 /** Valor de campo numérico do formulário: número, texto digitado ou vazio. */
 export type FormNumber = number | string;
@@ -33,6 +33,82 @@ export function manualTargetsPayload(
     carb_g: numberOrNull(carb),
     fat_g: numberOrNull(fat),
   };
+}
+
+const PERCENT_PER_UNIT = 100;
+const { percent_decimals: BALANCE_PERCENT_DECIMALS, g_per_kg_decimals: BALANCE_G_PER_KG_DECIMALS } = CALORIE_BALANCE_RANGES;
+
+/**
+ * Conversão de UNIDADE do campo percentual do ajuste calórico (#372), e só isso: a pessoa digita "7,5" (%) e a API
+ * recebe a fração 0,075; a API devolve 0,075 e o campo mostra 7,5. Arredonda nas casas do dono (`percent_decimals`)
+ * para o erro de ponto flutuante não aparecer. Vazio ou inválido: `null`.
+ */
+export function balancePercentToShare(percent: FormNumber | null | undefined): number | null {
+  const n = numberOrNull(percent ?? '');
+  return n == null ? null : Number((n / PERCENT_PER_UNIT).toFixed(BALANCE_PERCENT_DECIMALS + 2));
+}
+
+/** Volta da {@link balancePercentToShare}: fração da API em % para o campo. */
+export function balanceShareToPercent(share: number | null | undefined): number | null {
+  return share == null || !Number.isFinite(share) ? null : Number((share * PERCENT_PER_UNIT).toFixed(BALANCE_PERCENT_DECIMALS));
+}
+
+/** Fração do ajuste como texto ("7,5%"), nas casas do dono. */
+export function formatBalancePercent(share: number | null | undefined): string {
+  const pct = balanceShareToPercent(share);
+  return pct == null ? '-' : `${pct.toLocaleString('pt-BR', { maximumFractionDigits: BALANCE_PERCENT_DECIMALS })}%`;
+}
+
+/** g/kg como texto ("0,8 g/kg"), nas casas do dono. */
+export function formatGPerKg(value: number | null | undefined): string {
+  return value == null ? '-' : `${value.toLocaleString('pt-BR', { maximumFractionDigits: BALANCE_G_PER_KG_DECIMALS })} g/kg`;
+}
+
+/** Campos do modo percentual no formulário a partir do plano gravado (`calorie_balance` do GET). */
+export function balanceFormFields(balance: NutritionCalorieBalance | null | undefined): {
+  balanceOn: boolean;
+  balancePercent: FormNumber;
+  balanceFat: FormNumber;
+} {
+  return {
+    balanceOn: balance != null,
+    balancePercent: balanceShareToPercent(balance?.share) ?? '',
+    balanceFat: balance?.fat_g_per_kg ?? '',
+  };
+}
+
+/**
+ * Corpo com o modo percentual ligado: `manual_targets` só com `calorie_balance`, e os campos que o motor recusa junto
+ * (ritmo, superávit, carbo mínimo, gramas, prioridade fora do padrão) vão `null`/padrão, que para
+ * `plan.build_plan_settings` é "não informado". A gordura em % das kcal também vai `null` (a gordura é a em g/kg).
+ * Desligado, o corpo volta como veio. O formulário guarda os valores ocultos: desligar o modo os traz de volta.
+ */
+export function withCalorieBalance<T extends NutritionPlanSettingsPayload>(
+  payload: T,
+  on: boolean,
+  percent: FormNumber,
+  fatGPerKg: FormNumber,
+): T {
+  if (!on) return payload;
+  const substituidos = Object.fromEntries(CALORIE_BALANCE_RANGES.replaces_fields.map((campo) => [campo, null]));
+  return {
+    ...payload,
+    advanced: false,
+    fat_kcal_share: null,
+    ...substituidos,
+    macro_priority: DEFAULT_MACRO_PRIORITY,
+    manual_targets: { calorie_balance: { share: balancePercentToShare(percent), fat_g_per_kg: numberOrNull(fatGPerKg) } },
+    manual_training_mode: null,
+  };
+}
+
+/** Campo do formulário que um código da API aponta (`<código>:<campo>`). */
+export type PlanFieldError = { code: string; label: string };
+
+/** Rótulos dos erros/bloqueios da API que apontam o campo (sufixo depois de `:`), juntos; sem nenhum, `undefined`. */
+export function fieldErrorText(items: ReadonlyArray<PlanFieldError>, field: string): string | undefined {
+  const textos = items.filter((item) => item.code.split(':')[1] === field).map((item) => item.label);
+  return textos.length ? [...new Set(textos)].join(' ') : undefined;
 }
 
 /** Modo das gramas manuais com o treino; sem gramas manuais, `null` (o motor recusa o modo sem gramas). */

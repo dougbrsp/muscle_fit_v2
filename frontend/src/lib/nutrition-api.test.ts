@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { ApiError } from './api';
-import { isNoPublishedPlan, nutritionErrorCode, nutritionErrorInfo } from './nutrition-api';
+import type { QueryClient } from '@tanstack/react-query';
+import { invalidateNutritionAfterActivityChange, isNoPublishedPlan, nutritionErrorCode, nutritionErrorInfo } from './nutrition-api';
 
 describe('nutrition-api: erros das fontes externas (L3b) chegam com o texto da API', () => {
   it('429 do limite do OFF e 422 da importação: mensagem e itens rotulados pelo motor', () => {
@@ -40,5 +43,42 @@ describe('nutrition-api: leitura dos erros estruturados da API de nutrição', (
     expect(nutritionErrorInfo(invalido, 'falhou').items).toHaveLength(1);
     expect(nutritionErrorInfo(new ApiError('Erro HTTP 500', 500), 'falhou').message).toBe('Erro HTTP 500');
     expect(nutritionErrorInfo(new Error('x'), 'falhou').message).toBe('falhou');
+  });
+});
+
+describe('nutrition-api: pontos que mudam atividade atualizam as leituras de nutrição', () => {
+  // Teste de presença (shortcut: não prova que a chamada acontece no fluxo certo; trocar por teste de componente quando houver DOM para essas telas).
+  const ARQUIVOS = [
+    'src/app/(app)/registro-exercicios/[activityId]/WorkoutDetailClient.tsx',
+    'src/app/(app)/registro-exercicios/page.tsx',
+    'src/app/(fullscreen)/modo-treino/WorkoutModeClient.tsx',
+    'src/mobile/screens/telas/HistoricoScreen.tsx',
+    'src/mobile/screens/telas/TreinoDetalheScreen.tsx',
+    'src/components/nutrition/ActivityDayList.tsx',
+  ];
+  it('o helper devolve uma promessa que só resolve depois das três invalidações', async () => {
+    const liberar: Array<() => void> = [];
+    const queryClient = {
+      invalidateQueries: () => new Promise<void>((ok) => liberar.push(ok)),
+    } as unknown as QueryClient;
+    let resolvida = false;
+    const promessa = invalidateNutritionAfterActivityChange(queryClient).then(() => {
+      resolvida = true;
+    });
+    expect(liberar).toHaveLength(3);
+    liberar.slice(0, 2).forEach((ok) => ok());
+    await Promise.resolve();
+    expect(resolvida).toBe(false);
+    liberar[2]();
+    await promessa;
+    expect(resolvida).toBe(true);
+  });
+
+  it.each(ARQUIVOS)('%s chama invalidateNutritionAfterActivityChange(', (arquivo) => {
+    const codigo = readFileSync(resolve(__dirname, '..', '..', arquivo), 'utf8')
+      .split('\n')
+      .filter((linha) => !/^\s*(\/\/|\*|\/\*)/.test(linha))
+      .join('\n');
+    expect(codigo).toMatch(/invalidateNutritionAfterActivityChange\(/);
   });
 });

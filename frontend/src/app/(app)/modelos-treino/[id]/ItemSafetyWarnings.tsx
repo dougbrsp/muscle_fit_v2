@@ -28,6 +28,7 @@ export function ItemSafetyWarnings({ warnings }: { warnings: TemplateSafetyWarni
               {TEMPLATE_SAFETY_WARNING_LABEL[w.code] || w.code}
             </Badge>
             <Text size="xs" c={BRAND.textPrimary}>
+              {w.option_index != null && <b>{`Opção ${w.option_index}: `}</b>}
               {w.message}
             </Text>
           </Group>

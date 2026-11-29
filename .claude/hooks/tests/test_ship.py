@@ -16,7 +16,7 @@ from ship import MAX_REWORK  # noqa: E402
 def checkout(tmp_path):
     for name in ("scripts", "hooks"):
         (tmp_path / ".claude" / name).mkdir(parents=True)
-    for rel in ("scripts/ship.py", "scripts/verify.py", "hooks/ship_receipt.py"):
+    for rel in ("scripts/ship.py", "scripts/verify.py", "hooks/ship_receipt.py", "hooks/escopo.py"):
         shutil.copy(CLAUDE / rel, tmp_path / ".claude" / rel)
     (tmp_path / ".claude/.gitignore").write_text("local-state/\n", encoding="utf-8")
     (tmp_path / "base.md").write_text("base\n", encoding="utf-8")
@@ -132,6 +132,79 @@ def test_retry_without_diff_change_blocks(checkout):
     invoke(checkout, "claim", "extra")
     report(checkout, "extra")
     assert invoke(checkout, "review")["phase"] == "blocked"
+
+
+def move_base(root):
+    """Avança origin/develop (como um fetch depois de um merge) sem mexer no HEAD nem no diff."""
+    new = sh(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "avanço")
+    sh(root, "update-ref", "refs/remotes/origin/develop", new)
+
+
+def test_base_changed_active_task_blocked_report_exits_and_archives(checkout):
+    run_id = start(checkout)["id"]
+    invoke(checkout, "claim", "base")
+    (checkout / "base.md").write_text("alterado\n", encoding="utf-8")
+    (checkout / "intruso.md").write_text("fora do escopo\n", encoding="utf-8")
+    move_base(checkout)
+    blocked = payload(checkout, "blocked.json", {"status": "blocked", "evidence": "A base mudou."})
+    invoke(checkout, "report", "extra", blocked, error="registre a tarefa ativa como bloqueada")
+    result = invoke(checkout, "report", "base", blocked)
+    assert result["phase"] == "blocked" and result["active"] is None
+    assert "mudou" in result["reason"] and result["history"][-1]["identity_changed"] is True
+    assert (checkout / "base.md").read_text(encoding="utf-8") == "alterado\n"  # diff preservado
+    invoke(checkout, "archive")
+    ship_dir = checkout / ".claude/local-state/ship"
+    assert not (ship_dir / "state.json").exists() and (ship_dir / f"{run_id}.json").is_file()
+
+
+def test_base_changed_active_task_other_commands_still_refused(checkout):
+    start(checkout)
+    invoke(checkout, "claim", "base")
+    move_base(checkout)
+    message = "registre a tarefa ativa como bloqueada"
+    report_done = payload(checkout, "done.json", {"status": "done", "evidence": "Feito."})
+    invoke(checkout, "report", "base", report_done, error=message)
+    invoke(checkout, "claim", "extra", error=message)
+    invoke(checkout, "review", error=message)
+    invoke(checkout, "verify", payload(checkout, "targets.json", {"backend_tests": []}), error=message)
+    still = invoke(checkout, "status")
+    assert still["phase"] == "execute" and still["active"] == "base"
+
+
+@pytest.mark.parametrize("body", [
+    {"evidence": "A base mudou."},
+    {"status": "done", "evidence": "A base mudou."},
+    {"status": "blocked", "evidence": ""},
+    {"status": "blocked"},
+], ids=["sem_status", "status_done", "evidencia_vazia", "sem_evidencia"])
+def test_base_changed_blocked_report_refused_for_invalid_result(checkout, body):
+    start(checkout)
+    invoke(checkout, "claim", "base")
+    move_base(checkout)
+    invoke(checkout, "report", "base", payload(checkout, "bad.json", body),
+           error="registre a tarefa ativa como bloqueada")
+    assert invoke(checkout, "status")["phase"] == "execute"
+
+
+def test_base_changed_blocked_report_refused_outside_execute_phase(checkout):
+    review = implemented(checkout)
+    assert review["phase"] != "execute"
+    move_base(checkout)
+    result = subprocess.run([sys.executable, ".claude/scripts/ship.py", "report", "base",
+                             payload(checkout, "blocked.json", {"status": "blocked", "evidence": "Base mudou."})],
+                            cwd=checkout, input="", capture_output=True, encoding="utf-8", timeout=30)
+    assert result.returncode == 2, result
+    assert invoke(checkout, "status")["phase"] != "blocked"
+
+
+def test_identity_unchanged_blocked_report_keeps_scope_check(checkout):
+    start(checkout)
+    invoke(checkout, "claim", "base")
+    (checkout / "intruso.md").write_text("alterado\n", encoding="utf-8")
+    result = invoke(checkout, "report", "base", payload(checkout, "blocked.json",
+                                                        {"status": "blocked", "evidence": "Travou."}))
+    assert result["phase"] == "blocked" and "Escrita fora do escopo" in result["reason"]
+    assert "identity_changed" not in result["history"][-1]
 
 
 def test_retry_budget_blocks_repair_after_max_rework(checkout):
