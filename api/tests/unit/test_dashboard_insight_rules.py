@@ -491,6 +491,26 @@ def test_abaixo_do_minimo_dispara_so_com_duas_semanas_consecutivas():
     assert efetivo.to_value == 7.76
 
 
+def test_textos_mostram_limite_efetivo_so_quando_existe_e_difere():
+    agora, antes = _below_both_weeks(6, "Costas")
+    outros = [_on_target_both_weeks(i, f"Grupo {i}") for i in (1, 2, 3)]
+
+    def abaixo():
+        ctx = _weeks([agora, *(a for a, _ in outros)], [antes, *(b for _, b in outros)])
+        return ir.rule_muscle_below_min_consecutive_weeks(ctx)[0]["answer"]
+
+    assert "mínimo de 8,0 (aceito a partir de 7,76) séries/sem" in abaixo()
+    for item in (agora, antes):
+        item["targets"].pop("effective_min")
+    assert "mínimo de 8,0 séries/sem" in abaixo()
+
+    grupo = _muscle_item(3, "Quadriceps", status="ABOVE_MAX", weekly=20.0, maximum=16.0)
+    ctx = _ctx(muscles=_muscles(grupo), recovery=_recovery([_readiness(3, "REDUCED_DOSE", 55.0, 30.0)]))
+    assert "(máximo 16,0, aceito até 16,48)" in ir.rule_muscle_above_max_readiness_strained(ctx)[0]["answer"]
+    grupo["targets"].pop("effective_max")
+    assert "(máximo 16,0)" in ir.rule_muscle_above_max_readiness_strained(ctx)[0]["answer"]
+
+
 def test_abaixo_do_minimo_uma_semana_isolada_nao_conclui():
     grupo_atual = _muscle_item(6, "Costas", status="BELOW_MIN", weekly=4.0)
     grupo_antes = _muscle_item(6, "Costas", status="ON_TARGET", weekly=12.0)

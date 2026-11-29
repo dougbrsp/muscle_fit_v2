@@ -18,6 +18,7 @@ from ..domain.set_measures import dose_reps_for_measure, is_rep_based, sql_if_re
 from ..set_types import is_working_set, sql_not_preparatory, sql_set_confirmed
 from ..template_versions import plan_version_expr
 from .base import IntelligenceServiceBase
+from .dashboard.coercion import round_half_up
 from .muscle_contribution_resolver import DEFAULT_WRITE_WEIGHTS
 from .technique_volume import (
     annotate_set_units,
@@ -571,13 +572,20 @@ def assess_activation_against_target(actual: float, target: dict[str, Any] | Non
     return assessment
 
 
+def raw_or_rounded(row: dict[str, Any], key: str) -> Any:
+    """Valor bruto (`<key>_raw`) quando a linha o traz; senao o arredondado
+    (linhas antigas/montadas a mao). Classificar sempre pelo bruto (#355)."""
+    raw = row.get(f"{key}_raw")
+    return raw if raw is not None else row.get(key)
+
+
 def assess_activation_rows(rows: list[dict[str, Any]], targets: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """Anexa `assessment` (ver `assess_activation_against_target`) a cada
     linha de `get_muscle_activation_by_activity`, casando o alvo pelo nome do
     grupo (a mesma chave que a tabela usava)."""
     by_name = {str(t.get("muscle_group_name")): t for t in (targets or []) if t.get("muscle_group_name")}
     return [
-        {**row, "assessment": assess_activation_against_target(row.get("total_equivalent"), by_name.get(row.get("muscle_group")))}
+        {**row, "assessment": assess_activation_against_target(raw_or_rounded(row, "total_equivalent"), by_name.get(row.get("muscle_group")))}
         for row in rows
     ]
 
@@ -1957,6 +1965,7 @@ class VolumeService(IntelligenceServiceBase):
                     "indirect_sets": series_number(bucket["indirect_sets"]),
                     "stabilizer_sets": series_number(bucket["stabilizer_sets"]),
                     "stimulus_equivalent_sets": round(bucket["stimulus_equivalent_sets"], 2),
+                    "stimulus_equivalent_sets_raw": bucket["stimulus_equivalent_sets"],
                     "fatigue_equivalent_sets": round(bucket["fatigue_equivalent_sets"], 2),
                     "direct_sessions": len(bucket["direct_sessions_activity_ids"]),
                     "participation_sessions": len(bucket["participation_sessions_activity_ids"]),
@@ -2516,6 +2525,7 @@ class VolumeService(IntelligenceServiceBase):
                     "total_equivalent": round(
                         primary_equivalent + secondary_equivalent + stabilizer_equivalent, 2
                     ),
+                    "total_equivalent_raw": primary_equivalent + secondary_equivalent + stabilizer_equivalent,
                 }
             )
 
@@ -2972,7 +2982,7 @@ class VolumeService(IntelligenceServiceBase):
             # sets_count <= 6 ou days_since_trained >= 10).
             group_id = row.get("muscle_group_id")
             target = targets_by_group_id.get(group_id) if group_id is not None else None
-            in_window = float(row.get("stimulus_equivalent_sets") or 0.0)
+            in_window = float(raw_or_rounded(row, "stimulus_equivalent_sets") or 0.0)
             weekly_equivalent_sets = calendar_weekly_rate(in_window, days) if days else in_window
             row["weekly_equivalent_sets"] = round(weekly_equivalent_sets, 2)
             row["min_weekly_sets"] = target["min"] if target else None
@@ -2980,8 +2990,8 @@ class VolumeService(IntelligenceServiceBase):
             effective_min, effective_max = (
                 effective_activation_range(target["min"], target["max"]) if target else (None, None)
             )
-            row["effective_min_weekly_sets"] = round(effective_min, 2) if effective_min is not None else None
-            row["effective_max_weekly_sets"] = round(effective_max, 2) if effective_max is not None else None
+            row["effective_min_weekly_sets"] = round_half_up(effective_min) if effective_min is not None else None
+            row["effective_max_weekly_sets"] = round_half_up(effective_max) if effective_max is not None else None
             row["volume_target_training_type_id"] = training_type_id if target else None
 
             row["volume_status"] = "ideal"

@@ -292,6 +292,9 @@ def _muscles(data: Mapping[str, Any]) -> str:
             if g.get("target") is None
             else f"{fmt_num(g.get('target_min'))} / {fmt_num(g.get('target'))} / {fmt_num(g.get('target_max'))}"
         )
+        eff_min, eff_max = g.get("target_effective_min"), g.get("target_effective_max")
+        if g.get("target") is not None and eff_min is not None and eff_max is not None:
+            meta += f" (aceito {fmt_num(eff_min, 2)}–{fmt_num(eff_max, 2)})"
         rows.append(
             [
                 g.get("name"),
