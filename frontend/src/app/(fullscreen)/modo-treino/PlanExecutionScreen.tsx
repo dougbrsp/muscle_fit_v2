@@ -2480,7 +2480,10 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     if (!hasUnsentEdit(record) || outboxBusyRef.current.has(key) || (outboxTriedRef.current.get(key) ?? -1) >= entry.revision) return;
     const exerciseIdPromise = target.exerciseId();
     if (!exerciseIdPromise) return;
+    const previousTry = outboxTriedRef.current.get(key);
     outboxTriedRef.current.set(key, entry.revision);
+    const queueAtStart = opQueue.getSnapshot();
+    let retryOnQueueChange = false;
     const run = (async () => {
       const exerciseId = await exerciseIdPromise;
       const results = await Promise.all(
@@ -2491,12 +2494,20 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       if (results.every((result) => result === 'edited')) {
         outboxBodyRevisionRef.current.set(record.clientKey, entry.revision);
         target.dispatch({ type: 'EDIT_SENT', clientKey: record.clientKey, revision: entry.revision });
+      } else if (!results.includes('in_flight')) {
+        // 'none': a operação ainda não entrou na fila (o `postSet` está no `enqueue`).
+        // A revisão não conta como tentada; nova tentativa na próxima mudança da fila.
+        if (previousTry == null) outboxTriedRef.current.delete(key);
+        else outboxTriedRef.current.set(key, previousTry);
+        retryOnQueueChange = true;
       }
     })()
       .catch(() => undefined)
       .finally(() => {
         outboxBusyRef.current.delete(key);
-        setOutboxTick((tick) => tick + 1);
+        // Sem o tick no 'none' com a fila parada: o re-render tentaria de novo em laço.
+        // Fila que mudou durante a tentativa: o efeito a viu com esta chave ocupada; o tick cobre.
+        if (!retryOnQueueChange || opQueue.getSnapshot() !== queueAtStart) setOutboxTick((tick) => tick + 1);
       });
     outboxBusyRef.current.set(key, run);
   }
@@ -2584,8 +2595,9 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
 
   useEffect(() => {
     flushAllIntensiveOutboxes(intensiveBlocks, intensiveStages);
+    // `opQueueSnapshot.ops`: a edição de um POST que ainda não entrou na fila tenta de novo quando ela muda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intensiveBlocks, intensiveStages, outboxTick, progress]);
+  }, [intensiveBlocks, intensiveStages, outboxTick, progress, opQueueSnapshot.ops]);
 
   // De volta à rede: o que falhou (POST ou PATCH) é tentado de novo.
   useEffect(() => {
@@ -2962,13 +2974,11 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     if (!stagesParams || !applicationStages) return;
     const prev = intensiveStagesRef.current;
     const base = reconcileIntensiveStages({ ...stagesParams, stored: prev[stagesStorageKey], now: Date.now() });
-    persistIntensiveStages({ ...prev, [stagesStorageKey]: intensiveStagesReducer(base, event) });
-    // Última etapa confirmada: fim do exercício de sempre (resumo + transição).
-    if (
-      exerciseEnd &&
-      applicationStages.phase !== 'CONCLUIDA' &&
-      intensiveStagesReducer(applicationStages, event).phase === 'CONCLUIDA'
-    ) {
+    const next = intensiveStagesReducer(base, event);
+    persistIntensiveStages({ ...prev, [stagesStorageKey]: next });
+    // Última etapa confirmada: fim do exercício de sempre (resumo + transição). A fase
+    // antes/depois sai do ref (não do render): 2 despachos no mesmo tick disparam 1 vez.
+    if (exerciseEnd && base.phase !== 'CONCLUIDA' && next.phase === 'CONCLUIDA') {
       setLastSavedSet(null);
       if (current?.loggedRow) runExerciseSummary(current.loggedRow.id);
       beginRest({

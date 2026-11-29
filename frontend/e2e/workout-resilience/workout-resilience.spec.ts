@@ -346,7 +346,16 @@ test('FST-7: editar reps e RPE durante o descanso vira PATCH ao exercicio real, 
   await tap(page.getByRole('button', { name: 'Aumentar Repetições' }));
   await tap(page.getByRole('button', { name: 'Diminuir RPE' }));
 
-  await expect.poll(() => api.patches.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  // Reps e RPE podem sair em 2 PATCHes: espera o ÚLTIMO já ter os dois valores editados.
+  await expect
+    .poll(
+      () => {
+        const last = api.patches[api.patches.length - 1];
+        return last != null && Number(last.body.reps) === reps + 1 && Number(last.body.rpe) < rpe;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true);
   await expect
     .poll(() => api.setsOf(503)[0]?.body.reps, { timeout: 20_000 })
     .toBe(reps + 1);
