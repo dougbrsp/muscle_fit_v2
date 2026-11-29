@@ -12,7 +12,8 @@ PRINCIPAL = ship
 
 
 def ship_do_escopo(questions):
-    """Módulo ship.py da execução (principal ou worktree) cujo formulário é exatamente `questions`.
+    """(módulo ship.py, escopo) da execução (principal ou worktree registrado) cujo formulário é exatamente
+    `questions`; o formulário traz o ID da execução e é conferido contra o status daquele escopo.
 
     Sem execução correspondente, devolve o do principal, que recusa com a mensagem de sempre.
     """
@@ -22,14 +23,14 @@ def ship_do_escopo(questions):
                                     for form in ship.confirmation_forms(state).values()):
             continue
         if scope == norm(ship.ROOT):
-            return ship
+            return ship, scope
         ship.require(ship_confiavel(ship.ROOT, scope),
                      "O ship.py do worktree diverge do checkout principal.")
         spec = importlib.util.spec_from_file_location(f"ship_{state['id']}", scope / SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module
-    return ship
+        return module, scope
+    return ship, norm(ship.ROOT)
 
 
 def handle(event):
@@ -40,14 +41,15 @@ def handle(event):
     ):
         return None
 
-    PRINCIPAL.require(event.get("agent_type") == "tech-lead" and not event.get("agent_id")
-                      and Path(event["cwd"]).resolve() == PRINCIPAL.ROOT,
-                      "Confirme na conversa principal do Tech Lead deste checkout.")
+    principal_only = "Confirme na conversa principal do Tech Lead deste checkout."
+    PRINCIPAL.require(event.get("agent_type") == "tech-lead" and not event.get("agent_id"), principal_only)
     session_id = event.get("session_id")
     tool_id = event.get("tool_use_id")
     PRINCIPAL.require(PRINCIPAL.nonempty(session_id) and PRINCIPAL.nonempty(tool_id),
                       "O formulário não tem origem identificável.")
-    ship = ship_do_escopo(questions)  # o ship.py da execução dona do formulário (principal ou worktree)
+    ship, scope = ship_do_escopo(questions)  # o ship.py da execução dona do formulário (principal ou worktree)
+    # A conversa principal pode estar no checkout principal ou no worktree dono da execução (cd persistente).
+    PRINCIPAL.require(norm(event["cwd"]) in {norm(PRINCIPAL.ROOT), scope}, principal_only)
     state_path = ship.STATE / "state.json"
     receipt_path = ship.STATE / "confirmation.json"
     with ship.locked():

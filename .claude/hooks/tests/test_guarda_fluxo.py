@@ -8,6 +8,7 @@ import sys
 import pytest
 
 import escopo
+from test_fumaca_hooks import comando, escopo_sintetico, sintetico  # noqa: F401
 from test_ship import CLAUDE, checkout, implemented, invoke, payload, start, verdict  # noqa: F401
 
 LEDGER = ".claude/local-state/ship"
@@ -705,3 +706,146 @@ def test_regressao_edicoes_com_execucao_so_no_worktree(par, tmp_path_factory):
         assert edit(root, alvo)[0] == 2, alvo
     for base in (root, wt):
         assert edit(root, base / INPUT / "plano.json", agent="tech-lead", agent_id=None)[0] == 0
+
+
+# --- em processo, escopo sintético (test_fumaca_hooks): falsos bloqueios e brechas das notas do L87 ---
+
+GRAFO = "python .claude/scripts/ship.py"
+SO_O_USUARIO = "Apenas o Tech Lead opera o grafo"
+SO_A_BRANCH = "O /ship publica apenas a branch de trabalho."
+
+
+def worktree_sintetico(root, nome="wt", branch="ship/wt"):
+    """Worktree registrado mínimo: `.git` arquivo -> registro em `<root>/.git/worktrees/<nome>` -> volta."""
+    wt, registro = root / ".claude/worktrees" / nome, root / ".git/worktrees" / nome
+    wt.mkdir(parents=True)
+    registro.mkdir(parents=True)
+    (wt / ".git").write_text(f"gitdir: {registro}\n", encoding="utf-8")
+    (registro / "gitdir").write_text(f"{wt / '.git'}\n", encoding="utf-8")
+    (registro / "HEAD").write_text(f"ref: refs/heads/{branch}\n", encoding="utf-8")
+    return wt
+
+
+def test_push_e_commit_pelo_subcomando_do_git(sintetico):  # noqa: F811 - item 2a
+    for command in ("git stash push -u -m x", "git log --grep commit", "git log --grep push", "echo push",
+                    "echo commit", "git -C . log --grep push", "git -P log --grep=push", "git show push"):
+        assert comando(sintetico, command) is None, command
+    for command in ("git commit -m x", "git -C . push origin ship/x", "git --git-dir .git push origin ship/x",
+                    "nice -n 5 git push origin ship/x", "git stash; git push origin ship/x"):
+        assert comando(sintetico, command) == "Publicação requer /ship verificado.", command
+    # commit cuja mensagem é `push`/`main` não é julgado como push à protegida
+    root = escopo_sintetico(sintetico.parent / "verificado", phase="verified")
+    assert comando(root, "git commit -m push -m main") != SO_A_BRANCH
+    assert comando(root, "git push origin main") == SO_A_BRANCH
+
+
+def test_decide_e_cancel_so_nas_palavras_do_script(tmp_path):  # item 2b
+    root = escopo_sintetico(tmp_path / "repo", phase=None)
+    for command in (f"git commit -q -F - <<'EOF'\nfix: decide e cancel no texto\nEOF\n{GRAFO} ready",
+                    f"gh pr create --title t --body-file - <<'EOF'\ncancel; decide\nEOF\n{GRAFO} status",
+                    f'git commit -m "decide cancel" && {GRAFO} ready', f"{GRAFO} ready && echo decide",
+                    f"cd {root.as_posix()} && {GRAFO} ready"):
+        assert comando(root, command) is None, command
+    for command in (f"{GRAFO} decide", f"{GRAFO} cancel", f"cd {root.as_posix()} && {GRAFO} decide x",
+                    f"python {root.as_posix()}/.claude/scripts/ship.py cancel", f"python -u {GRAFO[7:]} decide",
+                    f"PYTHONUTF8=1 {GRAFO} decide", f"X=decide; {GRAFO} $X", f"{GRAFO} $(echo decide)",
+                    f"{GRAFO} `echo decide`", f"echo decide | xargs {GRAFO}", f"{GRAFO} deci", f"{GRAFO} CANCEL",
+                    f'bash -c "{GRAFO} decide"', f"{GRAFO} {{decide,x}}",
+                    f"python - <<'EOF'\nimport os; os.system('{GRAFO} decide')\nEOF",
+                    f"{GRAFO} \"$(cat <<'EOF'\ndecide\nEOF\n)\"", f"cat <<'EOF' | xargs {GRAFO}\ncancel\nEOF"):
+        assert (comando(root, command) or "").startswith(SO_O_USUARIO), command
+    assert (comando(root, f"{GRAFO} decide 2>$null", tool="PowerShell") or "").startswith(SO_O_USUARIO)
+
+
+def test_git_so_le_com_subcomando_de_leitura(tmp_path):  # item 3
+    root = escopo_sintetico(tmp_path / "repo", phase=None)
+    fora = (tmp_path / "fora/.claude/scripts/ship.py").as_posix()
+    for command in (f"git show HEAD:{fora}", f"git log -p {fora}", f"git diff {fora}", f"git -P blame {fora}",
+                    f"git grep -n x -- {fora}", f"git commit -m 'mexe em {fora}'", f"cat {fora}",
+                    f"git -C . show {fora}", f"git -C {root.as_posix()} show origin/develop:{fora}"):
+        assert comando(root, command) is None, command
+    for command in (f"git bisect run python {fora}", f"git -c core.pager=x show {fora}", f"less {fora}",
+                    f"LESSOPEN='|x %s' less {fora}", f"GIT_PAGER=x git log {fora}", f"git grep -Ox pat {fora}",
+                    f"git grep -nOx pat {fora}", f"git grep --open-files=x pat {fora}", f"git grep --op pat {fora}",
+                    f"git -c a=b -C . show {fora}", f"gh x {fora}"):
+        assert "checkout principal" in (comando(root, command) or ""), command
+    for command in (f"git rebase --exec '{GRAFO} decide' HEAD~1", f"git submodule foreach {GRAFO} cancel",
+                    f"git difftool -x '{GRAFO} decide'", f"LESSOPEN='|{GRAFO} decide %s' less x"):
+        assert (comando(root, command) or "").startswith(SO_O_USUARIO), command
+
+
+def test_gh_de_leitura_segue_livre_com_execucao(sintetico):  # noqa: F811 - item 3: gh fora dos leitores
+    for command in ("gh pr view 1 --json headRefOid --jq .headRefOid", "gh pr diff 1 --name-only",
+                    "gh pr checks 1 --json bucket", "gh pr checks 1 --watch", "gh issue view 1"):
+        assert comando(sintetico, command) is None, command
+
+
+def test_push_com_curinga_com_qualquer_execucao(tmp_path):  # item 4
+    livre = escopo_sintetico(tmp_path / "livre", phase=None)
+    ativo = escopo_sintetico(tmp_path / "ativo", phase="verified")
+    for command in ("git push origin 'refs/heads/*'", "git push origin '*:*'", "git push origin 'ship/*'",
+                    "git push origin 'refs/heads/*:refs/heads/*'", "git push --all origin", "git push --mirror origin",
+                    "git push origin :"):
+        assert comando(livre, command) is None, command
+        assert comando(ativo, command) == SO_A_BRANCH, command
+
+
+def test_fluxo_normal_que_faltava(tmp_path):  # item 6
+    root = escopo_sintetico(tmp_path / "repo", phase=None)
+    assert comando(root, "git checkout -q develop && git pull -q") is None
+    root = escopo_sintetico(root, phase="execute")
+    wt = worktree_sintetico(root)
+    for command in ("rm -f arquivo", "grep -f padroes arquivo", "xargs grep x", "find . -name '*.py' | xargs grep -n x",
+                    "sed -n '1,5p' .claude/scripts/ship.py",
+                    f"{GRAFO} verdict r1 pass && {GRAFO} verdict r2 pass; {GRAFO} verdict r3 fail",
+                    f"for r in r1 r2; do {GRAFO} verdict $r pass; done"):
+        assert comando(root, command) is None, command
+    for command in ("git status 2>$null", f"{GRAFO} status *> log", f"{GRAFO} status 2>$null"):
+        assert comando(root, command, tool="PowerShell") is None, command
+    for command in ("git merge origin/develop", "git rebase origin/develop", "git fetch -q origin"):
+        assert comando(root, command, cwd=wt) is None, command
+
+
+# --- revisão de segurança, rodada 1 ---
+
+SCRIPT_REL = GRAFO[len("python "):]
+MONTADO = SCRIPT_REL.replace("ship.py", 'ship""' + ".py")  # o lexer desfaz as aspas; o texto cru não tem o nome
+CORPO = "python - <<'EOF'\nimport os; os.system('" + GRAFO + " " + "decide')\nEOF\n"  # heredoc executado
+
+
+def test_decide_escondido_em_heredoc_com_preenchimento(tmp_path):  # contorno 1
+    root = escopo_sintetico(tmp_path / "repo", phase=None)
+    for command in (CORPO + f"echo {MONTADO}", CORPO + f"git log --grep {MONTADO}", CORPO + f"echo x # {GRAFO}",
+                    CORPO + f"cat > /dev/null <<'X'\n{GRAFO} status\nX",
+                    CORPO + f"python {MONTADO} status",  # a chamada visível montada empata a contagem
+                    "python - <<'EOF'\nos.system('python .claude/scripts/sh' + 'ip.py " + "decide')\nEOF\n" +
+                    f"python {MONTADO} status",  # nome só nos visíveis: o texto cru não cita o script
+                    f"bash <<'EOF'\n{GRAFO} " + "decide\nEOF\n" + f"{GRAFO} status",
+                    "grep " + "decide " + SCRIPT_REL, f"echo $({GRAFO} status) " + "cancel",
+                    f"{GRAFO} status && echo {MONTADO} " + "decide",
+                    "git commit -m " + "decide" + f" && python {MONTADO} status"):
+        assert (comando(root, command) or "").startswith(SO_O_USUARIO), command
+    assert (comando(root, f"{GRAFO} status\n@'\n{GRAFO} " + "cancel\n'@", tool="PowerShell") or "").startswith(
+        SO_O_USUARIO)
+    # mensagem de commit/PR com as palavras, sem citar o script, junto da chamada legítima
+    for command in ("git commit -m \"$(cat <<'EOF'\nfix: " + "decide e cancel\nEOF\n)\" && " + f"{GRAFO} ready",
+                    "gh pr create --body-file - <<'EOF'\n" + "decide\nEOF\n" + f"{GRAFO} status",
+                    f"{GRAFO} status && grep -n x {SCRIPT_REL}"):
+        assert comando(root, command) is None, command
+
+
+def test_git_grep_que_abre_programa_nao_e_leitor(tmp_path):  # contorno 2
+    root = escopo_sintetico(tmp_path / "repo", phase=None)
+    for opcao in ("-nOx", "-O", "--open-files=x", "--op", "--open-files-in-pager=x"):
+        command = f"git grep {opcao} " + "decide -- " + SCRIPT_REL
+        assert (comando(root, command) or "").startswith(SO_O_USUARIO), command
+
+
+def test_publicacao_escondida_em_subcomando_que_executa(sintetico):  # noqa: F811 - contorno 3
+    for command in ("git bisect run git push --force origin HEAD:main", "git submodule foreach git push origin main"):
+        assert comando(sintetico, command) == SO_A_BRANCH, command
+    for command in ("git bisect run git commit -am x", "git -c a=b push origin ship/x",
+                    "git --git-dir=.git push origin ship/x", "git -c a=b log --grep push"):
+        assert comando(sintetico, command) == "Publicação requer /ship verificado.", command
+    for command in ("git stash push -u -m x", "git log --grep push", "git show push", "git -C . stash push"):
+        assert comando(sintetico, command) is None, command
