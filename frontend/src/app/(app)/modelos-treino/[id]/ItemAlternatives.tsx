@@ -15,6 +15,9 @@ import {
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
 import { BRAND } from '@/theme';
 
+/** Encaixe da rolagem horizontal: vai no viewport do ScrollArea (o elemento que rola); os cartões têm `scrollSnapAlign`. */
+export const OPTIONS_VIEWPORT_STYLE = { scrollSnapType: 'x proximity' } as const;
+
 type OptionItem = Pick<ItemState, 'mapping_id' | 'equipment_id' | 'alternatives'>;
 
 const same = (a: SlotItemAlternative, l: Pick<EquipmentExerciseLink, 'equipment_id' | 'exercise_id'>) =>
@@ -85,7 +88,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
             Uma posição, até {MAX_ALTERNATIVE_OPTIONS} opções, uma por semana. A cada semana a ficha usa uma opção,
             nesta ordem.
           </Text>
-          <ScrollArea type="auto" offsetScrollbars scrollbarSize={6}>
+          <ScrollArea type="auto" offsetScrollbars scrollbarSize={6} viewportProps={{ style: OPTIONS_VIEWPORT_STYLE }}>
             <Group gap="xs" wrap="nowrap" pb={6} align="stretch">
               {options.map((o, i) => {
                 const n = i + 1;
@@ -101,7 +104,8 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
                     data-testid="item-option"
                   >
                     <Stack gap={4}>
-                      <Group justify="space-between" wrap="nowrap" gap={4}>
+                      {/* wrap: badge (~64 px) + 3 botões de 44 px passam dos ~200 px úteis do cartão */}
+                      <Group justify="space-between" wrap="wrap" gap={4}>
                         <Badge size="sm" variant="light" color="brand">
                           Opção {n}
                         </Badge>

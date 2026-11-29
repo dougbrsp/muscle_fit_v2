@@ -563,12 +563,12 @@ def assess_activation_against_target(actual: float, target: dict[str, Any] | Non
         "target_source": source,
         "target_sets": round(target_sets, 2),
         "max_sets": round(shown_max, 2) if shown_max is not None else None,
-        "effective_max_sets": round(effective_max, 2) if effective_max is not None else None,
+        "effective_max_sets": round_half_up(effective_max) if effective_max is not None else None,
         "severity": severity,
     }
     if shown_min is not None:
         assessment["min_sets"] = round(shown_min, 2)
-        assessment["effective_min_sets"] = round(effective_min, 2)
+        assessment["effective_min_sets"] = round_half_up(effective_min)
     return assessment
 
 

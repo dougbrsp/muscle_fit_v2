@@ -237,10 +237,14 @@ export type TrainingVolumeOverviewItem = {
   min_weekly_sets?: number | null;
   /** `max_weekly_sets` da Meta de Ativação do grupo; `null` sem meta (nunca "excesso"). */
   max_weekly_sets?: number | null;
+  /** Faixa aceita com a margem, pronta da API (ausente em resposta antiga ou sem meta). */
+  effective_min_weekly_sets?: number | null;
+  effective_max_weekly_sets?: number | null;
   volume_target_training_type_id?: number | null;
   /**
-   * Pela Meta de Ativação (séries equivalentes/semana): "subtreino" < min; "excesso" > max;
-   * "ideal" entre min e max (inclusivos) ou sem meta. Recência (`days_since_trained`) não entra.
+   * Pela Meta de Ativação (séries equivalentes/semana): "subtreino" só se o valor fica abaixo do
+   * mínimo aceito; "excesso" só se passa do máximo aceito; "ideal" dentro da faixa aceita ou sem meta.
+   * Os limites aceitos vêm da API (`effective_*`). Recência (`days_since_trained`) não entra.
    */
   volume_status: string;
 };

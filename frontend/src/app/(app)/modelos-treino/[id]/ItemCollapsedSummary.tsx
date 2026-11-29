@@ -109,6 +109,8 @@ type ItemCollapsedSummaryProps = {
   measureText?: string | null;
   // Nomes das opções 2 e 3 da posição (#356). Ausente/vazio = sem selo.
   otherOptions?: string[];
+  // Quantidade de outras opções; não depende do catálogo. Ausente = `otherOptions.length`.
+  otherOptionsCount?: number;
   onExpand: () => void;
 };
 
@@ -145,11 +147,12 @@ export function ItemCollapsedSummary({
   feelerSets,
   measureText,
   otherOptions,
+  otherOptionsCount,
   onExpand,
 }: ItemCollapsedSummaryProps) {
   const showWarmup = hasCount(warmupSets);
   const showFeeler = hasCount(feelerSets);
-  const optionsBadge = otherOptionsBadgeText(otherOptions?.length ?? 0);
+  const optionsBadge = otherOptionsBadgeText(otherOptionsCount ?? otherOptions?.length ?? 0);
   const hasExtras = !!measureText || !!techniqueLabel || showWarmup || showFeeler || !!optionsBadge;
   return (
     <Stack gap={4} data-testid="item-collapsed-summary">
@@ -207,7 +210,7 @@ export function ItemCollapsedSummary({
               variant="light"
               color="brand"
               maw="100%"
-              title={`Outras opções: ${otherOptions?.join(' · ')}`}
+              title={otherOptions?.length ? `Outras opções: ${otherOptions.join(' · ')}` : undefined}
               data-testid="item-collapsed-options"
             >
               {optionsBadge}

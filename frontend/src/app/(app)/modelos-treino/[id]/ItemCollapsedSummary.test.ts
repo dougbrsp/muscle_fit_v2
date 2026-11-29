@@ -94,6 +94,14 @@ describe('ItemCollapsedSummary (SSR)', () => {
     expect(render({ ...BASE, otherOptions: ['A'] })).toContain('+1 opção<');
   });
 
+  it('selo mostra a contagem mesmo sem nomes (catálogo carregando), sem title', () => {
+    const html = render({ ...BASE, otherOptions: [], otherOptionsCount: 2 });
+    expect(html).toMatch(/data-testid="item-collapsed-options"[^>]*>.*\+2 opções/);
+    expect(html).not.toContain('Outras opções:');
+    expect(html).not.toContain('Carregando');
+    expect(render({ ...BASE, otherOptionsCount: 0 })).not.toContain('item-collapsed-options');
+  });
+
   it('sem ativação e sem equipamento: nada de linhas por papel nem foto', () => {
     const html = render({ ...BASE, activation: null, photo: null, detail: 'Equipamento não escolhido', detailMuted: true });
     expect(html).not.toContain('data-role=');

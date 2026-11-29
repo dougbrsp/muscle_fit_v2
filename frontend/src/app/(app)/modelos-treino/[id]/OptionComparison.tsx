@@ -31,6 +31,45 @@ export function contributionText(
 
 const keyOf = (options: SlotItemAlternative[]) => options.map((o) => `${o.equipment_id}:${o.mapping_id}`).join('|');
 
+export type ComparisonResult = { key: string; data: RedundancyPreviewResponse | null; failed: boolean };
+
+/** Só o resultado da chave atual aparece; o de outra chave (opções mudaram) vale como carregando. */
+export function visibleComparison(
+  result: ComparisonResult | null,
+  key: string,
+): { status: 'loading' | 'failed' | 'ready'; data: RedundancyPreviewResponse | null } {
+  if (!result || result.key !== key) return { status: 'loading', data: null };
+  if (result.failed || !result.data) return { status: 'failed', data: null };
+  return { status: 'ready', data: result.data };
+}
+
+/** Espera o debounce e chama a prévia; devolve null se cancelada (resposta antiga nunca vira resultado). */
+export async function loadComparison(
+  key: string,
+  fetcher: (signal: AbortSignal) => Promise<RedundancyPreviewResponse>,
+  signal: AbortSignal,
+  debounceMs: number,
+): Promise<ComparisonResult | null> {
+  await new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, debounceMs);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+  if (signal.aborted) return null;
+  try {
+    const data = await fetcher(signal);
+    return signal.aborted ? null : { key, data, failed: false };
+  } catch {
+    return signal.aborted ? null : { key, data: null, failed: true };
+  }
+}
+
 /** Comparação das opções de uma posição (só com mais de uma). Falha da prévia: mensagem discreta. */
 export function OptionComparison({
   options,
@@ -44,32 +83,24 @@ export function OptionComparison({
   debounceMs?: number;
 }) {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState<RedundancyPreviewResponse | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState<ComparisonResult | null>(null);
   const key = keyOf(options);
   const latest = useRef(options);
   latest.current = options;
 
   useEffect(() => {
     if (!open || latest.current.length < 2) return;
-    setFailed(false);
     const ctrl = new AbortController();
-    const timer = setTimeout(() => {
-      // Sem alvo = todos os pares. shortcut: `targetIndex` da lib é `number`; undefined some no JSON.stringify.
-      // Tornar o parâmetro opcional em exercise-redundancy-api.ts quando a lib for liberada.
-      previewRedundancy(latest.current, undefined as unknown as number, ctrl.signal, 'unknown')
-        .then((res) => {
-          if (!ctrl.signal.aborted) setData(res);
-        })
-        .catch((e) => {
-          if (!ctrl.signal.aborted && !(e instanceof DOMException && e.name === 'AbortError')) setFailed(true);
-        });
-    }, debounceMs);
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
+    // Sem alvo = todos os pares.
+    loadComparison(key, (signal) => previewRedundancy(latest.current, undefined, signal, 'unknown'), ctrl.signal, debounceMs).then(
+      (r) => {
+        if (r) setResult(r);
+      },
+    );
+    return () => ctrl.abort();
   }, [open, key, debounceMs]);
+
+  const { status, data } = visibleComparison(result, key);
 
   if (options.length < 2) return null;
   return (
@@ -86,12 +117,12 @@ export function OptionComparison({
       </Button>
       <Collapse in={open}>
         <Stack gap="xs">
-          {failed && (
+          {status === 'failed' && (
             <Text size="xs" c={BRAND.textMuted}>
               Comparação indisponível no momento.
             </Text>
           )}
-          {!failed && !data && (
+          {status === 'loading' && (
             <Text size="xs" c={BRAND.textMuted}>
               Carregando comparação…
             </Text>

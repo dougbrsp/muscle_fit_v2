@@ -5,6 +5,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { theme } from '@/theme';
+import type { RotationAuditEntry } from '@/lib/alternative-rotation';
 import type { WorkoutPlanExercise } from '@/lib/workout-plans-types';
 import { apiFetch } from '@/lib/api';
 import { PlanExercisesEditor } from './PlanExercisesEditor';
@@ -55,7 +56,13 @@ const row = (over: Partial<WorkoutPlanExercise>): WorkoutPlanExercise => ({
   ...over,
 });
 
-async function render(exercises: WorkoutPlanExercise[], readOnly = false, onChange: (e: WorkoutPlanExercise[]) => void = () => {}) {
+async function render(
+  exercises: WorkoutPlanExercise[],
+  readOnly = false,
+  onChange: (e: WorkoutPlanExercise[]) => void = () => {},
+  rotationAudit?: Map<number, RotationAuditEntry>,
+  openRow = true,
+) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -67,11 +74,12 @@ async function render(exercises: WorkoutPlanExercise[], readOnly = false, onChan
         createElement(
           MantineProvider,
           { theme },
-          createElement(PlanExercisesEditor, { exercises, onChange, readOnly }),
+          createElement(PlanExercisesEditor, { exercises, onChange, readOnly, rotationAudit }),
         ),
       ),
     );
   });
+  if (!openRow) return;
   // Toca na primeira linha da lista para abrir a edição de página inteira.
   const rowEl = Array.from(host.querySelectorAll<HTMLElement>('*')).find(
     (el) => el.children.length === 0 && el.textContent?.startsWith('1. '),
@@ -105,6 +113,43 @@ describe('PlanExercisesEditor: RPE por série', () => {
   it('somente leitura usa o campo de texto, sem campos por série', async () => {
     await render([row({ rpe_targets_by_set: [8, 9, 10] })], true);
     expect(rpeInputs()).toHaveLength(0);
+  });
+});
+
+describe('PlanExercisesEditor: selo da rotação (#356)', () => {
+  const entry: RotationAuditEntry = {
+    chosenOption: 2,
+    optionsCount: 3,
+    rotationWeek: 2,
+    predictedOption: 2,
+    reason: null,
+    reasonLabel: null,
+    isFallback: false,
+  };
+
+  it('linha com opção da rotação mostra o rótulo na lista e na edição', async () => {
+    await render([row({ mapping_id: 7 })], false, () => {}, new Map([[7, entry]]), false);
+    expect(host.textContent).toContain('Opção 2 de 3');
+    await act(async () => {
+      Array.from(host.querySelectorAll<HTMLElement>('*')).find((el) => el.children.length === 0 && el.textContent?.startsWith('1. '))?.click();
+    });
+    expect(host.textContent).toContain('Opção 2 de 3');
+    expect(host.textContent).toContain('Semana 2 da rotação.');
+  });
+
+  it('casa por generated_mapping_id, não pelo mapping_id atual da linha', async () => {
+    await render([row({ mapping_id: 99, generated_mapping_id: 7 } as Partial<WorkoutPlanExercise>)], false, () => {}, new Map([[7, entry]]), false);
+    expect(host.textContent).toContain('Opção 2 de 3');
+  });
+
+  it('linha sem auditoria, ou sem a prop, não mostra o selo', async () => {
+    await render([row({ mapping_id: 8 })], false, () => {}, new Map([[7, entry]]), false);
+    expect(host.textContent).not.toContain('Opção');
+  });
+
+  it('sem a prop nada muda', async () => {
+    await render([row({ mapping_id: 7 })], false, () => {}, undefined, false);
+    expect(host.textContent).not.toContain('Opção');
   });
 });
 

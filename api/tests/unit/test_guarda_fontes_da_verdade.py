@@ -544,7 +544,9 @@ PADROES: tuple[Padrao, ...] = (
         # não casa, mas `target_calories * 1.03` e `meta_kcal * 1.03` casam. Se código legítimo de
         # outro domínio casar, renomeia-se a variável ou ajusta-se a regex, nunca a allowlist.
         # Nome casado por segmento (não por substring) e com acesso por atributo; cobre o fator
-        # dos dois lados, a divisão, `(1 ± 0.03)` e a soma `x + x * 0.03`.
+        # dos dois lados, a divisão, `(1 ± 0.03)` e a soma ou subtração de nome × 0,03 (o ramo não
+        # exige o mesmo nome dos dois lados: `a + max_sets * 0.03` casa). Limite conhecido:
+        # identificador em PascalCase puro no início (`MaxSets * 1.03`) não casa.
         regex=re.compile(
             rf"{_NOME_FAIXA}\s*[*/]\s*{_FATOR_FAIXA}"
             rf"|(?<![\w.]){_FATOR_FAIXA}\s*\*\s*{_NOME_FAIXA_A_DIREITA}"

@@ -24,6 +24,13 @@ describe('cliente da prévia de redundância', () => {
     });
   });
 
+  it('sem alvo, não envia target_index', async () => {
+    await previewRedundancy([{ mapping_id: 1 }, { mapping_id: 2 }], undefined);
+    const body = JSON.parse(apiFetch.mock.calls[0][1].body);
+    expect(body).toEqual({ items: [{ mapping_id: 1 }, { mapping_id: 2 }] });
+    expect('target_index' in body).toBe(false);
+  });
+
   it('com min_level, envia o piso; options vem tipado na resposta', async () => {
     apiFetch.mockResolvedValue({ items: [], options: [] });
     const r = await previewRedundancy([{ mapping_id: 1, equipment_id: 5 }], 0, undefined, 'unknown');
