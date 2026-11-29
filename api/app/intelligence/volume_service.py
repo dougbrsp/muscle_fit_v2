@@ -19,6 +19,7 @@ from ..set_types import (
     is_technique_application,
     is_working_set,
     sql_avg_rpe,
+    sql_counts_for_rpe,
     sql_not_preparatory,
     sql_set_confirmed,
 )
@@ -48,6 +49,8 @@ logger = logging.getLogger(__name__)
 _ES_NOT_PREPARATORY = sql_not_preparatory("es.set_type")
 # RPE medio sem aplicacao de tecnica (regra do dono); series/volume seguem com ela.
 _ES_AVG_RPE = sql_avg_rpe("es.set_type")
+# RPE alto (`had_rpe_9_10`) sem aplicacao de tecnica, a mesma regra do dono.
+_ES_COUNTS_FOR_RPE = sql_counts_for_rpe("es.set_type")
 _ES2_NOT_PREPARATORY = sql_not_preparatory("es2.set_type")
 
 
@@ -2816,7 +2819,8 @@ class VolumeService(IntelligenceServiceBase):
         series EQUIVALENTES (`equivalent_sets`, pode ser fracionario) em vez
         de contagem bruta. `had_rpe_9_10` e o OR logico entre todos os
         exercicios que contribuiram pro grupo naquele dia (se qualquer um
-        teve uma serie em RPE 9-10, o grupo "teve" RPE 9-10 naquele dia).
+        teve uma serie em RPE 9-10, o grupo "teve" RPE 9-10 naquele dia);
+        aplicacao de tecnica nao conta (`set_types.sql_counts_for_rpe`).
         NAO aplica o limiar de 9 series nem exige `had_rpe_9_10=True` aqui -
         isso e responsabilidade de quem consome (hoje: o frontend de
         `/treinos`), este metodo so calcula e devolve os dois numeros
@@ -2853,7 +2857,7 @@ class VolumeService(IntelligenceServiceBase):
                 e.sets_count AS sets_count,
                 e.training_goal AS training_goal,
                 a.local_date AS local_date,
-                MAX(CASE WHEN es.rpe BETWEEN 9 AND 10 THEN 1 ELSE 0 END) AS had_rpe_9_10,
+                MAX(CASE WHEN es.rpe BETWEEN 9 AND 10 AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS had_rpe_9_10,
                 {sql_application_rows()} AS technique_rows
             FROM exercises e
             JOIN activities a ON a.id = e.activity_id

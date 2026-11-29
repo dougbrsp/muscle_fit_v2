@@ -2615,8 +2615,9 @@ PADROES: tuple[Padrao, ...] = (
     ),
     Padrao(
         chave="rpe_medio_sem_regra",
-        regra="média, soma ou contagem de RPE alto em SQL sem a regra do dono (aplicação de técnica fora): "
-        "`AVG(es.rpe)`, `SUM(t.rpe)`, `THEN es.rpe ELSE 0 END` ou `CASE WHEN es.rpe >= ...` sem `sql_counts_for_rpe`",
+        regra="média, soma, contagem de RPE ou RPE alto em SQL sem a regra do dono (aplicação de técnica fora): "
+        "`AVG(es.rpe)`, `SUM(t.rpe)`, `THEN es.rpe ELSE 0 END`, `CASE WHEN es.rpe >= ...`, `COUNT(es.rpe)`, "
+        "`WHEN es.rpe IS NOT NULL THEN 1` ou `es.rpe BETWEEN` sem `sql_counts_for_rpe`",
         # 2026-11-29 (#366, mapa §111): rest-pause, drop set e repetição forçada (`TECHNIQUE_APPLICATION_SET_TYPES`) não
         # contam para a média de RPE nem para o RPE alto; FST-7/GVT contam. O SQL usa `sql_avg_rpe(...)` (a expressão
         # inteira) ou `sql_counts_for_rpe(...)` interpolado na mesma linha (`{_RPE_COUNTS}`, `{_ES_COUNTS_FOR_RPE}`,
@@ -2625,10 +2626,16 @@ PADROES: tuple[Padrao, ...] = (
         # Não casam: `AVG(avg_rpe)` (média de `exercises.avg_rpe`, já gravado com a regra), `GROUP BY ... es.rpe`
         # (curva de e1RM), a listagem do RPE de cada série e as somas em Python. Limites conhecidos: condição numa
         # linha e o `THEN es.rpe` na seguinte, ou nome da condição sem `rpe_counts`/`counts_for_rpe`.
+        # 2026-11-29 (L90): contagem (`COUNT(es.rpe)`, `WHEN es.rpe IS NOT NULL THEN 1`) e faixa (`es.rpe BETWEEN`)
+        # seguem a mesma exceção da linha que cita a condição. `COUNT(t.rpe)` não casa: `t` é a subconsulta de
+        # `muscle_groups_mapped._load_rows_sql`, cujo `rpe` já sai de `sql_counts_for_rpe` (o par do `SUM(t.rpe)`).
         regex=re.compile(
             r"\b(?:AVG|SUM)\(\s*(?:\w+\.)?rpe\s*\)"
             r"|^(?!.*(?:rpe_counts|counts_for_rpe)).*?(?:\bTHEN\s+(?:\w+\.)?rpe\s+(?:ELSE\s+0(?:\.0)?\s+)?END\b"
-            r"|\b(?:WHEN|WHERE)\s+(?:\w+\.)?rpe\s*>)",
+            r"|\b(?:WHEN|WHERE)\s+(?:\w+\.)?rpe\s*>"
+            r"|\bCOUNT\(\s*(?!t\.)(?:\w+\.)?rpe\s*\)"
+            r"|\bWHEN\s+(?:\w+\.)?rpe\s+IS\s+NOT\s+NULL\s+THEN\s+1\b"
+            r"|\b(?:\w+\.)?rpe\s+BETWEEN\b)",
             re.I,
         ),
         donos=("api/app/set_types.py",),
@@ -2862,10 +2869,8 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "atividades_normalizadas": {},  # NUT-ADAPT (2026-11-05): nasce vazia
     "provisorio_so_app": {},  # NUT-ADAPT (2026-11-29, #364/#370): nasce vazia
     "balanco_percentual": {},  # NUT-BALANCO (2026-11-29, #372): nasce vazia
-    # #366 (2026-11-29, §111): só as duas formas que a linha não distingue; permanentes, nunca crescem.
+    # #366 (2026-11-29, §111): só a forma que a linha não distingue; permanente, nunca cresce.
     "rpe_medio_sem_regra": {
-        # `AVG(es.rpe)` com o JOIN só de séries de trabalho (`{_ES_IS_WORKING}`): a técnica já está fora.
-        "api/app/intelligence/progression_service.py": 1,
         # `SUM(t.rpe)` sobre a subconsulta `t`, cujo `rpe_expr` já aplica `sql_counts_for_rpe` (`_load_rows_sql`).
         "api/app/muscle_groups_mapped.py": 1,
     },
@@ -3983,14 +3988,18 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("ROUND(AVG(es.rpe), 2) AS avg_rpe", "AVG(s.rpe)", "AVG( es.rpe )", "avg(rpe)", "SUM(es.rpe) AS rpe_sum",
          "SUM(t.rpe) AS rpe_sum,", "SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,",
          "ROUND(AVG(CASE WHEN es.set_type = 'working' THEN es.rpe END), 2)",
-         "SUM(CASE WHEN es.rpe >= 9 THEN 1 ELSE 0 END) AS high_rpe_sets", "WHERE s.rpe >= %s AND x = 1"),
+         "SUM(CASE WHEN es.rpe >= 9 THEN 1 ELSE 0 END) AS high_rpe_sets", "WHERE s.rpe >= %s AND x = 1",
+         "COUNT(es.rpe) AS rpe_count", "count( rpe )", "SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)",
+         "MAX(CASE WHEN es.rpe BETWEEN 9 AND 10 THEN 1 ELSE 0 END) AS had_rpe_9_10", "AND s.rpe BETWEEN %s AND %s"),
         ("{_ES_AVG_RPE} AS avg_rpe", "{_SQL_AVG_RPE},", "{sql_avg_rpe('es.set_type')} AS avg_rpe",
          "SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,",
          "SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets",
          "f\"WHERE s.rpe >= %s AND {sql_counts_for_rpe('s.set_type')}\"", "rpe_expr = f\"CASE WHEN {rpe_counts} THEN {rpe_expr} END\"",
          "SELECT ROUND(AVG(avg_rpe), 2) AS avg_rpe", "SELECT AVG(avg_rpe) AS avg_rpe FROM exercises",
-         "GROUP BY a.local_date, es.weight_kg, es.reps, es.rpe", "es.rpe,", "SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)",
-         "rpe_sum = sum(to_float(row.get('rpe_sum')) or 0.0 for row in rows)", "MAX(es.rpe) AS max_rpe"),
+         "GROUP BY a.local_date, es.weight_kg, es.reps, es.rpe", "es.rpe,", "COUNT(t.rpe) AS rpe_count",
+         "SUM(CASE WHEN es.rpe IS NOT NULL AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END)",
+         "MAX(CASE WHEN es.rpe BETWEEN 9 AND 10 AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS had_rpe_9_10",
+         "COUNT(es.id) AS sets_count", "avg_rpe BETWEEN 1 AND 10", "rpe_sum = sum(to_float(row.get('rpe_sum')) or 0.0 for row in rows)", "MAX(es.rpe) AS max_rpe"),
     ),
     "peso_tendencia": (
         ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 21", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",

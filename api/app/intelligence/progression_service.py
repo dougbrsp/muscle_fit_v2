@@ -6,11 +6,13 @@ from typing import Any, Mapping, Sequence
 
 from ..domain.form_practice import sql_counts_for_progression
 from ..domain.progression_status_labels import SCOPE_EXERCISE_LAST_VS_PREVIOUS, progression_scope
-from ..set_types import sql_is_working, sql_set_confirmed
+from ..set_types import sql_avg_rpe, sql_is_working, sql_set_confirmed
 from .base import IntelligenceServiceBase
 from .dashboard.metrics_registry import EXERCISE_PROGRESSION_STATUS_LABELS, ExerciseProgressionStatus
 
 _ES_IS_WORKING = sql_is_working("es.set_type")
+# Media de RPE pela regra do dono; o JOIN por `_ES_IS_WORKING` ja exclui tecnica.
+_ES_AVG_RPE = sql_avg_rpe("es.set_type")
 
 logger = logging.getLogger("fitness.intelligence")
 
@@ -238,7 +240,7 @@ class ProgressionService(IntelligenceServiceBase):
               COUNT(es.id) AS sets_count,
               ROUND(AVG(es.weight_kg), 2) AS avg_weight_kg,
               ROUND(AVG(es.reps), 2) AS avg_reps,
-              ROUND(AVG(es.rpe), 2) AS avg_rpe
+              {_ES_AVG_RPE} AS avg_rpe
             FROM activities a
             JOIN exercises e ON e.activity_id = a.id
             -- Somente series `working` (mesma regra do e1RM de
