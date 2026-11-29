@@ -23,6 +23,12 @@ export const CRUCIFIXO_PLAN_ITEM_ID = 7002;
 export const CRUCIFIXO_EXERCISE_ID = 502; // criado so quando o exercicio e lancado
 export const FST_PLAN_ITEM_ID = 7003;
 export const FST_EXERCISE_ID = 503;
+export const REST_PAUSE_PLAN_ITEM_ID = 7004;
+export const REST_PAUSE_EXERCISE_ID = 504;
+/** RPE-alvo do protocolo (valor arbitrario do mock: o frontend so o consome da prescricao). */
+export const MOCK_TARGET_RPE = 8;
+/** Alvo de reps do protocolo FST-7 enviado pelo "servidor"; difere de SET_LOGGER_FALLBACK_REPS (10) para provar a origem. */
+export const MOCK_FST_TARGET_REPS = 11;
 
 type StoredSet = { set_number: number; client_key: string; body: Record<string, unknown> };
 
@@ -57,12 +63,18 @@ export type MockWorkoutApi = {
   fstBodies: Array<Record<string, unknown>>;
   /** Proximos N POST de serie (qualquer exercicio) respondem com `status` (padrao 500). */
   failNextSetPosts: (count: number, status?: number) => void;
+  /** Todo PATCH de serie responde `status` (null = volta ao normal); o PATCH continua registrado em `patches`. */
+  failPatches: (status: number | null) => void;
+  /** Quantos `POST /workout-sessions/{id}/finish` chegaram. */
+  finishCount: () => number;
   /** Rede fora: toda chamada a API falha na conexao (como sem sinal). */
   setNetworkDown: (down: boolean) => void;
   /** `GET /auth/me` passa a responder este status (null = normal). */
   setAuthMeStatus: (status: number | null) => void;
   /** Troca o usuario autenticado (cookie simulado). */
   loginAs: (user: UserKey) => void;
+  /** A ficha ganha o 4o item (rest-pause, 1 serie de trabalho + 2 etapas, pausa prescrita); so existe depois desta chamada. */
+  useRestPauseSeed: () => void;
 };
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -84,6 +96,9 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
   let catalogSeed = false;
   let catalogPermitted = false;
   let crossoverInGym = false;
+  let restPauseSeed = false;
+  let patchFailStatus: number | null = null;
+  let finishPosts = 0;
   let gymEquipmentListFails = false;
   const catalogAddPosts: Array<Record<string, unknown>> = [];
   const crossoverLink = { id: 910, gym_id: 1, gym_name: 'Academia Central', mapping_id: 12, mapping_exercise_name: 'Crucifixo', primary_group: 'Peito', equipment_id: 33, equipment_name: 'Crossover', is_active: true, load_convention: 'total' };
@@ -94,6 +109,7 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
     [EXERCISE_ID, new Map()],
     [CRUCIFIXO_EXERCISE_ID, new Map()],
     [FST_EXERCISE_ID, new Map()],
+    [REST_PAUSE_EXERCISE_ID, new Map()],
   ]);
   // Exercicios criados no servidor (por client_key) -> id.
   const exercisesByKey = new Map<string, number>();
@@ -106,11 +122,13 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
     [PLAN_ITEM_ID]: { id: EXERCISE_ID, sequence: 1, name: 'Supino reto', mapping: 11 },
     [CRUCIFIXO_PLAN_ITEM_ID]: { id: CRUCIFIXO_EXERCISE_ID, sequence: 2, name: 'Crucifixo', mapping: 12 },
     [FST_PLAN_ITEM_ID]: { id: FST_EXERCISE_ID, sequence: 3, name: 'Peck deck', mapping: 13 },
+    [REST_PAUSE_PLAN_ITEM_ID]: { id: REST_PAUSE_EXERCISE_ID, sequence: 4, name: 'Rosca direta', mapping: 14 },
   };
   const wpeOfExercise: Record<number, number> = {
     [EXERCISE_ID]: PLAN_ITEM_ID,
     [CRUCIFIXO_EXERCISE_ID]: CRUCIFIXO_PLAN_ITEM_ID,
     [FST_EXERCISE_ID]: FST_PLAN_ITEM_ID,
+    [REST_PAUSE_EXERCISE_ID]: REST_PAUSE_PLAN_ITEM_ID,
   };
 
   const rowsOf = (exerciseId: number) =>
@@ -160,8 +178,23 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
         reps_target: '10-12',
         rest_seconds: 30,
         advanced_technique: 'fst7',
+        prescription: { advanced_technique_parameters: { technique_code: 'fst7', target_rpe: MOCK_TARGET_RPE, target_reps: MOCK_FST_TARGET_REPS } },
       },
     ],
+  };
+  const restPauseItem = {
+    workout_plan_exercise_id: REST_PAUSE_PLAN_ITEM_ID,
+    sequence: 4,
+    exercise_name: 'Rosca direta',
+    muscle_primary: 'Bíceps',
+    mapping_id: 14,
+    sets_count: 1,
+    reps_target: '8-12',
+    rest_seconds: 60,
+    advanced_technique: 'rest_pause',
+    advanced_technique_applications: 2,
+    advanced_technique_duration_seconds: 20,
+    prescription: { advanced_technique_parameters: { technique_code: 'rest_pause', target_rpe: MOCK_TARGET_RPE, pause_seconds: 20 } },
   };
 
   await page.route(`${API}/**`, async (route: Route) => {
@@ -212,17 +245,22 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
       return send(200, { status: 'ok', item: { id: 5, gym_id: 1, equipment_id: 33 }, links: [{ id: crossoverLink.id, mapping_id: 12, equipment_id: 33 }] });
     }
     if (key === 'POST /auth/logout') return send(204, null);
+    if (key === `POST /workout-sessions/${SESSION_ID}/finish`) {
+      finishPosts += 1;
+      return send(200, { status: 'ok' });
+    }
 
     if (key === `GET /activities/${SESSION_ID}`) {
       // GET /activities/{id} e filtrado por usuario no backend real: 404 para outra conta.
       return USERS[user].id === sessionOwner ? send(200, activity()) : send(404, { detail: 'Atividade nao encontrada.' });
     }
     if (key === `GET /workout-plans/${PLAN_ID}`) {
-      if (!equipmentSeed) return send(200, plan);
-      const exercises = plan.exercises.map((item) =>
+      const base = restPauseSeed ? { ...plan, exercises: [...plan.exercises, restPauseItem] } : plan;
+      if (!equipmentSeed) return send(200, base);
+      const exercises = base.exercises.map((item) =>
         item.workout_plan_exercise_id === CRUCIFIXO_PLAN_ITEM_ID || item.workout_plan_exercise_id === FST_PLAN_ITEM_ID ? { ...item, preferred_equipment_id: 900, equipment_name: 'Cabo' } : item,
       );
-      return send(200, { ...plan, exercises });
+      return send(200, { ...base, exercises });
     }
     if (key === 'GET /exercises/last-session-sets' && emptyLastSession) {
       lastSessionQueries.push(url.searchParams.get('equipment_id'));
@@ -302,6 +340,15 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
     if (req.method() === 'PATCH' && patchMatch) {
       const body = JSON.parse(req.postData() ?? '{}') as Record<string, unknown>;
       patches.push({ exerciseId: patchMatch[1], setNumber: Number(patchMatch[2]), body });
+      if (patchFailStatus != null) return send(patchFailStatus, { detail: 'Erro interno.' });
+      // Contrato de `SessionSetPatchIn` (api/app/workout_sessions.py): corpo nao vazio, reps >= 0, weight_kg >= 0, rpe em 0..10.
+      const num = (value: unknown) => (value == null ? null : Number(value));
+      const bad =
+        Object.keys(body).length === 0 ||
+        (num(body.reps) != null && !(Number(body.reps) >= 0)) ||
+        (num(body.weight_kg) != null && !(Number(body.weight_kg) >= 0)) ||
+        (num(body.rpe) != null && !(Number(body.rpe) >= 0 && Number(body.rpe) <= 10));
+      if (bad) return send(422, { detail: 'e2e: corpo do PATCH fora do contrato SessionSetPatchIn' });
       const bucket = setsByExercise.get(Number(patchMatch[1]));
       const target = bucket ? Array.from(bucket.values()).find((stored) => stored.set_number === Number(patchMatch[2])) : undefined;
       if (!target) return send(404, { detail: 'Série não encontrada.' });
@@ -371,6 +418,10 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
       failures = count;
       failureStatus = status;
     },
+    failPatches: (status) => {
+      patchFailStatus = status;
+    },
+    finishCount: () => finishPosts,
     setNetworkDown: (down) => {
       networkDown = down;
     },
@@ -379,6 +430,9 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
     },
     loginAs: (next) => {
       user = next;
+    },
+    useRestPauseSeed: () => {
+      restPauseSeed = true;
     },
   };
 }

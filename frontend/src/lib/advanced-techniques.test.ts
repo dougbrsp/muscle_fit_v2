@@ -12,6 +12,7 @@ import {
   getAdvancedTechniqueLabel,
   getAdvancedTechniqueOptions,
   getAdvancedTechniqueSetType,
+  getAdvancedTechniqueStretchMessage,
   isExtraRepsTechnique,
   loadAdvancedTechniques,
   resetAdvancedTechniqueCatalog,
@@ -140,5 +141,19 @@ describe('getAdvancedTechniqueOptions (Select do builder)', () => {
     });
     expect(getAdvancedTechniqueOptions(items, 'bi_set').at(-1)).toEqual({ value: 'bi_set', label: 'bi_set (indisponível)' });
     expect(getAdvancedTechniqueOptions(items, 'drop_set')).toHaveLength(2);
+  });
+});
+
+describe('mensagem de alongamento e descrições (#366)', () => {
+  it('só o FST-7 alonga, com o músculo principal recebido; sem músculo, a orientação cadastrada', () => {
+    expect(getAdvancedTechniqueStretchMessage('fst7', ' Peitoral ')).toBe('Alongue o músculo Peitoral');
+    expect(getAdvancedTechniqueStretchMessage('fst7', null)).toBeTruthy();
+    for (const code of ['gvt', 'drop_set', 'rest_pause', null]) expect(getAdvancedTechniqueStretchMessage(code, 'Peitoral')).toBeNull();
+  });
+
+  it('descrições sem pausa, intervalo ou percentual escritos à mão (vêm da prescrição)', () => {
+    for (const code of ['rest_pause', 'drop_set', 'fst7', 'gvt']) {
+      expect(getAdvancedTechniqueDescription(code)).not.toMatch(/\d+\s*(%|min(?!\p{L})|s(?!\p{L}))/u);
+    }
   });
 });

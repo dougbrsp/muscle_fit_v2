@@ -3,12 +3,8 @@
 import { IconArrowsExchange, IconPlayerSkipForward, IconPlayerStop, IconTarget } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { FORM_PRACTICE_LABEL } from '@/lib/form-practice';
-import { formatWeight, type WeightUnit } from '@/lib/weight-units';
+import type { WeightUnit } from '@/lib/weight-units';
 import {
-  clampReducedReps,
-  intensivePhaseEndedAt,
-  intensiveSeriesCompletion,
-  intensiveExtraRepsEnabled,
   type IntensiveBlockState,
   type IntensiveEvent,
   type IntensiveProfile,
@@ -16,11 +12,9 @@ import {
 } from '@/lib/workout-mode-intensive';
 import { IntensiveBriefing } from './IntensiveBriefing';
 import { IntensiveRest, IntensiveSyncNotice } from './IntensiveRest';
-import { RestTimerHero } from './RestTimer';
 import { IntensiveReview, type IntensiveSetCorrection } from './IntensiveReview';
 import { IntensiveSetEntry } from './IntensiveSetEntry';
 import { QuickLoadAdjustment } from './QuickLoadAdjustment';
-import { EquipmentSwapButton } from './ui/ExerciseTitleRow';
 import type { WorkoutIconAction } from './ui/IconAction';
 import styles from './intensive.module.css';
 
@@ -30,13 +24,17 @@ export type IntensiveBlockProps = {
   exerciseName: string;
   equipmentName: string | null;
   repsTarget: string | null;
+  /** `planExercise.muscle_primary` (rótulo legível): "Alongue o músculo …" no descanso do FST-7. */
+  musclePrimary: string | null;
+  /** `set_number` físico da próxima série: `nextIntensiveSetNumber(state, serverSets)`. */
+  nextSetNumber: number;
   weightUnit: WeightUnit;
   loadIncrementKg: number | null | undefined;
   loadSuffix?: string | null;
   /** Linha "Próximo exercício" antes do rodapé da série. */
   nextExerciseLine?: ReactNode;
+  /** Toda mudança (série registrada, edição, fim do descanso) passa por aqui; a tela dona envia o que `intensiveOutbox` apontar. */
   dispatch: (event: IntensiveEvent) => void;
-  onCompleteSet: (reps: number | null, rpe: number | null, extraReps: number | null, now?: number) => void;
   onRetry: (clientKey: string) => void;
   onCorrect: (record: IntensiveSetRecord, correction: IntensiveSetCorrection) => Promise<void>;
   onFinish: () => void;
@@ -53,9 +51,10 @@ export type IntensiveBlockProps = {
 
 /**
  * Orquestra o bloco do Modo Intensivo pela fase da máquina de estados
- * (`workout-mode-intensive.ts`): briefing, série, descanso/próxima pronta e
- * revisão. Não grava nada: a tela dona (`PlanExecutionScreen`) faz o POST/
- * PATCH e despacha os eventos de gravação.
+ * (`workout-mode-intensive.ts`): briefing, série ("Iniciar descanso"),
+ * descanso (registro editável, avança sozinho ao zerar) e revisão. Não grava
+ * nada: a tela dona (`PlanExecutionScreen`) envia o que `intensiveOutbox`
+ * apontar (POST/PATCH) e despacha `SAVE_OK`/`EDIT_SENT`/`SAVE_FAILED`.
  */
 export function IntensiveBlock({
   state,
@@ -63,12 +62,13 @@ export function IntensiveBlock({
   exerciseName,
   equipmentName,
   repsTarget,
+  musclePrimary,
+  nextSetNumber,
   weightUnit,
   loadIncrementKg,
   loadSuffix = null,
   nextExerciseLine = null,
   dispatch,
-  onCompleteSet,
   onRetry,
   onCorrect,
   onFinish,
@@ -104,15 +104,6 @@ export function IntensiveBlock({
       testId: 'execution-form-practice-toggle',
     });
   }
-  const equipmentSwapButton =
-    equipmentName && onSwap ? (
-      <EquipmentSwapButton
-        equipmentName={equipmentName}
-        onClick={onSwap}
-        className={styles.equipmentSwap}
-        testId="intensive-equipment-swap"
-      />
-    ) : null;
   const skipAction: WorkoutIconAction = {
     key: 'skip',
     label: 'Pular exercício',
@@ -126,7 +117,7 @@ export function IntensiveBlock({
     label: 'Encerrar técnica',
     caption: 'Encerrar',
     icon: <IconPlayerStop size={20} />,
-    onClick: () => dispatch({ type: 'END_TECHNIQUE' }),
+    onClick: () => dispatch({ type: 'END_TECHNIQUE', now: Date.now() }),
     testId: 'intensive-end-technique',
   };
 
@@ -142,23 +133,6 @@ export function IntensiveBlock({
     />
   ) : null;
 
-  async function confirmReps(record: IntensiveSetRecord, reps: number) {
-    await onCorrect(record, { reps });
-  }
-
-  // Relógio contínuo: só reduz (ou volta até o topo das reps do item).
-  async function reduceReps(record: IntensiveSetRecord, reps: number) {
-    await correct(record, { reps });
-  }
-
-  // Relógio contínuo: reps só de 1 até o topo, no stepper do descanso e na revisão final.
-  async function correct(record: IntensiveSetRecord, correction: IntensiveSetCorrection) {
-    if (state.continuous && correction.reps != null && clampReducedReps(state, correction.reps) == null) {
-      throw new Error(`Informe de 1 até ${state.continuous.repsTop} repetições.`);
-    }
-    await onCorrect(record, correction);
-  }
-
   switch (state.phase) {
     case 'BRIEFING':
       return (
@@ -173,97 +147,45 @@ export function IntensiveBlock({
           iconActions={[...swapAction, skipAction]}
           adjustSlot={adjust}
           onEquipmentClick={onSwap}
-          onStart={() => dispatch({ type: 'START' })}
+          onStart={() => dispatch({ type: 'START', now: Date.now() })}
         />
       );
     case 'SERIE_EM_EXECUCAO':
-      if (state.continuous && state.setClock) {
-        const clock = state.setClock;
-        // Fim da fase SÉRIE (relógio zerado ou "Concluir série agora"): grava no topo das reps.
-        // A hora é a do fim real da série (catch-up) ou o agora (adiantada / -15 s que zera).
-        const completeSeries = () => {
-          const completion = intensiveSeriesCompletion(state, profile.targetRpe);
-          if (completion) onCompleteSet(completion.reps, completion.rpe, null, completion.now);
-        };
-        return (
-          <RestTimerHero
-            restKey={clock.key}
-            initialSeconds={clock.totalSeconds}
-            getStored={() => ({ rest_key: clock.key, rest_ends_at: clock.endsAt, total_seconds: clock.totalSeconds })}
-            onEndsAtChange={(endsAt, totalSeconds) => dispatch({ type: 'SET_CLOCK_ADJUSTED', endsAt, totalSeconds })}
-            onFinish={completeSeries}
-            isExerciseTransition={false}
-            hasNextExercise
-            phaseBadge={{
-              eyebrow: 'Série',
-              progress: `${state.currentSet}/${state.totalSets}`,
-              ctaLabel: 'Concluir série agora',
-            }}
-            nextSet={null}
-            weightUnit={weightUnit}
-            iconActions={[...swapAction, skipAction, endAction]}
-          >
-            <section className={styles.card} aria-label="Durante a série" data-testid="intensive-series-panel">
-              <IntensiveSyncNotice records={state.records} onRetry={onRetry} correctionError={correctionError} />
-              {equipmentSwapButton}
-              {state.planned.kg != null && (
-                <span className={styles.info} data-testid="intensive-series-load">
-                  Carga: {formatWeight(state.planned.kg, weightUnit)}
-                  {loadSuffix ? ` ${loadSuffix}` : ''}
-                </span>
-              )}
-              {adjust}
-            </section>
-          </RestTimerHero>
-        );
-      }
       return (
         <>
-          <IntensiveSyncNotice records={state.records} onRetry={onRetry} />
+          <IntensiveSyncNotice records={state.records} onRetry={onRetry} correctionError={correctionError} />
           <IntensiveSetEntry
-            // Série nova = stepper limpo (reps nunca herdadas da série anterior).
+            // Série nova = tela nova (chave de idempotência e foco novos).
             key={state.currentSet}
+            state={state}
             profile={profile}
-            setIndex={state.currentSet}
-            totalSets={state.totalSets}
-            plannedKg={state.planned.kg}
+            nextSetNumber={nextSetNumber}
             weightUnit={weightUnit}
+            loadIncrementKg={loadIncrementKg}
             loadSuffix={loadSuffix}
-            repsTarget={repsTarget}
-            adjustSlot={adjust}
+            dispatch={dispatch}
             beforeActions={nextExerciseLine}
             iconActions={[...swapAction, skipAction, endAction]}
-            extraRepsEnabled={intensiveExtraRepsEnabled(profile, state.currentSet, state.totalSets)}
             equipmentName={equipmentName}
             onEquipmentClick={onSwap}
-            onComplete={onCompleteSet}
-            onSkipSet={() => dispatch({ type: 'SKIP_SET' })}
           />
         </>
       );
     case 'DESCANSO':
-    case 'PROXIMA_SERIE_PRONTA':
       return (
         <IntensiveRest
+          key={state.rest?.key}
           state={state}
           profile={profile}
+          musclePrimary={musclePrimary}
           weightUnit={weightUnit}
           adjustSlot={adjust}
-          equipmentName={equipmentName}
-          onEquipmentClick={onSwap}
           iconActions={[...swapAction, endAction]}
           onRestAdjusted={(endsAt, totalSeconds) => dispatch({ type: 'REST_ADJUSTED', endsAt, totalSeconds })}
-          onRestExpired={() => dispatch({ type: 'REST_EXPIRED' })}
-          onContinue={() =>
-            dispatch({
-              type: state.phase === 'DESCANSO' ? 'SKIP_REST' : 'START_NEXT',
-              // Relógio contínuo: o descanso que zerou passa a série no instante do fim, sem perder tempo.
-              now: state.rest ? intensivePhaseEndedAt(state.rest.endsAt) : Date.now(),
-            })
-          }
+          onRestExpired={(now, restKey) => dispatch({ type: 'REST_EXPIRED', now, restKey })}
+          onSkipRest={(now) => dispatch({ type: 'SKIP_REST', now })}
+          onUpdateRecord={(clientKey, patch) => dispatch({ type: 'UPDATE_RECORD', clientKey, ...patch })}
           onRetry={onRetry}
-          onConfirmReps={confirmReps}
-          onReduceReps={reduceReps}
           correctionError={correctionError}
         />
       );
@@ -282,10 +204,19 @@ export function IntensiveBlock({
           profile={profile}
           weightUnit={weightUnit}
           loadSuffix={loadSuffix}
-          onCorrect={correct}
+          onCorrect={onCorrect}
           onRetry={onRetry}
           onFinish={onFinish}
         />
+      );
+    case 'TECNICA_CONCLUIDA':
+      // A tela dona segue quando a atividade atualizar; até lá (ex.: offline), nada de tela em branco.
+      return (
+        <section className={styles.card} role="status" data-testid="intensive-technique-done">
+          <span className={styles.headline}>{profile.techniqueName}</span>
+          <span className={styles.info}>Técnica concluída. Seguindo para o próximo passo…</span>
+          <IntensiveSyncNotice records={state.records} onRetry={onRetry} />
+        </section>
       );
     default:
       return null;

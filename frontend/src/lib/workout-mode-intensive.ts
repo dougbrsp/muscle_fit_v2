@@ -1,42 +1,44 @@
-// Modo Intensivo para técnicas avançadas (PR 2: FST-7 como referência; PR 3:
-// GVT, drop set, rest-pause e a família "além da falha").
+// Modo Intensivo para técnicas avançadas: FST-7 e GVT (bloco de séries
+// inteiras), drop set e rest-pause (etapas ligadas à última série) e a família
+// "além da falha".
 //
 // Módulo PURO (sem React, `window`, `fetch` ou relógio próprio): perfil da
-// técnica, máquina de estados do bloco e reconciliação com o servidor. A
-// tela (`PlanExecutionScreen` + componentes `Intensive*`) só despacha
-// eventos e desenha o estado.
+// técnica, máquinas de estado (bloco e etapas) e reconciliação com o servidor.
+// A tela (`PlanExecutionScreen` + componentes `Intensive*`) só despacha
+// eventos, desenha o estado e envia o que os seletores de envio apontam.
 //
 // Regra "Motores: fonte única da verdade" (`docs/motores/FONTES_DA_VERDADE.md`):
 // - nenhum número de regra mora aqui. O RPE-alvo vem pronto do backend
 //   (`advanced_technique_parameters.target_rpe`, dono
-//   `training_safety.protocol_target_rpe`); ausente (snapshot antigo) = null e
-//   a tela diz só que o servidor define. O nº de séries vem da prescrição do
-//   item (ou `default_sets_count` do catálogo) e o descanso do `rest_seconds`
-//   do item. O ajuste rápido de carga é o espelho
-//   `mirrorQuickLoadAdjust` (`workout-mode-load-suggestions.ts`).
+//   `training_safety.protocol_target_rpe`); ausente (snapshot antigo) = null.
+//   O nº de séries vem da prescrição do item (ou `default_sets_count` do
+//   catálogo), o descanso do `rest_seconds` do item, a pausa da técnica de
+//   `pause_seconds` (ou da ficha) e as reps iniciais do registro de
+//   `target_reps` do protocolo, senão de `SET_LOGGER_FALLBACK_REPS` (espelho).
 // - `INTENSIVE_MODE_TECHNIQUES` é só o recorte de entrega (quais técnicas já
 //   têm tela): não decide carga, esforço nem volume.
 //
-// PR 3: GVT usa o mesmo bloco do FST-7 (`working_block`). Drop set e
-// rest-pause (`application`) e a família "além da falha" (`beyond_failure`)
-// NÃO usam a máquina do bloco: as N séries de trabalho usam a tela NORMAL de
-// série e só depois delas vêm as etapas da técnica (uma por aplicação
-// prescrita; a família além da falha grava cada etapa como linha da técnica
-// ligada à última série, o mesmo contrato do rest-pause). As etapas seguem as sub-etapas da Fase 5
-// (`workout-mode-advanced-stage.ts`, contagem por `technique_code` +
-// `anchor_set_number`) e aqui ficam só a carga planejada da etapa
-// (`intensiveApplicationPlannedLoad`: a do dono `session_loads`, recebida
-// pronta), o ajuste por fadiga e o corpo do POST. Drop set sem descanso; a
-// pausa do rest-pause é a da prescrição (`pause_seconds`, senão
-// `advanced_technique_duration_seconds` do item).
+// Fluxo (#366), igual para o bloco e as etapas:
+// - a série/etapa é REGISTRADA ao terminar ("Iniciar descanso" / "Concluir
+//   etapa"), com os valores iniciais (reps e RPE acima, carga planejada), e
+//   entra na fila de envio (POST idempotente pela `client_key`);
+// - no descanso/pausa as reps, o RPE e a carga daquele registro são editáveis;
+//   cada edição sobe a `revision` do registro e fica "não enviada" até o
+//   `EDIT_SENT` (ou o `SAVE_OK`) da mesma revisão;
+// - o fim do descanso/pausa avança UMA vez para a próxima série/etapa (o tempo
+//   é derivado de instantes, não de contador). Sem pausa, a etapa avança ao
+//   confirmar o registro.
 
 import {
+  getAdvancedTechniqueApplicationNoun,
   getAdvancedTechniqueCatalog,
   getAdvancedTechniqueStretchGuidance,
+  getAdvancedTechniqueStretchMessage,
   type AdvancedTechniqueCatalogItem,
 } from './advanced-techniques';
+import motorConstants from './motor-constants.generated.json';
+import { SET_LOGGER_FALLBACK_REPS } from './prescription-defaults';
 import { isTechniqueApplicationSetType, isWorkingSetType } from './set-types';
-import { parseRepsTargetTop, repsExecutionSeconds } from './template-time-estimate';
 import type { LoadConvention } from './equipment-exercises-types';
 import { fromKg, loadStepperStep, toKg, type WeightUnit } from './weight-units';
 import {
@@ -61,13 +63,6 @@ export type IntensiveRestBetween =
   | { kind: 'technique_pause'; seconds: number }
   | { kind: 'none' };
 
-/**
- * Relógio contínuo do bloco (FST-7). `setSeconds` é a duração da fase SÉRIE
- * (`repsExecutionSeconds` do dono do tempo de treino sobre o topo das reps do
- * item); `repsTop` é o topo das reps do item (assumido executado até a falha).
- */
-export type IntensiveContinuous = { setSeconds: number; repsTop: number };
-
 export type IntensiveProfile = {
   techniqueCode: string;
   techniqueName: string;
@@ -83,8 +78,10 @@ export type IntensiveProfile = {
   stretchGuidance: string | null;
   /** RPE-alvo do protocolo, pronto do backend; null = snapshot sem o campo. */
   targetRpe: number | null;
-  /** Relógio contínuo (FST-7); null = fluxo com toque para iniciar cada série. */
-  continuous: IntensiveContinuous | null;
+  /** Reps iniciais do registro: `target_reps` do protocolo, senão `SET_LOGGER_FALLBACK_REPS` do espelho. */
+  initialReps: number;
+  /** Alvo de reps do item ("8-12"), mostrado separado do registro; null = sem alvo. */
+  repsTarget: string | null;
 };
 
 /** `advanced_technique_parameters` da prescrição (`progression_engine.technique_parameters`). */
@@ -98,7 +95,7 @@ export type AdvancedTechniqueParameters = {
   pause_seconds?: number | null;
   planned_equivalent?: number | null;
   target_rpe?: number | null;
-  /** Protocolo com relógio contínuo (dono `progression_engine.CONTINUOUS_CLOCK_TECHNIQUE_CODES`); o frontend só consome. */
+  /** Relógio contínuo (FST-7). Desde #366 o Modo Intensivo não usa mais o campo (o descanso é iniciado à mão). */
   continuous_clock?: boolean | null;
   load_factor_per_application?: number | null;
   application_loads_kg?: number[] | null;
@@ -132,9 +129,10 @@ function positiveInt(value: unknown): number | null {
 /**
  * Pausa entre as etapas da técnica: a da prescrição (`pause_seconds`, pronta
  * no dono `progression_engine.technique_pause_seconds`, que já aplica o padrão
- * do rest-pause), senão a duração da técnica na ficha. Os parâmetros só valem
- * quando são desta técnica (troca na ficha). Fluxo normal e Intensivo usam a
- * mesma função.
+ * do rest-pause), senão a duração da técnica na ficha (campo "Pausa
+ * (segundos)", `advanced_technique_duration_seconds`; no drop set, a pausa de
+ * troca de carga). Os parâmetros só valem quando são desta técnica (troca na
+ * ficha). Fluxo normal e Intensivo usam a mesma função.
  */
 export function techniquePauseSeconds(
   techniqueCode: string | null | undefined,
@@ -173,9 +171,9 @@ export function resolveIntensiveProfile(params: {
   plannedSetsCount?: number | null;
   /** Descanso do item já resolvido (`rest_seconds` do item ou o default de prescrição). */
   itemRestSeconds: number;
-  /** Alvo de reps do item ("8-12"): o topo vira o registro automático do relógio contínuo. */
+  /** Alvo de reps do item ("8-12"), exibido separado do registro. */
   repsTarget?: string | null;
-  /** Pico de contração do item (s), parte da duração da fase SÉRIE. */
+  /** @deprecated ignorado desde #366 (era a duração da fase SÉRIE do relógio contínuo). */
   peakContractionSeconds?: number | null;
   /** Pausa da técnica na ficha (`advanced_technique_duration_seconds`); vale sem `pause_seconds` congelado. */
   techniqueDurationSeconds?: number | null;
@@ -207,12 +205,6 @@ export function resolveIntensiveProfile(params: {
         : { kind: 'none' }
       : { kind: 'item_rest', seconds: Math.max(0, Math.floor(params.itemRestSeconds)) };
 
-  const repsTop = parseRepsTargetTop(params.repsTarget);
-  const continuous: IntensiveContinuous | null =
-    technique?.continuous_clock === true && stageKind === 'working_block' && repsTop != null
-      ? { repsTop, setSeconds: repsExecutionSeconds(repsTop, params.peakContractionSeconds) }
-      : null;
-
   return {
     techniqueCode: code,
     techniqueName: entry.name,
@@ -225,7 +217,9 @@ export function resolveIntensiveProfile(params: {
     allowsFatigueDrop: true,
     stretchGuidance: restBetween.kind === 'none' ? null : getAdvancedTechniqueStretchGuidance(code),
     targetRpe: finiteNumber(technique?.target_rpe),
-    continuous: continuous && continuous.setSeconds > 0 ? continuous : null,
+    // Reps iniciais: alvo do protocolo quando o servidor envia; senão o espelho `SET_LOGGER_FALLBACK_REPS`.
+    initialReps: positiveInt(technique?.target_reps) ?? SET_LOGGER_FALLBACK_REPS,
+    repsTarget: params.repsTarget?.trim() || null,
   };
 }
 
@@ -234,7 +228,7 @@ export function isTechniqueStageKind(stageKind: IntensiveStageKind): boolean {
   return stageKind === 'application' || stageKind === 'beyond_failure';
 }
 
-/** O perfil usa a máquina do bloco (séries inteiras: FST-7, GVT); drop, rest-pause e além da falha seguem as sub-etapas da Fase 5. */
+/** O perfil usa a máquina do bloco (séries inteiras: FST-7, GVT); drop, rest-pause e além da falha seguem as etapas. */
 export function isIntensiveBlockProfile(profile: Pick<IntensiveProfile, 'stageKind'> | null | undefined): boolean {
   return profile != null && profile.stageKind === 'working_block';
 }
@@ -259,50 +253,66 @@ export function intensiveRestSeconds(profile: Pick<IntensiveProfile, 'restBetwee
 }
 
 // ---------------------------------------------------------------------------
-// Máquina de estados do bloco
+// Seletores de apresentação (bloco e etapas)
 // ---------------------------------------------------------------------------
 
-export const INTENSIVE_PHASES = [
-  'BRIEFING',
-  'SERIE_EM_EXECUCAO',
-  // Bloco encerrado (última série ou "Encerrar técnica") com alguma série
-  // ainda sem confirmação do servidor (gravando ou com erro): a revisão só
-  // abre quando tudo estiver gravado. Antes da última série, a gravação em
-  // curso aparece sobre o cronômetro e o descanso não espera por ela.
-  'REGISTRO_PENDENTE',
-  'DESCANSO',
-  'PROXIMA_SERIE_PRONTA',
-  'REVISAO_FINAL',
-  'TECNICA_CONCLUIDA',
-] as const;
-export type IntensivePhase = (typeof INTENSIVE_PHASES)[number];
+/** "Série X de Y" / "Mini-bloco X de Y" / "Drop X de Y": substantivo do catálogo, posição e total do estado. */
+export function intensiveStepLabel(techniqueCode: string, index: number, total: number): string {
+  return intensiveApplicationLabel(getAdvancedTechniqueApplicationNoun(techniqueCode), index, total);
+}
 
-/** Fases em que o bloco "segura" o exercício na tela (mesmo com todas as séries gravadas). */
-const ACTIVE_PHASES: ReadonlySet<IntensivePhase> = new Set([
-  'SERIE_EM_EXECUCAO',
-  'REGISTRO_PENDENTE',
-  'DESCANSO',
-  'PROXIMA_SERIE_PRONTA',
-  'REVISAO_FINAL',
-]);
-/** Fases em que a carga planejada das próximas séries pode mudar. */
-const ADJUSTABLE_PHASES: ReadonlySet<IntensivePhase> = new Set([
-  'BRIEFING',
-  'SERIE_EM_EXECUCAO',
-  'DESCANSO',
-  'PROXIMA_SERIE_PRONTA',
-]);
+/**
+ * Mensagem de alongamento do descanso: só a técnica que pede alongar na pausa
+ * (FST-7) e só quando há pausa; o músculo vem de `planExercise.muscle_primary`
+ * (rótulo já legível). null = não mostrar.
+ */
+export function intensiveStretchMessage(
+  profile: Pick<IntensiveProfile, 'techniqueCode' | 'stretchGuidance'>,
+  musclePrimary: string | null | undefined,
+): string | null {
+  if (!profile.stretchGuidance) return null;
+  return getAdvancedTechniqueStretchMessage(profile.techniqueCode, musclePrimary);
+}
+
+/** Alvo PRESCRITO (identificado à parte do registro): alvo de reps do item e RPE-alvo do protocolo. */
+export function intensivePrescribedTarget(profile: Pick<IntensiveProfile, 'repsTarget' | 'targetRpe'>): {
+  repsTarget: string | null;
+  rpe: number | null;
+} {
+  return { repsTarget: profile.repsTarget, rpe: profile.targetRpe };
+}
+
+/**
+ * Janela de bloqueio de toque logo após a troca automática de tela (interação,
+ * não regra de treino): um toque iniciado na tela anterior, ou colado na troca,
+ * não aciona o botão da tela nova.
+ */
+export const INTENSIVE_SCREEN_SWAP_GUARD_MS = 400;
+
+/** O toque (instante do `pointerdown`, epoch ms) pode acionar o botão da tela atual? */
+export function intensiveTapAllowed(state: { phaseSince: number }, pointerDownAt: number): boolean {
+  return pointerDownAt >= state.phaseSince + INTENSIVE_SCREEN_SWAP_GUARD_MS;
+}
+
+/** Segundos que faltam da pausa (arredondado para cima; 0 = pronta). */
+export function pauseRemainingSeconds(endsAt: number, now: number): number {
+  return Math.max(0, Math.ceil((endsAt - now) / 1000));
+}
+
+// ---------------------------------------------------------------------------
+// Registro de série/etapa e fila de envio
+// ---------------------------------------------------------------------------
 
 export type IntensiveSync = 'saving' | 'saved' | 'error';
 
 export type IntensiveSetRecord = {
-  /** Posição no bloco (1..N), a do "Série N de S". */
+  /** Posição no bloco/etapas (1..N), a do "Série N de S". */
   index: number;
   /** `set_number` FÍSICO gravado (inclui aquecimento/ajuste). */
   setNumber: number;
   /** Chave de idempotência do POST (a mesma em toda nova tentativa). */
   clientKey: string;
-  /** null = repetições pendentes (gravada com `reps_pending`). */
+  /** null = repetições pendentes (só registro antigo, gravado com `reps_pending`). */
   reps: number | null;
   rpe: number | null;
   /** Carga executada (kg). */
@@ -316,21 +326,189 @@ export type IntensiveSetRecord = {
   extraReps?: number | null;
   /** Chave de idempotência da linha das reps extras. */
   extraClientKey?: string | null;
+  /** Estado do POST (criação). */
   sync: IntensiveSync;
   error: string | null;
+  /** Versão dos valores do registro: sobe a cada edição. */
+  revision: number;
+  /** Última versão confirmada pelo servidor (POST ou edição). `revision > sentRevision` = edição não enviada. */
+  sentRevision: number;
 };
 
 /** Carga planejada das próximas séries. `source` = origem a gravar na PRÓXIMA série concluída (consumida por ela). */
 export type IntensivePlannedLoad = { kg: number | null; source: LoadAdjustSource | null };
 
-export type IntensiveRest = { key: string; endsAt: number; totalSeconds: number };
+/** Descanso/pausa: `key` = `clientKey` do registro editável; tempo derivado de instantes (epoch ms). */
+export type IntensiveRest = { key: string; startedAt: number; endsAt: number; totalSeconds: number };
+
+/** Valores iniciais do registro (reps e RPE), fixados ao criar/reconciliar pelo perfil. */
+export type IntensiveInitialValues = { reps: number; rpe: number | null };
+
+export function hasUnsavedRecords(state: Pick<IntensiveBlockState, 'records'>): boolean {
+  return state.records.some((record) => record.sync !== 'saved');
+}
+
+export function hasUnsentEdit(record: Pick<IntensiveSetRecord, 'revision' | 'sentRevision'>): boolean {
+  return (record.revision ?? 0) > (record.sentRevision ?? 0);
+}
+
+export function pendingRepsRecords(state: Pick<IntensiveBlockState, 'records'>): IntensiveSetRecord[] {
+  return state.records.filter((record) => record.reps == null);
+}
+
+/**
+ * O que falta enviar: `create` = POST (idempotente pela `client_key`; o corpo
+ * sai do registro ATUAL, já com as edições) para registro ainda não
+ * confirmado; `update` = PATCH dos valores (`intensiveRecordPatchBody`) para
+ * registro confirmado com edição não enviada. `revision` vai de volta no
+ * `SAVE_OK`/`EDIT_SENT`, para uma edição feita durante o envio não ser apagada.
+ */
+export type IntensiveOutboxEntry = { op: 'create' | 'update'; clientKey: string; revision: number };
+
+export function intensiveOutbox(state: { records: ReadonlyArray<IntensiveSetRecord> }): IntensiveOutboxEntry[] {
+  const out: IntensiveOutboxEntry[] = [];
+  for (const record of state.records) {
+    if (record.sync !== 'saved') out.push({ op: 'create', clientKey: record.clientKey, revision: record.revision });
+    // Corpo de PATCH vazio (reps/RPE/carga nulos): nada a enviar, e o servidor recusa PATCH vazio com 422.
+    else if (hasUnsentEdit(record) && Object.keys(intensiveRecordPatchBody(record)).length > 0) out.push({ op: 'update', clientKey: record.clientKey, revision: record.revision });
+  }
+  return out;
+}
+
+/** Corpo do PATCH de uma edição. Omite valor nulo: o servidor grava o campo presente mesmo nulo e apagaria o gravado. */
+export function intensiveRecordPatchBody(record: IntensiveSetRecord): Record<string, number> {
+  // `SessionSetPatchIn` não tem `reps_pending`: o servidor deriva de `reps`.
+  const body: Record<string, number> = {};
+  if (record.reps != null) body.reps = record.reps;
+  if (record.rpe != null) body.rpe = record.rpe;
+  if (record.weightKg != null) body.weight_kg = record.weightKg;
+  return body;
+}
+
+type RecordEvent =
+  | { type: 'UPDATE_RECORD'; clientKey: string; reps?: number | null; weightKg?: number | null; rpe?: number | null }
+  | { type: 'SAVE_OK'; clientKey: string; revision?: number }
+  | { type: 'SAVE_FAILED'; clientKey: string; error: string }
+  | { type: 'RETRY'; clientKey: string }
+  | { type: 'EDIT_SENT'; clientKey: string; revision: number };
+
+// Teto da escala do RPE: espelho gerado do motor (o JSON evita importar a tela/o form, sem ciclo).
+const RPE_MAX: number = motorConstants.rpe_target_scale.max;
+
+/** Edição validada: reps inteiras > 0, RPE e carga finitos >= 0 (os limites do controle são da tela). */
+function editPatch(record: IntensiveSetRecord, event: Extract<RecordEvent, { type: 'UPDATE_RECORD' }>): Partial<IntensiveSetRecord> {
+  const patch: Partial<IntensiveSetRecord> = {};
+  const reps = positiveInt(event.reps);
+  if (reps != null && reps !== record.reps) patch.reps = reps;
+  if (event.rpe !== undefined) {
+    const rpe = event.rpe === null ? null : finiteNumber(event.rpe);
+    if ((event.rpe === null || (rpe != null && rpe >= 0 && rpe <= RPE_MAX)) && rpe !== record.rpe) patch.rpe = rpe;
+  }
+  if (event.weightKg != null && Number.isFinite(event.weightKg) && event.weightKg >= 0 && event.weightKg !== record.weightKg) {
+    patch.weightKg = event.weightKg;
+  }
+  return patch;
+}
+
+function reduceRecord(record: IntensiveSetRecord, event: RecordEvent): IntensiveSetRecord {
+  switch (event.type) {
+    case 'UPDATE_RECORD': {
+      const patch = editPatch(record, event);
+      return Object.keys(patch).length === 0 ? record : { ...record, ...patch, revision: record.revision + 1 };
+    }
+    case 'SAVE_OK':
+      return {
+        ...record,
+        sync: 'saved',
+        error: null,
+        sentRevision: Math.max(record.sentRevision, Math.min(event.revision ?? record.sentRevision, record.revision)),
+      };
+    case 'SAVE_FAILED':
+      return { ...record, sync: 'error', error: event.error };
+    case 'RETRY':
+      return { ...record, sync: 'saving', error: null };
+    case 'EDIT_SENT':
+      return { ...record, sentRevision: Math.max(record.sentRevision, Math.min(event.revision, record.revision)) };
+  }
+}
+
+function applyRecordEvent<S extends { records: IntensiveSetRecord[] }>(state: S, event: RecordEvent): S {
+  const target = state.records.find((record) => record.clientKey === event.clientKey);
+  if (!target) return state;
+  const next = reduceRecord(target, event);
+  if (next === target) return state;
+  return { ...state, records: state.records.map((record) => (record === target ? next : record)) };
+}
+
+function newRecord(params: {
+  index: number;
+  setNumber: number;
+  clientKey: string;
+  initial: IntensiveInitialValues;
+  planned: IntensivePlannedLoad;
+  now: number;
+}): IntensiveSetRecord {
+  return {
+    index: params.index,
+    setNumber: params.setNumber,
+    clientKey: params.clientKey,
+    reps: params.initial.reps,
+    rpe: params.initial.rpe,
+    weightKg: params.planned.kg,
+    plannedKg: params.planned.kg,
+    loadAdjustSource: params.planned.source,
+    completedAt: new Date(params.now).toISOString(),
+    sync: 'saving',
+    error: null,
+    revision: 0,
+    sentRevision: 0,
+  };
+}
+
+function restOf(clientKey: string, now: number, seconds: number): IntensiveRest {
+  return { key: clientKey, startedAt: now, endsAt: now + seconds * 1000, totalSeconds: seconds };
+}
+
+function initialValuesOf(profile: Pick<IntensiveProfile, 'initialReps' | 'targetRpe'>): IntensiveInitialValues {
+  return { reps: profile.initialReps, rpe: profile.targetRpe };
+}
+
+// ---------------------------------------------------------------------------
+// Máquina de estados do bloco (FST-7, GVT)
+// ---------------------------------------------------------------------------
+
+export const INTENSIVE_PHASES = [
+  'BRIEFING',
+  // "Série X de Y", carga ajustável e "Iniciar descanso" (sem relógio de série).
+  'SERIE_EM_EXECUCAO',
+  // Bloco encerrado com alguma série ainda sem confirmação do POST: a revisão
+  // só abre quando tudo estiver gravado.
+  'REGISTRO_PENDENTE',
+  // Contagem regressiva com o registro da série que acabou editável.
+  'DESCANSO',
+  'REVISAO_FINAL',
+  'TECNICA_CONCLUIDA',
+] as const;
+export type IntensivePhase = (typeof INTENSIVE_PHASES)[number];
+
+/** Fases em que o bloco "segura" o exercício na tela (mesmo com todas as séries gravadas). */
+const ACTIVE_PHASES: ReadonlySet<IntensivePhase> = new Set([
+  'SERIE_EM_EXECUCAO',
+  'REGISTRO_PENDENTE',
+  'DESCANSO',
+  'REVISAO_FINAL',
+]);
+/** Fases em que a carga planejada das próximas séries pode mudar. */
+const ADJUSTABLE_PHASES: ReadonlySet<IntensivePhase> = new Set(['BRIEFING', 'SERIE_EM_EXECUCAO', 'DESCANSO']);
+
+export const INTENSIVE_BLOCK_VERSION = 2;
 
 export type IntensiveBlockState = {
-  version: 1;
+  version: typeof INTENSIVE_BLOCK_VERSION;
   techniqueCode: string;
   phase: IntensivePhase;
   totalSets: number;
-  /** Série em execução/a seguir (1-based); `totalSets + 1` = bloco esgotado. */
+  /** Série em execução/a seguir (1-based); no DESCANSO já é a próxima; `totalSets + 1` = bloco esgotado. */
   currentSet: number;
   planned: IntensivePlannedLoad;
   /** Pilha do "Desfazer" (só a carga planejada; o histórico não muda). */
@@ -338,20 +516,18 @@ export type IntensiveBlockState = {
   records: IntensiveSetRecord[];
   /** Posições puladas (nada gravado). */
   skipped: number[];
-  /** Descanso em curso/terminado (fim absoluto em epoch ms). */
+  /** Descanso em curso (`key` = registro editável). */
   rest: IntensiveRest | null;
-  /** Relógio contínuo (FST-7); ausente/null = fluxo normal do bloco. */
-  continuous?: IntensiveContinuous | null;
-  /** Relógio da fase SÉRIE (só no relógio contínuo). */
-  setClock?: IntensiveRest | null;
+  /** Valores iniciais de cada registro novo. */
+  initial: IntensiveInitialValues;
+  /** Instante da última troca de fase/tela (bloqueio de toque fantasma). */
+  phaseSince: number;
 };
 
 export type IntensiveEvent =
-  | { type: 'START'; now?: number }
+  | { type: 'START'; now: number }
   | {
-      type: 'COMPLETE_SET';
-      reps: number | null;
-      rpe?: number | null;
+      type: 'START_REST';
       clientKey: string;
       setNumber: number;
       now: number;
@@ -360,27 +536,25 @@ export type IntensiveEvent =
       extraReps?: number | null;
       extraClientKey?: string | null;
     }
-  | { type: 'SAVE_OK'; clientKey: string }
-  | { type: 'SAVE_FAILED'; clientKey: string; error: string }
-  | { type: 'RETRY'; clientKey: string }
+  | RecordEvent
   | { type: 'REST_ADJUSTED'; endsAt: number; totalSeconds: number }
-  | { type: 'REST_EXPIRED' }
-  | { type: 'SET_CLOCK_ADJUSTED'; endsAt: number; totalSeconds: number }
-  | { type: 'SKIP_REST'; now?: number }
-  | { type: 'START_NEXT'; now?: number }
+  /** Fim do descanso (contador zerado). `restKey` amarra o evento ao descanso que o disparou. */
+  | { type: 'REST_EXPIRED'; now: number; restKey?: string }
+  | { type: 'SKIP_REST'; now: number }
   | { type: 'ADJUST_LOAD'; kg: number; source: LoadAdjustSource }
   | { type: 'UNDO_ADJUST' }
-  | { type: 'UPDATE_RECORD'; clientKey: string; reps?: number | null; weightKg?: number | null; rpe?: number | null }
-  | { type: 'SKIP_SET'; now?: number }
-  | { type: 'END_TECHNIQUE' }
-  | { type: 'FINISH' };
+  | { type: 'SKIP_SET'; now: number }
+  | { type: 'END_TECHNIQUE'; now?: number }
+  | { type: 'FINISH'; now?: number };
 
 export function createIntensiveBlock(
-  profile: Pick<IntensiveProfile, 'techniqueCode' | 'totalSets'> & Partial<Pick<IntensiveProfile, 'stageKind' | 'continuous'>>,
+  profile: Pick<IntensiveProfile, 'techniqueCode' | 'totalSets'> &
+    Partial<Pick<IntensiveProfile, 'stageKind' | 'initialReps' | 'targetRpe'>>,
   plannedKg: number | null,
+  now: number = 0,
 ): IntensiveBlockState {
   return {
-    version: 1,
+    version: INTENSIVE_BLOCK_VERSION,
     techniqueCode: profile.techniqueCode,
     // Além da falha: sem tela própria pesada (sem briefing), direto na série.
     phase: profile.stageKind === 'beyond_failure' ? 'SERIE_EM_EXECUCAO' : 'BRIEFING',
@@ -391,71 +565,12 @@ export function createIntensiveBlock(
     records: [],
     skipped: [],
     rest: null,
-    ...(profile.continuous ? { continuous: profile.continuous, setClock: null } : {}),
+    initial: initialValuesOf({
+      initialReps: profile.initialReps ?? SET_LOGGER_FALLBACK_REPS,
+      targetRpe: profile.targetRpe ?? null,
+    }),
+    phaseSince: now,
   };
-}
-
-/** Relógio da fase SÉRIE da série atual, começando em `startAt` (epoch ms). */
-function startSetClock(state: IntensiveBlockState, startAt: number): IntensiveRest | null {
-  if (!state.continuous) return null;
-  const seconds = state.continuous.setSeconds;
-  return {
-    key: `${state.techniqueCode}#serie${state.currentSet}@${startAt}`,
-    endsAt: startAt + seconds * 1000,
-    totalSeconds: seconds,
-  };
-}
-
-/** Série nova no relógio contínuo (ou no fluxo normal, sem relógio de série). */
-function enterSet(state: IntensiveBlockState, startAt: number): IntensiveBlockState {
-  return { ...state, phase: 'SERIE_EM_EXECUCAO', rest: null, setClock: startSetClock(state, startAt) };
-}
-
-/**
- * Instante efetivo do fim de uma fase do relógio contínuo: o previsto, nunca
- * no futuro (adiantar a fase ou o "-15 s" que zera usam o agora; o fim natural
- * ou um catch-up usam o `endsAt` real, que é o `completed_at` da série).
- */
-export function intensivePhaseEndedAt(endsAt: number, now: number = Date.now()): number {
-  return Math.min(endsAt, now);
-}
-
-/**
- * Registro automático ao fim da fase SÉRIE (relógio contínuo): reps no topo do
- * item, RPE-alvo do protocolo e a hora real do fim da série. null = o bloco
- * não está numa série com relógio contínuo.
- */
-export function intensiveSeriesCompletion(
-  state: Pick<IntensiveBlockState, 'continuous' | 'setClock' | 'phase'>,
-  targetRpe: number | null,
-  now: number = Date.now(),
-): { reps: number; rpe: number | null; now: number } | null {
-  if (!state.continuous || !state.setClock || state.phase !== 'SERIE_EM_EXECUCAO') return null;
-  return { reps: state.continuous.repsTop, rpe: targetRpe, now: intensivePhaseEndedAt(state.setClock.endsAt, now) };
-}
-
-/**
- * Reps válidas ao reduzir a série recém-gravada no relógio contínuo: inteiro
- * de 1 até o topo das reps do item (nunca acima dele); null = recusada.
- */
-export function clampReducedReps(state: Pick<IntensiveBlockState, 'continuous'>, reps: number): number | null {
-  if (!state.continuous || !Number.isFinite(reps)) return null;
-  const value = Math.floor(reps);
-  return value >= 1 && value <= state.continuous.repsTop ? value : null;
-}
-
-/** Série recém-gravada, a que o usuário ainda pode reduzir durante o descanso (relógio contínuo). */
-export function reducibleRecord(state: IntensiveBlockState): IntensiveSetRecord | null {
-  if (!state.continuous || state.phase !== 'DESCANSO') return null;
-  return state.records[state.records.length - 1] ?? null;
-}
-
-export function hasUnsavedRecords(state: Pick<IntensiveBlockState, 'records'>): boolean {
-  return state.records.some((record) => record.sync !== 'saved');
-}
-
-export function pendingRepsRecords(state: Pick<IntensiveBlockState, 'records'>): IntensiveSetRecord[] {
-  return state.records.filter((record) => record.reps == null);
 }
 
 export function isIntensiveBlockActive(state: Pick<IntensiveBlockState, 'phase'> | null | undefined): boolean {
@@ -466,22 +581,28 @@ export function canAdjustPlannedLoad(state: Pick<IntensiveBlockState, 'phase'>):
   return ADJUSTABLE_PHASES.has(state.phase);
 }
 
-/** Fecha o bloco: revisão quando tudo está gravado; senão espera a gravação. */
-function closeBlock(state: IntensiveBlockState): IntensiveBlockState {
-  if (state.records.length === 0) return { ...state, phase: 'TECNICA_CONCLUIDA', rest: null, setClock: null };
-  return { ...state, phase: hasUnsavedRecords(state) ? 'REGISTRO_PENDENTE' : 'REVISAO_FINAL', rest: null, setClock: null };
+/** Registro editável do descanso em curso (o da série que acabou); null fora do descanso. */
+export function intensiveRestRecord(state: Pick<IntensiveBlockState, 'phase' | 'rest' | 'records'>): IntensiveSetRecord | null {
+  if (state.phase !== 'DESCANSO' || !state.rest) return null;
+  const key = state.rest.key;
+  return state.records.find((record) => record.clientKey === key) ?? null;
 }
 
-function patchRecord(
-  state: IntensiveBlockState,
-  clientKey: string,
-  patch: Partial<IntensiveSetRecord>,
-): IntensiveBlockState {
-  if (!state.records.some((record) => record.clientKey === clientKey)) return state;
-  return {
-    ...state,
-    records: state.records.map((record) => (record.clientKey === clientKey ? { ...record, ...patch } : record)),
-  };
+/** Segundos que faltam do descanso (0 fora dele ou vencido). */
+export function intensiveRestRemainingSeconds(state: Pick<IntensiveBlockState, 'rest'>, now: number): number {
+  return state.rest ? pauseRemainingSeconds(state.rest.endsAt, now) : 0;
+}
+
+/** "Série X de Y" da série em execução/a seguir. */
+export function intensiveBlockLabel(state: Pick<IntensiveBlockState, 'techniqueCode' | 'currentSet' | 'totalSets'>): string {
+  return intensiveStepLabel(state.techniqueCode, Math.min(state.currentSet, state.totalSets), state.totalSets);
+}
+
+/** Fecha o bloco: revisão quando tudo está gravado; senão espera a gravação. */
+function closeBlock(state: IntensiveBlockState, now: number): IntensiveBlockState {
+  const phase: IntensivePhase =
+    state.records.length === 0 ? 'TECNICA_CONCLUIDA' : hasUnsavedRecords(state) ? 'REGISTRO_PENDENTE' : 'REVISAO_FINAL';
+  return { ...state, phase, rest: null, phaseSince: now };
 }
 
 /** Pendente de gravação resolvida: a revisão abre quando nada mais falta. */
@@ -490,30 +611,32 @@ function settleRegistration(state: IntensiveBlockState): IntensiveBlockState {
   return state;
 }
 
+/** Fim do descanso: a próxima série aparece (a posição já avançou no `START_REST`). */
+function leaveRest(state: IntensiveBlockState, now: number): IntensiveBlockState {
+  return { ...state, phase: 'SERIE_EM_EXECUCAO', rest: null, phaseSince: now };
+}
+
 export function intensiveReducer(state: IntensiveBlockState, event: IntensiveEvent): IntensiveBlockState {
   switch (event.type) {
     case 'START':
       if (state.phase !== 'BRIEFING') return state;
-      return state.continuous ? enterSet(state, event.now ?? Date.now()) : { ...state, phase: 'SERIE_EM_EXECUCAO' };
+      return { ...state, phase: 'SERIE_EM_EXECUCAO', phaseSince: event.now };
 
-    case 'COMPLETE_SET': {
+    case 'START_REST': {
+      // Idempotente: fora da série, ou a mesma chave de novo (toque repetido), não grava outra série.
       if (state.phase !== 'SERIE_EM_EXECUCAO' || state.currentSet > state.totalSets) return state;
-      // Nunca grava 0 nem a meta no lugar das reps: sem reps válidas = pendente.
-      const reps = event.reps != null && Number.isFinite(event.reps) && event.reps > 0 ? Math.floor(event.reps) : null;
+      if (state.records.some((record) => record.clientKey === event.clientKey)) return state;
       const extraReps = event.extraClientKey ? positiveInt(event.extraReps) : null;
       const record: IntensiveSetRecord = {
-        index: state.currentSet,
-        setNumber: event.setNumber,
-        clientKey: event.clientKey,
-        reps,
-        rpe: event.rpe ?? null,
-        weightKg: state.planned.kg,
-        plannedKg: state.planned.kg,
-        loadAdjustSource: state.planned.source,
-        completedAt: new Date(event.now).toISOString(),
+        ...newRecord({
+          index: state.currentSet,
+          setNumber: event.setNumber,
+          clientKey: event.clientKey,
+          initial: state.initial,
+          planned: state.planned,
+          now: event.now,
+        }),
         ...(extraReps != null ? { extraReps, extraClientKey: event.extraClientKey } : {}),
-        sync: 'saving',
-        error: null,
       };
       const next: IntensiveBlockState = {
         ...state,
@@ -523,45 +646,36 @@ export function intensiveReducer(state: IntensiveBlockState, event: IntensiveEve
         planned: { kg: state.planned.kg, source: null },
         undo: state.undo.map((entry) => ({ kg: entry.kg, source: null })),
       };
-      if (next.currentSet > next.totalSets) return closeBlock(next);
+      // Última série: segue para a revisão (onde o registro continua editável).
+      if (next.currentSet > next.totalSets) return closeBlock(next, event.now);
       const seconds = Math.max(0, Math.floor(event.restSeconds));
-      if (seconds === 0) return enterSet(next, event.now);
-      return {
-        ...next,
-        phase: 'DESCANSO',
-        setClock: null,
-        rest: { key: `${state.techniqueCode}#${record.index}@${event.now}`, endsAt: event.now + seconds * 1000, totalSeconds: seconds },
-      };
+      if (seconds === 0) return leaveRest(next, event.now);
+      return { ...next, phase: 'DESCANSO', rest: restOf(record.clientKey, event.now, seconds), phaseSince: event.now };
     }
 
-    case 'SAVE_OK':
-      return settleRegistration(patchRecord(state, event.clientKey, { sync: 'saved', error: null }));
-
+    case 'UPDATE_RECORD':
     case 'SAVE_FAILED':
-      return patchRecord(state, event.clientKey, { sync: 'error', error: event.error });
-
     case 'RETRY':
-      return patchRecord(state, event.clientKey, { sync: 'saving', error: null });
+    case 'EDIT_SENT':
+      return applyRecordEvent(state, event);
+
+    case 'SAVE_OK':
+      return settleRegistration(applyRecordEvent(state, event));
 
     case 'REST_ADJUSTED':
       if (!state.rest || (state.rest.endsAt === event.endsAt && state.rest.totalSeconds === event.totalSeconds)) return state;
       return { ...state, rest: { ...state.rest, endsAt: event.endsAt, totalSeconds: event.totalSeconds } };
 
     case 'REST_EXPIRED':
-      if (state.phase !== 'DESCANSO') return state;
-      // Relógio contínuo: a série começa sozinha, no instante em que o descanso acabou.
-      if (state.continuous && state.rest) return enterSet(state, state.rest.endsAt);
-      // Fluxo normal: sem início automático, só sinaliza que a próxima série está pronta.
-      return { ...state, phase: 'PROXIMA_SERIE_PRONTA' };
-
-    case 'SET_CLOCK_ADJUSTED':
-      if (!state.setClock || (state.setClock.endsAt === event.endsAt && state.setClock.totalSeconds === event.totalSeconds)) return state;
-      return { ...state, setClock: { ...state.setClock, endsAt: event.endsAt, totalSeconds: event.totalSeconds } };
+      // Idempotente: só o descanso em curso, só depois do fim; o segundo disparo já está na série.
+      if (state.phase !== 'DESCANSO' || !state.rest) return state;
+      if (event.restKey !== undefined && event.restKey !== state.rest.key) return state;
+      if (event.now < state.rest.endsAt) return state;
+      return leaveRest(state, event.now);
 
     case 'SKIP_REST':
-    case 'START_NEXT':
-      if (state.phase !== 'DESCANSO' && state.phase !== 'PROXIMA_SERIE_PRONTA') return state;
-      return enterSet(state, event.now ?? Date.now());
+      if (state.phase !== 'DESCANSO') return state;
+      return leaveRest(state, event.now);
 
     case 'ADJUST_LOAD': {
       if (!canAdjustPlannedLoad(state) || !Number.isFinite(event.kg) || event.kg < 0) return state;
@@ -577,48 +691,31 @@ export function intensiveReducer(state: IntensiveBlockState, event: IntensiveEve
       return { ...state, undo: state.undo.slice(0, -1), planned: previous };
     }
 
-    case 'UPDATE_RECORD': {
-      const patch: Partial<IntensiveSetRecord> = {};
-      // Relógio contínuo: a série foi assumida no topo; só 1..topo é aceito (null = pendente).
-      if (event.reps !== undefined && (event.reps === null || !state.continuous || clampReducedReps(state, event.reps) != null)) {
-        patch.reps = event.reps;
-      }
-      if (event.weightKg !== undefined) patch.weightKg = event.weightKg;
-      if (event.rpe !== undefined) patch.rpe = event.rpe;
-      return patchRecord(state, event.clientKey, patch);
-    }
-
     case 'SKIP_SET': {
       if (state.phase !== 'SERIE_EM_EXECUCAO' || state.currentSet > state.totalSets) return state;
       const next = { ...state, skipped: [...state.skipped, state.currentSet], currentSet: state.currentSet + 1 };
-      if (next.currentSet > next.totalSets) return closeBlock(next);
-      return state.continuous ? enterSet(next, event.now ?? Date.now()) : next;
+      if (next.currentSet > next.totalSets) return closeBlock(next, event.now);
+      return { ...next, phaseSince: event.now };
     }
 
     case 'END_TECHNIQUE':
-      if (!ACTIVE_PHASES.has(state.phase) && state.phase !== 'BRIEFING') return state;
-      if (state.phase === 'REVISAO_FINAL' || state.phase === 'REGISTRO_PENDENTE') return state;
-      return closeBlock(state);
+      if (state.phase !== 'BRIEFING' && state.phase !== 'SERIE_EM_EXECUCAO' && state.phase !== 'DESCANSO') return state;
+      return closeBlock(state, event.now ?? state.phaseSince);
 
     case 'FINISH':
-      return state.phase === 'REVISAO_FINAL' && !hasUnsavedRecords(state) ? { ...state, phase: 'TECNICA_CONCLUIDA' } : state;
+      return state.phase === 'REVISAO_FINAL' && !hasUnsavedRecords(state)
+        ? { ...state, phase: 'TECNICA_CONCLUIDA', phaseSince: event.now ?? state.phaseSince }
+        : state;
 
     default:
       return state;
   }
 }
 
-/** Descanso que venceu enquanto a tela estava fechada vira "próxima série pronta" (sem início automático). */
+/** Descanso que venceu com a tela fechada avança UMA vez (para a série seguinte, nunca cascateia). */
 export function normalizeIntensiveBlock(state: IntensiveBlockState, now: number): IntensiveBlockState {
-  if (state.phase === 'DESCANSO' && (!state.rest || state.rest.endsAt <= now)) {
-    // Relógio contínuo: a série começa no fim do descanso (sem estado "pronta").
-    if (state.continuous) return enterSet(state, state.rest ? state.rest.endsAt : now);
-    return state.rest ? { ...state, phase: 'PROXIMA_SERIE_PRONTA' } : { ...state, phase: 'SERIE_EM_EXECUCAO' };
-  }
-  // Relógio contínuo sem relógio de série (estado antigo/sem snapshot): começa agora.
-  if (state.continuous && state.phase === 'SERIE_EM_EXECUCAO' && !state.setClock) return enterSet(state, now);
-  // "Pronta, aguardando toque" não existe no relógio contínuo (snapshot de antes dele).
-  if (state.continuous && state.phase === 'PROXIMA_SERIE_PRONTA') return enterSet(state, now);
+  if (state.phase !== 'DESCANSO') return state;
+  if (!state.rest || state.rest.endsAt <= now) return leaveRest(state, now);
   return state;
 }
 
@@ -690,6 +787,7 @@ function recordFromServer(set: IntensiveServerSet, index: number): IntensiveSetR
     index,
     setNumber: set.set_number,
     clientKey: set.client_key || `server-${set.set_number}`,
+    // Registro antigo com `reps_pending` continua lido como pendente.
     reps: isPendingServerSet(set) ? null : (finiteNumber(set.reps) ?? null),
     rpe: finiteNumber(set.rpe),
     weightKg: weight,
@@ -698,32 +796,97 @@ function recordFromServer(set: IntensiveServerSet, index: number): IntensiveSetR
     completedAt: set.completed_at ?? '',
     sync: 'saved',
     error: null,
+    revision: 0,
+    sentRevision: 0,
   };
 }
 
-function isStoredBlock(value: unknown, techniqueCode: string): value is IntensiveBlockState {
-  if (!value || typeof value !== 'object') return false;
-  const state = value as Partial<IntensiveBlockState>;
-  return (
-    state.version === 1 &&
-    state.techniqueCode === techniqueCode &&
-    typeof state.phase === 'string' &&
-    (INTENSIVE_PHASES as readonly string[]).includes(state.phase) &&
-    typeof state.currentSet === 'number' &&
-    Array.isArray(state.records) &&
-    Array.isArray(state.undo) &&
-    state.planned != null
-  );
+/** Registro local confirmado pela linha do servidor; edição local não enviada (e reps já confirmadas) prevalecem. */
+function confirmFromServer(record: IntensiveSetRecord, hit: IntensiveServerSet): IntensiveSetRecord {
+  const fromServer = recordFromServer(hit, record.index);
+  return { ...record, sync: 'saved', error: null, setNumber: hit.set_number, reps: record.reps ?? fromServer.reps };
+}
+
+function migrateRecord(value: unknown): IntensiveSetRecord | null {
+  if (!value || typeof value !== 'object') return null;
+  const record = value as Partial<IntensiveSetRecord>;
+  if (typeof record.clientKey !== 'string' || typeof record.index !== 'number' || typeof record.setNumber !== 'number') return null;
+  const revision = typeof record.revision === 'number' ? record.revision : 0;
+  return {
+    ...(record as IntensiveSetRecord),
+    reps: record.reps ?? null,
+    rpe: record.rpe ?? null,
+    revision,
+    sentRevision: typeof record.sentRevision === 'number' ? Math.min(record.sentRevision, revision) : revision,
+  };
+}
+
+/**
+ * Snapshot salvo -> estado v2, ou null (inválido/de outra técnica).
+ *
+ * Política para o formato ANTIGO (v1, relógio contínuo, treino em andamento na
+ * atualização): MIGRA, porque o v1 tem tudo o que importa (séries gravadas,
+ * posição, carga planejada) e descartá-lo forçaria reconstruir pelo servidor,
+ * perdendo a carga ajustada e séries ainda na fila. "Próxima série pronta" e a
+ * série com relógio próprio viram a série em execução da MESMA posição (nada é
+ * gravado sozinho); um descanso em curso continua (fim absoluto preservado) com
+ * o último registro editável; os valores iniciais vêm do perfil na
+ * reconciliação.
+ */
+export function migrateIntensiveBlock(value: unknown): IntensiveBlockState | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Omit<Partial<IntensiveBlockState>, 'version'> & { version?: unknown };
+  if (raw.version !== 1 && raw.version !== INTENSIVE_BLOCK_VERSION) return null;
+  if (typeof raw.techniqueCode !== 'string' || typeof raw.currentSet !== 'number' || typeof raw.totalSets !== 'number') return null;
+  if (!Array.isArray(raw.records) || !Array.isArray(raw.undo) || raw.planned == null) return null;
+  const records = raw.records.map(migrateRecord);
+  if (records.some((record) => record == null)) return null;
+  const clean = records as IntensiveSetRecord[];
+  const rawPhase = String(raw.phase);
+  const phase: IntensivePhase | null = rawPhase === 'PROXIMA_SERIE_PRONTA'
+    ? 'SERIE_EM_EXECUCAO'
+    : (INTENSIVE_PHASES as readonly string[]).includes(rawPhase)
+      ? (rawPhase as IntensivePhase)
+      : null;
+  if (phase == null) return null;
+  const oldRest = raw.rest as Partial<IntensiveRest> | null | undefined;
+  let rest: IntensiveRest | null = null;
+  if (phase === 'DESCANSO' && oldRest && typeof oldRest.endsAt === 'number' && typeof oldRest.totalSeconds === 'number') {
+    const keyed = clean.find((record) => record.clientKey === oldRest.key);
+    const key = keyed?.clientKey ?? clean[clean.length - 1]?.clientKey;
+    if (key) {
+      rest = {
+        key,
+        startedAt: typeof oldRest.startedAt === 'number' ? oldRest.startedAt : oldRest.endsAt - oldRest.totalSeconds * 1000,
+        endsAt: oldRest.endsAt,
+        totalSeconds: oldRest.totalSeconds,
+      };
+    }
+  }
+  const initial = raw.initial as IntensiveInitialValues | undefined;
+  return {
+    version: INTENSIVE_BLOCK_VERSION,
+    techniqueCode: raw.techniqueCode,
+    phase: phase === 'DESCANSO' && !rest ? 'SERIE_EM_EXECUCAO' : phase,
+    totalSets: raw.totalSets,
+    currentSet: raw.currentSet,
+    planned: raw.planned,
+    undo: raw.undo,
+    records: clean,
+    skipped: Array.isArray(raw.skipped) ? [...raw.skipped] : [],
+    rest,
+    initial: initial && typeof initial.reps === 'number' ? initial : { reps: SET_LOGGER_FALLBACK_REPS, rpe: null },
+    phaseSince: typeof raw.phaseSince === 'number' ? raw.phaseSince : 0,
+  };
 }
 
 /**
  * Estado do bloco a partir do snapshot local + séries do servidor.
  *
- * - Com snapshot: o servidor confirma a gravação (série com a mesma
- *   `client_key` ou `set_number` = gravada) e traz séries que só ele tem; a
- *   carga planejada, a pilha de desfazer e o descanso continuam os locais.
- *   Reps confirmadas localmente (PATCH) não voltam a pendentes por um
- *   refetch atrasado.
+ * - Com snapshot (v2, ou v1 migrado): o servidor confirma a gravação (série
+ *   com a mesma `client_key` ou `set_number` = gravada) e traz séries que só
+ *   ele tem; a carga planejada, a pilha de desfazer, o descanso e as edições
+ *   não enviadas continuam os locais. Descanso vencido avança uma única vez.
  * - Sem snapshot (outro aparelho, storage limpo): reconstrói pelo servidor
  *   (`reps_pending`, `completed_at`): a série seguinte, e o descanso se a
  *   última conclusão + o descanso do item ainda não venceu.
@@ -731,7 +894,7 @@ function isStoredBlock(value: unknown, techniqueCode: string): value is Intensiv
 export function reconcileIntensiveBlock(params: {
   stored: unknown;
   profile: Pick<IntensiveProfile, 'techniqueCode' | 'totalSets' | 'restBetween'> &
-    Partial<Pick<IntensiveProfile, 'stageKind' | 'continuous'>>;
+    Partial<Pick<IntensiveProfile, 'stageKind' | 'initialReps' | 'targetRpe'>>;
   serverSets: ReadonlyArray<IntensiveServerSet>;
   initialPlannedKg: number | null;
   now: number;
@@ -739,22 +902,16 @@ export function reconcileIntensiveBlock(params: {
   const { profile, now } = params;
   const server = serverBlockSets(params.serverSets);
   const restSeconds = intensiveRestSeconds(profile);
+  const base = createIntensiveBlock(profile, params.initialPlannedKg, now);
+  const stored = migrateIntensiveBlock(params.stored);
 
-  if (isStoredBlock(params.stored, profile.techniqueCode)) {
-    const stored = params.stored;
+  if (stored && stored.techniqueCode === profile.techniqueCode) {
     const matched = new Set<number>();
     const records = stored.records.map((record) => {
       const hit = server.find((set) => (set.client_key && set.client_key === record.clientKey) || set.set_number === record.setNumber);
       if (!hit) return record;
       matched.add(hit.set_number);
-      const fromServer = recordFromServer(hit, record.index);
-      return {
-        ...record,
-        sync: 'saved' as const,
-        error: null,
-        setNumber: hit.set_number,
-        reps: record.reps ?? fromServer.reps,
-      };
+      return confirmFromServer(record, hit);
     });
     let lastIndex = Math.max(0, ...records.map((record) => record.index), ...stored.skipped);
     for (const set of server) {
@@ -767,20 +924,18 @@ export function reconcileIntensiveBlock(params: {
     let state: IntensiveBlockState = {
       ...stored,
       totalSets: profile.totalSets,
-      // O relógio contínuo segue o perfil atual (item/técnica trocados na ficha).
-      continuous: profile.continuous ?? null,
+      // Valores iniciais seguem o perfil atual (prescrição/espelho).
+      initial: base.initial,
       records,
-      skipped: [...stored.skipped],
       currentSet: Math.max(stored.currentSet, lastIndex + 1),
     };
-    if (state.currentSet > state.totalSets && (state.phase === 'SERIE_EM_EXECUCAO' || state.phase === 'DESCANSO' || state.phase === 'PROXIMA_SERIE_PRONTA')) {
-      state = closeBlock(state);
+    if (state.currentSet > state.totalSets && (state.phase === 'SERIE_EM_EXECUCAO' || state.phase === 'DESCANSO')) {
+      state = closeBlock(state, now);
     }
     state = { ...state, records: withServerExtraReps(state.records, params.serverSets, profile.techniqueCode) };
     return normalizeIntensiveBlock(settleRegistration(state), now);
   }
 
-  const base = createIntensiveBlock(profile, params.initialPlannedKg);
   if (server.length === 0) return base;
   const records = withServerExtraReps(
     server.map((set, i) => recordFromServer(set, i + 1)),
@@ -797,14 +952,14 @@ export function reconcileIntensiveBlock(params: {
   if (state.currentSet > state.totalSets) return { ...state, phase: 'REVISAO_FINAL' };
   const completed = parseCompletedAt(last.completedAt);
   const endsAt = completed != null ? completed + restSeconds * 1000 : null;
-  if (endsAt != null && restSeconds > 0 && endsAt > now) {
+  if (completed != null && endsAt != null && restSeconds > 0 && endsAt > now) {
     return {
       ...state,
       phase: 'DESCANSO',
-      rest: { key: `${profile.techniqueCode}#${last.index}@${completed}`, endsAt, totalSeconds: restSeconds },
+      rest: { key: last.clientKey, startedAt: completed, endsAt, totalSeconds: restSeconds },
     };
   }
-  return profile.continuous ? enterSet(state, now) : { ...state, phase: 'SERIE_EM_EXECUCAO' };
+  return { ...state, phase: 'SERIE_EM_EXECUCAO' };
 }
 
 /**
@@ -849,20 +1004,21 @@ export const INTENSIVE_SET_IN_FLIGHT_ERROR = 'A série está sendo enviada agora
  * a mensagem de sempre, sem tocar no registro.
  */
 export async function correctQueuedIntensiveRecord(params: {
-  correction: { reps?: number; weightKg?: number };
-  editPending: (body: Record<string, number>) => Promise<'edited' | 'in_flight' | 'none'>;
-  apply: (patch: { reps?: number; weightKg?: number }) => void;
+  correction: { reps?: number; weightKg?: number; rpe?: number | null };
+  editPending: (body: Record<string, number | null>) => Promise<'edited' | 'in_flight' | 'none'>;
+  apply: (patch: { reps?: number; weightKg?: number; rpe?: number | null }) => void;
 }): Promise<void> {
   const { correction } = params;
-  const body: Record<string, number> = {};
+  const body: Record<string, number | null> = {};
   if (correction.reps != null) body.reps = correction.reps;
   if (correction.weightKg != null) body.weight_kg = correction.weightKg;
+  if (correction.rpe !== undefined) body.rpe = correction.rpe;
   const outcome = await params.editPending(body);
   if (outcome !== 'edited') throw new Error(INTENSIVE_SET_IN_FLIGHT_ERROR);
-  params.apply({ reps: correction.reps, weightKg: correction.weightKg });
+  params.apply(correction);
 }
 
-/** Corpo do `POST .../sets` de uma série do bloco (contrato do PR #617). */
+/** Corpo do `POST .../sets` de uma série do bloco (contrato do PR #617); sai do registro atual (com as edições). */
 export function intensiveSetPayload(record: IntensiveSetRecord, restSeconds: number | null): Record<string, unknown> {
   return {
     set_number: record.setNumber,
@@ -883,10 +1039,7 @@ export function intensiveSetPayload(record: IntensiveSetRecord, restSeconds: num
 /**
  * Corpo do `POST .../sets` das reps extras (além da falha): uma linha da
  * técnica (`set_type` do catálogo) ligada à série pelo `anchor_set_number`,
- * sem RPE, como no fluxo normal (contabilização da Fase 5 inalterada). Mesmo
- * contrato das etapas de drop/rest-pause (`intensiveApplicationPayload`):
- * carga planejada = a executada na série (as extras saem dela) e alvo do
- * protocolo gravado pelo servidor (`rpe_target_source`).
+ * sem RPE, como no fluxo normal (contabilização da Fase 5 inalterada).
  */
 export function intensiveExtraRepsPayload(
   record: IntensiveSetRecord,
@@ -919,7 +1072,7 @@ export function intensiveRecordStatus(record: Pick<IntensiveSetRecord, 'sync' | 
 }
 
 // ---------------------------------------------------------------------------
-// Aplicações da técnica (drop set / rest-pause)
+// Aplicações da técnica (drop set / rest-pause): carga e corpo do POST
 // ---------------------------------------------------------------------------
 
 /** "Drop 2 de 3" / "Mini-bloco 1 de 4" (nome da etapa do catálogo, posição da sub-etapa). */
@@ -983,10 +1136,10 @@ export function undoApplicationLoad(
 }
 
 /**
- * Corpo do `POST .../sets` de uma etapa da técnica no Modo Intensivo. O vínculo
- * da Fase 5 (`technique_code` + `anchor_set_number` + `set_type` do catálogo)
- * é o mesmo do fluxo normal. Sem RPE individual: o servidor grava o alvo do
- * protocolo (`rpe_target_source`); reps vazias = pendente.
+ * Corpo do `POST .../sets` de uma etapa da técnica. O vínculo da Fase 5
+ * (`technique_code` + `anchor_set_number` + `set_type` do catálogo) é o mesmo
+ * do fluxo normal; o RPE registrado na etapa vai junto (o servidor grava o
+ * alvo do protocolo por `rpe_target_source`); reps vazias = pendente.
  */
 export function intensiveApplicationPayload(params: {
   setNumber: number;
@@ -995,7 +1148,10 @@ export function intensiveApplicationPayload(params: {
   techniqueCode: string;
   anchorSetNumber: number | null;
   reps: number | null;
+  rpe?: number | null;
   planned: IntensivePlannedLoad;
+  /** Carga executada, quando difere da planejada (ajuste no registro). */
+  weightKg?: number | null;
   completedAt: string;
   restSeconds: number | null;
 }): Record<string, unknown> {
@@ -1008,34 +1164,298 @@ export function intensiveApplicationPayload(params: {
     ...(params.anchorSetNumber != null ? { anchor_set_number: params.anchorSetNumber } : {}),
     reps,
     reps_pending: reps == null,
-    weight_kg: params.planned.kg,
+    weight_kg: params.weightKg ?? params.planned.kg,
     planned_weight_kg: params.planned.kg,
     ...(params.planned.source ? { load_adjust_source: params.planned.source } : {}),
     rpe_target_source: 'protocol',
-    rpe: null,
+    rpe: params.rpe ?? null,
     completed_at: params.completedAt,
     rest_seconds: params.restSeconds,
   };
 }
 
-/** Pausa curta da técnica em curso (fim absoluto em epoch ms). `key` = item da sessão. */
-export type IntensivePause = { key: string; endsAt: number; totalSeconds: number };
+/** Corpo do POST de uma etapa a partir do registro do estado das etapas. */
+export function intensiveStageRecordPayload(
+  state: Pick<IntensiveStagesState, 'techniqueCode' | 'anchorSetNumber'>,
+  record: IntensiveSetRecord,
+  params: { setType: string; restSeconds: number | null },
+): Record<string, unknown> {
+  return intensiveApplicationPayload({
+    setNumber: record.setNumber,
+    clientKey: record.clientKey,
+    setType: params.setType,
+    techniqueCode: state.techniqueCode,
+    anchorSetNumber: state.anchorSetNumber,
+    reps: record.reps,
+    rpe: record.rpe,
+    planned: { kg: record.plannedKg, source: record.loadAdjustSource },
+    weightKg: record.weightKg,
+    completedAt: record.completedAt,
+    restSeconds: params.restSeconds,
+  });
+}
 
-/** Segundos que faltam da pausa (arredondado para cima; 0 = pronta). */
-export function pauseRemainingSeconds(endsAt: number, now: number): number {
-  return Math.max(0, Math.ceil((endsAt - now) / 1000));
+// ---------------------------------------------------------------------------
+// Estado das etapas (rest-pause, drop set)
+// ---------------------------------------------------------------------------
+
+/**
+ * - PAUSA_INICIAL: pausa prescrita entre a série âncora e a etapa 1 (rest-pause;
+ *   `initialPauseSeconds` de `createIntensiveStages`), sem registro editável;
+ *   avança à etapa 1 ao zerar (`PAUSE_EXPIRED`), ao confirmar ou ao pular.
+ * - ETAPA: "Mini-bloco/Drop X de Y" com a carga da etapa e "Concluir".
+ * - TRANSICAO: registro da etapa que acabou editável; com `pause` (rest-pause:
+ *   a prescrita; drop set: a "Pausa (segundos)" da ficha) avança ao zerar a
+ *   contagem; sem pausa (ou na última etapa) avança ao confirmar.
+ * - CONCLUIDA: todas as etapas registradas.
+ */
+export const INTENSIVE_STAGE_PHASES = ['ETAPA', 'TRANSICAO', 'CONCLUIDA', 'PAUSA_INICIAL'] as const;
+export type IntensiveStagePhase = (typeof INTENSIVE_STAGE_PHASES)[number];
+
+export type IntensiveStagesState = {
+  version: typeof INTENSIVE_BLOCK_VERSION;
+  techniqueCode: string;
+  /** Série de trabalho a que as etapas se ligam (`anchor_set_number`). */
+  anchorSetNumber: number | null;
+  totalStages: number;
+  /** Etapa em execução/a seguir (1-based); na TRANSICAO já é a próxima; `totalStages + 1` = acabou. */
+  currentStage: number;
+  phase: IntensiveStagePhase;
+  /** Registro editável da TRANSICAO. */
+  transitionKey: string | null;
+  /** Pausa entre etapas em curso (`key` = `transitionKey`; na PAUSA_INICIAL, `initialPauseKey`). */
+  pause: IntensiveRest | null;
+  records: IntensiveSetRecord[];
+  /** Ajuste de carga da etapa atual (some ao concluir a etapa). */
+  adjustment: IntensiveApplicationAdjustment | null;
+  initial: IntensiveInitialValues;
+  phaseSince: number;
+};
+
+export type IntensiveStagesEvent =
+  | { type: 'COMPLETE_STAGE'; clientKey: string; setNumber: number; now: number; planned: IntensivePlannedLoad; pauseSeconds: number | null }
+  | RecordEvent
+  /** Contagem da pausa zerada (`restKey` amarra o evento à pausa). */
+  | { type: 'PAUSE_EXPIRED'; now: number; restKey?: string }
+  /** Confirma o registro da transição e segue (sem pausa) ou pula a pausa. */
+  | { type: 'CONFIRM_STAGE'; now: number }
+  /**
+   * Pula sem criar registro: na ETAPA avança uma etapa (na última, conclui); na
+   * TRANSICAO/PAUSA_INICIAL segue para a etapa seguinte (registro mantido).
+   * `phase`/`stage` = o que a tela via; divergente = toque repetido, ignorado.
+   */
+  | { type: 'SKIP_STAGE'; now: number; phase?: IntensiveStagePhase; stage?: number }
+  | { type: 'ADJUST_STAGE_LOAD'; key: string; base: IntensivePlannedLoad; kg: number; source: LoadAdjustSource }
+  | { type: 'UNDO_STAGE_LOAD'; key: string };
+
+export function createIntensiveStages(params: {
+  profile: Pick<IntensiveProfile, 'techniqueCode' | 'initialReps' | 'targetRpe'>;
+  anchorSetNumber: number | null;
+  totalStages: number;
+  now: number;
+  /** Pausa antes da etapa 1 (rest-pause: `intensiveRestSeconds(profile)`); vazia/0 = começa na etapa. */
+  initialPauseSeconds?: number | null;
+  /** Início da pausa inicial (fim da série âncora); padrão `now`. */
+  initialPauseStartedAt?: number | null;
+}): IntensiveStagesState {
+  const totalStages = Math.max(0, Math.floor(params.totalStages));
+  const pauseSeconds = totalStages > 0 ? (positiveInt(params.initialPauseSeconds) ?? 0) : 0;
+  const pause = pauseSeconds > 0 ? restOf(initialPauseKey(params.anchorSetNumber), params.initialPauseStartedAt ?? params.now, pauseSeconds) : null;
+  return {
+    version: INTENSIVE_BLOCK_VERSION,
+    techniqueCode: params.profile.techniqueCode,
+    anchorSetNumber: params.anchorSetNumber,
+    totalStages,
+    currentStage: 1,
+    phase: totalStages === 0 ? 'CONCLUIDA' : pause ? 'PAUSA_INICIAL' : 'ETAPA',
+    transitionKey: null,
+    pause,
+    records: [],
+    adjustment: null,
+    initial: initialValuesOf(params.profile),
+    phaseSince: params.now,
+  };
+}
+
+/** `restKey` da pausa inicial (para `PAUSE_EXPIRED`). */
+export function initialPauseKey(anchorSetNumber: number | null): string {
+  return `initial:${anchorSetNumber ?? ''}`;
+}
+
+/** Pausa antes da etapa 1 em curso, ou null fora da PAUSA_INICIAL. */
+export function intensiveStagesInitialPause(state: Pick<IntensiveStagesState, 'phase' | 'pause'>): IntensiveRest | null {
+  return state.phase === 'PAUSA_INICIAL' ? state.pause : null;
+}
+
+function nextStage(state: IntensiveStagesState, now: number): IntensiveStagesState {
+  return {
+    ...state,
+    phase: state.currentStage > state.totalStages ? 'CONCLUIDA' : 'ETAPA',
+    transitionKey: null,
+    pause: null,
+    phaseSince: now,
+  };
+}
+
+export function intensiveStagesReducer(state: IntensiveStagesState, event: IntensiveStagesEvent): IntensiveStagesState {
+  switch (event.type) {
+    case 'COMPLETE_STAGE': {
+      if (state.phase !== 'ETAPA' || state.currentStage > state.totalStages) return state;
+      if (state.records.some((record) => record.clientKey === event.clientKey)) return state;
+      const record = newRecord({
+        index: state.currentStage,
+        setNumber: event.setNumber,
+        clientKey: event.clientKey,
+        initial: state.initial,
+        planned: event.planned,
+        now: event.now,
+      });
+      const isLast = state.currentStage >= state.totalStages;
+      const seconds = isLast ? 0 : (positiveInt(event.pauseSeconds) ?? 0);
+      return {
+        ...state,
+        records: [...state.records, record],
+        currentStage: state.currentStage + 1,
+        phase: 'TRANSICAO',
+        transitionKey: record.clientKey,
+        pause: seconds > 0 ? restOf(record.clientKey, event.now, seconds) : null,
+        adjustment: null,
+        phaseSince: event.now,
+      };
+    }
+
+    case 'UPDATE_RECORD':
+    case 'SAVE_OK':
+    case 'SAVE_FAILED':
+    case 'RETRY':
+    case 'EDIT_SENT':
+      return applyRecordEvent(state, event);
+
+    case 'PAUSE_EXPIRED':
+      if ((state.phase !== 'TRANSICAO' && state.phase !== 'PAUSA_INICIAL') || !state.pause) return state;
+      if (event.restKey !== undefined && event.restKey !== state.pause.key) return state;
+      if (event.now < state.pause.endsAt) return state;
+      return nextStage(state, event.now);
+
+    case 'CONFIRM_STAGE':
+      if (state.phase !== 'TRANSICAO' && state.phase !== 'PAUSA_INICIAL') return state;
+      return nextStage(state, event.now);
+
+    case 'SKIP_STAGE':
+      if (event.phase !== undefined && event.phase !== state.phase) return state;
+      if (event.stage !== undefined && event.stage !== state.currentStage) return state;
+      if (state.phase === 'TRANSICAO' || state.phase === 'PAUSA_INICIAL') return nextStage(state, event.now);
+      if (state.phase !== 'ETAPA') return state;
+      return nextStage({ ...state, currentStage: state.currentStage + 1, adjustment: null }, event.now);
+
+    case 'ADJUST_STAGE_LOAD': {
+      if (state.phase !== 'ETAPA') return state;
+      const adjustment = adjustApplicationLoad(state.adjustment, event.key, event.base, event.kg, event.source);
+      return adjustment === state.adjustment ? state : { ...state, adjustment };
+    }
+
+    case 'UNDO_STAGE_LOAD': {
+      if (state.phase !== 'ETAPA') return state;
+      const adjustment = undoApplicationLoad(state.adjustment, event.key);
+      return adjustment === state.adjustment ? state : { ...state, adjustment };
+    }
+
+    default:
+      return state;
+  }
+}
+
+/** Carga da etapa atual (protocolo/anterior/ajuste), pelo mesmo `intensiveApplicationPlannedLoad`. */
+export function intensiveStagePlannedLoad(
+  state: Pick<IntensiveStagesState, 'records' | 'adjustment'>,
+  params: { profile: Pick<IntensiveProfile, 'loadConstant'>; protocolKg: number | null; key: string },
+): IntensivePlannedLoad {
+  const previous = state.records[state.records.length - 1];
+  return intensiveApplicationPlannedLoad({
+    profile: params.profile,
+    protocolKg: params.protocolKg,
+    previousApplicationKg: previous?.weightKg ?? null,
+    adjustment: state.adjustment,
+    key: params.key,
+  });
+}
+
+/** Registro editável da transição (a etapa que acabou). */
+export function intensiveStageTransitionRecord(state: Pick<IntensiveStagesState, 'phase' | 'transitionKey' | 'records'>): IntensiveSetRecord | null {
+  if (state.phase !== 'TRANSICAO' || !state.transitionKey) return null;
+  return state.records.find((record) => record.clientKey === state.transitionKey) ?? null;
+}
+
+/** Segundos que faltam da pausa entre etapas (0 = sem pausa ou vencida). */
+export function intensiveStagePauseRemainingSeconds(state: Pick<IntensiveStagesState, 'pause'>, now: number): number {
+  return state.pause ? pauseRemainingSeconds(state.pause.endsAt, now) : 0;
+}
+
+/** "Mini-bloco X de Y" / "Drop X de Y" da etapa em execução/a seguir. */
+export function intensiveStagesLabel(state: Pick<IntensiveStagesState, 'techniqueCode' | 'currentStage' | 'totalStages'>): string {
+  return intensiveStepLabel(state.techniqueCode, Math.min(state.currentStage, state.totalStages), state.totalStages);
+}
+
+/** Pausa vencida com a tela fechada avança UMA vez. */
+export function normalizeIntensiveStages(state: IntensiveStagesState, now: number): IntensiveStagesState {
+  if ((state.phase === 'TRANSICAO' || state.phase === 'PAUSA_INICIAL') && state.pause && state.pause.endsAt <= now) return nextStage(state, now);
+  return state;
+}
+
+function isStoredStages(value: unknown): value is IntensiveStagesState {
+  if (!value || typeof value !== 'object') return false;
+  const state = value as Partial<IntensiveStagesState>;
+  return (
+    state.version === INTENSIVE_BLOCK_VERSION &&
+    typeof state.techniqueCode === 'string' &&
+    typeof state.currentStage === 'number' &&
+    typeof state.totalStages === 'number' &&
+    (INTENSIVE_STAGE_PHASES as readonly string[]).includes(String(state.phase)) &&
+    Array.isArray(state.records)
+  );
 }
 
 /**
- * A pausa do rest-pause ainda segura o "Concluir" da etapa? Só libera quando
- * a pausa termina ou com "Pular pausa" explícito (como o "Pular descanso").
+ * Estado das etapas a partir do snapshot local + linhas da técnica no servidor
+ * (`technique_code` + `anchor_set_number`). Com snapshot desta técnica e
+ * âncora: confirma a gravação pela `client_key`/`set_number` e mantém as
+ * edições não enviadas e a pausa (vencida avança uma vez). Sem snapshot:
+ * reconstrói a posição pelas linhas gravadas. Não há snapshot de etapa no
+ * formato antigo (a pausa vivia no componente): nada a migrar.
  */
-export function intensivePauseHoldsCompletion(
-  pause: Pick<IntensivePause, 'endsAt'> | null | undefined,
-  now: number,
-  skipped: boolean,
-): boolean {
-  return pause != null && !skipped && pauseRemainingSeconds(pause.endsAt, now) > 0;
+export function reconcileIntensiveStages(params: {
+  stored: unknown;
+  profile: Pick<IntensiveProfile, 'techniqueCode' | 'initialReps' | 'targetRpe'>;
+  anchorSetNumber: number | null;
+  totalStages: number;
+  serverSets: ReadonlyArray<IntensiveServerSet>;
+  now: number;
+  /** Ver `createIntensiveStages`; só vale sem snapshot e sem etapa no servidor (pausa vencida avança uma vez). */
+  initialPauseSeconds?: number | null;
+  initialPauseStartedAt?: number | null;
+}): IntensiveStagesState {
+  const { profile, now } = params;
+  const base = createIntensiveStages({ ...params, now });
+  const server = params.serverSets
+    .filter(
+      (set) =>
+        !isWorkingSetType(set.set_type) &&
+        set.anchor_set_number === params.anchorSetNumber &&
+        set.technique_code === profile.techniqueCode,
+    )
+    .sort((a, b) => a.set_number - b.set_number);
+  const stored = params.stored;
+  if (isStoredStages(stored) && stored.techniqueCode === profile.techniqueCode && stored.anchorSetNumber === params.anchorSetNumber) {
+    const records = stored.records.map((value) => {
+      const record = migrateRecord(value) ?? (value as IntensiveSetRecord);
+      const hit = server.find((set) => (set.client_key && set.client_key === record.clientKey) || set.set_number === record.setNumber);
+      return hit ? confirmFromServer(record, hit) : record;
+    });
+    return normalizeIntensiveStages({ ...stored, totalStages: base.totalStages, initial: base.initial, records }, now);
+  }
+  if (server.length === 0) return normalizeIntensiveStages(base, now);
+  const records = server.map((set, i) => recordFromServer(set, i + 1));
+  return nextStage({ ...base, records, currentStage: records.length + 1 }, now);
 }
 
 // ---------------------------------------------------------------------------
@@ -1091,27 +1511,37 @@ export function intensiveLoadConventionSuffix(convention: string | null | undefi
 
 export const INTENSIVE_INTERRUPTED_SAVE = 'envio interrompido; toque em "Tentar de novo"';
 
+/** Registro "gravando" sem resposta (página fechada) vira erro visível; a nova tentativa reusa a `client_key`. */
+function interruptSaving(record: IntensiveSetRecord): IntensiveSetRecord {
+  return record.sync === 'saving' ? { ...record, sync: 'error', error: INTENSIVE_INTERRUPTED_SAVE } : record;
+}
+
 /**
- * `intensive_blocks` do localStorage -> estado por `workout_plan_exercise_id`.
- * Uma série que estava "gravando" quando a página fechou não tem resposta: vira
- * erro visível (a nova tentativa reusa a `client_key`, então não duplica se o
- * servidor já tinha gravado). Se o servidor tiver a série, a reconciliação a
- * marca como gravada antes mesmo de o usuário ver o erro.
+ * `intensive_blocks` do localStorage -> estado por `workout_plan_exercise_id`
+ * (v1 migrado por `migrateIntensiveBlock`; inválido some). As edições não
+ * enviadas continuam marcadas e voltam no `intensiveOutbox`.
  */
 export function restoreIntensiveBlocks(raw: unknown): Record<number, IntensiveBlockState> {
   if (!raw || typeof raw !== 'object') return {};
   const result: Record<number, IntensiveBlockState> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const id = Number(key);
-    if (!Number.isFinite(id) || !value || typeof value !== 'object') continue;
-    const state = value as IntensiveBlockState;
-    if (state.version !== 1 || !Array.isArray(state.records)) continue;
-    result[id] = {
-      ...state,
-      records: state.records.map((record) =>
-        record.sync === 'saving' ? { ...record, sync: 'error' as const, error: INTENSIVE_INTERRUPTED_SAVE } : record,
-      ),
-    };
+    const state = Number.isFinite(id) ? migrateIntensiveBlock(value) : null;
+    if (!state) continue;
+    result[id] = { ...state, records: state.records.map(interruptSaving) };
+  }
+  return result;
+}
+
+/** Snapshot das etapas (chave livre, ex. `intensiveApplicationKey` sem o índice) -> estado; inválido some. */
+export function restoreIntensiveStages(raw: unknown): Record<string, IntensiveStagesState> {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: Record<string, IntensiveStagesState> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isStoredStages(value)) continue;
+    const records = value.records.map(migrateRecord);
+    if (records.some((record) => record == null)) continue;
+    result[key] = { ...value, records: (records as IntensiveSetRecord[]).map(interruptSaving) };
   }
   return result;
 }

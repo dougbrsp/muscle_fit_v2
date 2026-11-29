@@ -1,11 +1,19 @@
 'use client';
 
-import { IconCheck } from '@tabler/icons-react';
-import { useState, type ReactNode } from 'react';
-import { formatWeight, type WeightUnit } from '@/lib/weight-units';
-import { parseNumericTarget } from '@/lib/workout-mode-types';
-import type { IntensiveProfile } from '@/lib/workout-mode-intensive';
-import { intensiveTargetRpeText } from './IntensiveBriefing';
+import { IconHourglass } from '@tabler/icons-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { newIdempotencyKey } from '@/lib/exercise-cards';
+import { formatWeight, fromKg, loadStepperStep, toKg, type WeightUnit } from '@/lib/weight-units';
+import {
+  intensiveBlockLabel,
+  intensiveExtraRepsEnabled,
+  intensiveRestSeconds,
+  type IntensiveBlockState,
+  type IntensiveEvent,
+  type IntensiveProfile,
+} from '@/lib/workout-mode-intensive';
+import { DragNumberField } from './DragNumberField';
+import { IntensivePrescribedTarget, IntensiveTapGuard, MIN_LOAD_INPUT, useFocusOnMount } from './IntensiveRest';
 import { EquipmentSwapButton } from './ui/ExerciseTitleRow';
 import type { WorkoutIconAction } from './ui/IconAction';
 import { WorkoutActionBar } from './ui/WorkoutActionBar';
@@ -19,16 +27,6 @@ export function parseRepsInput(raw: string): number | null {
   return Number.isInteger(value) && value > 0 ? value : null;
 }
 
-/**
- * Valor inicial do campo "RPE registrado": o RPE-alvo do protocolo, pronto do
- * servidor (`advanced_technique_parameters.target_rpe`, dono
- * `training_safety.protocol_target_rpe`). Sem alvo (snapshot antigo) o campo
- * começa vazio: o frontend não inventa número.
- */
-export function intensiveRpeInitialText(targetRpe: number | null): string {
-  return targetRpe != null ? String(targetRpe) : '';
-}
-
 /** Texto do campo de RPE -> número enviado como `rpe`; vazio ou inválido = null. */
 export function parseRpeInput(raw: string): number | null {
   const trimmed = raw.trim();
@@ -37,28 +35,50 @@ export function parseRpeInput(raw: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-type Props = {
-  profile: IntensiveProfile;
-  setIndex: number;
-  totalSets: number;
-  plannedKg: number | null;
+/**
+ * Carga em número grande, na unidade exibida, com o passo do equipamento
+ * (`loadStepperStep`, o mesmo do registrador de série). Sem carga planejada
+ * mostra "—" (nada de onde partir).
+ */
+export function IntensiveLoadField({
+  kg,
+  weightUnit,
+  loadIncrementKg,
+  loadSuffix = null,
+  label = 'Carga',
+  disabled = false,
+  onChange,
+}: {
+  kg: number | null;
   weightUnit: WeightUnit;
+  loadIncrementKg: number | null | undefined;
   loadSuffix?: string | null;
-  repsTarget: string | null;
-  /** `QuickLoadAdjustment` (a série atual ainda pode ter a carga ajustada). */
-  adjustSlot?: ReactNode;
-  /** Linha discreta antes do rodapé (ex.: próximo exercício). */
-  beforeActions?: ReactNode;
-  iconActions?: WorkoutIconAction[];
-  notice?: ReactNode;
-  /** Além da falha: "reps extras" de um toque nesta série (só na última do bloco). */
-  extraRepsEnabled?: boolean;
-  onComplete: (reps: number | null, rpe: number | null, extraReps: number | null) => void;
-  onSkipSet?: () => void;
-  /** Nome do equipamento atual e a troca; só aparece com os dois. */
-  equipmentName?: string | null;
-  onEquipmentClick?: () => void;
-};
+  label?: string;
+  disabled?: boolean;
+  onChange: (kg: number) => void;
+}) {
+  if (kg == null) {
+    return (
+      <div data-testid="intensive-planned-load">
+        <span className={styles.tileLabel}>{label}</span>
+        <div className={styles.load}>—</div>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="intensive-planned-load" data-load={formatWeight(kg, weightUnit)}>
+      <DragNumberField
+        label={label}
+        value={fromKg(kg, weightUnit)}
+        step={loadStepperStep(weightUnit, loadIncrementKg)}
+        min={MIN_LOAD_INPUT}
+        unit={loadSuffix ? `${weightUnit} ${loadSuffix}` : weightUnit}
+        disabled={disabled}
+        onChange={(value) => onChange(toKg(value, weightUnit))}
+      />
+    </div>
+  );
+}
 
 /** Contador de "reps extras" (além da falha): cada toque soma uma; sem RPE. */
 export function ExtraRepsTapper({ value, onChange }: { value: number; onChange: (next: number) => void }) {
@@ -92,65 +112,81 @@ export function ExtraRepsTapper({ value, onChange }: { value: number; onChange: 
   );
 }
 
+type Props = {
+  state: IntensiveBlockState;
+  profile: IntensiveProfile;
+  /** `set_number` físico da próxima série (`nextIntensiveSetNumber`, da tela dona). */
+  nextSetNumber: number;
+  weightUnit: WeightUnit;
+  loadIncrementKg: number | null | undefined;
+  loadSuffix?: string | null;
+  dispatch: (event: IntensiveEvent) => void;
+  /** Linha discreta antes do rodapé (ex.: próximo exercício). */
+  beforeActions?: ReactNode;
+  iconActions?: WorkoutIconAction[];
+  notice?: ReactNode;
+  /** Nome do equipamento atual e a troca; só aparece com os dois. */
+  equipmentName?: string | null;
+  onEquipmentClick?: () => void;
+};
+
 /**
- * Série do bloco: "Série 4 de 7", a carga planejada, um stepper grande de
- * reps e "Concluir série" com um toque. Sem reps a série é gravada como
- * PENDENTE (confirmada depois). O campo "RPE registrado" fica sempre
- * visível, já preenchido com o RPE-alvo (editável; apagado = sem RPE), como no
- * fluxo normal do Modo Treino. Série nova = componente remontado
- * (`key={state.currentSet}` em `IntensiveBlock`) = campo de novo com o alvo.
+ * Tela da série do bloco (remontada a cada série: `key={state.currentSet}`):
+ * "Série X de Y" grande, a carga com ajuste (`ADJUST_LOAD`, origem manual) e o
+ * botão grande "Iniciar descanso", que registra a série com os valores
+ * iniciais e abre o descanso (`START_REST`). A chave de idempotência nasce uma
+ * vez por série e o despacho acontece uma única vez (toque repetido não
+ * grava outra série).
  */
 export function IntensiveSetEntry({
+  state,
   profile,
-  setIndex,
-  totalSets,
-  plannedKg,
+  nextSetNumber,
   weightUnit,
+  loadIncrementKg,
   loadSuffix = null,
-  repsTarget,
-  adjustSlot = null,
+  dispatch,
   beforeActions = null,
   iconActions = [],
   notice = null,
-  extraRepsEnabled = false,
-  onComplete,
-  onSkipSet,
   equipmentName = null,
   onEquipmentClick,
 }: Props) {
-  const [repsText, setRepsText] = useState('');
+  const titleRef = useFocusOnMount<HTMLHeadingElement>();
+  const [clientKey] = useState(newIdempotencyKey);
+  const [extraClientKey] = useState(newIdempotencyKey);
   const [extraReps, setExtraReps] = useState(0);
-  const [rpeText, setRpeText] = useState(() => intensiveRpeInitialText(profile.targetRpe));
-  const reps = parseRepsInput(repsText);
-  const firstTap = parseNumericTarget(repsTarget);
+  const sent = useRef(false);
+  const label = intensiveBlockLabel(state);
+  const extraEnabled = intensiveExtraRepsEnabled(profile, state.currentSet, state.totalSets);
 
-  function step(delta: number) {
-    if (reps == null) {
-      // Primeiro toque: parte do início da faixa da ficha (visível antes de concluir).
-      if (delta > 0) setRepsText(String(firstTap != null && firstTap > 0 ? Math.floor(firstTap) : 1));
-      return;
-    }
-    const next = reps + delta;
-    setRepsText(next > 0 ? String(next) : '');
+  function startRest() {
+    if (sent.current) return;
+    sent.current = true;
+    dispatch({
+      type: 'START_REST',
+      clientKey,
+      setNumber: nextSetNumber,
+      now: Date.now(),
+      restSeconds: intensiveRestSeconds(profile),
+      ...(extraEnabled && extraReps > 0 ? { extraReps, extraClientKey } : {}),
+    });
   }
 
-  function complete() {
-    onComplete(
-      reps,
-      parseRpeInput(rpeText),
-      extraRepsEnabled && extraReps > 0 ? extraReps : null,
-    );
+  // Mesma trava do "Iniciar descanso": uma ação por série (a tela remonta por `key`); SKIP_SET não tem guarda de posição no estado.
+  function skipSet() {
+    if (sent.current) return;
+    sent.current = true;
+    dispatch({ type: 'SKIP_SET', now: Date.now() });
   }
 
   return (
-    <>
-      <section className={styles.card} aria-label={`Série ${setIndex} de ${totalSets}`} data-testid="intensive-set-entry">
-        <div className={styles.setHeader}>
-          <span className={styles.setLabel} data-testid="intensive-set-label">
-            Série {setIndex} de {totalSets}
-          </span>
-          <span className={styles.headline}>{profile.techniqueName}</span>
-        </div>
+    <IntensiveTapGuard state={state}>
+      <section className={`${styles.card} ${styles.screen}`} aria-labelledby="intensive-set-title" data-testid="intensive-set-entry">
+        <span className={styles.headline}>{profile.techniqueName}</span>
+        <h2 id="intensive-set-title" ref={titleRef} tabIndex={-1} className={styles.stepTitle} data-testid="intensive-set-label">
+          {label}
+        </h2>
         {equipmentName && onEquipmentClick && (
           <EquipmentSwapButton
             equipmentName={equipmentName}
@@ -159,76 +195,26 @@ export function IntensiveSetEntry({
             testId="intensive-equipment-swap"
           />
         )}
-        <div>
-          <span className={styles.tileLabel}>Carga planejada</span>
-          <div className={styles.load} data-testid="intensive-planned-load">
-            {plannedKg != null ? formatWeight(plannedKg, weightUnit) : '—'}
-            {plannedKg != null && loadSuffix && <span className={styles.loadSuffix}>{loadSuffix}</span>}
-          </div>
-        </div>
-        <div>
-          <span className={styles.tileLabel}>Repetições{repsTarget ? ` · meta ${repsTarget}` : ''}</span>
-          <div className={styles.repsStepper}>
-            <button
-              type="button"
-              className={styles.stepButton}
-              aria-label="Diminuir repetições"
-              onClick={() => step(-1)}
-              disabled={reps == null}
-            >
-              −
-            </button>
-            <input
-              className={styles.repsInput}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              placeholder="—"
-              aria-label="Repetições feitas"
-              value={repsText}
-              onChange={(event) => setRepsText(event.target.value)}
-              data-testid="intensive-reps-input"
-            />
-            <button type="button" className={styles.stepButton} aria-label="Aumentar repetições" onClick={() => step(1)}>
-              +
-            </button>
-          </div>
-        </div>
-        {extraRepsEnabled && <ExtraRepsTapper value={extraReps} onChange={setExtraReps} />}
-        <span className={styles.info}>
-          RPE-alvo: <strong>{intensiveTargetRpeText(profile.targetRpe)}</strong>
-          {reps == null && ' · sem reps, a série fica pendente para confirmar depois'}
-        </span>
-        <div className={styles.inlineRow}>
-          <label className={styles.muted} htmlFor="intensive-rpe-input">
-            RPE registrado nesta série
-          </label>
-          <input
-            id="intensive-rpe-input"
-            className={styles.smallInput}
-            type="number"
-            inputMode="decimal"
-            step={0.5}
-            min={0}
-            placeholder="—"
-            aria-label="RPE registrado nesta série"
-            value={rpeText}
-            onChange={(event) => setRpeText(event.target.value)}
-            data-testid="intensive-rpe-input"
-          />
-        </div>
-        {adjustSlot}
+        <IntensiveLoadField
+          kg={state.planned.kg}
+          weightUnit={weightUnit}
+          loadIncrementKg={loadIncrementKg}
+          loadSuffix={loadSuffix}
+          onChange={(kg) => dispatch({ type: 'ADJUST_LOAD', kg, source: 'manual' })}
+        />
+        {extraEnabled && <ExtraRepsTapper value={extraReps} onChange={setExtraReps} />}
+        <IntensivePrescribedTarget profile={profile} />
       </section>
       {beforeActions}
       <WorkoutActionBar
-        primaryLabel="Concluir série"
-        primaryIcon={<IconCheck size={20} />}
-        onPrimary={complete}
-        primaryTestId="intensive-complete-set"
+        primaryLabel="Iniciar descanso"
+        primaryIcon={<IconHourglass size={20} />}
+        onPrimary={startRest}
+        primaryTestId="intensive-start-rest"
         notice={notice}
         iconActions={iconActions}
-        secondary={onSkipSet ? [{ key: 'skip-set', label: 'Pular série', onClick: onSkipSet, testId: 'intensive-skip-set' }] : []}
+        secondary={[{ key: 'skip-set', label: 'Pular série', onClick: skipSet, testId: 'intensive-skip-set' }]}
       />
-    </>
+    </IntensiveTapGuard>
   );
 }

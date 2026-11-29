@@ -15,7 +15,7 @@ import {
 } from '@tabler/icons-react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatStrengthLoadRange } from '@/lib/exercise-briefing';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { apiFetch, ApiError, isTransientApiError } from '@/lib/api';
 import { overlayQueuedSets } from '@/lib/offline/overlay';
@@ -189,33 +189,37 @@ import { newIdempotencyKey } from '@/lib/exercise-cards';
 import { isRepBased } from '@/lib/set-measures';
 import { isWorkingSetType } from '@/lib/set-types';
 import {
-  adjustApplicationLoad,
   intensiveApplicationKey,
-  intensiveApplicationLabel,
-  intensiveApplicationPayload,
-  correctQueuedIntensiveRecord,
-  intensiveApplicationPlannedLoad,
   intensiveExtraRepsPayload,
   intensiveItemDone,
   intensiveLoadConventionSuffix,
+  hasUnsentEdit,
+  intensiveOutbox,
+  intensiveRecordPatchBody,
   intensiveReducer,
   intensiveRestSeconds,
+  createIntensiveStages,
   intensiveSetPayload,
+  intensiveStagePlannedLoad,
+  intensiveStageRecordPayload,
+  intensiveStagesReducer,
   isIntensiveBlockProfile,
   isTechniqueStageProfile,
   nextIntensiveSetNumber,
+  parseCompletedAt,
   reconcileIntensiveBlock,
+  reconcileIntensiveStages,
   resolveIntensiveProfile,
   restoreIntensiveBlocks,
-  undoApplicationLoad,
-  type IntensiveApplicationAdjustment,
+  restoreIntensiveStages,
   type IntensiveBlockState,
   type IntensiveEvent,
-  type IntensivePause,
-  type IntensivePlannedLoad,
+  type IntensiveOutboxEntry,
   type IntensiveProfile,
   type IntensiveServerSet,
   type IntensiveSetRecord,
+  type IntensiveStagesEvent,
+  type IntensiveStagesState,
   techniquePauseSeconds,
 } from '@/lib/workout-mode-intensive';
 import {
@@ -301,6 +305,11 @@ const IDLE_EVALUATION: EvaluationState = { loading: false, error: false, result:
 
 const SAVE_SET_ERROR = 'Não foi possível salvar a série.';
 const SAVE_PREPARATORY_ERROR = 'Não foi possível salvar a série de aquecimento/ajuste.';
+// Encerrar o treino: prazo da espera pelos envios do Modo Intensivo (POST/PATCH em curso).
+const FINISH_OUTBOX_WAIT_MS = 15_000;
+const FINISH_PENDING_ERROR = 'Há séries ou correções que ainda não foram enviadas. Tente de novo quando a conexão voltar.';
+// Op da fila offline que ainda será entregue sozinha (o 'error' volta com backoff).
+const QUEUE_DELIVERS: ReadonlyArray<string> = ['saved_local', 'syncing', 'error', 'synced'];
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -533,15 +542,33 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     restoreIntensiveBlocks(session.intensive_blocks),
   );
   const intensiveBlocksRef = useRef(intensiveBlocks);
-  // Trava por série do bloco (toque duplo em "Concluir série") e o exercício
-  // em criação (duas séries concluídas antes da 1ª resposta não criam dois).
-  const intensiveConcludedRef = useRef(new Set<string>());
+  // Exercício em criação (duas séries antes da 1ª resposta não criam dois).
   const intensiveExerciseIdRef = useRef(new Map<string, Promise<number>>());
-  // Modo Intensivo, etapas da técnica (drop set / rest-pause): ajuste da carga
-  // da etapa atual e a pausa curta em curso. Locais e efêmeros: a etapa
-  // gravada leva a carga e a origem; a pausa recarregada volta como "pronta".
-  const [applicationAdjust, setApplicationAdjust] = useState<IntensiveApplicationAdjustment | null>(null);
-  const [techniquePause, setTechniquePause] = useState<IntensivePause | null>(null);
+  // Modo Intensivo, etapas da técnica (drop set / rest-pause) por
+  // `workout_plan_exercise_id` (#366): registros, pausa e ajuste da etapa,
+  // persistidos na sessão salva como os blocos (sobrevivem a recarregar).
+  const [intensiveStages, setIntensiveStages] = useState<Record<string, IntensiveStagesState>>(() =>
+    restoreIntensiveStages(session.intensive_stages),
+  );
+  const intensiveStagesRef = useRef(intensiveStages);
+  // Toque que registrou a série âncora, por `workout_plan_exercise_id`: início
+  // da pausa antes da 1ª etapa (rest-pause). Recarregado, vale o `completed_at` dela.
+  const applicationPauseStartRef = useRef(new Map<string, number>());
+  // Envio do Modo Intensivo (outbox): revisão já tentada por `op:clientKey` e
+  // envios em curso por `clientKey` (re-render/clique repetido não duplica).
+  const outboxTriedRef = useRef(new Map<string, number>());
+  const outboxBusyRef = useRef(new Map<string, Promise<void>>());
+  // Revisão contida no corpo do POST enviado/enfileirado (ou na operação pendente editada), por `clientKey`.
+  const outboxBodyRevisionRef = useRef(new Map<string, number>());
+  // Identidade estável do despacho das etapas para as telas: o efeito de `PAUSE_EXPIRED`
+  // do `IntensiveStageRest` depende de `dispatch` e não pode rodar a cada render.
+  // O ref recebe `applicationStagesDispatch` (definido adiante) a cada render.
+  const applicationStagesDispatchRef = useRef<(event: IntensiveStagesEvent) => void>(() => {});
+  const stableApplicationStagesDispatch = useCallback(
+    (event: IntensiveStagesEvent) => applicationStagesDispatchRef.current(event),
+    [],
+  );
+  const [outboxTick, setOutboxTick] = useState(0);
   // Erro do último PATCH de reps, preso ao exercício (wpe) em que ocorreu.
   const [intensiveCorrectionError, setIntensiveCorrectionError] = useState<{ wpeId: number; message: string } | null>(null);
   // "Finalizar treino" com séries de reps pendentes: confirmação antes do fim.
@@ -742,6 +769,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       briefed_keys: Array.from(briefedKeys),
       rest_timer: restTimerRef.current,
       intensive_blocks: intensiveBlocksRef.current,
+      intensive_stages: intensiveStagesRef.current,
       exercise_client_keys: Object.fromEntries(exerciseKeysRef.current),
       ...next,
     });
@@ -756,14 +784,26 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     if (after !== before) saveStoredSession({ ...stored, mid_exercise_extras: after });
   }
 
-  // Grava SÓ o estado dos blocos do Modo Intensivo sobre a sessão salva (mesmo
-  // motivo de `persistRestTimer`: respostas assíncronas não desfazem o resto).
+  // ÚNICOS escritores dos blocos/etapas do Modo Intensivo: o ref é a fonte da
+  // verdade síncrona (o encerramento lê logo após um `await`, antes do render),
+  // a sessão salva recebe SÓ este campo (mesmo motivo de `persistRestTimer`) e o
+  // estado React recebe o VALOR. Quem escreve parte de `*Ref.current`, nunca de `prev`.
   function persistIntensiveBlocks(value: Record<number, IntensiveBlockState>) {
     intensiveBlocksRef.current = value;
     const stored = loadStoredSession();
     if (stored && stored.session_id === session.session_id) {
       saveStoredSession({ ...stored, intensive_blocks: value });
     }
+    setIntensiveBlocks(value);
+  }
+
+  function persistIntensiveStages(value: Record<string, IntensiveStagesState>) {
+    intensiveStagesRef.current = value;
+    const stored = loadStoredSession();
+    if (stored && stored.session_id === session.session_id) {
+      saveStoredSession({ ...stored, intensive_stages: value });
+    }
+    setIntensiveStages(value);
   }
 
   // Pausa da etapa da técnica no fluxo normal: a MESMA do Intensivo (a da
@@ -974,7 +1014,8 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       const itemDone =
         intensiveProfile && isIntensiveBlockProfile(intensiveProfile) && wpeId != null
           ? intensiveItemDone({ stored: intensiveBlocks[wpeId], countersDone, serverSets: loggedSets })
-          : countersDone;
+          : // Etapas: o registro editável da última etapa segura o item até "Confirmar".
+            countersDone && !(wpeId != null && isTechniqueStageProfile(intensiveProfile) && intensiveStages[String(wpeId)]?.phase === 'TRANSICAO');
       return {
         planExercise,
         loggedRow,
@@ -993,7 +1034,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     });
     return reorderPendingBySkip(base, (item) => item.planExercise.workout_plan_exercise_id ?? -1, skippedIds, priorityId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderedExercises, activity, midExerciseExtras, queuedContinuationIds, skippedIds, priorityId, JSON.stringify(overrideAdjustedSetsCount), advancedMode, advancedProgress, techniqueCatalogItems, intensiveBlocks]);
+  }, [orderedExercises, activity, midExerciseExtras, queuedContinuationIds, skippedIds, priorityId, JSON.stringify(overrideAdjustedSetsCount), advancedMode, advancedProgress, techniqueCatalogItems, intensiveBlocks, intensiveStages]);
 
   const currentIndex = progress.findIndex((item) => !item.done);
   const current = currentIndex >= 0 ? progress[currentIndex] : null;
@@ -1754,7 +1795,6 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         isWorkingSetType(values.set_type) &&
         current.advancedCounters.techniqueTarget > 0 &&
         current.loggedWorkingCount + 1 >= current.targetCount;
-      const applicationPauseSeconds = opensApplication && applicationProfile ? intensiveRestSeconds(applicationProfile) : 0;
       // Contexto de fadiga para a IA: aquecimento/ajuste ficam de fora.
       const previousSets = (current.loggedRow?.sets || []).filter((set) => !isPreparatorySetType(set.set_type));
 
@@ -1828,7 +1868,9 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         saved,
         queuedClientKey,
         opensApplication,
-        applicationPauseSeconds,
+        applicationProfile,
+        techniqueTarget: current.advancedCounters.techniqueTarget,
+        stagesKey: String(current.planExercise.workout_plan_exercise_id),
         tappedAt,
         physicalSetNumber,
       };
@@ -1844,7 +1886,9 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       saved,
       queuedClientKey,
       opensApplication,
-      applicationPauseSeconds,
+      applicationProfile,
+      techniqueTarget,
+      stagesKey,
       tappedAt,
       physicalSetNumber,
     }) => {
@@ -1853,12 +1897,26 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       // NÃO é "salva": o descanso mostra "salva no aparelho" até o 2xx.
       setLastSavedSet({ forKey: evalKey, saved: saved ?? {} });
       if (opensApplication) {
-        setApplicationAdjust(null);
-        setTechniquePause(
-          applicationPauseSeconds > 0 && evalKey
-            ? { key: evalKey, endsAt: tappedAt + applicationPauseSeconds * 1000, totalSeconds: applicationPauseSeconds }
-            : null,
-        );
+        // Etapas (#366): sem o descanso do item; no rest-pause a pausa antes da
+        // 1ª etapa (PAUSA_INICIAL) é do estado das etapas e conta deste toque.
+        applicationPauseStartRef.current.set(stagesKey, tappedAt);
+        // Snapshot já no início: com a âncora só na fila offline não há `completed_at`,
+        // e a pausa recomeçaria ao recarregar. Total e valores iniciais são refeitos
+        // pelo `reconcileIntensiveStages`; aqui importam técnica, âncora e pausa.
+        if (applicationProfile && !intensiveStagesRef.current[stagesKey]) {
+          const next = {
+            ...intensiveStagesRef.current,
+            [stagesKey]: createIntensiveStages({
+              profile: applicationProfile,
+              anchorSetNumber: physicalSetNumber,
+              totalStages: techniqueTarget,
+              now: Date.now(),
+              initialPauseSeconds: intensiveRestSeconds(applicationProfile),
+              initialPauseStartedAt: tappedAt,
+            }),
+          };
+          persistIntensiveStages(next);
+        }
       } else {
         beginRest({
           key: `${evalKey}#s${setNumber}`,
@@ -1909,85 +1967,6 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   function submitSet(values: SetLoggerValues) {
     if (saveSetMutation.isPending || !saveSetLatchRef.current.tryEnter()) return;
     saveSetMutation.mutate(values);
-  }
-
-  // Modo Intensivo — etapa da técnica (drop set / rest-pause). Mesmo vínculo
-  // da Fase 5 (`technique_code` + `anchor_set_number`), carga e origem da
-  // etapa (`intensiveApplicationPayload`), sem RPE individual. Entre etapas não
-  // há descanso do item: drop set emenda; rest-pause abre a pausa da
-  // prescrição (contada da hora do toque). A última etapa abre a transição.
-  type ApplicationSaveInput = {
-    reps: number | null;
-    planned: IntensivePlannedLoad;
-    techniqueCode: string;
-    anchorSetNumber: number | null;
-    pauseSeconds: number;
-  };
-  const saveApplicationLatchRef = useRef(createSubmitLatch());
-  const saveApplicationMutation = useMutation({
-    // Offline a gravacao NAO pausa: cai na fila local (`postSet`) na hora.
-    networkMode: 'always',
-    mutationFn: async (input: ApplicationSaveInput) => {
-      if (!current) throw new ApiError('Nenhum exercício atual.', 0);
-      const tappedAt = Date.now();
-      const exerciseId = await ensureExerciseMutation.mutateAsync();
-      const setNumber = current.loggedCount + 1;
-      const physicalSetNumber = nextPhysicalSetNumber(current.loggedRow?.sets);
-      const isLastSetOfExercise = isAdvancedExerciseDone({
-        ...current.advancedCounters,
-        loggedNonPreparatory: setNumber,
-      });
-      const evalKey = currentKey;
-      const applicationClientKey = setClientKeyFor(exerciseId, physicalSetNumber);
-      const applicationPosted = await postSet({
-        sessionId: session.session_id,
-        exerciseId,
-        body: {
-          ...intensiveApplicationPayload({
-            setNumber: physicalSetNumber,
-            clientKey: applicationClientKey,
-            setType: getAdvancedTechniqueSetType(input.techniqueCode),
-            techniqueCode: input.techniqueCode,
-            anchorSetNumber: input.anchorSetNumber,
-            reps: input.reps,
-            planned: input.planned,
-            completedAt: new Date(tappedAt).toISOString(),
-            restSeconds: input.pauseSeconds,
-          }),
-          client_key: applicationClientKey,
-        },
-      });
-      releaseSetClientKey(exerciseId, physicalSetNumber);
-      await refreshActivityAfterSave(applicationPosted.queued);
-      return { exerciseId, setNumber, isLastSetOfExercise, evalKey, tappedAt, pauseSeconds: input.pauseSeconds };
-    },
-    onSettled: () => saveApplicationLatchRef.current.release(),
-    onSuccess: ({ exerciseId, setNumber, isLastSetOfExercise, evalKey, tappedAt, pauseSeconds }) => {
-      setApplicationAdjust(null);
-      if (isLastSetOfExercise) {
-        setTechniquePause(null);
-        setLastSavedSet(null);
-        runExerciseSummary(exerciseId);
-        beginRest({
-          key: `${evalKey}#s${setNumber}`,
-          isExerciseTransition: true,
-          afterStageKind: null,
-          fromKey: evalKey,
-          setSaved: true,
-        });
-        return;
-      }
-      setTechniquePause(
-        pauseSeconds > 0 && evalKey
-          ? { key: evalKey, endsAt: tappedAt + pauseSeconds * 1000, totalSeconds: pauseSeconds }
-          : null,
-      );
-    },
-  });
-
-  function submitApplication(input: ApplicationSaveInput) {
-    if (saveApplicationMutation.isPending || !saveApplicationLatchRef.current.tryEnter()) return;
-    saveApplicationMutation.mutate(input);
   }
 
   // PATCH de uma série gravada (confirmação de reps pendentes / correção).
@@ -2364,13 +2343,259 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   }
 
   const finishMutation = useMutation({
-    mutationFn: () => finishWorkoutSession(session.session_id),
+    mutationFn: async () => {
+      // Modo Intensivo: mais uma tentativa de tudo o que falta enviar (POST/PATCH do
+      // bloco e das etapas) e espera com prazo; depois do fim o PATCH devolve 409.
+      outboxTriedRef.current.clear();
+      flushAllIntensiveOutboxes(intensiveBlocksRef.current, intensiveStagesRef.current);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled(Array.from(outboxBusyRef.current.values())),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, FINISH_OUTBOX_WAIT_MS);
+        }),
+      ]);
+      clearTimeout(timer);
+      // Mesma política das séries comuns: o que está na fila offline é entregue depois
+      // do fim; bloqueia só o que se perderia (edição fora de fila, erro definitivo).
+      const states = [...Object.values(intensiveBlocksRef.current), ...Object.values(intensiveStagesRef.current)];
+      // `ApiError` (status 0, nada foi ao servidor): `errorMessage` só exibe a mensagem dele.
+      if (states.some(hasUndeliverableIntensiveEntry)) {
+        // Item fora da tela sem exercício conhecido: o envio só sai de lá (`flushAllIntensiveOutboxes`).
+        const stranded = progress.find((item) => {
+          const wpeId = item.planExercise.workout_plan_exercise_id;
+          if (wpeId == null || item === current || item.loggedRow?.id != null) return false;
+          if (intensiveExerciseIdRef.current.has(exerciseKey(item.planExercise) ?? '')) return false;
+          const pending = [intensiveBlocksRef.current[wpeId], intensiveStagesRef.current[String(wpeId)]];
+          return pending.some((state) => state != null && hasUndeliverableIntensiveEntry(state));
+        });
+        throw new ApiError(
+          stranded
+            ? `Há séries de ${stranded.planExercise.exercise_name} que ainda não foram enviadas. Volte a esse exercício para enviá-las e depois encerre o treino.`
+            : FINISH_PENDING_ERROR,
+          0,
+        );
+      }
+      return finishWorkoutSession(session.session_id);
+    },
     onSuccess: () => {
       setFormPracticePending([]);
       setContinuationChoices({});
       onFinish(session.session_id);
     },
   });
+
+  // ── Envio do Modo Intensivo (#366) ─────────────────────────────────────
+  // A série nasce no START_REST / COMPLETE_STAGE (valores iniciais) e sai pelo
+  // `intensiveOutbox` do mapa SALVO de todos os itens (encerrar o exercício não
+  // descarta envio): `create` = POST idempotente pela `client_key` na fila
+  // offline (`postSet`); `update` = PATCH (ou edição da operação pendente, em
+  // `patchSessionSet`). Revisão tentada por `op:clientKey` + envio em curso por
+  // `clientKey`: re-render e toque repetido não duplicam POST.
+  type OutboxRecordEvent = Extract<IntensiveEvent, { type: 'SAVE_OK' | 'SAVE_FAILED' | 'EDIT_SENT' | 'RETRY' }>;
+  type OutboxTarget = {
+    wpeId: number;
+    records: ReadonlyArray<IntensiveSetRecord>;
+    exerciseId: () => Promise<number> | null;
+    dispatch: (event: OutboxRecordEvent) => void;
+    createBodies: (record: IntensiveSetRecord) => Record<string, unknown>[];
+    afterPost?: (queued: boolean) => Promise<void> | void;
+  };
+
+  function flushIntensiveOutbox(target: OutboxTarget) {
+    for (const entry of intensiveOutbox(target)) {
+      const tried = `${entry.op}:${entry.clientKey}`;
+      const record = target.records.find((row) => row.clientKey === entry.clientKey);
+      if (entry.op === 'create' && record && outboxBusyRef.current.has(entry.clientKey)) {
+        editQueuedIntensiveCreate(entry, record, target);
+        continue;
+      }
+      if (outboxBusyRef.current.has(entry.clientKey) || (outboxTriedRef.current.get(tried) ?? -1) >= entry.revision) continue;
+      const exerciseId = record ? target.exerciseId() : null;
+      if (!record || !exerciseId) continue;
+      outboxTriedRef.current.set(tried, entry.revision);
+      const run = sendIntensiveEntry(entry, record, exerciseId, target).finally(() => {
+        outboxBusyRef.current.delete(entry.clientKey);
+        setOutboxTick((tick) => tick + 1);
+      });
+      outboxBusyRef.current.set(entry.clientKey, run);
+    }
+  }
+
+  async function sendIntensiveEntry(
+    entry: IntensiveOutboxEntry,
+    record: IntensiveSetRecord,
+    exerciseIdPromise: Promise<number>,
+    target: OutboxTarget,
+  ) {
+    try {
+      const exerciseId = await exerciseIdPromise;
+      if (entry.op === 'update') {
+        // `SessionSetPatchIn` aceita reps/weight_kg/rpe; a pendência sai de `reps` no servidor.
+        await patchSessionSet(exerciseId, record.setNumber, intensiveRecordPatchBody(record));
+        target.dispatch({ type: 'EDIT_SENT', clientKey: record.clientKey, revision: entry.revision });
+        setIntensiveCorrectionError((prev) => (prev?.wpeId === target.wpeId ? null : prev));
+        void queryClient.invalidateQueries({ queryKey: activityQueryKey });
+        return;
+      }
+      const queuedKeys: string[] = [];
+      outboxBodyRevisionRef.current.set(record.clientKey, entry.revision);
+      for (const body of target.createBodies(record)) {
+        const posted = await postSet({ sessionId: session.session_id, exerciseId, body: { ...body, client_key: String(body.client_key) } });
+        if (posted.queued) queuedKeys.push(posted.clientKey);
+      }
+      await target.afterPost?.(queuedKeys.length > 0);
+      if (queuedKeys.length > 0) {
+        // Só na fila offline: continua "salvando" até o servidor confirmar com 2xx.
+        const outcomes = await Promise.all(queuedKeys.map((key) => opQueue.whenSettled(key)));
+        if (outcomes.some((outcome) => outcome !== 'synced')) {
+          target.dispatch({
+            type: 'SAVE_FAILED',
+            clientKey: record.clientKey,
+            error: outcomes.includes('conflict')
+              ? SAVE_SET_ERROR
+              : 'Esta série foi descartada neste aparelho e não foi salva. Registre de novo.',
+          });
+          return;
+        }
+      }
+      // `sentRevision` anterior: edição feita antes da confirmação ainda sai por
+      // PATCH (o POST repetido pela mesma chave não regrava os valores).
+      target.dispatch({ type: 'SAVE_OK', clientKey: record.clientKey, revision: record.sentRevision });
+      void queryClient.invalidateQueries({ queryKey: activityQueryKey });
+    } catch (error) {
+      if (entry.op === 'create') {
+        target.dispatch({ type: 'SAVE_FAILED', clientKey: record.clientKey, error: errorMessage(error, SAVE_SET_ERROR) });
+      } else {
+        setIntensiveCorrectionError({ wpeId: target.wpeId, message: errorMessage(error, 'Não foi possível corrigir a série.') });
+      }
+    }
+  }
+
+  // Edição de registro cujo POST está em curso: enquanto a operação está pendente na
+  // fila offline, a edição altera o corpo dela (mesma client_key) e a revisão conta
+  // como enviada. Fora da fila ou já em envio: vira PATCH depois do SAVE_OK.
+  function editQueuedIntensiveCreate(entry: IntensiveOutboxEntry, record: IntensiveSetRecord, target: OutboxTarget) {
+    const key = `edit:${entry.clientKey}`;
+    if (!hasUnsentEdit(record) || outboxBusyRef.current.has(key) || (outboxTriedRef.current.get(key) ?? -1) >= entry.revision) return;
+    const exerciseIdPromise = target.exerciseId();
+    if (!exerciseIdPromise) return;
+    outboxTriedRef.current.set(key, entry.revision);
+    const run = (async () => {
+      const exerciseId = await exerciseIdPromise;
+      const results = await Promise.all(
+        target.createBodies(record).map((body) =>
+          opQueue.editPendingSet(session.session_id, exerciseId, Number(body.set_number), body),
+        ),
+      );
+      if (results.every((result) => result === 'edited')) {
+        outboxBodyRevisionRef.current.set(record.clientKey, entry.revision);
+        target.dispatch({ type: 'EDIT_SENT', clientKey: record.clientKey, revision: entry.revision });
+      }
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        outboxBusyRef.current.delete(key);
+        setOutboxTick((tick) => tick + 1);
+      });
+    outboxBusyRef.current.set(key, run);
+  }
+
+  // Pendência que se perderia ao encerrar: edição (PATCH não entra na fila offline),
+  // edição de um POST na fila que não entrou na operação pendente, ou registro não
+  // confirmado cujo POST não está na fila com entrega garantida.
+  function hasUndeliverableIntensiveEntry(state: { records: ReadonlyArray<IntensiveSetRecord> }) {
+    return intensiveOutbox(state).some((entry) => {
+      if (entry.op === 'update') return true;
+      const record = state.records.find((row) => row.clientKey === entry.clientKey);
+      const bodyRevision = outboxBodyRevisionRef.current.get(entry.clientKey);
+      if (record && bodyRevision != null && record.revision > Math.max(record.sentRevision, bodyRevision)) return true;
+      const keys = [entry.clientKey, record?.extraClientKey].filter((key): key is string => !!key);
+      return keys.some((key) => !QUEUE_DELIVERS.includes(opQueue.stateOf(key) ?? ''));
+    });
+  }
+
+  function retryIntensiveRecord(clientKey: string, dispatch: (event: Extract<OutboxRecordEvent, { type: 'RETRY' }>) => void) {
+    outboxTriedRef.current.delete(`create:${clientKey}`);
+    dispatch({ type: 'RETRY', clientKey });
+    void opQueue.retry(clientKey);
+  }
+
+  // Eventos de registro sobre o snapshot salvo (item atual ou não).
+  function dispatchStoredBlock(wpeId: number, event: OutboxRecordEvent) {
+    const prev = intensiveBlocksRef.current;
+    if (!prev[wpeId]) return;
+    persistIntensiveBlocks({ ...prev, [wpeId]: intensiveReducer(prev[wpeId], event) });
+  }
+  function dispatchStoredStages(key: string, event: OutboxRecordEvent) {
+    const prev = intensiveStagesRef.current;
+    if (!prev[key]) return;
+    persistIntensiveStages({ ...prev, [key]: intensiveStagesReducer(prev[key], event) });
+  }
+
+  // Envia o que falta de todos os itens (efeito abaixo e encerramento do treino).
+  function flushAllIntensiveOutboxes(
+    blocks: Record<number, IntensiveBlockState>,
+    stagesByKey: Record<string, IntensiveStagesState>,
+  ) {
+    for (const item of progress) {
+      const wpeId = item.planExercise.workout_plan_exercise_id;
+      if (wpeId == null) continue;
+      const block = blocks[wpeId];
+      const stages = stagesByKey[String(wpeId)];
+      if (!block && !stages) continue;
+      const profile = intensiveProfileFor(item.planExercise, item.targetCount);
+      if (!profile) continue;
+      const restSeconds = intensiveRestSeconds(profile);
+      const loggedId = item.loggedRow?.id;
+      const exerciseId = () =>
+        item === current
+          ? ensureIntensiveExerciseId()
+          : loggedId != null
+            ? Promise.resolve(loggedId)
+            : (intensiveExerciseIdRef.current.get(exerciseKey(item.planExercise) ?? '') ?? null);
+      if (block) {
+        const technique = { techniqueCode: profile.techniqueCode, setType: getAdvancedTechniqueSetType(profile.techniqueCode) };
+        flushIntensiveOutbox({
+          wpeId,
+          records: block.records,
+          exerciseId,
+          dispatch: (event) => dispatchStoredBlock(wpeId, event),
+          createBodies: (record) => {
+            const extra = intensiveExtraRepsPayload(record, technique);
+            return [intensiveSetPayload(record, restSeconds), ...(extra ? [extra] : [])];
+          },
+        });
+      }
+      if (stages) {
+        flushIntensiveOutbox({
+          wpeId,
+          records: stages.records,
+          exerciseId,
+          dispatch: (event) => dispatchStoredStages(String(wpeId), event),
+          createBodies: (record) => [
+            intensiveStageRecordPayload(stages, record, { setType: getAdvancedTechniqueSetType(stages.techniqueCode), restSeconds }),
+          ],
+          afterPost: refreshActivityAfterSave,
+        });
+      }
+    }
+  }
+
+  useEffect(() => {
+    flushAllIntensiveOutboxes(intensiveBlocks, intensiveStages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intensiveBlocks, intensiveStages, outboxTick, progress]);
+
+  // De volta à rede: o que falhou (POST ou PATCH) é tentado de novo.
+  useEffect(() => {
+    const onOnline = () => {
+      outboxTriedRef.current.clear();
+      setOutboxTick((tick) => tick + 1);
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, []);
 
   // "Finalizar treino": séries com reps pendentes são confirmadas ANTES (depois
   // do fim o PATCH devolve 409). "Finalizar mesmo assim" segue com elas.
@@ -2697,36 +2922,74 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   const applicationStage =
     applicationProfile && advancedStage?.kind === 'technique' && advancedTechniqueValue ? advancedStage : null;
   const applicationNoun = advancedTechniqueValue ? getAdvancedTechniqueApplicationNoun(advancedTechniqueValue) : '';
-  const applicationKey =
-    applicationStage && currentKey ? intensiveApplicationKey(currentKey, techniqueAnchorSetNumber, applicationStage.index) : '';
-  const lastApplicationRow = techniqueBlockRows.length > 0 ? techniqueBlockRows[techniqueBlockRows.length - 1] : null;
-  const lastApplicationKg =
-    lastApplicationRow?.weight_kg != null && Number.isFinite(Number(lastApplicationRow.weight_kg))
-      ? Number(lastApplicationRow.weight_kg)
+  const intensiveServerSets = current.loggedRow?.sets || [];
+  // Estado das etapas reconciliado com o servidor a cada render. A última etapa
+  // (TRANSICAO, registro editável) segue na tela com os contadores já completos.
+  const stagesStorageKey = currentWorkoutPlanExerciseId != null ? String(currentWorkoutPlanExerciseId) : '';
+  const storedStages = stagesStorageKey ? intensiveStages[stagesStorageKey] : undefined;
+  const stagesParams =
+    applicationProfile && advancedTechniqueValue && currentKey && (applicationStage || storedStages?.phase === 'TRANSICAO')
+      ? {
+          profile: applicationProfile,
+          anchorSetNumber: applicationStage ? techniqueAnchorSetNumber : (storedStages?.anchorSetNumber ?? null),
+          totalStages: applicationStage?.total ?? storedStages?.totalStages ?? 0,
+          serverSets: intensiveServerSets,
+          // Pausa antes da 1ª etapa (rest-pause; 0 no drop set), da prescrição.
+          initialPauseSeconds: intensiveRestSeconds(applicationProfile),
+          initialPauseStartedAt:
+            applicationPauseStartRef.current.get(stagesStorageKey) ?? parseCompletedAt(techniqueAnchor?.completed_at),
+        }
       : null;
-  const applicationPlanned: IntensivePlannedLoad | null =
-    applicationStage && applicationProfile
-      ? intensiveApplicationPlannedLoad({
+  const applicationStages = stagesParams
+    ? reconcileIntensiveStages({ ...stagesParams, stored: storedStages, now: Date.now() })
+    : null;
+  const applicationKey =
+    applicationStages && currentKey
+      ? intensiveApplicationKey(currentKey, applicationStages.anchorSetNumber, applicationStages.currentStage)
+      : '';
+  const applicationPlanned =
+    applicationStages && applicationProfile
+      ? intensiveStagePlannedLoad(applicationStages, {
           profile: applicationProfile,
           protocolKg: techniqueApplicationDefaultWeight ?? techniqueAnchorWeight,
-          previousApplicationKg: lastApplicationKg,
-          adjustment: applicationAdjust,
           key: applicationKey,
         })
       : null;
-  const applicationPause = applicationStage && techniquePause?.key === currentKey ? techniquePause : null;
 
-  function handleApplicationComplete(reps: number | null) {
-    if (!applicationStage || !applicationProfile || !applicationPlanned || !advancedTechniqueValue) return;
-    submitApplication({
-      reps,
-      planned: applicationPlanned,
-      techniqueCode: advancedTechniqueValue,
-      anchorSetNumber: techniqueAnchorSetNumber,
-      pauseSeconds: intensiveRestSeconds(applicationProfile),
-    });
+  // Evento nas etapas do item ATUAL (base reconciliada sobre o valor mais novo do ref, como o bloco).
+  // `exerciseEnd: false`: quem chama cuida do fim do exercício (pular etapa).
+  function applicationStagesDispatch(event: IntensiveStagesEvent, { exerciseEnd = true } = {}) {
+    if (!stagesParams || !applicationStages) return;
+    const prev = intensiveStagesRef.current;
+    const base = reconcileIntensiveStages({ ...stagesParams, stored: prev[stagesStorageKey], now: Date.now() });
+    persistIntensiveStages({ ...prev, [stagesStorageKey]: intensiveStagesReducer(base, event) });
+    // Última etapa confirmada: fim do exercício de sempre (resumo + transição).
+    if (
+      exerciseEnd &&
+      applicationStages.phase !== 'CONCLUIDA' &&
+      intensiveStagesReducer(applicationStages, event).phase === 'CONCLUIDA'
+    ) {
+      setLastSavedSet(null);
+      if (current?.loggedRow) runExerciseSummary(current.loggedRow.id);
+      beginRest({
+        key: `${currentKey}#stages-done`,
+        isExerciseTransition: true,
+        afterStageKind: null,
+        fromKey: currentKey,
+        setSaved: true,
+      });
+    }
   }
-  const intensiveServerSets = current.loggedRow?.sets || [];
+
+  applicationStagesDispatchRef.current = applicationStagesDispatch;
+
+  // "Encerrar técnica" no meio: as etapas locais saem só se nada delas falta enviar.
+  function dropApplicationStages() {
+    const stored = stagesStorageKey ? intensiveStagesRef.current[stagesStorageKey] : undefined;
+    if (!stored || intensiveOutbox(stored).length > 0) return;
+    const { [stagesStorageKey]: _dropped, ...rest } = intensiveStagesRef.current;
+    persistIntensiveStages(rest);
+  }
   const intensiveBlock =
     intensiveProfile && currentWorkoutPlanExerciseId != null
       ? reconcileIntensiveBlock({
@@ -2757,18 +3020,15 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     initialKg: number | null,
   ) {
     return (event: IntensiveEvent) => {
-      setIntensiveBlocks((prev) => {
-        const base = reconcileIntensiveBlock({
-          stored: prev[wpeId],
-          profile,
-          serverSets,
-          initialPlannedKg: initialKg,
-          now: Date.now(),
-        });
-        const next = { ...prev, [wpeId]: intensiveReducer(base, event) };
-        persistIntensiveBlocks(next);
-        return next;
+      const prev = intensiveBlocksRef.current;
+      const base = reconcileIntensiveBlock({
+        stored: prev[wpeId],
+        profile,
+        serverSets,
+        initialPlannedKg: initialKg,
+        now: Date.now(),
       });
+      persistIntensiveBlocks({ ...prev, [wpeId]: intensiveReducer(base, event) });
     };
   }
   const intensiveDispatch =
@@ -2789,144 +3049,30 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     return created;
   }
 
-  // POST da série (com `client_key`): o descanso já começou; o resultado só
-  // marca a série como gravada ou com erro visível ("Tentar de novo"). Além da
-  // falha: as reps extras vão numa linha da técnica ligada à série (mesma
-  // regra do fluxo normal), com a própria chave; a nova tentativa reenvia as
-  // duas (idempotente).
-  async function sendIntensiveRecord(
-    record: IntensiveSetRecord,
-    dispatch: (event: IntensiveEvent) => void,
-    restSeconds: number,
-    techniqueCode: string,
-  ) {
-    try {
-      const exerciseId = await ensureIntensiveExerciseId();
-      const main = intensiveSetPayload(record, restSeconds);
-      const posted = await postSet({
-        sessionId: session.session_id,
-        exerciseId,
-        body: { ...main, client_key: record.clientKey },
-      });
-      const extra = intensiveExtraRepsPayload(record, {
-        techniqueCode,
-        setType: getAdvancedTechniqueSetType(techniqueCode),
-      });
-      const queuedKeys: string[] = posted.queued ? [posted.clientKey] : [];
-      if (extra) {
-        const extraPosted = await postSet({
-          sessionId: session.session_id,
-          exerciseId,
-          body: { ...extra, client_key: extra.client_key as string },
-        });
-        if (extraPosted.queued) queuedKeys.push(extraPosted.clientKey);
-      }
-      if (queuedKeys.length > 0) {
-        // Só na fila offline: continua "salvando" (nunca "salva") até o servidor
-        // confirmar com 2xx; um conflito vira erro com "Tentar de novo".
-        const outcomes = await Promise.all(queuedKeys.map((key) => opQueue.whenSettled(key)));
-        // Só 'synced' (2xx, inclusive confirmado por fora da fila) é sucesso: descartada
-        // pelo usuário ou apagada por logout/troca de conta NÃO é série salva.
-        if (outcomes.some((outcome) => outcome !== 'synced')) {
-          dispatch({
-            type: 'SAVE_FAILED',
-            clientKey: record.clientKey,
-            error: outcomes.includes('conflict')
-              ? SAVE_SET_ERROR
-              : 'Esta série foi descartada neste aparelho e não foi salva. Registre de novo.',
-          });
-          return;
-        }
-      }
-      dispatch({ type: 'SAVE_OK', clientKey: record.clientKey });
-      void queryClient.invalidateQueries({ queryKey: activityQueryKey });
-    } catch (error) {
-      dispatch({ type: 'SAVE_FAILED', clientKey: record.clientKey, error: errorMessage(error, SAVE_SET_ERROR) });
-    }
-  }
-
-  function handleIntensiveComplete(
-    reps: number | null,
-    rpe: number | null,
-    extraReps: number | null = null,
-    now: number = Date.now(),
-  ) {
-    if (!intensiveBlock || !intensiveProfile || currentWorkoutPlanExerciseId == null) return;
-    // Trava síncrona por série (toque duplo no mesmo quadro).
-    const guard = `${session.session_id}#${currentWorkoutPlanExerciseId}#${intensiveBlock.currentSet}#${intensiveBlock.records.length}`;
-    if (intensiveConcludedRef.current.has(guard)) return;
-    intensiveConcludedRef.current.add(guard);
-    const restSeconds = intensiveRestSeconds(intensiveProfile);
-    const clientKey = newIdempotencyKey();
-    const event: IntensiveEvent = {
-      type: 'COMPLETE_SET',
-      reps,
-      rpe,
-      clientKey,
-      setNumber: nextIntensiveSetNumber(intensiveBlock, intensiveServerSets),
-      now,
-      restSeconds,
-      ...(extraReps != null && extraReps > 0 ? { extraReps, extraClientKey: newIdempotencyKey() } : {}),
-    };
-    const record = intensiveReducer(intensiveBlock, event).records.find((row) => row.clientKey === clientKey);
-    intensiveDispatch(event);
-    if (record) void sendIntensiveRecord(record, intensiveDispatch, restSeconds, intensiveProfile.techniqueCode);
-  }
-
   function handleIntensiveRetry(clientKey: string) {
     const record = intensiveBlock?.records.find((row) => row.clientKey === clientKey);
-    if (!record || !intensiveProfile || record.sync === 'saving') return;
-    intensiveDispatch({ type: 'RETRY', clientKey });
-    void opQueue.retry(clientKey);
-    void sendIntensiveRecord(record, intensiveDispatch, intensiveRestSeconds(intensiveProfile), intensiveProfile.techniqueCode);
+    if (!record || record.sync === 'saving') return;
+    retryIntensiveRecord(clientKey, intensiveDispatch);
   }
 
-  // Correção na revisão / confirmação de reps pendentes: PATCH da série
-  // gravada. Série ainda não gravada (erro) é corrigida localmente e
-  // reenviada com a mesma chave.
+  function handleApplicationRetry(clientKey: string) {
+    const record = applicationStages?.records.find((row) => row.clientKey === clientKey);
+    if (!record || record.sync === 'saving') return;
+    retryIntensiveRecord(clientKey, applicationStagesDispatch);
+  }
+
+  // Correção na revisão (reps, RPE, carga): muda o registro e o outbox envia
+  // (PATCH da série confirmada ou o POST ainda pendente com os valores novos).
+  // Falha do PATCH aparece em `intensiveCorrectionError` e volta na retomada.
   async function handleIntensiveCorrect(record: IntensiveSetRecord, correction: IntensiveSetCorrection) {
-    try {
-      await correctIntensiveRecord(record, correction);
-      setIntensiveCorrectionError(null);
-    } catch (error) {
-      // A mensagem fica no bloco (some só na próxima correção que der certo).
-      if (currentWorkoutPlanExerciseId != null) {
-        setIntensiveCorrectionError({ wpeId: currentWorkoutPlanExerciseId, message: errorMessage(error, 'Não foi possível corrigir a série.') });
-      }
-      throw error;
-    }
-  }
-
-  async function correctIntensiveRecord(record: IntensiveSetRecord, correction: IntensiveSetCorrection) {
-    if (record.sync === 'saving') {
-      // A série ainda está na fila offline: edita a operação pendente (mesma client_key).
-      const exerciseId = await ensureIntensiveExerciseId();
-      await correctQueuedIntensiveRecord({
-        correction,
-        editPending: (body) => opQueue.editPendingSet(session.session_id, exerciseId, record.setNumber, body),
-        apply: (patch) => intensiveDispatch({ type: 'UPDATE_RECORD', clientKey: record.clientKey, ...patch }),
-      });
-      return;
-    }
-    if (record.sync !== 'saved') {
-      if (!intensiveProfile) return;
-      const updated: IntensiveSetRecord = {
-        ...record,
-        reps: correction.reps ?? record.reps,
-        weightKg: correction.weightKg ?? record.weightKg,
-      };
-      intensiveDispatch({ type: 'UPDATE_RECORD', clientKey: record.clientKey, reps: updated.reps, weightKg: updated.weightKg });
-      intensiveDispatch({ type: 'RETRY', clientKey: record.clientKey });
-      void sendIntensiveRecord(updated, intensiveDispatch, intensiveRestSeconds(intensiveProfile), intensiveProfile.techniqueCode);
-      return;
-    }
-    const body: Record<string, number> = {};
-    if (correction.reps != null) body.reps = correction.reps;
-    if (correction.weightKg != null) body.weight_kg = correction.weightKg;
-    const exerciseId = await ensureIntensiveExerciseId();
-    await patchSessionSet(exerciseId, record.setNumber, body);
-    intensiveDispatch({ type: 'UPDATE_RECORD', clientKey: record.clientKey, reps: correction.reps, weightKg: correction.weightKg });
-    void queryClient.invalidateQueries({ queryKey: activityQueryKey });
+    setIntensiveCorrectionError(null);
+    intensiveDispatch({
+      type: 'UPDATE_RECORD',
+      clientKey: record.clientKey,
+      reps: correction.reps,
+      rpe: correction.rpe,
+      weightKg: correction.weightKg,
+    });
   }
 
   // "Concluir FST-7": o item fica concluído e abre a transição de exercício
@@ -2950,7 +3096,9 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   }
   const loggerVariant = showIntensive
     ? 'intensive'
-    : resting || needsEquipmentChoice || showBriefingScreen || showWarmup
+    : applicationStages && applicationPlanned && !applicationStage && !resting
+      ? 'intensiveApplication'
+      : resting || needsEquipmentChoice || showBriefingScreen || showWarmup
       ? null
       : advancedStage?.kind === 'technique' && advancedTechniqueValue
         ? applicationStage
@@ -3200,7 +3348,8 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           loadSuffix={intensiveLoadSuffix}
           nextExerciseLine={nextExerciseLine}
           dispatch={intensiveDispatch}
-          onCompleteSet={handleIntensiveComplete}
+          musclePrimary={current.planExercise.muscle_primary ?? null}
+          nextSetNumber={nextIntensiveSetNumber(intensiveBlock, intensiveServerSets)}
           onRetry={handleIntensiveRetry}
           onCorrect={handleIntensiveCorrect}
           onFinish={handleIntensiveFinish}
@@ -3308,31 +3457,28 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           onMark={handleWarmupMark}
           onSkipAll={() => updateWarmup({ first: 'skipped', second: 'skipped' })}
         />
-      ) : applicationStage && applicationProfile && applicationPlanned && advancedTechniqueValue ? (
-        // Modo Intensivo — etapa do drop set / rest-pause: etapa em destaque,
-        // carga do protocolo, ajuste imediato por fadiga, reps com um toque e
-        // RPE-alvo automático. Sem descanso do item entre as etapas.
+      ) : applicationStages && applicationProfile && applicationPlanned && advancedTechniqueValue ? (
+        // Modo Intensivo, etapas do drop set / rest-pause (#366): etapa, pausa e
+        // registro editável vêm do estado das etapas (persistido e reconciliado).
         <IntensiveApplicationCard
           key={applicationKey}
+          state={applicationStages}
+          dispatch={stableApplicationStagesDispatch}
+          stageKey={applicationKey}
+          nextSetNumber={nextIntensiveSetNumber(applicationStages, intensiveServerSets)}
+          onRetry={handleApplicationRetry}
           profile={applicationProfile}
-          stageLabel={intensiveApplicationLabel(applicationNoun, applicationStage.index, applicationStage.total)}
-          stageNoun={applicationNoun}
           planned={applicationPlanned}
           weightUnit={weightUnit}
           loadIncrementKg={loadIncrementKg}
           loadSuffix={intensiveLoadSuffix}
-          appliedItems={describeAppliedRows(advancedTechniqueValue, techniqueBlockRows)}
-          pause={applicationPause}
-          saving={saveApplicationMutation.isPending || ensureExerciseMutation.isPending}
-          error={saveApplicationMutation.isError ? errorMessage(saveApplicationMutation.error, SAVE_SET_ERROR) : null}
-          canUndo={applicationAdjust?.key === applicationKey && applicationAdjust.undo.length > 0}
-          onAdjust={(kg, source) =>
-            setApplicationAdjust((prev) => adjustApplicationLoad(prev, applicationKey, applicationPlanned, kg, source))
-          }
-          onUndo={() => setApplicationAdjust((prev) => undoApplicationLoad(prev, applicationKey))}
-          onComplete={handleApplicationComplete}
-          onSkipApplication={() => {
-            setApplicationAdjust(null);
+          error={intensiveCorrectionError?.wpeId === currentWorkoutPlanExerciseId ? intensiveCorrectionError.message : null}
+          onSkipApplication={(event) => {
+            // Toque repetido/atrasado (fase ou etapa já mudou): o reducer ignora e a contagem também.
+            if (intensiveStagesReducer(applicationStages, event) === applicationStages) return;
+            // O evento vai intacto às etapas (snapshot persistido); a contagem da
+            // Fase 5 (`techniqueSkipped`) segue aqui e é ela que fecha o exercício.
+            applicationStagesDispatch(event, { exerciseEnd: false });
             advanceLocalAdvancedStage('technique', 1, false, { skipRest: true });
           }}
           iconActions={[
@@ -3359,8 +3505,11 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
               icon: <IconPlayerStop size={20} />,
               testId: 'intensive-application-end-technique',
               onClick: () => {
-                setApplicationAdjust(null);
-                setTechniquePause(null);
+                if (!applicationStage) {
+                  applicationStagesDispatch({ type: 'CONFIRM_STAGE', now: Date.now() });
+                  return;
+                }
+                dropApplicationStages();
                 advanceLocalAdvancedStage('technique', remainingTechniqueApplications(applicationStage), false, {
                   skipRest: true,
                 });

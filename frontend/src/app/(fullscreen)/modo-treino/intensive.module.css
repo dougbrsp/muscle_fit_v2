@@ -275,7 +275,7 @@
 /* Revisão */
 .tableRow {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.3fr);
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr);
   column-gap: 6px;
   align-items: center;
   width: 100%;
@@ -352,4 +352,90 @@
   font-weight: 800;
   padding: 0 14px;
   cursor: pointer;
+}
+
+/* #366: telas limpas da série, do descanso e das etapas. */
+
+/* Wrapper da proteção de toque: não cria caixa, não muda o layout. */
+.tapGuard {
+  display: contents;
+}
+
+/* Tela da série/etapa: cabe num iPhone em retrato sem rolagem. */
+.screen {
+  gap: 14px;
+}
+
+.stepTitle {
+  margin: 0;
+  color: var(--wm-text);
+  font-size: clamp(32px, 9vw, 44px);
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.screenTitle {
+  margin: 0;
+  color: var(--wm-text);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.stepTitle:focus,
+.screenTitle:focus {
+  outline: none;
+}
+
+.stepTitle:focus-visible,
+.screenTitle:focus-visible {
+  outline: 2px solid var(--wm-orange);
+  outline-offset: 2px;
+}
+
+.recordFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.target {
+  color: var(--wm-text-muted);
+  font-size: 14px;
+}
+
+.target strong {
+  color: var(--wm-text);
+}
+
+.pauseClock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--wm-orange-border);
+  border-radius: 12px;
+  background: var(--wm-orange-soft);
+}
+
+.pauseValue {
+  color: var(--wm-text);
+  font-size: clamp(40px, 12vw, 56px);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
