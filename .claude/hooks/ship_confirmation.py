@@ -1,11 +1,35 @@
 """Registra decisões do /ship a partir do formulário nativo do Claude Code."""
+import importlib.util
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import ship
+from escopo import SCRIPT, escopos, estado, norm, ship_confiavel
+
+PRINCIPAL = ship
+
+
+def ship_do_escopo(questions):
+    """Módulo ship.py da execução (principal ou worktree) cujo formulário é exatamente `questions`.
+
+    Sem execução correspondente, devolve o do principal, que recusa com a mensagem de sempre.
+    """
+    for scope in escopos(ship.ROOT):
+        state = estado(scope)
+        if state is None or not any(questions == form["questions"]
+                                    for form in ship.confirmation_forms(state).values()):
+            continue
+        if scope == norm(ship.ROOT):
+            return ship
+        ship.require(ship_confiavel(ship.ROOT, scope),
+                     "O ship.py do worktree diverge do checkout principal.")
+        spec = importlib.util.spec_from_file_location(f"ship_{state['id']}", scope / SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    return ship
 
 
 def handle(event):
@@ -16,12 +40,14 @@ def handle(event):
     ):
         return None
 
-    ship.require(event.get("agent_type") == "tech-lead" and not event.get("agent_id")
-                 and Path(event["cwd"]).resolve() == ship.ROOT,
-                 "Confirme na conversa principal do Tech Lead deste checkout.")
+    PRINCIPAL.require(event.get("agent_type") == "tech-lead" and not event.get("agent_id")
+                      and Path(event["cwd"]).resolve() == PRINCIPAL.ROOT,
+                      "Confirme na conversa principal do Tech Lead deste checkout.")
     session_id = event.get("session_id")
     tool_id = event.get("tool_use_id")
-    ship.require(ship.nonempty(session_id) and ship.nonempty(tool_id), "O formulário não tem origem identificável.")
+    PRINCIPAL.require(PRINCIPAL.nonempty(session_id) and PRINCIPAL.nonempty(tool_id),
+                      "O formulário não tem origem identificável.")
+    ship = ship_do_escopo(questions)  # o ship.py da execução dona do formulário (principal ou worktree)
     state_path = ship.STATE / "state.json"
     receipt_path = ship.STATE / "confirmation.json"
     with ship.locked():
@@ -77,7 +103,7 @@ def main():
     sys.stderr.reconfigure(encoding="utf-8")
     try:
         context = handle(json.load(sys.stdin))
-    except (AttributeError, KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+    except Exception as exc:  # noqa: BLE001 - qualquer falha nega (código 1 não bloquearia)
         print(f"[ship] {exc}", file=sys.stderr)
         return 2
     if context:

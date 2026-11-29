@@ -16,7 +16,7 @@ from ship import MAX_REWORK  # noqa: E402
 def checkout(tmp_path):
     for name in ("scripts", "hooks"):
         (tmp_path / ".claude" / name).mkdir(parents=True)
-    for rel in ("scripts/ship.py", "scripts/verify.py", "hooks/ship_receipt.py"):
+    for rel in ("scripts/ship.py", "scripts/verify.py", "hooks/ship_receipt.py", "hooks/escopo.py"):
         shutil.copy(CLAUDE / rel, tmp_path / ".claude" / rel)
     (tmp_path / ".claude/.gitignore").write_text("local-state/\n", encoding="utf-8")
     (tmp_path / "base.md").write_text("base\n", encoding="utf-8")
