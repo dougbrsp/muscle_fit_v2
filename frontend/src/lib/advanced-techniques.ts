@@ -224,7 +224,7 @@ export function isApplicationStageTechnique(value: string | null | undefined): b
 
 /**
  * Fase 5 (PR 5): nº de séries que a técnica preenche no Modelo
- * (`default_sets_count`: FST-7 = 7, GVT = 10); null nas demais. Técnica
+ * (`default_sets_count`, vindo da prescrição/catálogo); null nas demais. Técnica
  * assim não tem "Nº de aplicações" nem "Pausa" — o builder oculta e zera os
  * dois campos, e a API/validador da IA fazem o mesmo (`is_sets_only_technique`).
  */
@@ -252,10 +252,10 @@ export function getAdvancedTechniqueSetType(technique: string): string {
 // Texto descritivo curto (mesmo conteúdo do RAG TECNICAS_AVANCADAS.md),
 // exibido durante a execução real da sub-etapa `technique`.
 const ADVANCED_TECHNIQUE_DESCRIPTIONS: Record<string, string> = {
-  rest_pause: 'Após a falha, pause 5–15s e retome com a mesma carga para mais repetições. Repita por mini-blocos.',
-  drop_set: 'Ao atingir a falha, reduza a carga (~20%) sem descanso e continue até nova falha. Repita a cada drop.',
-  fst7: `${SETS_ONLY_DEFAULT_SETS.fst7} séries até a falha com 30s de intervalo, alongando a musculatura durante a pausa para expandir a fáscia.`,
-  gvt: `${SETS_ONLY_DEFAULT_SETS.gvt} séries de ${PROTOCOL_REPS_BY_CODE.gvt} repetições com carga moderada e 1 min de intervalo, focando em volume total (German Volume Training).`,
+  rest_pause: 'Após a falha, faça a pausa curta prescrita e retome com a mesma carga para mais repetições. Repita por mini-blocos.',
+  drop_set: 'Ao atingir a falha, reduza para a carga do drop prescrita e continue até nova falha. Repita a cada drop.',
+  fst7: `${SETS_ONLY_DEFAULT_SETS.fst7} séries até a falha com intervalo curto, alongando a musculatura durante a pausa para expandir a fáscia.`,
+  gvt: `${SETS_ONLY_DEFAULT_SETS.gvt} séries de ${PROTOCOL_REPS_BY_CODE.gvt} repetições com carga moderada e intervalo fixo, focando em volume total (German Volume Training).`,
   forced_reps: 'Após a falha, receba ajuda mínima de um parceiro (ou mão oposta) para completar 2–3 repetições extras.',
   negative_reps: 'O parceiro realiza a fase concêntrica; você controla apenas a descida (fase excêntrica) de forma lenta.',
   partial_reps: 'Após a falha em amplitude completa, continue com repetições em amplitude reduzida.',
@@ -278,6 +278,21 @@ const ADVANCED_TECHNIQUE_STRETCH_GUIDANCE: Record<string, string> = {
 export function getAdvancedTechniqueStretchGuidance(value: string | null | undefined): string | null {
   if (!value) return null;
   return ADVANCED_TECHNIQUE_STRETCH_GUIDANCE[value] ?? null;
+}
+
+/**
+ * Mensagem do descanso (#366): "Alongue o músculo {músculo principal}" para a
+ * técnica com orientação de alongamento; sem músculo, a orientação genérica.
+ * Técnica sem orientação (GVT, drop, rest-pause) = null.
+ */
+export function getAdvancedTechniqueStretchMessage(
+  value: string | null | undefined,
+  musclePrimary: string | null | undefined,
+): string | null {
+  const guidance = getAdvancedTechniqueStretchGuidance(value);
+  if (!guidance) return null;
+  const muscle = musclePrimary?.trim();
+  return muscle ? `Alongue o músculo ${muscle}` : guidance;
 }
 
 // Rótulo curto usado no contador de aplicações durante a execução, ex.

@@ -1,40 +1,52 @@
-// Modo Intensivo, PR 3: GVT, drop set, rest-pause e a família "além da falha".
-// Só funções puras; nenhum número de regra escrito aqui (a carga do drop vem
-// do espelho do dono `session_loads`, a pausa e o RPE-alvo da prescrição).
+// Modo Intensivo (#366): GVT no bloco novo, etapas de rest-pause e drop set
+// (estado próprio, pausa por instantes, registro editável por etapa) e a
+// família "além da falha". Pausa, RPE-alvo e carga do drop vêm da prescrição
+// ou do dono (`techniqueApplicationLoad`); nada de número de regra aqui.
 import { describe, expect, it } from 'vitest';
 
 import { FALLBACK_ADVANCED_TECHNIQUES, getAdvancedTechniqueSetType } from './advanced-techniques';
+import motorConstants from './motor-constants.generated.json';
+import { SET_LOGGER_FALLBACK_REPS } from './prescription-defaults';
 import {
-  adjustApplicationLoad,
   createIntensiveBlock,
+  createIntensiveStages,
+  initialPauseKey,
   intensiveApplicationKey,
-  intensiveApplicationLabel,
-  intensiveApplicationPayload,
-  intensiveApplicationPlannedLoad,
+  intensiveBlockLabel,
   intensiveExtraRepsEnabled,
   intensiveExtraRepsPayload,
-  intensivePauseHoldsCompletion,
+  intensiveOutbox,
   intensiveReducer,
   intensiveRestSeconds,
-  intensiveSetPayload,
+  intensiveStageRecordPayload,
+  intensiveStagePauseRemainingSeconds,
+  intensiveStagePlannedLoad,
+  intensiveStageTransitionRecord,
+  intensiveStagesInitialPause,
+  intensiveStagesLabel,
+  intensiveStagesReducer,
+  intensiveStretchMessage,
+  intensiveTapAllowed,
+  INTENSIVE_SCREEN_SWAP_GUARD_MS,
   isIntensiveBlockProfile,
   isTechniqueStageProfile,
-  nextIntensiveSetNumber,
-  pauseRemainingSeconds,
-  reconcileIntensiveBlock,
+  reconcileIntensiveStages,
   resolveIntensiveProfile,
-  undoApplicationLoad,
+  restoreIntensiveStages,
   type IntensiveBlockState,
   type IntensiveEvent,
   type IntensiveProfile,
+  type IntensiveStagesEvent,
+  type IntensiveStagesState,
 } from './workout-mode-intensive';
-import { quickAdjustPlannedKg } from './workout-mode-intensive';
+import type { StoredWorkoutModeSession } from './workout-mode-types';
 import { buildAdvancedExerciseCounters } from './workout-mode-advanced-counters';
 import { advancedStageOf } from './workout-mode-advanced-stage';
 import { techniqueApplicationLoad } from './workout-mode-load-suggestions';
 import { isAdvancedExerciseDone } from './workout-mode-plan-flow';
 
-const T0 = Date.parse('2026-10-24T12:00:00Z');
+const T0 = Date.parse('2026-11-29T12:00:00Z');
+const GVT_SETS = motorConstants.technique_accounting.sets_only_default_sets.gvt;
 
 function profileOf(
   techniqueCode: string,
@@ -52,334 +64,315 @@ function profileOf(
   return profile;
 }
 
-function run(state: IntensiveBlockState, ...events: IntensiveEvent[]): IntensiveBlockState {
+function runBlock(state: IntensiveBlockState, ...events: IntensiveEvent[]): IntensiveBlockState {
   return events.reduce(intensiveReducer, state);
 }
 
-function complete(index: number, reps: number | null, restSeconds: number, extra: Partial<IntensiveEvent> = {}): IntensiveEvent {
-  return {
-    type: 'COMPLETE_SET',
-    reps,
-    clientKey: `k${index}`,
-    setNumber: index,
-    now: T0 + index * 60_000,
-    restSeconds,
-    ...extra,
-  } as IntensiveEvent;
+function runStages(state: IntensiveStagesState, ...events: IntensiveStagesEvent[]): IntensiveStagesState {
+  return events.reduce(intensiveStagesReducer, state);
 }
 
-describe('GVT: bloco de séries inteiras, igual ao FST-7', () => {
-  it('10 séries da prescrição (sem meta, o default do catálogo) e descanso do item', () => {
-    const gvt = profileOf('gvt', { plannedSetsCount: null, itemRestSeconds: 60 });
-    expect(gvt).toMatchObject({ stageKind: 'working_block', restBetween: { kind: 'item_rest', seconds: 60 }, targetRpe: 9 });
-    expect(gvt.totalSets).toBe(FALLBACK_ADVANCED_TECHNIQUES.find((t) => t.code === 'gvt')?.default_sets_count);
-    expect(isIntensiveBlockProfile(gvt)).toBe(true);
-    // Sem alongamento cadastrado para o GVT: a tela não inventa orientação.
-    expect(gvt.stretchGuidance).toBeNull();
+describe('GVT: mesmo bloco do FST-7, sem mensagem de alongamento', () => {
+  const profile = profileOf('gvt', { plannedSetsCount: null, parameters: { technique_code: 'gvt' } });
+
+  it('séries do catálogo/espelho e descanso do item', () => {
+    expect(profile).toMatchObject({ stageKind: 'working_block', totalSets: GVT_SETS, restBetween: { kind: 'item_rest', seconds: 90 } });
+    expect(intensiveStretchMessage(profile, 'Quadríceps')).toBeNull();
   });
 
-  it('a meta do item vence o default; o bloco percorre as 10 séries com o descanso do item', () => {
-    const gvt = profileOf('gvt', { plannedSetsCount: 10, itemRestSeconds: 60 });
-    let s = run(createIntensiveBlock(gvt, 60), { type: 'START' });
-    for (let i = 1; i < 10; i += 1) {
-      s = run(s, complete(i, 10, intensiveRestSeconds(gvt)));
-      expect(s.phase).toBe('DESCANSO');
-      expect(s.rest?.totalSeconds).toBe(60);
-      s = run(s, { type: 'REST_EXPIRED' }, { type: 'START_NEXT' });
+  it('percorre o bloco inteiro: iniciar descanso, zerar, próxima série; a última vai para a revisão', () => {
+    let state = runBlock(createIntensiveBlock(profile, 60, T0), { type: 'START', now: T0 });
+    let now = T0;
+    for (let i = 1; i <= GVT_SETS; i += 1) {
+      expect(intensiveBlockLabel(state)).toBe(`Série ${i} de ${GVT_SETS}`);
+      now += 30_000;
+      state = runBlock(state, { type: 'START_REST', clientKey: `g${i}`, setNumber: i, now, restSeconds: intensiveRestSeconds(profile) });
+      if (i < GVT_SETS) state = runBlock(state, { type: 'REST_EXPIRED', now: state.rest!.endsAt });
     }
-    s = run(s, complete(10, 10, 60), { type: 'SAVE_OK', clientKey: 'k1' });
-    for (let i = 2; i <= 10; i += 1) s = run(s, { type: 'SAVE_OK', clientKey: `k${i}` });
-    expect(s.records).toHaveLength(10);
-    expect(s.phase).toBe('REVISAO_FINAL');
+    expect(state.records).toHaveLength(GVT_SETS);
+    expect(state.records.every((r) => r.reps === SET_LOGGER_FALLBACK_REPS && r.rpe === null)).toBe(true);
+    expect(state.phase).toBe('REGISTRO_PENDENTE');
   });
 });
 
-describe('drop set: etapas sem descanso artificial', () => {
-  const drop = profileOf('drop_set', {
-    parameters: { technique_code: 'drop_set', applications: 3, pause_seconds: null, target_rpe: 10 },
-    techniqueDurationSeconds: null,
+describe('rest-pause: mini-blocos com a pausa prescrita', () => {
+  const profile = profileOf('rest_pause', { parameters: { technique_code: 'rest_pause', pause_seconds: 15, target_rpe: 10 } });
+  const stages = () => createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 3, now: T0 });
+  const pause = intensiveRestSeconds(profile);
+  const complete = (i: number, now: number, kg = 50): IntensiveStagesEvent => ({
+    type: 'COMPLETE_STAGE',
+    clientKey: `rp${i}`,
+    setNumber: 4 + i,
+    now,
+    planned: { kg, source: null },
+    pauseSeconds: pause,
   });
 
-  it('perfil de aplicação, sem pausa (nem o descanso do item) e com redução de carga', () => {
-    expect(drop).toMatchObject({ stageKind: 'application', restBetween: { kind: 'none' }, loadConstant: false, targetRpe: 10 });
-    expect(intensiveRestSeconds(drop)).toBe(0);
-    expect(isIntensiveBlockProfile(drop)).toBe(false);
-    // Snapshot antigo sem o fator: o catálogo ainda diz que o drop reduz a carga.
-    expect(profileOf('drop_set', { parameters: null }).loadConstant).toBe(false);
+  it('perfil de etapas com a pausa da prescrição e carga constante', () => {
+    expect(isTechniqueStageProfile(profile)).toBe(true);
+    expect(profile).toMatchObject({ restBetween: { kind: 'technique_pause', seconds: 15 }, loadConstant: true });
+    expect(intensiveStretchMessage(profile, 'Peitoral')).toBeNull();
   });
 
-  it('etapa em destaque: "Drop 2 de 3"', () => {
-    expect(intensiveApplicationLabel('Drop', 2, 3)).toBe('Drop 2 de 3');
+  it('"Mini-bloco X de Y": registra com os iniciais, pausa por instantes e avança ao zerar uma vez', () => {
+    let state = stages();
+    expect(intensiveStagesLabel(state)).toBe('Mini-bloco 1 de 3');
+    state = runStages(state, complete(1, T0));
+    expect(state.phase).toBe('TRANSICAO');
+    expect(intensiveStageTransitionRecord(state)).toMatchObject({ clientKey: 'rp1', reps: SET_LOGGER_FALLBACK_REPS, rpe: 10, weightKg: 50 });
+    expect(intensiveStagePauseRemainingSeconds(state, T0 + 1)).toBe(pause);
+    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000 - 1 })).toBe(state);
+    const next = runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000, restKey: 'rp1' });
+    expect(next).toMatchObject({ phase: 'ETAPA', currentStage: 2, pause: null });
+    expect(intensiveStagesLabel(next)).toBe('Mini-bloco 2 de 3');
+    expect(runStages(next, { type: 'PAUSE_EXPIRED', now: T0 + pause * 2000 })).toBe(next);
   });
 
-  it('a redução prevista vem do dono e é gravada como protocol; a extra pelo ajuste rápido como fatigue', () => {
-    const protocolKg = techniqueApplicationLoad('drop_set', 50, 2, { step: 2.5 });
-    const key = intensiveApplicationKey('item', 5, 2);
-    const planned = intensiveApplicationPlannedLoad({
-      profile: drop,
-      protocolKg,
-      previousApplicationKg: 40,
-      adjustment: null,
-      key,
-    });
-    expect(planned).toEqual({ kg: protocolKg, source: 'protocol' });
-
-    const fatigueKg = quickAdjustPlannedKg({ plannedKg: protocolKg, unit: 'kg', loadIncrementKg: 2.5, action: 'minus_step' });
-    const adjusted = adjustApplicationLoad(null, key, planned, fatigueKg, 'fatigue');
-    const afterAdjust = intensiveApplicationPlannedLoad({ profile: drop, protocolKg, previousApplicationKg: 40, adjustment: adjusted, key });
-    expect(afterAdjust).toEqual({ kg: fatigueKg, source: 'fatigue' });
-
-    // Desfazer volta à redução do protocolo; outra etapa não herda o ajuste.
-    const undone = undoApplicationLoad(adjusted, key);
-    expect(intensiveApplicationPlannedLoad({ profile: drop, protocolKg, previousApplicationKg: 40, adjustment: undone, key })).toEqual(
-      planned,
-    );
-    const nextKey = intensiveApplicationKey('item', 5, 3);
-    expect(
-      intensiveApplicationPlannedLoad({ profile: drop, protocolKg, previousApplicationKg: fatigueKg, adjustment: adjusted, key: nextKey }).source,
-    ).toBe('protocol');
-
-    const protocolBody = intensiveApplicationPayload({
-      setNumber: 6,
-      clientKey: 'c6',
-      setType: getAdvancedTechniqueSetType('drop_set'),
-      techniqueCode: 'drop_set',
-      anchorSetNumber: 5,
-      reps: 8,
-      planned,
-      completedAt: '2026-10-24T12:00:00.000Z',
-      restSeconds: intensiveRestSeconds(drop),
-    });
-    expect(protocolBody).toMatchObject({
-      set_type: 'drop_set',
-      technique_code: 'drop_set',
-      anchor_set_number: 5,
-      reps: 8,
+  it('RPE e reps editados na pausa ficam na etapa certa e no POST da etapa', () => {
+    let state = runStages(stages(), complete(1, T0));
+    state = runStages(state, { type: 'UPDATE_RECORD', clientKey: 'rp1', reps: 4, rpe: 9.5 });
+    state = runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000 });
+    state = runStages(state, complete(2, T0 + pause * 1000 + 10_000));
+    expect(state.records.map((r) => [r.index, r.reps, r.rpe])).toEqual([[1, 4, 9.5], [2, SET_LOGGER_FALLBACK_REPS, 10]]);
+    expect(intensiveStageRecordPayload(state, state.records[0], { setType: getAdvancedTechniqueSetType('rest_pause'), restSeconds: pause })).toMatchObject({
+      set_type: 'rest_pause',
+      technique_code: 'rest_pause',
+      anchor_set_number: 4,
+      reps: 4,
+      rpe: 9.5,
       reps_pending: false,
-      weight_kg: protocolKg,
-      planned_weight_kg: protocolKg,
-      load_adjust_source: 'protocol',
-      rpe_target_source: 'protocol',
-      rpe: null,
-      rest_seconds: 0,
+      client_key: 'rp1',
     });
-    const fatigueBody = intensiveApplicationPayload({
-      setNumber: 7,
-      clientKey: 'c7',
-      setType: 'drop_set',
-      techniqueCode: 'drop_set',
-      anchorSetNumber: 5,
-      reps: 6,
-      planned: afterAdjust,
-      completedAt: '2026-10-24T12:00:30.000Z',
-      restSeconds: 0,
-    });
-    expect(fatigueBody).toMatchObject({ load_adjust_source: 'fatigue', weight_kg: fatigueKg, planned_weight_kg: fatigueKg });
   });
 
-  it('sem reps = etapa pendente (reps nulas, nunca 0)', () => {
-    const body = intensiveApplicationPayload({
-      setNumber: 6,
-      clientKey: 'c6',
-      setType: 'drop_set',
-      techniqueCode: 'drop_set',
-      anchorSetNumber: 5,
-      reps: 0,
-      planned: { kg: 40, source: 'protocol' },
-      completedAt: '2026-10-24T12:00:00.000Z',
-      restSeconds: 0,
-    });
-    expect(body).toMatchObject({ reps: null, reps_pending: true, rpe: null });
+  it('"Concluir" repetido não grava etapa extra; a última etapa espera a confirmação e conclui', () => {
+    let state = runStages(stages(), complete(1, T0));
+    expect(runStages(state, complete(1, T0 + 1))).toBe(state);
+    state = runStages(state, { type: 'CONFIRM_STAGE', now: T0 + 2 }, complete(2, T0 + 3), { type: 'CONFIRM_STAGE', now: T0 + 4 }, complete(3, T0 + 5));
+    expect(state).toMatchObject({ phase: 'TRANSICAO', pause: null });
+    state = runStages(state, { type: 'CONFIRM_STAGE', now: T0 + 6 });
+    expect(state.phase).toBe('CONCLUIDA');
+    expect(state.records).toHaveLength(3);
+    expect(intensiveTapAllowed(state, T0 + 6 + INTENSIVE_SCREEN_SWAP_GUARD_MS - 1)).toBe(false);
   });
 
-  it('ajuste igual à carga atual, negativo ou com origem desconhecida não muda nada', () => {
-    const key = intensiveApplicationKey('item', 5, 1);
-    const base = { kg: 40, source: 'protocol' as const };
-    expect(adjustApplicationLoad(null, key, base, 40, 'fatigue')).toBeNull();
-    expect(adjustApplicationLoad(null, key, base, -1, 'fatigue')).toBeNull();
-    expect(adjustApplicationLoad(null, key, base, 35, 'xyz' as never)).toBeNull();
-    expect(undoApplicationLoad(null, key)).toBeNull();
+  it('carga constante: a etapa seguinte repete a carga executada (ajuste do registro vale)', () => {
+    let state = runStages(stages(), complete(1, T0));
+    state = runStages(state, { type: 'UPDATE_RECORD', clientKey: 'rp1', weightKg: 45 }, { type: 'CONFIRM_STAGE', now: T0 + 1 });
+    const key = intensiveApplicationKey('item', 4, 2);
+    expect(intensiveStagePlannedLoad(state, { profile, protocolKg: 50, key })).toEqual({ kg: 45, source: null });
+  });
+
+  it('retomada: pausa e edição não enviada sobrevivem a recarregar; pausa vencida avança uma vez', () => {
+    let state = runStages(stages(), complete(1, T0), { type: 'SAVE_OK', clientKey: 'rp1', revision: 0 });
+    state = runStages(state, { type: 'UPDATE_RECORD', clientKey: 'rp1', rpe: 8 });
+    const stored = restoreIntensiveStages(JSON.parse(JSON.stringify({ x: state }))).x;
+    const reconcile = (now: number) =>
+      reconcileIntensiveStages({ stored, profile, anchorSetNumber: 4, totalStages: 3, serverSets: [], now });
+    const mid = reconcile(T0 + 1000);
+    expect(mid).toMatchObject({ phase: 'TRANSICAO', pause: state.pause });
+    expect(intensiveOutbox(mid)).toEqual([{ op: 'update', clientKey: 'rp1', revision: 1 }]);
+    const late = reconcile(T0 + pause * 1000 * 10);
+    expect(late).toMatchObject({ phase: 'ETAPA', currentStage: 2 });
+    expect(late.records).toHaveLength(1);
+  });
+
+  it('retomada só pelo servidor: posição pelas linhas da técnica ligadas à âncora', () => {
+    const serverSets = [
+      { set_number: 4, set_type: 'working', reps: 8 },
+      { set_number: 5, set_type: 'rest_pause', technique_code: 'rest_pause', anchor_set_number: 4, reps: 3, client_key: 'rp1' },
+    ];
+    const state = reconcileIntensiveStages({ stored: null, profile, anchorSetNumber: 4, totalStages: 3, serverSets, now: T0 });
+    expect(state).toMatchObject({ phase: 'ETAPA', currentStage: 2 });
+    expect(intensiveStagesLabel(state)).toBe('Mini-bloco 2 de 3');
   });
 });
 
-describe('rest-pause: pausa da prescrição e mini-blocos separados', () => {
-  it('pausa congelada (`pause_seconds`) ou, sem ela, a da ficha; carga constante', () => {
-    const frozen = profileOf('rest_pause', {
-      parameters: { technique_code: 'rest_pause', applications: 3, pause_seconds: 15, target_rpe: 9 },
-      techniqueDurationSeconds: 20,
-    });
-    expect(frozen).toMatchObject({ stageKind: 'application', restBetween: { kind: 'technique_pause', seconds: 15 }, loadConstant: true });
-    const fromItem = profileOf('rest_pause', {
-      parameters: { technique_code: 'rest_pause', applications: 3, pause_seconds: null },
-      techniqueDurationSeconds: 20,
-    });
-    expect(intensiveRestSeconds(fromItem)).toBe(20);
-    // A pausa NUNCA é o descanso do item.
-    expect(intensiveRestSeconds(fromItem)).not.toBe(90);
+describe('pular etapa (SKIP_STAGE): avança sem criar registro', () => {
+  const profile = profileOf('rest_pause', { parameters: { technique_code: 'rest_pause', pause_seconds: 15, target_rpe: 10 } });
+  const pause = intensiveRestSeconds(profile);
+  const stages = () => createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 3, now: T0 });
+  const complete = (i: number, now: number): IntensiveStagesEvent => ({
+    type: 'COMPLETE_STAGE', clientKey: `rp${i}`, setNumber: 4 + i, now, planned: { kg: 50, source: null }, pauseSeconds: pause,
   });
 
-  it('cada mini-bloco é uma linha própria ligada à série principal, sem RPE individual', () => {
-    const rp = profileOf('rest_pause', {
-      parameters: { technique_code: 'rest_pause', applications: 3, pause_seconds: 15 },
-    });
-    const bodies = [1, 2, 3].map((index) =>
-      intensiveApplicationPayload({
-        setNumber: 4 + index,
-        clientKey: `mb${index}`,
-        setType: getAdvancedTechniqueSetType('rest_pause'),
-        techniqueCode: 'rest_pause',
-        anchorSetNumber: 4,
-        reps: 4,
-        planned: intensiveApplicationPlannedLoad({
-          profile: rp,
-          protocolKg: 60,
-          previousApplicationKg: index > 1 ? 60 : null,
-          adjustment: null,
-          key: intensiveApplicationKey('item', 4, index),
-        }),
-        completedAt: '2026-10-24T12:00:00.000Z',
-        restSeconds: intensiveRestSeconds(rp),
-      }),
-    );
-    expect(new Set(bodies.map((b) => b.set_number)).size).toBe(3);
-    for (const body of bodies) {
-      expect(body).toMatchObject({ set_type: 'rest_pause', anchor_set_number: 4, rpe: null, rest_seconds: 15, weight_kg: 60 });
-      expect(body).not.toHaveProperty('load_adjust_source');
+  it('ETAPA: pula para a próxima sem registro; toque repetido (mesma fase/etapa) é ignorado', () => {
+    const skip: IntensiveStagesEvent = { type: 'SKIP_STAGE', now: T0 + 1, phase: 'ETAPA', stage: 1 };
+    const next = runStages(stages(), skip);
+    expect(next).toMatchObject({ phase: 'ETAPA', currentStage: 2, records: [], pause: null, phaseSince: T0 + 1 });
+    expect(intensiveStagesLabel(next)).toBe('Mini-bloco 2 de 3');
+    expect(runStages(next, skip)).toBe(next);
+  });
+
+  it('ETAPA: descarta o ajuste de carga da etapa pulada', () => {
+    const key = intensiveApplicationKey('item', 4, 1);
+    let state = runStages(stages(), { type: 'ADJUST_STAGE_LOAD', key, base: { kg: 50, source: null }, kg: 45, source: 'manual' });
+    expect(state.adjustment).not.toBeNull();
+    state = runStages(state, { type: 'SKIP_STAGE', now: T0 + 1 });
+    expect(state.adjustment).toBeNull();
+  });
+
+  it('TRANSICAO: segue para a próxima etapa mantendo o registro e a edição não enviada', () => {
+    const state = runStages(stages(), complete(1, T0), { type: 'UPDATE_RECORD', clientKey: 'rp1', rpe: 8 });
+    const skip: IntensiveStagesEvent = { type: 'SKIP_STAGE', now: T0 + 2, phase: 'TRANSICAO', stage: 2 };
+    const next = runStages(state, skip);
+    expect(next).toMatchObject({ phase: 'ETAPA', currentStage: 2, pause: null, transitionKey: null });
+    expect(next.records).toEqual(state.records);
+    expect(intensiveOutbox(next)).toEqual(intensiveOutbox(state));
+    expect(runStages(next, skip)).toBe(next);
+  });
+
+  it('última etapa: pular conclui; CONCLUIDA ignora', () => {
+    let state = runStages(stages(), complete(1, T0), { type: 'CONFIRM_STAGE', now: T0 + 1 }, complete(2, T0 + 2), { type: 'CONFIRM_STAGE', now: T0 + 3 });
+    expect(state).toMatchObject({ phase: 'ETAPA', currentStage: 3 });
+    state = runStages(state, { type: 'SKIP_STAGE', now: T0 + 4 });
+    expect(state).toMatchObject({ phase: 'CONCLUIDA', currentStage: 4 });
+    expect(state.records.map((r) => r.clientKey)).toEqual(['rp1', 'rp2']);
+    expect(intensiveStagesLabel(state)).toBe('Mini-bloco 3 de 3');
+    expect(runStages(state, { type: 'SKIP_STAGE', now: T0 + 5 })).toBe(state);
+  });
+});
+
+describe('rest-pause: pausa prescrita antes do 1º mini-bloco', () => {
+  const profile = profileOf('rest_pause', { parameters: { technique_code: 'rest_pause', pause_seconds: 15, target_rpe: 10 } });
+  const pause = intensiveRestSeconds(profile);
+  const key = initialPauseKey(4);
+  const stages = () => createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 3, now: T0, initialPauseSeconds: pause });
+
+  it('começa na PAUSA_INICIAL sem registro editável; expira uma vez para a etapa 1', () => {
+    const state = stages();
+    expect(state).toMatchObject({ phase: 'PAUSA_INICIAL', currentStage: 1, transitionKey: null, records: [] });
+    expect(intensiveStagesInitialPause(state)).toEqual({ key, startedAt: T0, endsAt: T0 + pause * 1000, totalSeconds: pause });
+    expect(intensiveStageTransitionRecord(state)).toBeNull();
+    expect(intensiveStagePauseRemainingSeconds(state, T0 + 1)).toBe(pause);
+    expect(intensiveStagesLabel(state)).toBe('Mini-bloco 1 de 3');
+    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000 - 1 })).toBe(state);
+    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000, restKey: 'outra' })).toBe(state);
+    const next = runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000, restKey: key });
+    expect(next).toMatchObject({ phase: 'ETAPA', currentStage: 1, pause: null });
+    expect(intensiveStagesInitialPause(next)).toBeNull();
+    expect(runStages(next, { type: 'PAUSE_EXPIRED', now: T0 + pause * 2000, restKey: key })).toBe(next);
+  });
+
+  it('confirmar ou pular a pausa leva à etapa 1 (sem pular a etapa); Concluir na pausa é ignorado', () => {
+    const state = stages();
+    expect(runStages(state, { type: 'CONFIRM_STAGE', now: T0 + 1 })).toMatchObject({ phase: 'ETAPA', currentStage: 1 });
+    const skip: IntensiveStagesEvent = { type: 'SKIP_STAGE', now: T0 + 1, phase: 'PAUSA_INICIAL', stage: 1 };
+    const skipped = runStages(state, skip);
+    expect(skipped).toMatchObject({ phase: 'ETAPA', currentStage: 1, records: [] });
+    expect(runStages(skipped, skip)).toBe(skipped);
+    const completeEarly: IntensiveStagesEvent = {
+      type: 'COMPLETE_STAGE', clientKey: 'rp1', setNumber: 5, now: T0 + 1, planned: { kg: 50, source: null }, pauseSeconds: pause,
+    };
+    expect(runStages(state, completeEarly)).toBe(state);
+  });
+
+  it('retomada: pausa em curso sobrevive a recarregar; vencida avança uma vez; sem snapshot conta do fim da âncora', () => {
+    const stored = restoreIntensiveStages(JSON.parse(JSON.stringify({ x: stages() }))).x;
+    const reconcile = (now: number) => reconcileIntensiveStages({ stored, profile, anchorSetNumber: 4, totalStages: 3, serverSets: [], now });
+    expect(reconcile(T0 + 1000)).toMatchObject({ phase: 'PAUSA_INICIAL', pause: stored.pause });
+    const late = reconcile(T0 + pause * 1000 * 10);
+    expect(late).toMatchObject({ phase: 'ETAPA', currentStage: 1, records: [] });
+    expect(intensiveStagesReducer(late, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000 * 11 })).toBe(late);
+    const fresh = (now: number) =>
+      reconcileIntensiveStages({
+        stored: null, profile, anchorSetNumber: 4, totalStages: 3, serverSets: [], now, initialPauseSeconds: pause, initialPauseStartedAt: T0,
+      });
+    expect(fresh(T0 + 1000)).toMatchObject({ phase: 'PAUSA_INICIAL', pause: { startedAt: T0, endsAt: T0 + pause * 1000 } });
+    expect(fresh(T0 + pause * 1000)).toMatchObject({ phase: 'ETAPA', currentStage: 1 });
+  });
+
+  it('drop set sem pausa configurada: sem pausa inicial; zero etapas conclui', () => {
+    const dropSet = profileOf('drop_set', { parameters: { technique_code: 'drop_set', target_rpe: 9 } });
+    const state = createIntensiveStages({ profile: dropSet, anchorSetNumber: 3, totalStages: 2, now: T0, initialPauseSeconds: intensiveRestSeconds(dropSet) });
+    expect(state).toMatchObject({ phase: 'ETAPA', currentStage: 1, pause: null });
+    const none = createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 0, now: T0, initialPauseSeconds: pause });
+    expect(none).toMatchObject({ phase: 'CONCLUIDA', pause: null });
+  });
+});
+
+describe('sessão salva: intensive_stages', () => {
+  const profile = profileOf('rest_pause', { parameters: { technique_code: 'rest_pause', pause_seconds: 15, target_rpe: 10 } });
+
+  it('com o campo: restaura por String(workout_plan_exercise_id); sem o campo: vazio', () => {
+    const stages = createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 3, now: T0, initialPauseSeconds: intensiveRestSeconds(profile) });
+    const withStages: Pick<StoredWorkoutModeSession, 'intensive_stages'> = { intensive_stages: { '42': stages } };
+    const restored = restoreIntensiveStages(JSON.parse(JSON.stringify(withStages)).intensive_stages);
+    expect(restored['42']).toEqual(stages);
+    const without: Pick<StoredWorkoutModeSession, 'intensive_stages'> = {};
+    expect(restoreIntensiveStages(without.intensive_stages)).toEqual({});
+  });
+});
+
+describe('drop set: carga do protocolo por drop, pausa só se configurada', () => {
+  const noPause = profileOf('drop_set', { parameters: { technique_code: 'drop_set', target_rpe: 9 } });
+  const withPause = profileOf('drop_set', { parameters: { technique_code: 'drop_set', target_rpe: 9 }, techniqueDurationSeconds: 10 });
+  const protocolKg = (i: number) => techniqueApplicationLoad('drop_set', 80, i);
+
+  it('sem "Pausa (segundos)" na ficha não há pausa; com ela, a da ficha', () => {
+    expect(noPause.restBetween).toEqual({ kind: 'none' });
+    expect(withPause.restBetween).toEqual({ kind: 'technique_pause', seconds: 10 });
+    expect(noPause.loadConstant).toBe(false);
+  });
+
+  it('sem pausa: registro na transição e segue para o próximo drop ao confirmar; carga de cada drop preservada', () => {
+    let state = createIntensiveStages({ profile: noPause, anchorSetNumber: 3, totalStages: 2, now: T0 });
+    expect(intensiveStagesLabel(state)).toBe('Drop 1 de 2');
+    for (const i of [1, 2]) {
+      const key = intensiveApplicationKey('item', 3, i);
+      const planned = intensiveStagePlannedLoad(state, { profile: noPause, protocolKg: protocolKg(i), key });
+      expect(planned).toEqual({ kg: protocolKg(i), source: 'protocol' });
+      state = runStages(state, {
+        type: 'COMPLETE_STAGE', clientKey: `d${i}`, setNumber: 3 + i, now: T0 + i, planned, pauseSeconds: intensiveRestSeconds(noPause),
+      });
+      expect(state).toMatchObject({ phase: 'TRANSICAO', pause: null });
+      state = runStages(state, { type: 'UPDATE_RECORD', clientKey: `d${i}`, rpe: 10 }, { type: 'CONFIRM_STAGE', now: T0 + i + 1 });
     }
+    expect(state.phase).toBe('CONCLUIDA');
+    expect(state.records.map((r) => [r.clientKey, r.weightKg, r.rpe])).toEqual([['d1', protocolKg(1), 10], ['d2', protocolKg(2), 10]]);
   });
 
-  it('carga constante: o mini-bloco seguinte repete a carga executada (ajuste por fadiga continua)', () => {
-    const rp = profileOf('rest_pause', { parameters: { technique_code: 'rest_pause', pause_seconds: 15 } });
-    const next = intensiveApplicationPlannedLoad({
-      profile: rp,
-      protocolKg: 60,
-      previousApplicationKg: 55,
-      adjustment: null,
-      key: intensiveApplicationKey('item', 4, 3),
+  it('com pausa: contagem regressiva entre os drops', () => {
+    let state = createIntensiveStages({ profile: withPause, anchorSetNumber: 3, totalStages: 2, now: T0 });
+    state = runStages(state, {
+      type: 'COMPLETE_STAGE', clientKey: 'd1', setNumber: 4, now: T0, planned: { kg: protocolKg(1), source: 'protocol' }, pauseSeconds: intensiveRestSeconds(withPause),
     });
-    expect(next).toEqual({ kg: 55, source: null });
+    expect(state.pause).toEqual({ key: 'd1', startedAt: T0, endsAt: T0 + 10_000, totalSeconds: 10 });
+    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + 10_000 })).toMatchObject({ phase: 'ETAPA', currentStage: 2 });
   });
 
-  it('cronômetro da pausa: segundos restantes pelo fim absoluto', () => {
-    expect(pauseRemainingSeconds(T0 + 15_000, T0)).toBe(15);
-    expect(pauseRemainingSeconds(T0 + 15_000, T0 + 14_100)).toBe(1);
-    expect(pauseRemainingSeconds(T0 + 15_000, T0 + 20_000)).toBe(0);
+  it('ajuste manual da carga do drop vence o protocolo; desfazer volta ao protocolo', () => {
+    const key = intensiveApplicationKey('item', 3, 1);
+    const base = { kg: protocolKg(1), source: 'protocol' as const };
+    let state = createIntensiveStages({ profile: noPause, anchorSetNumber: 3, totalStages: 2, now: T0 });
+    state = runStages(state, { type: 'ADJUST_STAGE_LOAD', key, base, kg: 50, source: 'manual' });
+    expect(intensiveStagePlannedLoad(state, { profile: noPause, protocolKg: protocolKg(1), key })).toEqual({ kg: 50, source: 'manual' });
+    state = runStages(state, { type: 'UNDO_STAGE_LOAD', key });
+    expect(intensiveStagePlannedLoad(state, { profile: noPause, protocolKg: protocolKg(1), key })).toEqual(base);
   });
 });
 
-describe('família "além da falha": bloco leve, reps extras com um toque', () => {
-  const forced = profileOf('forced_reps', { plannedSetsCount: 3, itemRestSeconds: 90 });
+describe('família "além da falha": reps extras com um toque', () => {
+  const profile = profileOf('partial_reps', { plannedSetsCount: 2 });
 
-  it('perfil de etapas da técnica (não é bloco), sem pausa inventada e com RPE-alvo do backend', () => {
-    expect(forced).toMatchObject({ stageKind: 'beyond_failure', restBetween: { kind: 'none' }, targetRpe: 9 });
-    expect(isIntensiveBlockProfile(forced)).toBe(false);
-    expect(isTechniqueStageProfile(forced)).toBe(true);
-    expect(createIntensiveBlock(forced, 50).phase).toBe('SERIE_EM_EXECUCAO');
-    for (const code of ['negative_reps', 'partial_reps', 'cheat_reps']) {
-      expect(profileOf(code).stageKind).toBe('beyond_failure');
-    }
+  it('perfil de etapas (não é bloco) e reps extras só na última série', () => {
+    expect(isIntensiveBlockProfile(profile)).toBe(false);
+    expect(intensiveExtraRepsEnabled(profile, 1, 2)).toBe(false);
+    expect(intensiveExtraRepsEnabled(profile, 2, 2)).toBe(true);
   });
 
-  it('reps extras só na última série', () => {
-    expect(intensiveExtraRepsEnabled(forced, 2, 3)).toBe(false);
-    expect(intensiveExtraRepsEnabled(forced, 3, 3)).toBe(true);
-    expect(intensiveExtraRepsEnabled(profileOf('fst7', { plannedSetsCount: 7 }), 7, 7)).toBe(false);
-  });
-
-  it('sem RPE obrigatório: série pendente sem RPE e reps extras numa linha ligada a ela', () => {
-    let s = createIntensiveBlock(forced, 50);
-    s = run(s, complete(3, 10, 90), { type: 'START_NEXT' });
-    s = run({ ...s, phase: 'SERIE_EM_EXECUCAO', rest: null }, complete(4, 10, 90));
-    s = run({ ...s, phase: 'SERIE_EM_EXECUCAO', rest: null }, complete(5, null, 90, { extraReps: 3, extraClientKey: 'x5' }));
-    const last = s.records[2];
-    expect(last).toMatchObject({ reps: null, rpe: null, extraReps: 3, extraClientKey: 'x5' });
-    expect(intensiveSetPayload(last, 90)).toMatchObject({ reps: null, reps_pending: true, rpe: null, rpe_target_source: 'protocol' });
-    expect(intensiveExtraRepsPayload(last, { techniqueCode: 'forced_reps', setType: getAdvancedTechniqueSetType('forced_reps') })).toEqual({
-      set_number: 6,
-      client_key: 'x5',
-      set_type: 'forced_rep',
-      reps: 3,
-      reps_pending: false,
-      weight_kg: 50,
-      // Mesmo contrato das etapas de drop/rest-pause: carga planejada e alvo do protocolo.
-      planned_weight_kg: 50,
-      rpe_target_source: 'protocol',
-      rpe: null,
-      technique_code: 'forced_reps',
-      anchor_set_number: 5,
-      completed_at: last.completedAt,
+  it('reps extras gravadas numa linha ligada à série; sem chave são ignoradas', () => {
+    const state = runBlock(createIntensiveBlock(profile, 30, T0), {
+      type: 'START_REST', clientKey: 'b1', setNumber: 1, now: T0, restSeconds: 0, extraReps: 2, extraClientKey: 'b1x',
     });
-    // A linha extra ocupa o número seguinte.
-    expect(nextIntensiveSetNumber(s, [])).toBe(7);
-    // Série sem extras não gera linha.
-    expect(intensiveExtraRepsPayload(s.records[0], { techniqueCode: 'forced_reps', setType: 'forced_rep' })).toBeNull();
-  });
-
-  it('extras sem chave de idempotência são ignorados (nunca grava sem `client_key`)', () => {
-    const s = run(createIntensiveBlock(forced, 50), complete(3, 8, 90, { extraReps: 2 }));
-    expect(s.records[0].extraReps).toBeUndefined();
-  });
-
-  it('retomada sem snapshot ignora a linha das reps extras (não é série do bloco)', () => {
-    const s = reconcileIntensiveBlock({
-      stored: undefined,
-      profile: forced,
-      serverSets: [
-        { set_number: 3, set_type: 'working', reps: 10, weight_kg: 50 },
-        { set_number: 4, set_type: 'forced_rep', reps: 2, weight_kg: 50 },
-      ],
-      initialPlannedKg: 50,
-      now: T0,
+    expect(intensiveExtraRepsPayload(state.records[0], { techniqueCode: 'partial_reps', setType: 'forced_rep' })).toMatchObject({
+      set_number: 2, anchor_set_number: 1, reps: 2, client_key: 'b1x',
     });
-    expect(s.records).toHaveLength(1);
-    expect(s.currentSet).toBe(2);
+    const noKey = runBlock(createIntensiveBlock(profile, 30, T0), { type: 'START_REST', clientKey: 'b1', setNumber: 1, now: T0, restSeconds: 0, extraReps: 2 });
+    expect(noKey.records[0].extraReps).toBeUndefined();
   });
 });
 
-describe('reps extras vindas só do servidor', () => {
-  const forced = profileOf('forced_reps', { plannedSetsCount: 3, itemRestSeconds: 90 });
-
-  it('a retomada sem snapshot devolve as extras ao registro da série (a revisão lista)', () => {
-    const s = reconcileIntensiveBlock({
-      stored: undefined,
-      profile: forced,
-      serverSets: [
-        { set_number: 3, set_type: 'working', reps: 10, weight_kg: 50 },
-        { set_number: 4, set_type: 'forced_rep', reps: 2, weight_kg: 50, anchor_set_number: 3, technique_code: 'forced_reps', client_key: 'k4' },
-      ],
-      initialPlannedKg: 50,
-      now: T0,
-    });
-    expect(s.records).toHaveLength(1);
-    expect(s.records[0]).toMatchObject({ setNumber: 3, extraReps: 2, extraClientKey: 'k4' });
-    expect(nextIntensiveSetNumber(s, [])).toBe(5);
-  });
-});
-
-describe('pausa do rest-pause segura o "Concluir"', () => {
-  it('só libera no fim da pausa ou com "Pular pausa"', () => {
-    const pause = { endsAt: T0 + 15_000 };
-    expect(intensivePauseHoldsCompletion(pause, T0, false)).toBe(true);
-    expect(intensivePauseHoldsCompletion(pause, T0, true)).toBe(false);
-    expect(intensivePauseHoldsCompletion(pause, T0 + 15_000, false)).toBe(false);
-    expect(intensivePauseHoldsCompletion(null, T0, false)).toBe(false);
-  });
-});
-
-describe('regressão do FST-7', () => {
-  it('continua com briefing, 7 séries e o descanso do item', () => {
-    const fst7 = profileOf('fst7', { plannedSetsCount: 7, itemRestSeconds: 30 });
-    expect(fst7).toMatchObject({ stageKind: 'working_block', totalSets: 7, restBetween: { kind: 'item_rest', seconds: 30 } });
-    expect(createIntensiveBlock(fst7, 40).phase).toBe('BRIEFING');
-    const s = run(createIntensiveBlock(fst7, 40), { type: 'START' }, complete(1, 12, 30));
-    expect(s.phase).toBe('DESCANSO');
-    expect(s.records[0].extraReps).toBeUndefined();
-    expect(intensiveExtraRepsEnabled(fst7, 7, 7)).toBe(false);
-  });
-});
-
-// Defeito "minibloco": as N séries de trabalho usam a tela NORMAL e só depois
-// vêm as etapas da técnica (uma por aplicação). Caso real da ficha 167.
 describe('séries normais primeiro, etapas da técnica depois (partial_reps, rest_pause)', () => {
   type Case = { code: string; sets: number; applications: number; stageSetType: string };
   const CASES: Case[] = [

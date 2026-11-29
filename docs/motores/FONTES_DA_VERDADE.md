@@ -8318,3 +8318,34 @@ No modo de gasto adaptativo (`adaptive_balance`; predicado `PlanSettings.is_adap
 - O modo é aditivo: sem a chave, o hash das entradas e as metas não mudam (teste ouro dos modos existentes, `api/tests/unit/test_nutrition_modos_legados_ouro.py`, sem edição). Sem migração.
 - Limpeza posterior (unificação de `carb_remainder_g` e de `CALORIE_BALANCE_REPLACES_FIELDS`): refatoração sem mudança de meta; o teste ouro dos modos existentes passa sem edição.
 - Não medido: o modo num plano real publicado (nenhum existe) e a conferência das telas em navegador.
+
+## 110. Modo Treino: séries e intervalos das técnicas avançadas (2026-11-29, issue #366)
+
+Regra: o Modo Treino das técnicas avançadas (FST-7/GVT em bloco; rest-pause e drop set em etapas) passa a gravar a série ao iniciar o descanso (ou ao concluir a etapa), com reps, RPE e carga editáveis depois. O RPE de cada etapa de rest-pause e de drop set passa a ser gravado. Nenhuma regra nova no frontend: a prescrição vem do servidor e dos espelhos gerados; a tela só guia o gesto e a ordem das telas.
+
+**Donos.**
+- Prescrição das técnicas, de onde cada valor das telas vem (as telas só leem):
+  - Pausa entre séries/etapas: `advanced_technique_parameters.pause_seconds` da prescrição (dono `progression_engine.technique_pause_seconds`); sem ele, `advanced_technique_duration_seconds` da ficha. Resolvida em `techniquePauseSeconds` e lida por `intensiveRestSeconds` (`workout-mode-intensive.ts`), a partir de `restBetween` do perfil. Nas técnicas em bloco (FST-7/GVT) o descanso é o do item (`rest_seconds` da ficha ou o padrão do objetivo, já resolvido em `itemRestSeconds`).
+  - Número de séries do bloco: `plannedSetsCount` da ficha, senão `default_sets_count` dos parâmetros, senão o do catálogo de técnicas (`GET /advanced-techniques`, ou o fallback `FALLBACK_ADVANCED_TECHNIQUES` de `advanced-techniques.ts` via `getAdvancedTechniqueCatalog`, espelho da migração do catálogo), em `resolveIntensiveProfile`. Número de etapas (rest-pause/drop set): `advanced_technique_applications` da ficha (`techniqueStageTarget`, `workout-mode-technique.ts`).
+  - Fator de carga por aplicação e cargas por etapa: `load_factor_per_application` e `application_loads_kg` dos parâmetros; a carga da etapa vem de `techniqueApplicationLoad` (`workout-mode-load-suggestions.ts`, dono `session_loads`), consumida por `intensiveStagePlannedLoad`.
+  - RPE-alvo: `target_rpe` dos parâmetros (`profile.targetRpe`); reps iniciais: `target_reps` dos parâmetros ou `SET_LOGGER_FALLBACK_REPS` (`prescription-defaults.ts`, espelho de `PRESCRIPTION`).
+  - Escala e passo do RPE nos campos: `RPE_TARGET_SCALE` (`workout-plan-template-form.ts`, espelho gerado em `motor-constants.generated.json`).
+  - Passos do ajuste rápido de carga por fadiga: `QUICK_ADJUST_ACTIONS` e `quickAdjustFactor`, lidos por `quickAdjustOptions` (dono `session_loads.quick_load_adjust`, espelho; o passo em unidade vem de `loadStepperStep`, `weight-units.ts`).
+
+**O que é interação de tela e NÃO é regra de motor** (fica no frontend): a máquina de estados do bloco (`reconcileIntensiveBlock` e o reducer do bloco) e das etapas (`intensiveStagesReducer`, evento `SKIP_STAGE`); o gesto de arrasto (`DragNumberField`, `workout-mode-drag-adjust.ts`, com `DRAG_PIXELS_PER_STEP` e `DRAG_DEAD_ZONE_PX`); a proteção contra toque fantasma (`INTENSIVE_SCREEN_SWAP_GUARD_MS`, `intensiveTapAllowed`, `IntensiveTapGuard`); a fila de envio (POST idempotente por `client_key`, PATCH das edições, fila offline) e o prazo de espera do encerramento (`FINISH_OUTBOX_WAIT_MS`); os mínimos de entrada (`MIN_REPS_INPUT`, `MIN_LOAD_INPUT`, em `IntensiveRest.tsx`); e a persistência do estado na sessão salva (`intensive_stages`).
+
+**Guarda.** Nenhum padrão novo nesta entrega; a guarda (`api/tests/unit/test_guarda_fontes_da_verdade.py`) segue verde e a allowlist não cresce.
+
+**Limites conhecidos.**
+- O RPE de cada etapa de rest-pause e de drop set passa a ser GRAVADO por esta entrega. A regra do dono (`set_types.is_technique_application`, a mesma de `services.compute_exercise_stats`: aplicação de técnica não conta para a média de RPE nem para o RPE alto) ainda não é aplicada por todas as consultas de média de RPE. O alinhamento de todos os consumidores vem em entrega própria, que acompanha esta na mesma promoção.
+- A etapa pulada volta a aparecer quando o estado é reconstruído só pelo servidor, sem o estado salvo no aparelho.
+- `SKIP_SET` não tem guarda de posição no estado; a tela barra o toque duplo.
+- O encerramento do treino não é bloqueado por registro que está na fila offline (mesma política das séries comuns); só edição não enviada ou registro perdido o recusa (`hasUndeliverableIntensiveEntry`). Não confirmado se o servidor aceita POST de série depois de a sessão encerrada.
+- Nenhum teste renderiza a tela de execução (`PlanExecutionScreen`); a cobertura é dos reducers, seletores e componentes isolados e do teste de resiliência (Playwright, fora do CI).
+- Nada foi conferido em aparelho real; o gesto de arrasto só é verificável em iPhone.
+
+### Impacto em produção
+
+- Só frontend, sem migração.
+- Medição (Tech Lead, leitura do banco de produção em 2026-11-29, só leitura): em `exercise_sets` há 95 linhas de aplicação de técnica (56 `rest_pause`, 23 `forced_rep`, 16 `drop_set`), 20 delas com RPE gravado. A partir desta entrega as novas etapas passam a ter RPE.
+- Não medido: telas em navegador e em aparelho; o efeito nos consumidores de média de RPE listados em "Limites conhecidos".
