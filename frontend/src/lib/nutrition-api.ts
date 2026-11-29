@@ -614,11 +614,11 @@ export function isNoPublishedPlan(error: unknown): boolean {
 
 /**
  * Chegada, edição, exclusão ou vínculo de atividade muda a meta de hoje (gasto adaptativo): invalida o diário
- * (inclui `/nutrition/today`), o painel e o check-in. Não espera o refetch. Mesmas chaves de `targetsChangedKeys`
+ * (inclui `/nutrition/today`), o painel e o check-in. Devolve a promessa das invalidações (quem ignora o retorno não espera; a mutação que a devolve só sai de pendente depois). Mesmas chaves de `targetsChangedKeys`
  * (nutrition-plan-form, que importa este módulo: por isso a lista não é reaproveitada daqui) sem `myPlan`, que não muda.
  */
-export function invalidateNutritionAfterActivityChange(queryClient: QueryClient): void {
-  for (const queryKey of [diaryKeys.all, dashboardKeys.all, checkinKeys.all]) {
-    void queryClient.invalidateQueries({ queryKey });
-  }
+export function invalidateNutritionAfterActivityChange(queryClient: QueryClient): Promise<void> {
+  return Promise.all(
+    [diaryKeys.all, dashboardKeys.all, checkinKeys.all].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  ).then(() => undefined);
 }

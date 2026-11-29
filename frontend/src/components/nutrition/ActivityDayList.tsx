@@ -3,9 +3,8 @@
 import { Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { fmtDate, fmtDateTime, fmtDecimal } from '@/lib/dashboard-format';
-import { deleteActivityCorrection, diaryKeys, nutritionErrorInfo, putActivityCorrection } from '@/lib/nutrition-api';
-import { checkinKeys } from '@/lib/nutrition-checkin';
-import { adaptiveLabel, ADAPTIVE_CODES, dashboardKeys, type AdaptiveActivity, type AdaptiveEnergyDay } from '@/lib/nutrition-dashboard';
+import { deleteActivityCorrection, invalidateNutritionAfterActivityChange, nutritionErrorInfo, putActivityCorrection } from '@/lib/nutrition-api';
+import { adaptiveLabel, ADAPTIVE_CODES, type AdaptiveActivity, type AdaptiveEnergyDay } from '@/lib/nutrition-dashboard';
 import { ACTIVITY_BADGE_CODES } from '@/lib/nutrition-constants';
 import { formatKcal } from '@/lib/nutrition-format';
 import { BRAND } from '@/theme';
@@ -29,11 +28,8 @@ function ActivityActions({ activity }: { activity: AdaptiveActivity }) {
           : { action: ADAPTIVE_CODES.reclassify, energy_kind: acao },
       );
     },
-    // O helper central cobre diário, painel e check-in semanal.
-    // As mesmas chaves de `invalidateNutritionAfterActivityChange`, mas devolvendo a promessa: a mutação só sai de
-    // pendente quando o diário, o painel e o check-in já foram invalidados.
-    onSuccess: () =>
-      Promise.all([diaryKeys.all, dashboardKeys.all, checkinKeys.all].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+    // O helper central cobre diário, painel e check-in; devolver a promessa mantém a mutação pendente até terminar.
+    onSuccess: () => invalidateNutritionAfterActivityChange(qc),
   });
   if (activityId == null) return null;
   const corrigida = activity.correction != null || activity.excluded === true;
