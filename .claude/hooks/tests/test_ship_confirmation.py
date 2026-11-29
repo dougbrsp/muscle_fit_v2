@@ -133,3 +133,23 @@ def test_native_cancellation_requires_explicit_choice(confirmation_checkout):
     finished = invoke(root, "status")
     assert finished["phase"] == "cancelled"
     assert finished["gate"] is None and finished["ready_tasks"] == []
+
+
+def test_gate_of_worktree_run_is_recorded_in_that_run(confirmation_checkout):
+    root = confirmation_checkout
+    with (root / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("\n/.claude/worktrees/\n")
+    wt = root / ".claude/worktrees/wt"
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "ship/wt", str(wt), "origin/develop"],
+                   cwd=root, check=True)
+    main_pending = start(root, GATE)
+    wt_pending = start(wt, GATE)
+    form = wt_pending["confirmations"]["gate"]
+    tool = "toolu_04Worktree"
+    hook(root, event(root, form, tool))
+    hook(root, event(root, form, tool, answer="b"))
+    recorded = invoke(wt, "status")
+    assert recorded["phase"] == "execute" and recorded["decisions"][0]["selected"] == "b"
+    untouched = invoke(root, "status")
+    assert untouched["phase"] == "waiting" and untouched["gate"]["id"] == main_pending["gate"]["id"]
+    hook(root, event(wt, untouched["confirmations"]["gate"], "toolu_04Cwd"), expected=2)  # só da sessão principal
