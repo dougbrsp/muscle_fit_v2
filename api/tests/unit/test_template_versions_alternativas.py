@@ -159,6 +159,8 @@ _PARIDADE = [
     [{"mapping_id": "4", "equipment_id": "5"}],
     [{"mapping_id": -1, "equipment_id": 0}],
     [{"mapping_id": 1.5, "equipment_id": []}],
+    [P2, {"mapping_id": float("inf"), "equipment_id": 1}],  # `Infinity` no JSON: int(inf) -> OverflowError
+    [{"mapping_id": 4, "equipment_id": float("-inf")}],
 ]
 
 

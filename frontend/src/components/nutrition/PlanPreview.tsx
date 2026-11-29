@@ -24,13 +24,15 @@ import {
   RANGE_STATUS_OPTIONS,
   TDEE_MODE_OPTIONS,
   TRAINING_KCAL_NATURE_OPTIONS,
+  calorieBalanceDirection,
   nutritionLabel,
   nutritionNotice,
 } from '@/lib/nutrition-constants';
 import { formatGrams, formatKcal, weekdayShort } from '@/lib/nutrition-format';
 import { DayFatSummary, withoutDayWarnings } from './PlanCycleDays';
-import { targetsChangedKeys } from '@/lib/nutrition-plan-form';
+import { formatBalancePercent, formatGPerKg, targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import type {
+  NutritionCalorieBalanceReference,
   NutritionGoal,
   NutritionManualCheck,
   NutritionPlan,
@@ -198,6 +200,44 @@ export function ManualCheckCard({ check }: { check: NutritionManualCheck }) {
   );
 }
 
+/**
+ * Conta do ajuste calórico percentual (#372) com os valores DA API: gasto e peso de referência que o motor usou,
+ * o percentual, a meta e os macros em gramas de hoje. Nada é calculado aqui.
+ */
+export function CalorieBalanceCard({
+  balance,
+  target,
+  strategy,
+}: {
+  balance: NutritionCalorieBalanceReference;
+  target: NutritionTargetDetail;
+  strategy: string;
+}) {
+  const peso = balance.weight_kg == null ? '-' : `${formatNumberOrDash(balance.weight_kg, 1)} kg`;
+  return (
+    <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="ajuste-percentual-conta">
+      <Stack gap={6}>
+        <Title order={4} c={BRAND.textPrimary}>
+          Ajuste calórico percentual
+        </Title>
+        <Line label="Gasto de referência (manutenção)" value={formatKcal(balance.tdee_kcal)} />
+        <Line label={calorieBalanceDirection(strategy) ?? 'Ajuste'} value={`${formatBalancePercent(balance.share)} do gasto`} />
+        <Line label="Meta de calorias" value={formatKcal(target.kcal)} />
+        <Line
+          label="Peso de referência"
+          value={balance.weight_date ? `${peso} (registro de ${formatDateBR(balance.weight_date)})` : peso}
+        />
+        <Line label={`Proteína (${formatGPerKg(balance.protein_g_per_kg)})`} value={formatGrams(target.protein_g)} />
+        <Line label={`Gordura (${formatGPerKg(balance.fat_g_per_kg)})`} value={formatGrams(target.fat_g)} />
+        <Line label="Carboidrato" value={formatGrams(target.carbs_g)} />
+        <Text size="xs" c={BRAND.textMuted}>
+          Meta de hoje calculada pelo motor. Ajustes e limites do motor aparecem em &quot;Meta de hoje&quot; e nos avisos abaixo.
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
+
 type Props = {
   plan: NutritionPlan;
   /** Vigente que a tela mostra (null = nenhuma): o id vai na publicação (409 se mudou) e a versão na comparação. */
@@ -281,6 +321,9 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
         <ProjectionCard projection={preview.projection} />
         {preview.manual_check && <ManualCheckCard check={preview.manual_check} />}
+        {preview.calorie_balance && (
+          <CalorieBalanceCard balance={preview.calorie_balance} target={preview.target} strategy={preview.plan.strategy ?? plan.strategy} />
+        )}
       </SimpleGrid>
       {isDraft && <NutritionLimitations items={preview.blocking} title="Este plano não pode ser publicado" tone="error" />}
       <NutritionLimitations items={withoutDayWarnings(preview.warnings, diasExibidos)} title="Avisos do plano (não impedem publicar)" />

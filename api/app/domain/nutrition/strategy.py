@@ -22,6 +22,14 @@ ingestão ≥ `CUT_MIN_INTAKE_BMR_MULTIPLE` × TMB; cada um registrado em
 de Hall/Forbes (`energy_density`), que exige a massa gorda: sem ela o alvo do
 cutting é não calculável (None + limitação), nunca um "7.700 fixo".
 
+Modo percentual (#372, opcional e ortogonal): com `StrategyParams.balance_share` (fração; 0,10 = 10%) a meta é
+`gasto do dia × (1 − fração)` no cutting e `gasto do dia × (1 + fração)` no bulking (`_balance_target`), sobre o
+gasto do DIA do modo de gasto do plano, sem TMB nem média. O teto do déficit é `CUT_MAX_DEFICIT_SHARE` e o do
+superávit `BALANCE_SURPLUS_MAX_SHARE` (acima deles a fração para no teto, em `clamped_by`); os pisos de TMB e do
+bloqueio de energia (`_intake_floors`) vencem a conta. Na estratégia de manutenção o percentual vale 0
+(`LIMIT_BALANCE_SHARE_IGNORED_MAINTENANCE`); na pausa/refeed (`as_maintenance`) também. Com o modo ligado,
+`weekly_rate_share` e `surplus_share` não participam da meta.
+
 Módulo PURO: sem banco, sem FastAPI, sem I/O.
 """
 
@@ -111,8 +119,12 @@ MAINT_FAT_KCAL_SHARE_DEFAULT: Final[float] = 0.25
 MAINT_KCAL_ADJUST_RANGE: Final[tuple[int, int]] = (-500, 500)
 MAINT_KCAL_ADJUST_DEFAULT: Final[int] = 0
 
+# Modo percentual (#372): teto do superávit = teto da faixa do bulking (o do déficit é `CUT_MAX_DEFICIT_SHARE`).
+BALANCE_SURPLUS_MAX_SHARE: Final[float] = BULK_SURPLUS_SHARE_RANGE[1]
+
 # Códigos de clamp e de limitação (estáveis).
 CLAMP_MAX_DEFICIT_SHARE = "max_deficit_share"
+CLAMP_MAX_SURPLUS_SHARE = "max_surplus_share"
 CLAMP_MIN_INTAKE_BMR_MULTIPLE = "min_intake_bmr_multiple"
 CLAMP_MIN_KCAL_BLOCK = "min_kcal_block"
 LIMIT_MISSING_TDEE = "missing_tdee"
@@ -120,6 +132,7 @@ LIMIT_MISSING_BMR_FOR_FLOOR = "missing_bmr_for_floor"
 LIMIT_MISSING_WEIGHT = "missing_weight"
 LIMIT_MISSING_FAT_MASS = "missing_fat_mass"
 LIMIT_PARAM_OUT_OF_RANGE = "param_out_of_range"
+LIMIT_BALANCE_SHARE_IGNORED_MAINTENANCE = "balance_share_ignored_maintenance"
 
 
 def protein_range_for(strategy: Strategy) -> tuple[float, float]:
@@ -148,6 +161,25 @@ def weekly_rate_share_range_for(strategy: Strategy, advanced: bool = False) -> O
     return None
 
 
+def balance_share_max_for(strategy: Strategy) -> Optional[float]:
+    """Teto da fração do modo percentual: déficit no cutting, superávit no bulking; manutenção não tem (vale 0)."""
+    if strategy == Strategy.CUTTING:
+        return CUT_MAX_DEFICIT_SHARE
+    if strategy == Strategy.BULKING:
+        return BALANCE_SURPLUS_MAX_SHARE
+    return None
+
+
+def _balance_share_applied(params: "StrategyParams") -> tuple[float, tuple[str, ...]]:
+    """Fração aplicada do modo percentual (negativa vira 0; acima do teto, o teto) e o clamp, se houve."""
+    teto = balance_share_max_for(params.strategy) or 0.0
+    fracao = max(float(params.balance_share or 0.0), 0.0)
+    if fracao > teto:
+        clamp = CLAMP_MAX_DEFICIT_SHARE if params.strategy == Strategy.CUTTING else CLAMP_MAX_SURPLUS_SHARE
+        return teto, (clamp,)
+    return fracao, ()
+
+
 def weekly_rate_share_for(
     params: "StrategyParams", tdee_kcal: Any = None, weight_kg: Any = None, fat_mass_kg: Any = None
 ) -> Optional[float]:
@@ -155,7 +187,14 @@ def weekly_rate_share_for(
     cutting = o do plano ou o default; bulking = o implicado pelo superávit do plano
     (`surplus_share` × TDEE, na densidade energética da massa gorda atual) quando há
     TDEE, peso e massa gorda; senão `BULK_WEEKLY_RATE_SHARE_PROJECTION_DEFAULT` (0,25%/semana, literal próprio);
-    manutenção = None."""
+    manutenção = None. Modo percentual (#372): o ritmo do saldo `fração × gasto` na mesma densidade energética
+    (None sem gasto, peso ou massa gorda; os pisos de TMB não entram aqui)."""
+    if params.balance_share is not None and params.strategy != Strategy.MAINTENANCE:
+        tdee, peso = positive_number(tdee_kcal), positive_number(weight_kg)
+        if tdee is None or peso is None:
+            return None
+        kg_semana = weekly_kg_for_daily_kcal(_balance_share_applied(params)[0] * tdee, fat_mass_kg)
+        return kg_semana / peso if kg_semana is not None and kg_semana > 0 else None
     if params.strategy == Strategy.CUTTING:
         return params.weekly_rate_share if params.weekly_rate_share is not None else CUT_WEEKLY_RATE_SHARE_DEFAULT
     if params.strategy == Strategy.BULKING:
@@ -178,7 +217,9 @@ def _within(value: Optional[float], bounds: tuple[float, float]) -> bool:
 
 @dataclass(frozen=True)
 class StrategyParams:
-    """Parâmetros do plano de um aluno (defaults por estratégia, editáveis)."""
+    """Parâmetros do plano de um aluno (defaults por estratégia, editáveis).
+
+    `balance_share` e `fat_g_per_kg` (#372): `None` = desligado (planos existentes, dicionário e hash idênticos)."""
 
     strategy: Strategy
     protein_g_per_kg: float
@@ -189,6 +230,8 @@ class StrategyParams:
     surplus_share: Optional[float] = None  # bulking: % do TDEE acima da manutenção
     carb_min_g_per_kg: Optional[float] = None  # bulking: piso de carbo
     maintenance_kcal_adjust: int = MAINT_KCAL_ADJUST_DEFAULT  # manutenção: kcal/dia somadas ao gasto (N7)
+    balance_share: Optional[float] = None  # modo percentual: fração do gasto do dia (déficit no cutting, superávit no bulking)
+    fat_g_per_kg: Optional[float] = None  # gordura em g/kg de peso; ligado, a fração de gordura não participa (`macros`)
 
     @classmethod
     def defaults_for(cls, strategy: Strategy, advanced: bool = False) -> "StrategyParams":
@@ -222,7 +265,8 @@ class StrategyParams:
     def as_maintenance(self) -> "StrategyParams":
         """Mesma proteína/gordura, balanço zero (pausa de dieta, refeed)."""
         return replace(
-            self, strategy=Strategy.MAINTENANCE, weekly_rate_share=None, surplus_share=None, maintenance_kcal_adjust=0
+            self, strategy=Strategy.MAINTENANCE, weekly_rate_share=None, surplus_share=None, maintenance_kcal_adjust=0,
+            balance_share=None,
         )
 
     def out_of_range(self) -> tuple[str, ...]:
@@ -230,8 +274,19 @@ class StrategyParams:
         avisos: list[str] = []
         if not _within(self.protein_g_per_kg, protein_range_for(self.strategy)):
             avisos.append(f"{LIMIT_PARAM_OUT_OF_RANGE}:protein_g_per_kg")
-        if not _within(self.fat_kcal_share, fat_share_range_for(self.strategy)):
+        if self.fat_g_per_kg is None and not _within(self.fat_kcal_share, fat_share_range_for(self.strategy)):
             avisos.append(f"{LIMIT_PARAM_OUT_OF_RANGE}:fat_kcal_share")
+        if (
+            self.fat_g_per_kg is not None
+            and self.strategy == Strategy.BULKING
+            and not _within(self.fat_g_per_kg, BULK_FAT_G_PER_KG_RANGE)
+        ):
+            avisos.append(f"{LIMIT_PARAM_OUT_OF_RANGE}:fat_g_per_kg")
+        teto_balanco = balance_share_max_for(self.strategy)
+        if self.balance_share is not None and teto_balanco is not None:
+            if not 0.0 < self.balance_share <= teto_balanco:
+                avisos.append(f"{LIMIT_PARAM_OUT_OF_RANGE}:balance_share")
+            return tuple(avisos)  # modo percentual: ritmo, superávit e carbo mínimo não participam
         if self.strategy == Strategy.CUTTING and not _within(self.weekly_rate_share, CUT_WEEKLY_RATE_SHARE_RANGE):
             avisos.append(f"{LIMIT_PARAM_OUT_OF_RANGE}:weekly_rate_share")
         if self.strategy == Strategy.MAINTENANCE and not _within(self.maintenance_kcal_adjust, MAINT_KCAL_ADJUST_RANGE):
@@ -239,7 +294,7 @@ class StrategyParams:
         if self.strategy == Strategy.BULKING:
             if not _within(self.surplus_share, surplus_range_for(self.advanced)):
                 avisos.append(f"{LIMIT_PARAM_OUT_OF_RANGE}:surplus_share")
-            if self.carb_min_g_per_kg is not None and not _within(self.carb_min_g_per_kg, BULK_CARB_MIN_G_PER_KG_RANGE):
+            if self.fat_g_per_kg is None and self.carb_min_g_per_kg is not None and not _within(self.carb_min_g_per_kg, BULK_CARB_MIN_G_PER_KG_RANGE):
                 avisos.append(f"{LIMIT_PARAM_OUT_OF_RANGE}:carb_min_g_per_kg")
         return tuple(avisos)
 
@@ -256,6 +311,10 @@ class StrategyParams:
         }
         if self.maintenance_kcal_adjust != MAINT_KCAL_ADJUST_DEFAULT:  # plano antigo: dicionário idêntico
             dados["maintenance_kcal_adjust"] = self.maintenance_kcal_adjust
+        if self.balance_share is not None:  # modo percentual (#372): só com ele ligado
+            dados["balance_share"] = self.balance_share
+        if self.fat_g_per_kg is not None:
+            dados["fat_g_per_kg"] = self.fat_g_per_kg
         return dados
 
 
@@ -320,6 +379,25 @@ def _cutting_target(
     )
 
 
+def _balance_target(
+    params: StrategyParams, tdee_kcal: float, bmr_kcal: Optional[float], weight_kg: Any, fat_mass_kg: Any
+) -> KcalTarget:
+    """Modo percentual (#372): `gasto × (1 − fração)` no cutting, `gasto × (1 + fração)` no bulking; fração no teto da
+    estratégia e os pisos de `_intake_floors` vencendo, cada um em `clamped_by`. Precisão completa (sem arredondar)."""
+    fracao, clamps = _balance_share_applied(params)
+    sinal = -1.0 if params.strategy == Strategy.CUTTING else 1.0
+    ingestao, pisos, limitacoes = _intake_floors(tdee_kcal * (1.0 + sinal * fracao), tdee_kcal, bmr_kcal)
+    delta = ingestao - tdee_kcal
+    ritmo_aplicado = None
+    peso = positive_number(weight_kg)
+    if params.strategy == Strategy.CUTTING and peso is not None:  # como o cutting por ritmo: só no déficit
+        kg_semana = weekly_kg_for_daily_kcal(-delta, fat_mass_kg)
+        ritmo_aplicado = kg_semana / peso if kg_semana is not None else None
+    return KcalTarget(
+        kcal=ingestao, delta_kcal=delta, rate_applied=ritmo_aplicado, clamped_by=clamps + pisos, limitations=limitacoes
+    )
+
+
 def kcal_target(
     params: StrategyParams,
     tdee_kcal: Any,
@@ -331,6 +409,11 @@ def kcal_target(
     tdee = positive_number(tdee_kcal)
     if tdee is None:
         return KcalTarget(kcal=None, delta_kcal=None, rate_applied=None, limitations=(LIMIT_MISSING_TDEE,))
+    if params.balance_share is not None:
+        if params.strategy != Strategy.MAINTENANCE:
+            return _balance_target(params, tdee, positive_number(bmr_kcal), weight_kg, fat_mass_kg)
+        alvo = kcal_target(replace(params, balance_share=None), tdee, bmr_kcal, weight_kg, fat_mass_kg)  # percentual = 0
+        return replace(alvo, limitations=(*alvo.limitations, LIMIT_BALANCE_SHARE_IGNORED_MAINTENANCE))
     if params.strategy == Strategy.CUTTING:
         return _cutting_target(params, tdee, positive_number(bmr_kcal), weight_kg, fat_mass_kg)
     if params.strategy == Strategy.BULKING:
@@ -351,9 +434,17 @@ def _maintenance_with_cut(tdee: float, ajuste: float, bmr_kcal: Optional[float])
     """Manutenção com ajuste NEGATIVO: a meta não desce abaixo de `CUT_MIN_INTAKE_BMR_MULTIPLE` × TMB nem do bloqueio de
     energia (`manual_targets.KCAL_BLOCK_MIN`); o piso de TMB vale mesmo que o gasto estimado seja menor (L54). O limite aplicado fica em
     `clamped_by`, como no cutting."""
+    ingestao, clamps, limitacoes = _intake_floors(tdee + ajuste, tdee, bmr_kcal)
+    return KcalTarget(kcal=ingestao, delta_kcal=ingestao - tdee, rate_applied=None, clamped_by=clamps, limitations=limitacoes)
+
+
+def _intake_floors(
+    ingestao: float, tdee: float, bmr_kcal: Optional[float]
+) -> tuple[float, tuple[str, ...], tuple[str, ...]]:
+    """Pisos da ingestão (manutenção com corte e modo percentual): `CUT_MIN_INTAKE_BMR_MULTIPLE` × TMB (mesmo acima do
+    gasto, L54) e o bloqueio de energia `min(manual_targets.KCAL_BLOCK_MIN, gasto)`. Devolve ingestão, clamps e limitações."""
     from .manual_targets import KCAL_BLOCK_MIN  # import local: `manual_targets` já importa este módulo
 
-    ingestao = tdee + ajuste
     clamps: list[str] = []
     limitacoes: list[str] = []
     if bmr_kcal is None:
@@ -367,9 +458,7 @@ def _maintenance_with_cut(tdee: float, ajuste: float, bmr_kcal: Optional[float])
     if ingestao < piso_bloqueio:
         ingestao = piso_bloqueio
         clamps.append(CLAMP_MIN_KCAL_BLOCK)
-    return KcalTarget(
-        kcal=ingestao, delta_kcal=ingestao - tdee, rate_applied=None, clamped_by=tuple(clamps), limitations=tuple(limitacoes)
-    )
+    return ingestao, tuple(clamps), tuple(limitacoes)
 
 
 def maintenance_band(tdee_kcal: Any) -> Optional[tuple[float, float]]:

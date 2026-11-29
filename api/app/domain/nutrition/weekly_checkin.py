@@ -62,6 +62,7 @@ from .macros import KCAL_PER_G_CARB, KCAL_PER_G_FAT, Macros, MacroTargets, kcal_
 from .manual_targets import KCAL_BLOCK_MAX, KCAL_BLOCK_MIN, RangeStatus
 from .phases import PROJECTION_WEIGHT_TOLERANCE_KG, resolve_stop_body_fat, should_stop
 from .plan import (
+    MANUAL_TRAINING_MODE_KEY,
     ManualMacros,
     PlanSettings,
     PlanValidation,
@@ -147,6 +148,7 @@ REASON_AT_STRATEGY_LIMIT = "checkin_at_strategy_limit"
 REASON_BLOCKED_BY_CYCLE = "checkin_blocked_by_cycle_floor"
 REASON_BLOCKED_BY_MANUAL = "checkin_blocked_by_manual_check"
 REASON_PROPOSAL_INVALID = "checkin_proposal_invalid"
+REASON_CALORIE_BALANCE_NO_PROPOSAL = "calorie_balance_no_auto_proposal"
 REASON_BIA_SHORT_TREND = "checkin_bia_short_trend"
 REASON_LEAN_LOSS = "checkin_lean_loss"
 REASON_FAT_GAIN = "checkin_fat_gain"
@@ -439,9 +441,8 @@ def _builder_args(settings: PlanSettings) -> dict[str, Any]:
         "goal_body_fat_percent": settings.goal_body_fat_percent,
         "goal_weight_kg": settings.goal_weight_kg,
         "macro_priority": settings.macro_priority.value,
-        "manual_targets": (
-            {"protein_g": manual.protein_g, "carb_g": manual.carb_g, "fat_g": manual.fat_g} if manual else None
-        ),
+        # Gramas e/ou `calorie_balance` (#372) do MESMO JSON gravado; o modo das gramas vai em `manual_training_mode`.
+        "manual_targets": {k: v for k, v in (settings.manual_targets_json() or {}).items() if k != MANUAL_TRAINING_MODE_KEY} or None,
         "manual_training_mode": manual.training_mode.value if manual else None,
         "cycle_days": settings.cycle_days,
         "cycle_policy": settings.carb_cycle_policy.value,
@@ -843,6 +844,11 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
     if inputs.settings.is_adaptive:
         # Sem dois corretores: o gasto adaptativo governa a meta; o veredito e a semana seguem informativos, sem proposta.
         motivos.append(REASON_ADAPTIVE_INFORMATIVE)
+        return CheckinResult(veredito, resumo, reasons=tuple(dict.fromkeys(motivos)))
+    if inputs.settings.calorie_balance is not None:
+        # #372: o percentual define a meta (ritmo/superávit seriam recusados por `calorie_balance_replaces_field`); sem
+        # proposta automática do percentual nesta entrega.
+        motivos.append(REASON_CALORIE_BALANCE_NO_PROPOSAL)
         return CheckinResult(veredito, resumo, reasons=tuple(dict.fromkeys(motivos)))
 
     teto_passo = MAX_KCAL_STEP_SHARE * float(resumo.mean_tdee_kcal or 0.0)

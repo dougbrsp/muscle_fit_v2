@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Fieldset, Group, NumberInput, Select, SimpleGrid, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { Button, Fieldset, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea } from '@mantine/core';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { formatNumberOrDash } from '@/lib/format';
 import { useState } from 'react';
@@ -16,6 +16,12 @@ import {
   ROUTINE_LEVEL_OPTIONS,
   TDEE_MODE_HINTS,
   BMR_FORMULA_OPTIONS,
+  CALORIE_BALANCE_RANGES,
+  CALORIE_BALANCE_STRATEGIES,
+  calorieBalanceDirection,
+  calorieBalanceFatWarningRange,
+  calorieBalanceLabel,
+  calorieBalanceShareMax,
   DEFAULT_DAY_KIND,
   DEFAULT_BMR_FORMULA,
   DEFAULT_MACRO_PRIORITY,
@@ -41,7 +47,11 @@ import {
 import { cyclePolicyPayload, initialCyclePolicy } from '@/lib/nutrition-cycle-policy';
 import { asField, formatKcal, inputNumberOrNull, percentToShare, shareToPercent } from '@/lib/nutrition-format';
 import {
+  balanceFormFields,
+  balanceShareToPercent,
   cycleDaysPayload,
+  fieldErrorText,
+  withCalorieBalance,
   macroPriorityPayload,
   manualTargetsPayload,
   maintenanceAdjustPayload,
@@ -88,6 +98,10 @@ type FormState = {
   manualProtein: NumberField;
   manualCarb: NumberField;
   manualFat: NumberField;
+  /** Ajuste calórico percentual (#372): exclusivo com as gramas manuais; o % é o digitado (fração só no corpo). */
+  balanceOn: boolean;
+  balancePercent: NumberField;
+  balanceFat: NumberField;
   cycleOn: boolean;
   cycleDays: CycleDaysValue;
   cyclePolicy: NutritionCode;
@@ -135,6 +149,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
       manualProtein: asField(plan.manual_targets?.protein_g),
       manualCarb: asField(plan.manual_targets?.carb_g),
       manualFat: asField(plan.manual_targets?.fat_g),
+      ...balanceFormFields(plan.calorie_balance),
       cycleOn: plan.cycle_days != null,
       cycleDays: { ...flatCycleDays(NORMAL_DAY_KIND), ...(plan.cycle_days ?? {}) },
       cyclePolicy: initialCyclePolicy(plan.carb_cycle_policy),
@@ -162,6 +177,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
     manualProtein: '',
     manualCarb: '',
     manualFat: '',
+    ...balanceFormFields(null),
     cycleOn: false,
     cycleDays: flatCycleDays(NORMAL_DAY_KIND),
     cyclePolicy: DEFAULT_CARB_CYCLE_POLICY,
@@ -236,8 +252,14 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   const adaptativo = form.tdeeMode === ADAPTIVE_TDEE_MODE;
   const modosManuais = MANUAL_TRAINING_MODES_BY_TDEE_MODE[form.tdeeMode] ?? [DEFAULT_MANUAL_TRAINING_MODE];
 
+  // Ajuste percentual: só vale nas estratégias com teto no motor (`share_max`); na manutenção fica indisponível.
+  const balanceMax = calorieBalanceShareMax(form.strategy);
+  const balanceMaxPercent = balanceShareToPercent(balanceMax);
+  const balanceOn = form.balanceOn && balanceMax != null;
+  const direcao = calorieBalanceDirection(form.strategy);
+
   // Prévia do rascunho salvo (mesma chave da prévia da tela): kcal e % por macro vêm da API, sem conta aqui.
-  const previewQuery = useQuery({ ...planPreviewQuery(plan ?? { id: 0, updated_at: null, state: '' }), enabled: plan != null && (form.manualOn || form.cycleOn) });
+  const previewQuery = useQuery({ ...planPreviewQuery(plan ?? { id: 0, updated_at: null, state: '' }), enabled: plan != null && (form.manualOn || form.cycleOn || balanceOn) });
   const preview = previewQuery.data;
   // A prévia é do rascunho SALVO: com edição não salva, os números dela não valem para o que está na tela.
   const semSalvar = plan != null && JSON.stringify(form) !== JSON.stringify(initialState(plan));
@@ -261,7 +283,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     update({ advanced, surplusPercent: asField(shareToPercent(superavit ?? null)) });
   }
 
-  const payload: NutritionPlanSettingsPayload = {
+  const payload: NutritionPlanSettingsPayload = withCalorieBalance({
     strategy: form.strategy ?? '',
     advanced: usaSuperavit ? form.advanced : false,
     // Com gramas manuais os campos só ficam ocultos: o rascunho mantém os valores (o motor os ignora nas gramas).
@@ -288,7 +310,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     // Só o modo adaptativo envia `energy_params`: o payload dos planos legados não muda.
     ...(adaptativo ? { energy_params: { watch_calorie_mode: form.watchCalorieMode } } : {}),
     notes: form.notes.trim() ? form.notes.trim() : null,
-  };
+  }, balanceOn, form.balancePercent, form.balanceFat);
 
   function setSuggestionState(state: { form: FormState; undo: SuggestionFormSlice | null }) {
     setForm(state.form);
@@ -305,6 +327,9 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   });
 
   const erro = saveMutation.isError ? nutritionErrorInfo(saveMutation.error, 'Não foi possível salvar o rascunho.') : null;
+  // Erros do salvar e bloqueios da prévia do rascunho salvo que apontam um campo (`<código>:<campo>`).
+  const itensDeCampo = [...(erro?.items ?? []), ...(balanceOn && preview && !semSalvar ? (preview.blocking ?? []) : [])];
+  const erroDoCampo = (campo: string) => fieldErrorText(itensDeCampo, campo);
   const proteinBasis = nutritionLabel(PROTEIN_BASIS_OPTIONS, ranges?.protein_basis);
 
   return (
@@ -317,6 +342,9 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
         onUndo={() => setSuggestionState(undoSuggestion({ form, undo: antesDaSugestao }))}
         onKeep={() => setSuggestionState(keepSuggestion({ form, undo: antesDaSugestao }))}
         onPendingChange={setSugestaoPendente}
+        unavailableReason={
+          balanceOn ? 'A sugestão por IA não conhece o ajuste calórico percentual: desligue o modo para pedir uma sugestão.' : null
+        }
       />
 
       <Fieldset variant="unstyled" p={0} disabled={sugestaoPendente}>
@@ -331,7 +359,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               required
               allowDeselect={false}
             />
-            {ranges && usaSuperavit && (
+            {ranges && usaSuperavit && !balanceOn && (
               <Switch
                 mt="xl"
                 label="Nível avançado (superávit menor)"
@@ -353,9 +381,10 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   step={0.1}
                   decimalScale={2}
                   decimalSeparator=","
+                  error={erroDoCampo('protein_g_per_kg')}
                 />
               )}
-              {!form.manualOn && (
+              {!form.manualOn && !balanceOn && (
                 <NumberInput
                   label="Gordura (% das kcal)"
                   description={rangeHint(ranges.fat_kcal_share, '%', true)}
@@ -368,7 +397,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   suffix="%"
                 />
               )}
-              {usaRitmo && (
+              {usaRitmo && !balanceOn && (
                 <NumberInput
                   label="Ritmo de perda (% do peso por semana)"
                   description={rangeHint(ranges.weekly_rate_share, '%', true)}
@@ -381,7 +410,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   suffix="%"
                 />
               )}
-              {usaSuperavit && (
+              {usaSuperavit && !balanceOn && (
                 <NumberInput
                   label="Superávit (% do gasto)"
                   description={rangeHint(surplusRange, '%', true)}
@@ -394,7 +423,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   suffix="%"
                 />
               )}
-              {usaCarboMinimo && (
+              {usaCarboMinimo && !balanceOn && (
                 <NumberInput
                   label="Carboidrato mínimo (g/kg)"
                   description={rangeHint(ranges.carb_min_g_per_kg, ' g/kg')}
@@ -405,6 +434,12 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   decimalScale={2}
                   decimalSeparator=","
                 />
+              )}
+              {balanceOn && (
+                <Text size="sm" c={BRAND.textMuted} data-testid="ajuste-percentual-oculta">
+                  No ajuste calórico percentual, gordura (% das kcal), ritmo, superávit e carboidrato mínimo não se aplicam: a
+                  meta sai do percentual sobre o gasto.
+                </Text>
               )}
               {usaAjusteManutencao && !!ajusteManutencao && (
                 <Text size="sm" c={BRAND.textMuted}>
@@ -417,11 +452,15 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
 
           <Select
             label="Prioridade de macros"
-            description="Como o motor reparte as calorias que sobram depois da proteína."
+            description={
+              balanceOn
+                ? 'No ajuste calórico percentual a gordura fica em g/kg: a prioridade não se aplica e o plano usa a equilibrada.'
+                : 'Como o motor reparte as calorias que sobram depois da proteína.'
+            }
             data={[...MACRO_PRIORITY_OPTIONS]}
             value={form.macroPriority}
             onChange={(macroPriority) => update({ macroPriority: macroPriority ?? DEFAULT_MACRO_PRIORITY })}
-            disabled={form.manualOn}
+            disabled={form.manualOn || balanceOn}
             allowDeselect={false}
           />
 
@@ -518,7 +557,8 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               label="Definir as gramas manualmente"
               description="Você fixa proteína, carboidrato e gordura em gramas; proteína (g/kg) e gordura (%) da estratégia não valem. As kcal e a % de cada macro vêm do motor, do rascunho já salvo. O motor confere as faixas, avisa e precisa do seu peso registrado."
               checked={form.manualOn}
-              onChange={(event) => update({ manualOn: event.currentTarget.checked })}
+              // Exclusivo com o ajuste percentual: ligar um desliga o outro, e os valores do outro ficam guardados.
+              onChange={(event) => update({ manualOn: event.currentTarget.checked, ...(event.currentTarget.checked ? { balanceOn: false } : {}) })}
             />
             {form.manualOn && (
               <Select
@@ -564,6 +604,63 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                     Energia do rascunho salvo: {formatKcal(preview.target.kcal)}
                   </Text>
                 )}
+              </SimpleGrid>
+            )}
+          </Stack>
+
+          <Stack gap="xs">
+            <Switch
+              label="Ajuste calórico percentual (% do gasto)"
+              description={
+                form.strategy && balanceMax == null
+                  ? calorieBalanceLabel('param_not_applicable:balance_share')
+                  : 'Déficit ou superávit em % do gasto diário estimado para manutenção (pelo "Gasto do treino" escolhido), com proteína e gordura em g/kg do peso registrado. As kcal e as gramas vêm do motor, na prévia do rascunho salvo. Não vale junto com as gramas manuais.'
+              }
+              checked={balanceOn}
+              disabled={balanceMax == null}
+              onChange={(event) => update({ balanceOn: event.currentTarget.checked, ...(event.currentTarget.checked ? { manualOn: false } : {}) })}
+              data-testid="ajuste-percentual"
+            />
+            {balanceOn && (
+              <SegmentedControl
+                aria-label="Déficit ou superávit"
+                data={CALORIE_BALANCE_STRATEGIES.map((codigo) => ({ value: codigo, label: calorieBalanceDirection(codigo) ?? codigo }))}
+                value={form.strategy ?? ''}
+                // Só a direção muda: proteína, % e gordura digitados ficam (os defaults da estratégia não sobrescrevem).
+                onChange={(strategy) => update({ strategy })}
+                data-testid="ajuste-direcao"
+              />
+            )}
+            {balanceOn && (
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                <NumberInput
+                  label={`${direcao ?? 'Ajuste calórico'} (% do gasto)`}
+                  description={`Máximo do motor: ${balanceMaxPercent?.toLocaleString('pt-BR')}% do gasto de manutenção.`}
+                  value={form.balancePercent}
+                  onChange={(balancePercent) => update({ balancePercent })}
+                  min={0}
+                  max={balanceMaxPercent ?? undefined}
+                  allowNegative={false}
+                  step={1}
+                  decimalScale={CALORIE_BALANCE_RANGES.percent_decimals}
+                  decimalSeparator=","
+                  suffix="%"
+                  error={erroDoCampo('balance_share')}
+                />
+                <NumberInput
+                  label="Gordura (g/kg)"
+                  description={['Por kg do peso corporal total registrado.', rangeHint(calorieBalanceFatWarningRange(form.strategy), ' g/kg')]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  value={form.balanceFat}
+                  onChange={(balanceFat) => update({ balanceFat })}
+                  min={0}
+                  allowNegative={false}
+                  step={0.1}
+                  decimalScale={CALORIE_BALANCE_RANGES.g_per_kg_decimals}
+                  decimalSeparator=","
+                  error={erroDoCampo('fat_g_per_kg')}
+                />
               </SimpleGrid>
             )}
           </Stack>

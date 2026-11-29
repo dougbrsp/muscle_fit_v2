@@ -74,6 +74,7 @@ from .domain.nutrition.daily_target import (
 from .domain.nutrition.plan import (
     ERR_INVALID_CODE,
     FIELD_CARB_CYCLE_POLICY,
+    MANUAL_TRAINING_MODE_KEY,
     PROJECTION_TRAINING_WINDOW_DAYS,
     PlanSettings,
     PublishedPlanRef,
@@ -275,7 +276,7 @@ def settings_from_row(row: dict[str, Any]) -> PlanSettings:
     modo_manual = None
     if isinstance(manual, dict):  # o modo mora junto das gramas no JSON (sem coluna nova)
         manual = dict(manual)
-        modo_manual = manual.pop("training_mode", None)
+        modo_manual = manual.pop(MANUAL_TRAINING_MODE_KEY, None)
     dias_ciclo = stored_cycle_days(_json_value(row.get("carb_cycling_json")))
     # Só a coluna (123); nula = política padrão (o `build_plan_settings` trata None). A chave `policy` antiga é ignorada.
     politica_ciclo = row.get("carb_cycle_policy")

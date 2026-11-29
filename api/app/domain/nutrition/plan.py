@@ -56,8 +56,14 @@ from .carb_cycling import (
     propose_day_kinds,
     validate_cycle_days,
 )
-from .daily_target import PlanParams, compute_daily_target, manual_adds_training, rest_day_context
-from .macros import meals_per_day_is_valid
+from .daily_target import (
+    LIMIT_FAT_COMPENSATION_IGNORED_FAT_G_PER_KG,
+    PlanParams,
+    compute_daily_target,
+    manual_adds_training,
+    rest_day_context,
+)
+from .macros import LIMIT_KCAL_BELOW_PROTEIN_AND_FAT, PROTEIN_FAT_EXCESS_FIELDS, meals_per_day_is_valid
 from .energy_density import weekly_kg_for_daily_kcal
 from .macros import kcal_from_macros
 from .manual_targets import (
@@ -65,6 +71,7 @@ from .manual_targets import (
     KCAL_BLOCK_MAX,
     KCAL_BLOCK_MIN,
     FIELD_FAT,
+    FIELD_PROTEIN,
     MANUAL_ABOVE_RANGE,
     MANUAL_BELOW_RANGE,
     MANUAL_BLOCKED_ABOVE,
@@ -90,6 +97,7 @@ from .phases import (
 from .strategy import (
     CUT_MIN_INTAKE_BMR_MULTIPLE,
     DEFAULT_MACRO_PRIORITY,
+    LIMIT_MISSING_TDEE,
     LIMIT_PARAM_OUT_OF_RANGE,
     MAINT_KCAL_ADJUST_DEFAULT,
     MacroPriority,
@@ -162,6 +170,58 @@ FIELD_ENERGY_PARAMS = "energy_params"
 FIELD_CARB_CYCLE_POLICY = "carb_cycle_policy"
 # Chaves das gramas manuais no payload e no JSON gravado.
 MANUAL_KEYS: Final[tuple[str, str, str]] = ("protein_g", "carb_g", "fat_g")
+# Chave do modo do treino das gramas manuais (`ManualTrainingMode`) no mesmo JSON.
+MANUAL_TRAINING_MODE_KEY: Final[str] = "training_mode"
+
+# Ajuste calórico percentual (#372): chave irmã das gramas no JSON `manual_targets_json` (sem migração), com a fração
+# do gasto (`share`, 0,10 = 10%) e a gordura em g/kg de peso. A direção vem da estratégia (cutting = déficit, bulking =
+# superávit); a proteína continua em `protein_g_per_kg`. Os dois valores andam juntos.
+CALORIE_BALANCE_KEY: Final[str] = "calorie_balance"
+CALORIE_BALANCE_SHARE_KEY: Final[str] = "share"
+CALORIE_BALANCE_FAT_KEY: Final[str] = "fat_g_per_kg"
+# Nomes dos campos nos códigos `<código>:<campo>` (os de `StrategyParams`).
+FIELD_BALANCE_SHARE: Final[str] = "balance_share"
+FIELD_FAT_G_PER_KG: Final[str] = "fat_g_per_kg"
+FIELD_PROTEIN_G_PER_KG: Final[str] = "protein_g_per_kg"
+FIELD_CALORIE_BALANCE: Final[str] = CALORIE_BALANCE_KEY
+# Casas decimais aceitas no formulário (default de desenho): g/kg com 2 (0,85) e o percentual com 2 (7,5%).
+CALORIE_BALANCE_G_PER_KG_DECIMALS: Final[int] = 2
+CALORIE_BALANCE_PERCENT_DECIMALS: Final[int] = 2
+# Erros da entrada (não salvam).
+ERR_BALANCE_INCOMPLETE = "calorie_balance_incomplete"  # `<código>:<campo que falta>`
+ERR_BALANCE_WITH_MANUAL = "calorie_balance_with_manual_targets"
+ERR_BALANCE_WITH_PRIORITY = "calorie_balance_with_macro_priority"
+ERR_BALANCE_REPLACES_FIELD = "calorie_balance_replaces_field"  # `<código>:<campo>`: ritmo, superávit, carbo mínimo
+# Bloqueios da publicação (salva o rascunho; a prévia desabilita Publicar), por `calorie_balance_checks`.
+ERR_BALANCE_REQUIRES_WEIGHT = "calorie_balance_requires_weight"
+ERR_BALANCE_REQUIRES_TDEE = "calorie_balance_requires_tdee"
+ERR_BALANCE_PROTEIN_FAT_EXCESS = "calorie_balance_protein_fat_above_target"  # `<código>:<campo>`
+ERR_BALANCE_BLOCKED_BELOW = "calorie_balance_blocked_below"  # `<código>:<campo>` (limites de `manual_targets`)
+ERR_BALANCE_BLOCKED_ABOVE = "calorie_balance_blocked_above"
+WARN_BALANCE_BELOW_RANGE = "calorie_balance_below_range"  # `<código>:<campo>` (faixa da estratégia: só aviso)
+WARN_BALANCE_ABOVE_RANGE = "calorie_balance_above_range"
+# Bloqueio que só aparece no DIA DE DESCANSO (gasto menor, meta menor): código próprio para a tela explicar por que a
+# conta de hoje fecha e mesmo assim não publica. `<código>:<campo>`.
+ERR_BALANCE_PROTEIN_FAT_EXCESS_REST_DAY = "calorie_balance_protein_fat_above_target_rest_day"
+ERR_BALANCE_BLOCKED_BELOW_REST_DAY = "calorie_balance_blocked_below_rest_day"
+ERR_BALANCE_BLOCKED_ABOVE_REST_DAY = "calorie_balance_blocked_above_rest_day"
+_BALANCE_REST_DAY_CODES: Final[Mapping[str, str]] = {
+    ERR_BALANCE_PROTEIN_FAT_EXCESS: ERR_BALANCE_PROTEIN_FAT_EXCESS_REST_DAY,
+    ERR_BALANCE_BLOCKED_BELOW: ERR_BALANCE_BLOCKED_BELOW_REST_DAY,
+    ERR_BALANCE_BLOCKED_ABOVE: ERR_BALANCE_BLOCKED_ABOVE_REST_DAY,
+}
+# Aviso do ciclo de carbo que varia as kcal com o modo ligado (`check_cycle_floors`).
+WARN_BALANCE_WITH_CYCLE = "calorie_balance_with_cycle"
+_BALANCE_CODES: Final[Mapping[str, str]] = {
+    MANUAL_BLOCKED_BELOW: ERR_BALANCE_BLOCKED_BELOW,
+    MANUAL_BLOCKED_ABOVE: ERR_BALANCE_BLOCKED_ABOVE,
+    MANUAL_BELOW_RANGE: WARN_BALANCE_BELOW_RANGE,
+    MANUAL_ABOVE_RANGE: WARN_BALANCE_ABOVE_RANGE,
+}
+# Gramas do dia -> parâmetro do plano que o usuário digita; carbo e kcal resultam do percentual e ficam com o próprio nome.
+_BALANCE_FIELD_OF_MACRO: Final[Mapping[str, str]] = {FIELD_PROTEIN: FIELD_PROTEIN_G_PER_KG, FIELD_FAT: FIELD_FAT_G_PER_KG}
+# Faixa da ESTRATÉGIA da gordura em g/kg: no modo percentual é aviso (a prévia mostra), nunca recusa a entrada.
+_BALANCE_RANGE_WARNINGS: Final[tuple[str, ...]] = (f"{LIMIT_PARAM_OUT_OF_RANGE}:{FIELD_FAT_G_PER_KG}",)
 
 # Campos que só valem para uma estratégia.
 STRATEGY_ONLY_FIELDS: Final[dict[str, Strategy]] = {
@@ -202,7 +262,20 @@ class ManualMacros:
         return (self.protein_g, self.carb_g, self.fat_g)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"protein_g": self.protein_g, "carb_g": self.carb_g, "fat_g": self.fat_g, "training_mode": self.training_mode.value}
+        return {
+            "protein_g": self.protein_g, "carb_g": self.carb_g, "fat_g": self.fat_g, MANUAL_TRAINING_MODE_KEY: self.training_mode.value
+        }
+
+
+@dataclass(frozen=True)
+class CalorieBalance:
+    """Ajuste calórico percentual (#372): fração do gasto do dia e gordura em g/kg de peso (`StrategyParams`)."""
+
+    share: float
+    fat_g_per_kg: float
+
+    def to_dict(self) -> dict[str, Any]:
+        return {CALORIE_BALANCE_SHARE_KEY: self.share, CALORIE_BALANCE_FAT_KEY: self.fat_g_per_kg}
 
 
 ENERGY_PARAM_WATCH_CALORIE_MODE: Final[str] = "watch_calorie_mode"
@@ -268,6 +341,15 @@ class PlanSettings:
     maintenance_kcal_adjust: int = MAINT_KCAL_ADJUST_DEFAULT  # N7: kcal/dia da manutenção (0 = como sempre)
     energy_params: EnergyParams = EnergyParams()  # Lote C: só entra no to_dict/hash quando sai do padrão
     carb_cycle_policy: CarbCyclePolicy = DEFAULT_CARB_CYCLE_POLICY  # #242: idem (só entra fora do padrão)
+    calorie_balance: Optional[CalorieBalance] = None  # #372: só entra no to_dict/hash quando ligado
+
+    def manual_targets_json(self) -> Optional[dict[str, Any]]:
+        """O que grava em `nutrition_plans.manual_targets_json`: as gramas (com o modo) e/ou `calorie_balance`; `None`
+        sem nenhum dos dois. Lido de volta por `build_plan_settings(manual_targets=...)` (o modo sai antes)."""
+        dados = self.manual_macros.to_dict() if self.manual_macros else {}
+        if self.calorie_balance is not None:
+            dados[CALORIE_BALANCE_KEY] = self.calorie_balance.to_dict()
+        return dados or None
 
     @property
     def is_auto_intervals(self) -> bool:
@@ -313,14 +395,19 @@ class PlanSettings:
 
     def strategy_params(self) -> StrategyParams:
         base = StrategyParams.defaults_for(self.strategy, self.advanced)
+        balanco = self.calorie_balance
+        # Modo percentual: ritmo, superávit e carbo mínimo ficam `None`, senão o ritmo explícito (o default do cutting)
+        # venceria o derivado do percentual na projeção (`phases.project_goal`/`weekly_rate_share_for`).
         return replace(
             base,
             protein_g_per_kg=self.protein_g_per_kg,
             fat_kcal_share=self.fat_kcal_share,
-            weekly_rate_share=self.weekly_rate_share,
-            surplus_share=self.surplus_share,
-            carb_min_g_per_kg=self.carb_min_g_per_kg,
+            weekly_rate_share=None if balanco else self.weekly_rate_share,
+            surplus_share=None if balanco else self.surplus_share,
+            carb_min_g_per_kg=None if balanco else self.carb_min_g_per_kg,
             maintenance_kcal_adjust=self.maintenance_kcal_adjust,
+            balance_share=balanco.share if balanco else None,
+            fat_g_per_kg=balanco.fat_g_per_kg if balanco else None,
         )
 
     def plan_params(self, ffm_age_days: Optional[int] = None) -> PlanParams:
@@ -347,7 +434,7 @@ class PlanSettings:
         if self.manual_macros is None:
             dados.pop("manual_targets")
         elif self.manual_macros.training_mode == DEFAULT_MANUAL_TRAINING_MODE:
-            dados["manual_targets"] = {k: v for k, v in dados["manual_targets"].items() if k != "training_mode"}
+            dados["manual_targets"] = {k: v for k, v in dados["manual_targets"].items() if k != MANUAL_TRAINING_MODE_KEY}
         if self.cycle_kinds is None:
             dados.pop("cycle_days")
             dados.pop(FIELD_CARB_CYCLE_POLICY, None)  # sem ciclo a política não altera a conta: o hash não muda
@@ -378,6 +465,7 @@ class PlanSettings:
             "maintenance_kcal_adjust": self.maintenance_kcal_adjust,
             **({} if self.energy_params.is_default else {FIELD_ENERGY_PARAMS: self.energy_params.to_dict()}),
             **({} if self.carb_cycle_policy == DEFAULT_CARB_CYCLE_POLICY else {FIELD_CARB_CYCLE_POLICY: self.carb_cycle_policy.value}),
+            **({} if self.calorie_balance is None else {CALORIE_BALANCE_KEY: self.calorie_balance.to_dict()}),
         }
 
 
@@ -501,6 +589,20 @@ def build_plan_settings(
         if informados[campo] is not None and estrategia != dono:
             erros.append(_code(ERR_PARAM_NOT_APPLICABLE, campo))
 
+    # #372: `calorie_balance` mora no mesmo JSON das gramas; um JSON só com ele NÃO é gramas manuais.
+    balanco_bruto: Any = None
+    if isinstance(manual_targets, Mapping) and CALORIE_BALANCE_KEY in manual_targets:
+        balanco_bruto = manual_targets[CALORIE_BALANCE_KEY]
+        manual_targets = {k: v for k, v in manual_targets.items() if k != CALORIE_BALANCE_KEY} or None
+    balanco = _calorie_balance(balanco_bruto, estrategia, erros) if balanco_bruto is not None else None
+    if balanco_bruto is not None:
+        # O percentual define a meta: ritmo, superávit e carbo mínimo informados seriam sobrescritos em silêncio.
+        for campo in ("weekly_rate_share", "surplus_share", "carb_min_g_per_kg"):
+            if informados[campo] is not None and estrategia == STRATEGY_ONLY_FIELDS[campo]:
+                erros.append(_code(ERR_BALANCE_REPLACES_FIELD, campo))
+        if manual_targets is not None:
+            erros.append(ERR_BALANCE_WITH_MANUAL)
+
     def _ou_default(raw: Any, default: Optional[float], field: str) -> Optional[float]:
         if raw is None:
             return default
@@ -520,6 +622,8 @@ def build_plan_settings(
     if estrategia == Strategy.BULKING:
         superavit = _ou_default(surplus_share, base.surplus_share, "surplus_share")
         carbo_minimo = _ou_default(carb_min_g_per_kg, base.carb_min_g_per_kg, "carb_min_g_per_kg")
+    if balanco_bruto is not None:
+        ritmo = superavit = carbo_minimo = None  # gravados nulos: reabrir não traz o ritmo de volta
 
     ajuste_manutencao = MAINT_KCAL_ADJUST_DEFAULT
     if informados["maintenance_kcal_adjust"] is not None and estrategia == Strategy.MAINTENANCE:
@@ -565,6 +669,8 @@ def build_plan_settings(
     if prioridade is None:
         erros.append(_code(ERR_INVALID_CODE, FIELD_MACRO_PRIORITY))
         prioridade = DEFAULT_MACRO_PRIORITY
+    if balanco_bruto is not None and prioridade != DEFAULT_MACRO_PRIORITY:
+        erros.append(ERR_BALANCE_WITH_PRIORITY)  # a gordura em g/kg fixa a divisão: a prioridade não participaria
 
     manual: Optional[ManualMacros] = None
     modo_manual = _manual_training_mode(manual_training_mode)
@@ -613,11 +719,37 @@ def build_plan_settings(
         maintenance_kcal_adjust=ajuste_manutencao,
         energy_params=parametros_energia or EnergyParams(),
         carb_cycle_policy=politica_ciclo,
+        calorie_balance=balanco,
     )
     for codigo in settings.strategy_params().out_of_range():
-        if codigo not in erros:
+        if codigo not in erros and codigo not in _BALANCE_RANGE_WARNINGS:
             erros.append(codigo)
     return PlanValidation(settings=settings, errors=tuple(erros))
+
+
+def _calorie_balance(raw: Any, strategy: Strategy, errors: list[str]) -> Optional[CalorieBalance]:
+    """`calorie_balance` do payload ou do JSON gravado: forma (`invalid_code:calorie_balance`), estratégia
+    (manutenção não tem déficit nem superávit: `param_not_applicable:balance_share`), os dois valores juntos
+    (`calorie_balance_incomplete:<campo>`) e número > 0 (`param_out_of_range:<campo>`). O teto da fração é conferido
+    por `StrategyParams.out_of_range` (`balance_share_max_for`). Dá `None` com erro."""
+    if not isinstance(raw, Mapping) or set(raw) - {CALORIE_BALANCE_SHARE_KEY, CALORIE_BALANCE_FAT_KEY}:
+        errors.append(_code(ERR_INVALID_CODE, FIELD_CALORIE_BALANCE))
+        return None
+    if strategy == Strategy.MAINTENANCE:
+        errors.append(_code(ERR_PARAM_NOT_APPLICABLE, FIELD_BALANCE_SHARE))
+        return None
+    valores: dict[str, Optional[float]] = {}
+    for chave, campo in ((CALORIE_BALANCE_SHARE_KEY, FIELD_BALANCE_SHARE), (CALORIE_BALANCE_FAT_KEY, FIELD_FAT_G_PER_KG)):
+        bruto = raw.get(chave)
+        valores[campo] = None if isinstance(bruto, bool) else _number(bruto)
+        if bruto is None:
+            errors.append(_code(ERR_BALANCE_INCOMPLETE, campo))
+        elif valores[campo] is None:
+            errors.append(_code(LIMIT_PARAM_OUT_OF_RANGE, campo))
+    fracao, gordura = valores[FIELD_BALANCE_SHARE], valores[FIELD_FAT_G_PER_KG]
+    if fracao is None or gordura is None:
+        return None
+    return CalorieBalance(share=float(fracao), fat_g_per_kg=float(gordura))
 
 
 # ---------------------------------------------------------------------------
@@ -834,7 +966,9 @@ def project_plan_goal(
         and settings.surplus_share is not None
     )  # sem isso o ritmo cai no valor padrão e o TDEE não entrou
     tdee_no_ritmo = projecao.status == ProjectionStatus.PROJECTED and (
-        bulking_deriva or (settings.manual_macros is not None and settings.strategy != Strategy.MAINTENANCE)
+        bulking_deriva
+        or settings.calorie_balance is not None  # percentual: o ritmo é `fração × gasto` (sem gasto, não projeta)
+        or (settings.manual_macros is not None and settings.strategy != Strategy.MAINTENANCE)
     )
     if not premises or not tdee_no_ritmo:
         return projecao
@@ -932,19 +1066,26 @@ def check_cycle_floors(
     params = settings.plan_params(ffm_age_days)
     erros: list[str] = []
     avisos: list[str] = []
-    compensa = settings.carb_cycle_policy == CarbCyclePolicy.FAT_COMPENSATION and params.manual_macros is None
+    compensa = (
+        settings.carb_cycle_policy == CarbCyclePolicy.FAT_COMPENSATION
+        and params.manual_macros is None
+        and settings.calorie_balance is None
+    )
+    # Gordura em g/kg (#372): a gordura fica em gramas e o ciclo varia o carbo; os macros de cada dia passam pelo mesmo
+    # validador (a fração da gordura sobe no dia baixo).
+    confere_macros = compensa or settings.calorie_balance is not None
+    if settings.calorie_balance is not None and settings.carb_cycle_policy != CarbCyclePolicy.FAT_COMPENSATION:
+        avisos.append(WARN_BALANCE_WITH_CYCLE)  # os dias alto e baixo afastam a meta do percentual (a compensação já avisa)
     for tipo in dict.fromkeys(settings.cycle_kinds):
         indice = settings.cycle_kinds.index(tipo)
         meta = compute_daily_target(
             subject, params, rest_day_context(params.tdee_mode, _CYCLE_CHECK_MONDAY + timedelta(days=indice)), scale_bmr=scale_bmr
         )
-        if (
-            LIMIT_FAT_COMPENSATION_IGNORED_MANUAL in meta.limitations
-            and LIMIT_FAT_COMPENSATION_IGNORED_MANUAL not in avisos
-        ):
-            avisos.append(LIMIT_FAT_COMPENSATION_IGNORED_MANUAL)  # gramas manuais: ciclo varia kcal, gordura fixa
-        if compensa:
-            inviavel = [c for c in _FAT_COMPENSATION_ERRORS if c in meta.limitations]
+        for ignorada in (LIMIT_FAT_COMPENSATION_IGNORED_MANUAL, LIMIT_FAT_COMPENSATION_IGNORED_FAT_G_PER_KG):
+            if ignorada in meta.limitations and ignorada not in avisos:
+                avisos.append(ignorada)  # gordura fixa: o ciclo varia as kcal, sem compensação
+        if confere_macros:
+            inviavel = [c for c in _FAT_COMPENSATION_ERRORS if c in meta.limitations] if compensa else []
             erros.extend(c for c in inviavel if c not in erros)
             if not inviavel and meta.macros.computable:
                 # Macros finais do dia pelo mesmo validador das gramas manuais: bloqueio = erro, faixa = aviso.
@@ -980,6 +1121,70 @@ def partial_week_warnings(settings: PlanSettings, today: date) -> tuple[str, ...
     """Publicar com ciclo fora da segunda-feira: os dias que já passaram não entram e não há compensação
     (decisão do líder); a média da semana só fecha em semana completa do mesmo plano."""
     return (WARN_CYCLE_PARTIAL_WEEK,) if settings.cycle_kinds is not None and today.weekday() != 0 else ()
+
+
+def calorie_balance_checks(
+    settings: PlanSettings,
+    subject: Subject,
+    target: Any,
+    rest_day: Optional[date] = None,
+    scale_bmr: Any = None,
+    ffm_age_days: Optional[int] = None,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Bloqueios e avisos do modo percentual (#372) na meta do dia (`target` = `daily_target.DailyTarget` de hoje).
+    Bloqueiam a PUBLICAÇÃO (o rascunho salva): sem peso válido, sem gasto, proteína + gordura acima da meta (um código
+    por campo de `macros.PROTEIN_FAT_EXCESS_FIELDS`) e os limites de BLOQUEIO de `manual_targets` sobre as gramas do dia
+    (proteína em g/kg, gordura em fração das kcal, carbo em g/kg, energia), cada um apontando o parâmetro a ajustar.
+    Avisos: a faixa da estratégia (`manual_targets` e `param_out_of_range:fat_g_per_kg`). Sem o modo: nada.
+
+    Com `rest_day` (o dia de hoje), confere também a meta de um dia SEM TREINO (`rest_day_context`, sem ciclo): nos modos
+    de gasto que variam por dia a configuração viável hoje pode não fechar no descanso. Bloqueio só do descanso sai com o
+    código `_rest_day` do mesmo campo (`_BALANCE_REST_DAY_CODES`); o que já bloqueia hoje não repete. Os avisos de faixa
+    seguem só a meta de hoje. No gasto adaptativo o descanso não é conferido (`PlanSettings.is_adaptive`): o domínio
+    não recebe a estimativa aprendida e a viabilidade fica só na meta de hoje."""
+    erros, avisos = _calorie_balance_day_checks(settings, subject, target)
+    # Adaptativo: a base do gasto não depende do treino e o descanso sem a estimativa aprendida cairia no bootstrap.
+    if rest_day is None or settings.is_adaptive or ERR_BALANCE_REQUIRES_WEIGHT in erros or ERR_BALANCE_REQUIRES_TDEE in erros:
+        return erros, avisos
+    params = replace(settings.plan_params(ffm_age_days), cycle_kinds=None)
+    descanso = compute_daily_target(subject, params, rest_day_context(params.tdee_mode, rest_day), scale_bmr=scale_bmr)
+    juntos = list(erros)
+    for codigo in _calorie_balance_day_checks(settings, subject, descanso)[0]:
+        prefixo, _, campo = codigo.partition(":")
+        if prefixo in _BALANCE_REST_DAY_CODES and codigo not in erros:
+            novo = _code(_BALANCE_REST_DAY_CODES[prefixo], campo)
+            if novo not in juntos:
+                juntos.append(novo)
+    return tuple(juntos), avisos
+
+
+def _calorie_balance_day_checks(settings: PlanSettings, subject: Subject, target: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """`calorie_balance_checks` de UMA meta do dia."""
+    if settings.calorie_balance is None:
+        return (), ()
+    if not weight_is_valid(subject.weight_kg):
+        return (ERR_BALANCE_REQUIRES_WEIGHT,), ()
+    if target.kcal_target.kcal is None or LIMIT_MISSING_TDEE in target.kcal_target.limitations:
+        return (ERR_BALANCE_REQUIRES_TDEE,), ()
+    macros = target.macros
+    if macros.protein_fat_excess_kcal is not None or LIMIT_KCAL_BELOW_PROTEIN_AND_FAT in macros.limitations:
+        return tuple(_code(ERR_BALANCE_PROTEIN_FAT_EXCESS, campo) for campo in PROTEIN_FAT_EXCESS_FIELDS), ()
+    avisos = [codigo for codigo in settings.strategy_params().out_of_range() if codigo in _BALANCE_RANGE_WARNINGS]
+    if not macros.computable:
+        return (), tuple(avisos)
+    erros: list[str] = []
+    checagem = check_manual_targets(
+        macros.protein_g, macros.carb_g, macros.fat_g, settings.strategy_params(), subject.weight_kg, resolved_ffm_kg(subject)
+    )
+    for campo in checagem.fields:
+        destino = erros if campo.status == RangeStatus.BLOCKED else avisos
+        for codigo in campo.codes:
+            prefixo, _, _ = codigo.partition(":")
+            if prefixo in _BALANCE_CODES:
+                novo = _code(_BALANCE_CODES[prefixo], _BALANCE_FIELD_OF_MACRO.get(campo.field, campo.field))
+                if novo not in destino:
+                    destino.append(novo)
+    return tuple(erros), tuple(avisos)
 
 
 def _weekday_slots(slots: Sequence[tuple[Optional[int], bool]]) -> list[dict[str, Any]]:

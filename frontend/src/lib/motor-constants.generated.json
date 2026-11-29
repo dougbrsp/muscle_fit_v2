@@ -1360,6 +1360,43 @@
         ],
         "maintenance_kcal_adjust_default": 0
       },
+      "calorie_balance": {
+        "key": "calorie_balance",
+        "share_key": "share",
+        "fat_g_per_kg_key": "fat_g_per_kg",
+        "share_max": {
+          "cutting": 0.25,
+          "bulking": 0.2
+        },
+        "direction_labels": {
+          "cutting": "Déficit",
+          "bulking": "Superávit"
+        },
+        "fat_g_per_kg_warning_range": {
+          "bulking": [
+            0.5,
+            1.5
+          ]
+        },
+        "g_per_kg_decimals": 2,
+        "percent_decimals": 2,
+        "labels": {
+          "calorie_balance_with_manual_targets": "O ajuste calórico percentual e as gramas manuais não valem juntos: escolha um dos dois.",
+          "calorie_balance_with_macro_priority": "Com o ajuste calórico percentual a gordura fica em g/kg e a prioridade de macros não se aplica: volte a prioridade para a equilibrada.",
+          "calorie_balance_requires_weight": "Registre seu peso: sem ele a proteína e a gordura em g/kg não são calculadas e o plano não pode ser publicado.",
+          "calorie_balance_requires_tdee": "Sem o gasto do dia o ajuste percentual não tem base: complete os dados do gasto para publicar o plano.",
+          "param_not_applicable:balance_share": "Ajuste calórico (% do gasto): não se aplica a esta estratégia.",
+          "calorie_balance_incomplete:balance_share": "Ajuste calórico (% do gasto): obrigatório no ajuste calórico percentual (percentual e gordura em g/kg andam juntos).",
+          "calorie_balance_incomplete:fat_g_per_kg": "Gordura (g/kg): obrigatório no ajuste calórico percentual (percentual e gordura em g/kg andam juntos).",
+          "param_out_of_range:balance_share": "Ajuste calórico (% do gasto): informe um valor acima de zero e até o máximo da estratégia.",
+          "param_out_of_range:fat_g_per_kg": "Gordura (g/kg): fora da faixa da fonte.",
+          "calorie_balance_protein_fat_above_target:protein_g_per_kg": "Proteína (g/kg): proteína e gordura passam da meta calórica do dia. Reduza a proteína ou a gordura em g/kg para publicar.",
+          "calorie_balance_protein_fat_above_target:fat_g_per_kg": "Gordura (g/kg): proteína e gordura passam da meta calórica do dia. Reduza a proteína ou a gordura em g/kg para publicar.",
+          "calorie_balance_protein_fat_above_target_rest_day:protein_g_per_kg": "Proteína (g/kg): num dia sem treino a meta calórica cai e proteína e gordura passam dela. Reduza a proteína ou a gordura em g/kg para publicar.",
+          "calorie_balance_protein_fat_above_target_rest_day:fat_g_per_kg": "Gordura (g/kg): num dia sem treino a meta calórica cai e proteína e gordura passam dela. Reduza a proteína ou a gordura em g/kg para publicar.",
+          "calorie_balance_with_cycle": "Com o ciclo de carboidratos, os dias alto e baixo variam as calorias em torno da meta do percentual; proteína e gordura seguem em g/kg."
+        }
+      },
       "refeed_days_per_week_default": 2,
       "max_cut_weeks_without_break": 8,
       "stop_body_fat_percent": {

@@ -441,3 +441,27 @@ def test_resultado_serializa_em_json():
     r = wc.evaluate_week(_cenario(mudanca_kg_semana=-0.1))
     texto = json.dumps(r.to_dict())
     assert '"verdict": "slow"' in texto
+
+
+# --- #372: plano com ajuste calórico percentual ---------------------------------------------------------------------
+
+
+def test_plano_percentual_preserva_o_modo_e_nao_propoe_ritmo():
+    balanco = {"calorie_balance": {"share": 0.10, "fat_g_per_kg": 0.8}}
+    settings = _settings(protein_g_per_kg=2.0, manual_targets=balanco)
+    assert wc._builder_args(settings)["manual_targets"] == balanco  # a remontagem não perde o modo
+    assert wc.apply_changes(settings, {}).settings == settings
+    lento = wc.evaluate_week(_cenario(settings, mudanca_kg_semana=0.0, peso_final=80.0))
+    assert lento.proposal is None and wc.REASON_CALORIE_BALANCE_NO_PROPOSAL in lento.reasons
+
+
+def test_motivo_do_modo_percentual_tem_rotulo_proprio():
+    from app.domain.nutrition import labels as lb
+
+    rotulo = lb.limitation_label(wc.REASON_CALORIE_BALANCE_NO_PROPOSAL)
+    assert rotulo != wc.REASON_CALORIE_BALANCE_NO_PROPOSAL and rotulo != lb.limitation_label(wc.REASON_PROPOSAL_INVALID)
+
+
+def test_remontagem_das_gramas_manuais_continua_igual():
+    settings = _settings(manual_targets={"protein_g": 160, "carb_g": 250, "fat_g": 70})
+    assert wc._builder_args(settings)["manual_targets"] == {"protein_g": 160.0, "carb_g": 250.0, "fat_g": 70.0}

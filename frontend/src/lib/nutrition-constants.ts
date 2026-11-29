@@ -128,6 +128,36 @@ export function strategyFormRanges(strategy: NutritionCode | null | undefined): 
   return blocos[strategy] ?? null;
 }
 
+/** Ajuste calórico percentual (#372): chaves, teto da fração por estratégia, faixa de aviso da gordura, casas e rótulos, do dono. */
+export const CALORIE_BALANCE_RANGES = NUTRITION.form_ranges.calorie_balance;
+const CALORIE_BALANCE_LABELS: Readonly<Record<string, string>> = CALORIE_BALANCE_RANGES.labels;
+
+/** Texto do dono para um código do modo percentual (com sufixo de campo, como a API devolve). */
+export function calorieBalanceLabel(code: string): string {
+  return CALORIE_BALANCE_LABELS[code] ?? code;
+}
+
+/** Teto da fração do ajuste para a estratégia; `null` = o modo não se aplica (manutenção). */
+export function calorieBalanceShareMax(strategy: NutritionCode | null | undefined): number | null {
+  return (CALORIE_BALANCE_RANGES.share_max as Readonly<Record<string, number | undefined>>)[strategy ?? ''] ?? null;
+}
+
+/** Faixa de aviso da gordura em g/kg da estratégia, se o dono exportar uma. */
+export function calorieBalanceFatWarningRange(strategy: NutritionCode | null | undefined): ReadonlyArray<number> | undefined {
+  return (CALORIE_BALANCE_RANGES.fat_g_per_kg_warning_range as Readonly<Record<string, ReadonlyArray<number> | undefined>>)[strategy ?? ''];
+}
+
+/** Palavra da direção (do dono) para a estratégia que aceita o modo; `null` nas outras. */
+export function calorieBalanceDirection(strategy: NutritionCode | null | undefined): string | null {
+  const palavras = CALORIE_BALANCE_RANGES.direction_labels as Readonly<Record<string, string | undefined>>;
+  return calorieBalanceShareMax(strategy) == null ? null : (palavras[strategy ?? ''] ?? null);
+}
+
+/** Estratégias que aceitam o modo (opções do seletor Déficit/Superávit), na ordem do dono. */
+export const CALORIE_BALANCE_STRATEGIES: ReadonlyArray<NutritionCode> = NUTRITION.strategies.filter(
+  (codigo) => calorieBalanceShareMax(codigo) != null,
+);
+
 /** Campo do plano -> a ÚNICA estratégia em que ele vale (dono: `plan.STRATEGY_ONLY_FIELDS`). */
 export const STRATEGY_ONLY_FIELDS: Readonly<Record<string, NutritionCode>> = NUTRITION.strategy_only_fields;
 

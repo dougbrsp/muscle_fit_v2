@@ -49,7 +49,23 @@ export type NutritionPlanSettings = {
   energy_params?: NutritionEnergyParams | null;
   /** Versão do algoritmo gravada na publicação do adaptativo; null nos legados e nos rascunhos. */
   energy_model_version?: string | null;
+  /** Ajuste calórico percentual (#372): só vem com o modo ligado. */
+  calorie_balance?: NutritionCalorieBalance | null;
 };
+
+/** Ajuste calórico percentual (#372, `plan.CalorieBalance.to_dict`): `share` em fração (0,1 = 10% do gasto). */
+export type NutritionCalorieBalance = { share: number; fat_g_per_kg: number };
+
+/** O que a meta de hoje usou no modo percentual (prévia `calorie_balance`), tudo do motor. */
+export type NutritionCalorieBalanceReference = NutritionCalorieBalance & {
+  protein_g_per_kg: number;
+  tdee_kcal: number | null;
+  weight_kg: number | null;
+  weight_date: string | null;
+};
+
+/** `manual_targets` com o modo percentual: só a chave `calorie_balance` (sem gramas). Vazio vai `null`; a API recusa. */
+export type NutritionCalorieBalanceInput = { calorie_balance: { share: number | null; fat_g_per_kg: number | null } };
 
 /** Gramas manuais de proteína, carboidrato e gordura. */
 export type NutritionManualTargets = {
@@ -113,7 +129,7 @@ export type NutritionPlanSettingsPayload = {
   goal_body_fat_percent: number | null;
   goal_weight_kg: number | null;
   macro_priority: NutritionCode;
-  manual_targets: NutritionManualTargetsInput | null;
+  manual_targets: NutritionManualTargetsInput | NutritionCalorieBalanceInput | null;
   /** Como as gramas manuais convivem com o treino; null quando não há gramas manuais. */
   manual_training_mode: NutritionCode | null;
   cycle_days: Record<string, NutritionCode> | null;
@@ -265,6 +281,8 @@ export type NutritionPlanPreview = {
   warnings: NutritionLimitation[];
   /** Checagem das gramas manuais contra o seu peso (null sem gramas manuais). */
   manual_check: NutritionManualCheck | null;
+  /** Referência do ajuste percentual (#372); null sem o modo, ausente em backend antigo. */
+  calorie_balance?: NutritionCalorieBalanceReference | null;
   /** Uso do cálculo adaptativo mostrado (`live` | `preview`) e o texto pronto; null fora do plano adaptativo, ausente em backend antigo. */
   adjustment_usage?: string | null;
   adjustment_usage_label?: string | null;

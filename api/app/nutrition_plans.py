@@ -83,6 +83,7 @@ from .domain.nutrition.plan import (
     PlanSettings,
     PlanStatus,
     build_plan_settings,
+    calorie_balance_checks,
     check_plan_manual_targets,
     goal_summary,
     manual_save_errors,
@@ -301,7 +302,7 @@ def _settings_write_values(settings: PlanSettings, notes: Optional[str]) -> tupl
         settings.carb_min_g_per_kg,
         settings.meals_per_day,
         settings.macro_priority.value,
-        settings.manual_macros.to_dict() if settings.manual_macros else None,
+        settings.manual_targets_json(),  # gramas (com o modo) e/ou `calorie_balance` (#372); sem nenhum, NULL como antes
         settings.cycle_days,  # só os dias; a política vai na coluna (a chave `policy` não é mais gravada)
         notes,
         ENGINE_VERSION,
@@ -521,6 +522,21 @@ def _past_training(
 
 
 
+def _calorie_balance_reference(comp: DayComputation) -> Optional[dict[str, Any]]:
+    """Modo percentual (#372): os parâmetros e a referência que a meta de hoje usou (gasto e peso do motor, sem recalcular).
+    A meta e os macros em gramas já estão em `target.macros`. `None` sem o modo."""
+    balanco = comp.settings.calorie_balance
+    if balanco is None:
+        return None
+    return {
+        **balanco.to_dict(),
+        "protein_g_per_kg": comp.settings.protein_g_per_kg,
+        "tdee_kcal": comp.target.tdee.kcal,
+        "weight_kg": comp.subject.subject.weight_kg,
+        "weight_date": _iso(comp.subject.weight_date),
+    }
+
+
 def _preview_payload(
     row: Optional[dict[str, Any]],
     user: dict[str, Any],
@@ -548,8 +564,13 @@ def _preview_payload(
         *avisos_ciclo,
         *partial_week_warnings(hoje.settings, today),
     )
+    # Modo percentual (#372): os erros bloqueiam só a publicação (o rascunho salva); os avisos são a faixa da estratégia.
+    erros_balanco, avisos_balanco = calorie_balance_checks(
+        hoje.settings, sujeito, hoje.target, rest_day=today, scale_bmr=hoje.subject.scale_bmr_kcal, ffm_age_days=hoje.subject.ffm_age_days
+    )
+    avisos = (*avisos, *avisos_balanco)
     # Bloqueios (não são avisos): salvar já os recusaria; a tela desabilita Publicar com o motivo.
-    bloqueios = (*manual_save_errors(manual, sujeito), *erros_ciclo)
+    bloqueios = (*manual_save_errors(manual, sujeito), *erros_ciclo, *erros_balanco)
     return {
         "plan": plan_public(row) if row is not None else None,
         "user": user,
@@ -567,6 +588,7 @@ def _preview_payload(
         "blocking": nutrition_labels.limitation_items(bloqueios),
         "can_publish": not bloqueios,
         "manual_check": _manual_check_public(manual),
+        "calorie_balance": _calorie_balance_reference(hoje),
         # Cálculo adaptativo mostrado: em uso (plano publicado) × simulação (rascunho/formulário). Só no plano adaptativo.
         **(
             adjustment_usage_public(row is not None and row.get("status") == PUBLISHED)
@@ -853,6 +875,13 @@ def publish_draft(
         comp_hoje = compute_day(entradas, settings, hoje, hoje)
         if not comp_hoje.target.computable:
             raise subject_incomplete_error(comp_hoje)
+        # Modo percentual (#372): a mesma checagem da prévia (`can_publish`) recusa publicar; o rascunho fica salvo.
+        erros_balanco, _ = calorie_balance_checks(
+            settings, comp_hoje.subject.subject, comp_hoje.target, rest_day=hoje,
+            scale_bmr=comp_hoje.subject.scale_bmr_kcal, ffm_age_days=comp_hoje.subject.ffm_age_days,
+        )
+        if erros_balanco:
+            raise _invalid_plan(erros_balanco)
         agora = db_now(cur)
         # Registro de auditoria da publicação (106): a prévia aprovada (todos os modos) e a versão do algoritmo (só no adaptativo).
         previa = _preview_within_cap(published_preview(cur, aluno, linha, settings, hoje))

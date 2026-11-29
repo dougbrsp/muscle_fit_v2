@@ -146,6 +146,46 @@ Dono: `api/app/domain/nutrition/strategy.py`. Entrada: `kcal_target(params, tdee
 
 **Fases**: `DIET_BREAK` e `REFEED` levam a estratégia à manutenção (`MAINTENANCE_KCAL_PHASES`, `phases.py`). A proteína e a gordura do plano são mantidas.
 
+### 3.5.1 Modo percentual com proteína e gordura em g/kg (issue #372, ADR 0041)
+
+Dono: `api/app/domain/nutrition/strategy.py` (meta em kcal, `_balance_target`) e `macros.py` (gramas, `macro_split`). Opcional e ortogonal à estratégia: o plano liga o modo com `calorie_balance` (`share` e `fat_g_per_kg`), gravado em `manual_targets_json`. Desligado, nada muda.
+
+**Fórmula.** Com a direção dada pela estratégia (cutting = déficit, bulking = superávit):
+
+- Kcal da meta = gasto do dia × (1 − fração), no cutting; gasto do dia × (1 + fração), no bulking.
+- Proteína (g) = `protein_g_per_kg` × peso do dia.
+- Gordura (g) = `fat_g_per_kg` × peso do dia.
+- Carboidrato (g) = (kcal − proteína × `KCAL_PER_G_PROTEIN` − gordura × `KCAL_PER_G_FAT`) ÷ `KCAL_PER_G_CARB`.
+
+As constantes de kcal por grama são do dono `macros.py` (`KCAL_PER_G_PROTEIN`, `KCAL_PER_G_CARB`, `KCAL_PER_G_FAT`; valores de Atwater, conferidos em 2026-11-29: 4, 4 e 9). Não há arredondamento no motor.
+
+**Referência.** O gasto é o do modo de gasto do plano, no dia (o mesmo da meta de hoje). O peso é o do sujeito no dia (`subject.weight_kg`; a prévia devolve `weight_date`).
+
+**Tetos.** A fração não passa do teto da estratégia: `CUT_MAX_DEFICIT_SHARE` no déficit e `BALANCE_SURPLUS_MAX_SHARE` no superávit (conferidos em 2026-11-29: 0,25 e 0,20). Na entrada do plano, fração fora de 0 até o teto é recusada (`param_out_of_range:balance_share`). Manutenção não aceita o modo (`param_not_applicable:balance_share`).
+
+**Pisos.** Os pisos de `_intake_floors` vencem a conta e aparecem em `clamped_by`: `CUT_MIN_INTAKE_BMR_MULTIPLE` × TMB (conferido em 2026-11-29: 1,0) e o bloqueio de energia `KCAL_BLOCK_MIN`, limitado ao gasto. O ritmo semanal que a projeção mostra (`weekly_rate_share_for`) usa só o teto, não os pisos.
+
+**Proteína e gordura acima da meta.** O carboidrato fica em zero (limitação `LIMIT_KCAL_BELOW_PROTEIN_AND_FAT`) e o excesso em kcal vai a `protein_fat_excess_kcal`. A publicação fica bloqueada com `calorie_balance_protein_fat_above_target:protein_g_per_kg` ou `:fat_g_per_kg`. O rascunho salva normalmente, e a prévia desabilita Publicar. A viabilidade também é checada na meta de um dia de descanso (`calorie_balance_checks` com `rest_day`, sem ciclo): um bloqueio que só aparece nele sai com o sufixo `_rest_day` e também bloqueia a publicação. No gasto adaptativo (`PlanSettings.is_adaptive`) essa checagem não roda, porque o domínio não recebe a estimativa aprendida e o descanso cairia na estimativa inicial; a viabilidade fica só na meta de hoje.
+
+**Ciclo de carboidratos.** Proteína e gordura ficam fixas em gramas; o ciclo varia só o carboidrato. Se a política pedida era compensação pela gordura, ela é ignorada com o aviso `fat_compensation_ignored_fat_g_per_kg`. Gordura acima do máximo num dia baixo do ciclo vira erro do ciclo (`cycle_fat_share_above_maximum`, de `check_cycle_floors`), que impede salvar. Com o modo ligado e ciclo ativo (fora da compensação pela gordura), a prévia traz o aviso `calorie_balance_with_cycle`.
+
+**Fases.** Pausa (`DIET_BREAK`) e refeed zeram a fração (`as_maintenance`), e a proteína e a gordura em g/kg são mantidas. O dia traz a limitação `balance_share_ignored_phase`, e o percentual não se aplica nele.
+
+**Gramas manuais.** Não combinam com o modo. A entrada recusa os dois juntos (`calorie_balance_with_manual_targets`), e o mesmo vale para prioridade de macros diferente do padrão (`calorie_balance_with_macro_priority`). Ritmo, superávit ou carboidrato mínimo informados junto do modo também são recusados (`calorie_balance_replaces_field:<campo>`).
+
+**Faixas.** A faixa de proteína da estratégia impede salvar, como em todo plano (`param_out_of_range:protein_g_per_kg`). A faixa de gordura em g/kg é só aviso e só existe no bulking (`BULK_FAT_G_PER_KG_RANGE`). Os limites de bloqueio de `manual_targets` sobre as gramas do dia bloqueiam a publicação.
+
+**Check-in semanal.** Preserva o modo. Não propõe ajuste automático nesta entrega: o motivo é `calorie_balance_no_auto_proposal` (`REASON_CALORIE_BALANCE_NO_PROPOSAL`), sem proposta de ajuste.
+
+**Exemplo de aceite (issue #372).** Gasto 2.600 kcal, déficit de 10%, 90 kg, proteína 2 g/kg e gordura 0,8 g/kg:
+
+- Meta = 2.600 × 0,90 = **2.340 kcal**.
+- Proteína = 2 × 90 = **180 g**.
+- Gordura = 0,8 × 90 = **72 g**.
+- Carboidrato = (2.340 − 180 × 4 − 72 × 9) ÷ 4 = **243 g**.
+
+O caso existe em `api/tests/unit/test_nutrition_balance_percentual_motor.py` (`test_exemplo_de_aceite_da_issue`). Não foi rodado nesta revisão.
+
 ### 3.6 Ciclo de carbo
 
 Dono: `api/app/domain/nutrition/carb_cycling.py`. Vale quando o plano tem `cycle_kinds`, inclusive com gramas manuais. A gordura acompanha a kcal final do dia só sem gramas manuais (regra da ADR 0007).
