@@ -1,7 +1,7 @@
 'use client';
 
 import { Box, Group, Text, Tooltip } from '@mantine/core';
-import { fmtSets } from '@/lib/dashboard-format';
+import { fmtFaixaAceita, fmtSets } from '@/lib/dashboard-format';
 import { minTargetMaxScale } from '@/lib/dashboard-muscles';
 import { statusVisual } from '@/lib/dashboard-status';
 
@@ -62,10 +62,8 @@ export function MinTargetMaxBar({
     </Tooltip>
   );
 
-  const faixaAceita =
-    effectiveMin != null && effectiveMax != null
-      ? `aceito de ${fmtSets(effectiveMin, 2)} a ${fmtSets(effectiveMax, 2)} (com margem)`
-      : null;
+  // min/max null: a barra mostra a faixa sempre que há efetivos, mesmo iguais aos configurados (o helper os esconderia).
+  const faixaAceita = fmtFaixaAceita(null, null, effectiveMin, effectiveMax);
 
   const descricao = [
     `Realizado ${fmtSets(actual, 1)} ${unit}`,

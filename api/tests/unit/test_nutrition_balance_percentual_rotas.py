@@ -195,3 +195,7 @@ def test_viavel_nos_dois_dias_publica(db90, hoje):
     assert corpo["can_publish"] is True and corpo["blocking"] == []
     publicado = cliente.post(f"/nutrition/plans/{plano_id}/publish", json={"expected_current_id": None})
     assert publicado.status_code == 200, publicado.text
+    # a leitura pública do plano publicado devolve o modo
+    relido = next(p for p in cliente.get("/nutrition/plans", params={"user_id": ALUNO}).json()["items"] if p["id"] == plano_id)
+    assert relido["status"] == "published"
+    assert relido["calorie_balance"] == {"share": 0.15, "fat_g_per_kg": 0.9}

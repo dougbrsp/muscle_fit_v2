@@ -51,6 +51,7 @@ from .macros import (
     LIMIT_KCAL_BELOW_PROTEIN_AND_FAT,
     MIN_CARB_G_PER_KG,
     MacroTargets,
+    carb_remainder_g,
     fiber_target_g,
     kcal_from_macros,
 )
@@ -541,7 +542,7 @@ def _day_with_fat_share(target: MacroTargets, delta_carb_g: float) -> tuple[Macr
     fracao = float(target.fat_g) * KCAL_PER_G_FAT / kcal_antes  # type: ignore[arg-type]
     kcal_dia = kcal_antes + delta_carb_g * KCAL_PER_G_CARB
     gordura = max(fracao * kcal_dia, 0.0) / KCAL_PER_G_FAT
-    carbo_bruto = (kcal_dia - proteina * KCAL_PER_G_PROTEIN - gordura * KCAL_PER_G_FAT) / KCAL_PER_G_CARB
+    carbo_bruto = carb_remainder_g(kcal_dia, proteina, gordura)
     carbo = max(carbo_bruto, 0.0)
     kcal = kcal_from_macros(proteina, carbo, gordura)
     # `True` quando o carbo teve de ser cortado em zero (a proteína + gordura já passam da kcal do dia): nesse dia a fração

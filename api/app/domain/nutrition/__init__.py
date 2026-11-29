@@ -306,6 +306,8 @@ def export_for_frontend() -> dict[str, Any]:
                 "key": plan.CALORIE_BALANCE_KEY,
                 "share_key": plan.CALORIE_BALANCE_SHARE_KEY,
                 "fat_g_per_kg_key": plan.CALORIE_BALANCE_FAT_KEY,
+                # Campos que o modo substitui (a API recusa com `calorie_balance_replaces_field:<campo>`).
+                "replaces_fields": list(plan.CALORIE_BALANCE_REPLACES_FIELDS),
                 "share_max": {
                     s.value: st.balance_share_max_for(s) for s in (st.Strategy.CUTTING, st.Strategy.BULKING)
                 },

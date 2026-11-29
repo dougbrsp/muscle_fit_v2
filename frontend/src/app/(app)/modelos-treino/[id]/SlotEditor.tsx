@@ -220,8 +220,9 @@ export function SlotCollapsedSummary({
         <Stack gap={0} aria-label="Séries por grupo muscular">
           {groupSets.map((row) => (
             <Group key={row.muscleGroupId} gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
-              <Group gap={4} wrap="nowrap" align="center" style={{ minWidth: 0 }}>
-                <Text size="xs" c={BRAND.textPrimary} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              <Group gap={4} wrap="nowrap" align="center" style={{ minWidth: '5rem' }}>
+                {/* Quebra por palavra: minWidth cobre a palavra mais longa; `anywhere` partia "Manguito" letra a letra. */}
+                <Text size="xs" c={BRAND.textPrimary} title={row.name} style={{ minWidth: 0, overflowWrap: 'break-word' }}>
                   {row.name}
                 </Text>
                 {row.planning && <GroupPlanningIndicator planning={row.planning} />}

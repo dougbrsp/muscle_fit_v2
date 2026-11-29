@@ -192,6 +192,8 @@ ERR_BALANCE_INCOMPLETE = "calorie_balance_incomplete"  # `<código>:<campo que f
 ERR_BALANCE_WITH_MANUAL = "calorie_balance_with_manual_targets"
 ERR_BALANCE_WITH_PRIORITY = "calorie_balance_with_macro_priority"
 ERR_BALANCE_REPLACES_FIELD = "calorie_balance_replaces_field"  # `<código>:<campo>`: ritmo, superávit, carbo mínimo
+# Campos que o modo percentual substitui (recusados se informados junto, na estratégia dona); espelhados ao frontend.
+CALORIE_BALANCE_REPLACES_FIELDS: Final[tuple[str, ...]] = ("weekly_rate_share", "surplus_share", "carb_min_g_per_kg")
 # Bloqueios da publicação (salva o rascunho; a prévia desabilita Publicar), por `calorie_balance_checks`.
 ERR_BALANCE_REQUIRES_WEIGHT = "calorie_balance_requires_weight"
 ERR_BALANCE_REQUIRES_TDEE = "calorie_balance_requires_tdee"
@@ -597,7 +599,7 @@ def build_plan_settings(
     balanco = _calorie_balance(balanco_bruto, estrategia, erros) if balanco_bruto is not None else None
     if balanco_bruto is not None:
         # O percentual define a meta: ritmo, superávit e carbo mínimo informados seriam sobrescritos em silêncio.
-        for campo in ("weekly_rate_share", "surplus_share", "carb_min_g_per_kg"):
+        for campo in CALORIE_BALANCE_REPLACES_FIELDS:
             if informados[campo] is not None and estrategia == STRATEGY_ONLY_FIELDS[campo]:
                 erros.append(_code(ERR_BALANCE_REPLACES_FIELD, campo))
         if manual_targets is not None:

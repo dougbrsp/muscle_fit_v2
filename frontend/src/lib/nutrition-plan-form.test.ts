@@ -77,6 +77,16 @@ describe('estado <-> corpo com o modo ligado', () => {
     });
   });
 
+  it('anula exatamente os campos da lista do espelho (replaces_fields)', () => {
+    const lista = N.form_ranges.calorie_balance.replaces_fields;
+    expect(lista.length).toBeGreaterThan(0);
+    const corpo = withCalorieBalance(BASE, true, 7.5, 0.8) as Record<string, unknown>;
+    for (const campo of lista) {
+      expect((BASE as Record<string, unknown>)[campo]).not.toBeNull();
+      expect(corpo[campo]).toBeNull();
+    }
+  });
+
   it('superávit: mesma forma, com a estratégia do corpo', () => {
     const corpo = withCalorieBalance({ ...BASE, strategy: 'bulking' }, true, 10, 1);
     expect(corpo.strategy).toBe('bulking');
