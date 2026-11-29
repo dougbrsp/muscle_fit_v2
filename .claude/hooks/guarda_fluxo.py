@@ -41,9 +41,17 @@ MENSAGEM = {"-m", "--message", "--title", "-t", "--body", "-b", "--notes"}
 PREFIXOS = {"env", "sudo", "doas", "nice", "ionice", "timeout", "nohup", "command", "exec", "stdbuf", "time",
             "xargs", "watch", "unbuffer"}
 # comandos que só leem ou citam arquivos: um `ship.py` nos argumentos deles não é executado
-LEITORES = {"git", "gh", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "cat", "type", "get-content",
-            "gc", "head", "tail", "wc", "less", "more", "diff", "ls", "dir", "echo", "printf", "write-output",
+# (o git só com subcomando de leitura, em _leitor; gh e less saíram: extensões, LESSOPEN e pager executam)
+LEITORES = {"grep", "egrep", "fgrep", "rg", "findstr", "select-string", "cat", "type", "get-content",
+            "gc", "head", "tail", "wc", "more", "diff", "ls", "dir", "echo", "printf", "write-output",
             "stat", "file", "md5sum", "sha256sum", "get-filehash"}
+GIT_LEITURA = {"show", "diff", "log", "blame", "grep", "cat-file", "ls-files", "status", "rev-parse"}
+# subcomandos do grafo que só o usuário aciona (confirmados na conversa)
+DO_USUARIO = re.compile(r"\b(decide|cancel)\b")
+INTERPRETES = {"python", "python3", "py", "ship.py"}
+# valor que só existe ao rodar: variável, substituição, splat do PowerShell, glob, til
+ARG_DINAMICO = re.compile(r"[$`@*?\[~]")
+SEP_DINAMICO = {"|", "$(", "(", "{"}  # depois do segmento: o argumento continua num subcomando ou expansão
 FORCA = {"--force", "-f", "--mirror", "--all", "--tags"}
 PROTEGIDAS = {"main", "master", "develop"}
 CONTROLE_PASTAS = ("hooks", "scripts", "agents", "skills", "harness")
@@ -156,13 +164,88 @@ def _sem_mensagem(words):
     return out
 
 
-def _scripts_executados(words):
+def _leitor(raw):
+    """O segmento só lê ou cita arquivos. Variável na frente (GIT_PAGER, LESSOPEN...), opção global do git fora
+    da lista segura e de `-C <dir>` (-c, --exec-path) ou subcomando do git que não é de leitura (bisect run, rebase --exec,
+    submodule foreach, difftool -x) podem executar; `git grep -O` abre um programa."""
+    if not raw or _ATRIBUICAO.match(raw[0]):
+        return False
+    if _exe(raw[0]) != "git":
+        return _exe(raw[0]) in LEITORES
+    i = 1
+    while i < len(raw):
+        if raw[i] in GIT_GLOBAIS_SEGURAS:
+            i += 1
+        elif raw[i] == "-C" and i + 1 < len(raw):  # só muda o diretório; `-c` (pager, alias, driver) não
+            i += 2
+        else:
+            break
+    # `git grep -O`/`--open-files-in-pager` abre um programa: opção curta agrupada (`-nO`) e prefixo (`--op`)
+    return (i < len(raw) and raw[i] in GIT_LEITURA and not any(
+        (word.startswith("-") and not word.startswith("--") and "O" in word) or word.startswith("--op")
+        for word in raw[i + 1:]))
+
+
+def _scripts_executados(raw):
     """Palavras `ship.py` que o segmento pode executar: todas, salvo quando o comando só lê ou cita arquivos
-    (git, gh, grep, cat, wc...). Assim `git show ref:...ship.py` e `grep x ship.py` não são julgados, mas
-    `python`, `xargs`, `find -exec` e o próprio script continuam."""
-    if not words or _exe(words[0]) in LEITORES:
+    (_leitor) ou estão no texto de -m/--title/--body. Assim `git show ref:...ship.py`, `grep x ship.py` e
+    `git commit -m '... ship.py'` não são julgados, mas `python`, `xargs`, `find -exec`, `git bisect run` e o
+    próprio script continuam."""
+    if _leitor(raw):
         return []
-    return [word for word in words if _exe(word) == "ship.py"]
+    return [word for word in _sem_mensagem(_limpa(raw)) if _exe(word) == "ship.py"]
+
+
+def _decide_ou_cancel(command, powershell):
+    """A linha pode acionar `decide`/`cancel` do grafo.
+
+    Só olha as palavras dos segmentos que executam o script quando TODA menção a `ship.py` no texto cru é
+    uma chamada simples e literal (interpretador ou o próprio script como comando, argumentos literais, fora
+    de pipe e de substituição): aí corpo de heredoc e mensagem de commit/PR em outros segmentos não contam.
+    Qualquer outra menção (leitor, heredoc, here-string, comentário, substituição, nome montado por aspas)
+    julga o texto cru da linha, como antes."""
+    lower = command.casefold()
+    cru = bool(DO_USUARIO.search(lower))
+    if "\x00" in command:  # a marca abaixo usa NUL: texto com NUL poderia forjá-la
+        return cru
+    total = lower.count("ship.py")
+    # cada ocorrência no texto cru ganha uma marca; a que o lexer não mostrar estava escondida
+    marcas = iter(range(total))
+    segs = segmentos(re.sub(r"ship\.py", lambda _: f"ship.py\x00{next(marcas)}\x00", lower), powershell)
+    vistas = []
+    for index, (raw, sep) in enumerate(segs):
+        texto = " ".join(raw)
+        if "ship.py" not in texto:
+            continue
+        marcadas = re.findall(r"ship\.py\x00(\d+)\x00", texto)
+        vistas += marcadas
+        raw = [re.sub(r"\x00\d+\x00", "", word) for word in raw]
+        if " ".join(raw).count("ship.py") != len(marcadas):  # nome montado pelo lexer (`ship"".py`)
+            return cru
+        words = _limpa(raw)
+        simples = (bool(words) and _exe(words[0]) in INTERPRETES and sep not in SEP_DINAMICO and sep != ")" and
+                   (index == 0 or segs[index - 1][1] != "|") and not any(ARG_DINAMICO.search(w) for w in raw))
+        if not simples:
+            return cru
+        folded = [word.casefold() for word in words]
+        # abreviação (`deci`, `canc`): o argparse de alguma versão poderia aceitar prefixo de subcomando
+        if DO_USUARIO.search(" ".join(folded)) or any(
+                len(word) >= 3 and ("decide".startswith(word) or "cancel".startswith(word)) for word in folded):
+            return True
+    if sorted(vistas, key=int) != [str(n) for n in range(total)]:  # menção escondida (heredoc, comentário...)
+        return cru
+    return False
+
+
+def _subcomandos_git(words, sub):
+    """Palavras que podem ser o subcomando do git. Só isenta o resto da linha quando o subcomando é de leitura
+    ou `stash` e as opções globais antes dele são as seguras ou `-C` (`git stash push`, `git log --grep push`).
+    Fora disso (`bisect run git push`, `submodule foreach git push`, `-c`, `--git-dir`) qualquer palavra fora
+    do texto de -m/--title/--body conta, como antes."""
+    if (words[sub:sub + 1] and (words[sub] in GIT_LEITURA or words[sub] == "stash") and
+            all(word in GIT_GLOBAIS_SEGURAS or word == "-C" for word in words[1:sub] if word.startswith("-"))):
+        return {words[sub]}
+    return set(_sem_mensagem(words)[1:])
 
 
 def _script_confiavel(root, bases, words):
@@ -195,16 +278,17 @@ def avaliar_comando(event, root, agent, cwd):
         return "Revisores usam Read/Grep/Glob e o diff congelado."
     if re.search(r"(?<![\w-])ship_confirmation\.py\b", lower):
         return "A confirmação é registrada pelo Claude Code. Apresente o formulário nativo."
-    if "ship.py" in lower and (agent != "tech-lead" or event.get("agent_id") or
-                               re.search(r"\b(decide|cancel)\b", lower)):
+    segs = segmentos(command, tool == "PowerShell")
+    # o nome também conta quando só o lexer o monta (`ship"".py`)
+    cita = "ship.py" in lower or any("ship.py" in " ".join(raw).casefold() for raw, _ in segs)
+    if cita and (agent != "tech-lead" or event.get("agent_id") or _decide_ou_cancel(command, tool == "PowerShell")):
         return "Apenas o Tech Lead opera o grafo. Confirme escolhas e encerramento na conversa."
     active = {scope: state for scope in escopos(root) if (state := estado(scope)) is not None}
-    if not active and "ship.py" not in lower:
+    if not active and not cita:
         return None
     subagent = agent != "tech-lead" or bool(event.get("agent_id"))
     bases, unknown = {cwd}, False
     deadline = time.monotonic() + ORCAMENTO
-    segs = segmentos(command, tool == "PowerShell")
     # o que o lexer entrega como comando: sem corpo de heredoc nem o texto de -m/--title/--body
     texto = "\n".join(" ".join(_sem_mensagem(words)) for words, _ in segs)
     incerto = bool(REPO_AMBIENTE.search(texto))
@@ -228,7 +312,7 @@ def avaliar_comando(event, root, agent, cwd):
                 bases |= new  # cd que pode falhar ou ser desfeito: a base anterior continua possível
             continue
         # a regra de confiança só julga o ship.py em posição de execução; citação em git/grep/mensagem não
-        scripts = _scripts_executados(words) if "ship.py" in lower else []
+        scripts = _scripts_executados(raw) if cita else []
         if scripts and (unknown or not _script_confiavel(root, bases, scripts)):
             return SCRIPT_ALHEIO
         if not active:
@@ -245,15 +329,18 @@ def avaliar_comando(event, root, agent, cwd):
         if name == "git" and "config" in words and _config_perigosa(words[words.index("config") + 1:]):
             return CONFIG_MSG
         merge = name == "gh" and "merge" in words
-        push = name == "git" and "push" in words
+        # pelo subcomando: `git stash push`, `git log --grep commit` e `echo push` não publicam
+        subcomandos = _subcomandos_git(words, sub) if name == "git" else set()
+        push = "push" in subcomandos
         create = name == "gh" and "pr" in words and "create" in words
-        publish = (name == "git" and "commit" in words) or push or create
+        publish = "commit" in subcomandos or push or create
         if not (merge or publish):
             continue
         if merge and (subagent or any(word.startswith("--admin") for word in words)):
             return PROMOCAO
-        # com qualquer execução ativa, em qualquer escopo
+        # com qualquer execução ativa, em qualquer escopo (refspec com curinga ou `:` publica várias branches)
         if push and any(word in FORCA or word.startswith(("--force", "+")) or re.fullmatch(r"-[a-z]*f[a-z]*", word) or
+                        "*" in word or word == ":" or
                         word.rsplit(":", 1)[-1].removeprefix("refs/heads/") in PROTEGIDAS for word in words[1:]):
             return "O /ship publica apenas a branch de trabalho."
         if incerto or (name == "git" and any(word.startswith(("-c", "--config-env")) for word in words[1:sub])):

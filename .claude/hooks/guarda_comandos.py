@@ -89,6 +89,24 @@ class _Lexer:
         self.i += 2
         self._parse(ate_parentese=True)
 
+    def _crase(self) -> None:
+        """Consome `...` (substituicao antiga do Bash) analisando o conteudo como comandos, como `$(`."""
+        j = self.i + 1
+        interno: list[str] = []
+        while j < len(self.s) and self.s[j] != "`":
+            if self.s[j] == "\\" and j + 1 < len(self.s):
+                interno.append(self.s[j + 1] if self.s[j + 1] in "`\\$" else self.s[j : j + 2])
+                j += 2
+                continue
+            interno.append(self.s[j])
+            j += 1
+        self.i = j + 1
+        sub = _Lexer("".join(interno), False)
+        sub._parse()
+        if sub.segmentos:
+            sub.segmentos[-1] = (sub.segmentos[-1][0], ")")
+        self.segmentos.extend(sub.segmentos)
+
     def _aspas_simples(self, buf: list[str]) -> None:
         self.i += 1
         while self.i < len(self.s) and self.s[self.i] != "'":
@@ -110,6 +128,10 @@ class _Lexer:
             if c == "$" and self._peek(1) == "(":
                 self._subst()
                 buf.append("$(...)")
+                continue
+            if c == "`" and not self.ps:
+                self._crase()
+                buf.append("`...`")
                 continue
             buf.append(c)
             self.i += 1
@@ -179,11 +201,9 @@ class _Lexer:
                 buf = buf if buf is not None else []
                 self._aspas_duplas(buf)
                 continue
-            if c == "`" and not self.ps:  # substituicao antiga: texto opaco
-                fim = self.s.find("`", self.i + 1)
-                self.i = fim + 1 if fim != -1 else len(self.s)
-                buf = buf if buf is not None else []
-                buf.append("`...`")
+            if c == "`" and not self.ps:  # substituicao antiga: analisada como `$(`
+                fecha_segmento("$(")
+                self._crase()
                 continue
             if buf is None and self._here_string():
                 palavras.append("@'...'@")

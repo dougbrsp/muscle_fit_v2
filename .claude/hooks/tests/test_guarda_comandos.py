@@ -58,6 +58,11 @@ BLOQUEADOS_BASH = [
     "gh pr merge 5 && gh pr checks 5 --watch",
     f"{DECISOR} & gh pr merge 5",
     "gh pr checks 5 --json bucket --jq='all(.[]; .bucket==\"pass\")' && gh pr merge 5",
+    # crase do Bash é substituição de comando, analisada como `$(` (item 5)
+    "echo `terraform apply`",
+    'echo "x `terraform destroy` y"',
+    "gh pr view 5 `gh pr checks 5 | tail` && gh pr merge 5",
+    "x=`aws s3 rm s3://bucket/key`",
 ]
 
 PERMITIDOS_BASH = [
