@@ -16,7 +16,7 @@ from .observability import log_event
 from .access import require_permission
 from .security import Identity
 from .domain.set_measures import sql_is_rep_based
-from .set_types import sql_not_preparatory, sql_set_confirmed
+from .set_types import sql_avg_rpe, sql_counts_for_rpe, sql_not_preparatory, sql_set_confirmed
 from .training_goal_query import goal_query, optional_goal_param, optional_goal_query
 
 logger = logging.getLogger(__name__)
@@ -25,6 +25,11 @@ logger = logging.getLogger(__name__)
 # volume, series nem RPE dos agregados abaixo. Aplicado no ON do LEFT JOIN
 # para preservar atividades/exercicios sem nenhuma serie restante.
 _ES_NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+
+# Aplicacao de tecnica fica FORA da media de RPE e do RPE alto (regra do dono,
+# `set_types`); so o RPE: series, reps e volume continuam contando.
+_ES_COUNTS_FOR_RPE = sql_counts_for_rpe("es.set_type")
+_SQL_AVG_RPE = f"{sql_avg_rpe('es.set_type')} AS avg_rpe"
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -253,8 +258,8 @@ def analytics_summary(
             COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
-            ROUND(AVG(es.rpe), 2) AS avg_rpe,
-            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} THEN 1 ELSE 0 END) AS high_rpe_sets
+            {_SQL_AVG_RPE},
+            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets
         FROM activities a
         LEFT JOIN exercises e ON e.activity_id = a.id
         LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {_ES_NOT_PREPARATORY} AND {sql_set_confirmed('es.reps_pending')}
@@ -329,8 +334,8 @@ def compute_training_trend(period: str, days: int, user_id: Optional[int] = None
             COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
-            ROUND(AVG(es.rpe), 2) AS avg_rpe,
-            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} THEN 1 ELSE 0 END) AS high_rpe_sets
+            {_SQL_AVG_RPE},
+            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets
         FROM activities a
         LEFT JOIN exercises e ON e.activity_id = a.id
         LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {_ES_NOT_PREPARATORY} AND {sql_set_confirmed('es.reps_pending')}
@@ -386,8 +391,8 @@ def compute_rolling_weekly_trend(days: int, user_id: Optional[int] = None) -> Li
             COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
-            ROUND(AVG(es.rpe), 2) AS avg_rpe,
-            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} THEN 1 ELSE 0 END) AS high_rpe_sets
+            {_SQL_AVG_RPE},
+            SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets
         FROM activities a
         LEFT JOIN exercises e ON e.activity_id = a.id
         LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {_ES_NOT_PREPARATORY} AND {sql_set_confirmed('es.reps_pending')}
@@ -643,6 +648,7 @@ def rpe_distribution(
         WHERE a.local_date >= %s
           AND a.user_id = %s
           AND es.rpe IS NOT NULL
+          AND {_ES_COUNTS_FOR_RPE}
         GROUP BY FLOOR(es.rpe)
         ORDER BY FLOOR(es.rpe)
         """,

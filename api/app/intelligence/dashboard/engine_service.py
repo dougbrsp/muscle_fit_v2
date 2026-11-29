@@ -86,7 +86,7 @@ from ...observability import log_event
 from ...generation.alternative_rotation import find_option
 from ...generation.generation_runs import audit_sql_expr
 from ...template_versions import plan_version_expr
-from ...set_types import sql_is_technique_application, sql_not_preparatory, sql_set_confirmed
+from ...set_types import sql_counts_for_rpe, sql_is_technique_application, sql_not_preparatory, sql_set_confirmed
 from .adherence_service import (
     PLAN_ITEMS_SQL,
     build_session_items,
@@ -327,6 +327,8 @@ _NOT_PREPARATORY = sql_not_preparatory("es.set_type")
 # Fase 5 (PR 4): aplicacao de tecnica nao e serie de trabalho da completude -
 # mesma fronteira de `adherence_service.SESSION_EXERCISES_SQL`.
 _IS_APPLICATION = sql_is_technique_application("es.set_type")
+# Media de RPE: aplicacao de tecnica fora (regra do dono, `set_types`).
+_RPE_COUNTS = f"{_NOT_PREPARATORY} AND {sql_counts_for_rpe('es.set_type')}"
 _CANONICAL = "COALESCE(elm.canonical_exercise_id, e.mapping_id)"
 
 PLAN_PERFORMED_SQL = f"""
@@ -343,8 +345,8 @@ SELECT
   SUM(CASE WHEN {_IS_APPLICATION} THEN 1 ELSE 0 END)                AS technique_sets,
   SUM(CASE WHEN {_NOT_PREPARATORY} THEN COALESCE(es.reps, 0) ELSE 0 END) AS total_reps,
   MAX(CASE WHEN {_NOT_PREPARATORY} THEN es.weight_kg ELSE NULL END) AS best_weight_kg,
-  SUM(CASE WHEN {_NOT_PREPARATORY} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
-  SUM(CASE WHEN {_NOT_PREPARATORY} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n
 FROM activities a
 JOIN exercises e ON e.activity_id = a.id
 LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {sql_set_confirmed('es.reps_pending')}

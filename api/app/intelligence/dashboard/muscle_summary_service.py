@@ -58,7 +58,7 @@ from ...domain.technique_accounting import planned_equivalent, realized_set_unit
 from ..methodology_volume import sql_hypertrophy_volume_weight
 from ...load_conventions import equipment_exercises_join_sql, load_convention_select_expr, sql_counts_in_tonnage
 from ...observability import log_event
-from ...set_types import normalize_set_type, sql_not_preparatory, sql_set_confirmed
+from ...set_types import normalize_set_type, sql_counts_for_rpe, sql_not_preparatory, sql_set_confirmed
 from ..methodology_volume import calendar_weekly_rate
 from ..technique_volume import TechniqueSets, free_exercise_primary_sets, new_catalog, sql_application_rows, sql_work_unit, technique_sets_sql
 from ..volume_comparison import EFFECTIVE_SETS_STABLE_TOLERANCE, period_delta, period_direction
@@ -100,6 +100,8 @@ MAX_DRILLDOWN_SETS = 600
 # no M76 Lote 2c.)
 
 _NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+# Media de RPE: aplicacao de tecnica fora (regra do dono, `set_types`).
+_RPE_COUNTS = sql_counts_for_rpe("es.set_type")
 
 # Id canonico do exercicio, mesmo padrao de `exposure_service`/`analytics.py`:
 # um exercicio renomeado/absorvido continua no MESMO historico.
@@ -156,8 +158,8 @@ SELECT
   SUM({_WORK} * {_HYP})                     AS sets_count,
   SUM({_WORK} * emc.stimulus_weight * {_HYP}) AS stimulus_sets,
   SUM({_WORK} * emc.fatigue_weight)         AS fatigue_sets,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END)  AS rpe_sum,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)       AS rpe_n,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
   {sql_application_rows("es.set_type")}     AS technique_rows
 {_FROM_REALIZED}
 GROUP BY emc.muscle_group_id, UPPER(TRIM(emc.role))
@@ -175,8 +177,8 @@ SELECT
   emc.muscle_group_id                       AS muscle_group_id,
   COUNT(DISTINCT es.id)                     AS physical_sets,
   SUM({_WORK} * emc.stimulus_weight * {_HYP}) AS stimulus_sets,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END)  AS rpe_sum,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)       AS rpe_n,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
   COUNT(DISTINCT {_CANONICAL})              AS exercises,
   COUNT(DISTINCT a.id)                      AS sessions,
   {sql_application_rows("es.set_type")}     AS technique_rows
@@ -435,8 +437,9 @@ WHERE ec.id IN ({placeholders})
 #    nao duplica serie) entra no JOIN e as series `assisted`/`bodyweight` ficam
 #    FORA da tonelagem (o numero gravado nao e a carga movida), pela MESMA
 #    regra do relatorio Markdown (`load_conventions.sql_counts_in_tonnage`).
-#    Series fisicas, estimulo e RPE continuam contando TODAS as series - so a
-#    tonelagem muda. `tonnage_excluded_sets` declara quantas sairam. Continua
+#    Series fisicas e estimulo continuam contando TODAS as series - so a
+#    tonelagem muda (o RPE medio deixa fora a aplicacao de tecnica, regra de
+#    `set_types.sql_counts_for_rpe`). `tonnage_excluded_sets` declara quantas sairam. Continua
 #    UM statement: a convencao vem da propria linha.
 def session_equipment_sql(convention_expr: str = "NULL") -> str:
     """SQL do bloco por sessao. `convention_expr` = saida de
@@ -455,8 +458,8 @@ SELECT
   SUM(CASE WHEN {counts} THEN COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0) ELSE 0 END) AS tonnage_kg,
   SUM(CASE WHEN {counts} AND es.reps IS NOT NULL AND es.weight_kg IS NOT NULL THEN 1 ELSE 0 END) AS tonnage_n,
   COUNT(DISTINCT CASE WHEN NOT ({counts}) THEN es.id END) AS tonnage_excluded_sets,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
-  SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n,
   MAX(CASE WHEN UPPER(TRIM(emc.role)) = 'PRIMARY' THEN 1 ELSE 0 END) AS has_direct
 {_JOINS_REALIZED}
 LEFT JOIN gym_equipment ge ON ge.id = e.equipment_id

@@ -15,7 +15,13 @@ from ..domain.form_practice import FORM_PRACTICE_COLUMN, counts_for_progression
 from ..domain.training_goal import goal_value, goals_in, sql_goal_is
 from ..load_conventions import normalize_load_convention, supports_e1rm
 from ..domain.set_measures import dose_reps_for_measure, is_rep_based, sql_if_rep_based
-from ..set_types import is_working_set, sql_not_preparatory, sql_set_confirmed
+from ..set_types import (
+    is_technique_application,
+    is_working_set,
+    sql_avg_rpe,
+    sql_not_preparatory,
+    sql_set_confirmed,
+)
 from ..template_versions import plan_version_expr
 from .base import IntelligenceServiceBase
 from .dashboard.coercion import round_half_up
@@ -40,6 +46,8 @@ logger = logging.getLogger(__name__)
 # `domain/technique_accounting.py`); contagens BRUTAS (`sets_count`) seguem
 # contando uma linha por serie.
 _ES_NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+# RPE medio sem aplicacao de tecnica (regra do dono); series/volume seguem com ela.
+_ES_AVG_RPE = sql_avg_rpe("es.set_type")
 _ES2_NOT_PREPARATORY = sql_not_preparatory("es2.set_type")
 
 
@@ -1611,6 +1619,8 @@ class VolumeService(IntelligenceServiceBase):
 
             reps_raw = row.get("reps")
             rpe_raw = row.get("rpe")
+            # RPE medio sem aplicacao de tecnica (regra do dono); a dose segue com `rpe_raw`.
+            rpe_avg = None if is_technique_application(row) else rpe_raw
             # Lote T3 (medidas de serie): reps da dose pela medida
             # (`dose_reps_for_measure`); a serie conta 1 unidade em qualquer
             # medida; `volume_kg` (reps x kg) so de serie de repeticoes.
@@ -1658,8 +1668,8 @@ class VolumeService(IntelligenceServiceBase):
                 if row.get("weight_kg") is not None:
                     bucket["weight_sum"] += weight_kg
                     bucket["weight_n"] += 1
-                if rpe_raw is not None:
-                    bucket["rpe_sum"] += float(rpe_raw)
+                if rpe_avg is not None:
+                    bucket["rpe_sum"] += float(rpe_avg)
                     bucket["rpe_n"] += 1
 
                 if bucket["last_trained_at"] is None or (local_date and str(local_date) > str(bucket["last_trained_at"])):
@@ -1680,18 +1690,18 @@ class VolumeService(IntelligenceServiceBase):
                         local_date and str(local_date) > str(bucket["last_direct_training_at"])
                     ):
                         bucket["last_direct_training_at"] = local_date
-                    if rpe_raw is not None:
-                        bucket["direct_rpe_sum"] += float(rpe_raw)
+                    if rpe_avg is not None:
+                        bucket["direct_rpe_sum"] += float(rpe_avg)
                         bucket["direct_rpe_n"] += 1
                 elif role_upper == "SECONDARY":
                     bucket["indirect_sets"] += hyp_units
-                    if rpe_raw is not None:
-                        bucket["indirect_rpe_sum"] += float(rpe_raw)
+                    if rpe_avg is not None:
+                        bucket["indirect_rpe_sum"] += float(rpe_avg)
                         bucket["indirect_rpe_n"] += 1
                 elif role_upper == "STABILIZER":
                     bucket["stabilizer_sets"] += hyp_units
-                    if rpe_raw is not None:
-                        bucket["indirect_rpe_sum"] += float(rpe_raw)
+                    if rpe_avg is not None:
+                        bucket["indirect_rpe_sum"] += float(rpe_avg)
                         bucket["indirect_rpe_n"] += 1
 
                 bucket["stimulus_equivalent_sets"] += stimulus_weight * hyp_units
@@ -2606,7 +2616,7 @@ class VolumeService(IntelligenceServiceBase):
                 eq.name AS equipment_name,
                 COUNT(es.id) AS sets_count,
                 COALESCE(SUM({sql_if_rep_based('COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)')}), 0) AS volume_kg,
-                ROUND(AVG(es.rpe), 2) AS avg_rpe,
+                {_ES_AVG_RPE} AS avg_rpe,
                 (
                     SELECT es2.weight_kg
                     FROM exercise_sets es2
@@ -3104,7 +3114,7 @@ class VolumeService(IntelligenceServiceBase):
                             COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
               COALESCE(SUM({sql_if_rep_based('COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)')}), 0) AS volume_kg,
               ROUND(AVG(es.weight_kg), 2) AS avg_weight_kg,
-              ROUND(AVG(es.rpe), 2) AS avg_rpe
+              {_ES_AVG_RPE} AS avg_rpe
             FROM activities a
             JOIN exercises e ON e.activity_id = a.id
             LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {_ES_NOT_PREPARATORY} AND {sql_set_confirmed('es.reps_pending')}
@@ -3296,7 +3306,7 @@ class VolumeService(IntelligenceServiceBase):
                 # Lote T3: reps x kg so de serie de repeticoes.
                 if is_rep_based(row.get("measure")):
                     legacy_bucket["volume_kg"] += reps * weight_kg
-                if row.get("rpe") is not None:
+                if row.get("rpe") is not None and not is_technique_application(row):
                     legacy_bucket["rpe_sum"] += row["rpe"]
                     legacy_bucket["rpe_n"] += 1
 
@@ -3602,7 +3612,7 @@ class VolumeService(IntelligenceServiceBase):
             bucket["exercise_ids"].add(row["exercise_id"])
             bucket["training_goals"].add(goal_value(row.get("training_goal")))
             bucket["sets_count"] += 1
-            if row.get("rpe") is not None:
+            if row.get("rpe") is not None and not is_technique_application(row):
                 bucket["rpe_sum"] += float(row["rpe"])
                 bucket["rpe_n"] += 1
 

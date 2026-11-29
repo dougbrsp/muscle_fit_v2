@@ -4,6 +4,7 @@ from app.set_types import (
     FEELER,
     FORCED_REP,
     REST_PAUSE,
+    TECHNIQUE_APPLICATION_SET_TYPES,
     WARMUP,
     WORKING,
     is_preparatory_set,
@@ -11,6 +12,9 @@ from app.set_types import (
     is_working_set,
     non_preparatory_sets,
     normalize_set_type,
+    sql_avg_rpe,
+    sql_counts_for_rpe,
+    sql_is_technique_application,
     sql_is_working,
     sql_not_preparatory,
     sql_set_type_expr,
@@ -87,6 +91,25 @@ def test_sql_fragments():
     )
     assert sql_is_working() == "COALESCE(LOWER(TRIM(es.set_type)), 'working') IN ('', 'working')"
     assert sql_not_preparatory("s.`set_type`").startswith("COALESCE(LOWER(TRIM(s.`set_type`))")
+
+
+def test_sql_counts_for_rpe_exclui_so_aplicacoes_de_tecnica():
+    sql = sql_counts_for_rpe()
+    assert sql == f"NOT ({sql_is_technique_application('es.set_type')})"
+    for tipo in TECHNIQUE_APPLICATION_SET_TYPES:
+        assert f"'{tipo}'" in sql
+    for legado in ("dropset", "rest-pause", "restpause", "forced_reps"):
+        assert f"'{legado}'" in sql
+    # Serie de trabalho, backoff e FST-7/GVT (comuns pelo dono) contam: nao listadas.
+    for conta in (BACKOFF, "fst7", "gvt", WARMUP, FEELER):
+        assert f"'{conta}'" not in sql
+    assert sql_counts_for_rpe("x.`set_type`").count("x.`set_type`") == 1
+
+
+def test_sql_avg_rpe_usa_o_fragmento_do_dono():
+    assert sql_avg_rpe("s.set_type", "s.rpe") == (
+        f"ROUND(AVG(CASE WHEN {sql_counts_for_rpe('s.set_type')} THEN s.rpe END), 2)"
+    )
 
 
 def test_laboral_e_preparatoria_m100():

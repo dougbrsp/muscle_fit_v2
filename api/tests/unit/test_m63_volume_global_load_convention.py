@@ -32,6 +32,7 @@ from app.load_conventions import (
     sql_tonnage_sum,
 )
 from app.security import Identity
+from app.set_types import sql_avg_rpe
 
 COLUNA = "eqex.load_convention"
 USER_ID = 7
@@ -99,10 +100,10 @@ def _assert_volume_com_regra_m58(sql: str) -> None:
     assert exercise_tonnage_joins_sql().strip() in sql
     # Formula antiga (sem convencao) nao sobra em lugar nenhum.
     assert "COALESCE(SUM(COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)), 0)" not in sql
-    # Series, reps e RPE continuam contando TODAS as series.
+    # Series e reps contam TODAS; a media de RPE e do dono (exclui tecnica, #366).
     assert "COUNT(es.id) AS sets_count" in sql
     assert "COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total" in sql
-    assert "ROUND(AVG(es.rpe), 2) AS avg_rpe" in sql
+    assert f"{sql_avg_rpe('es.set_type')} AS avg_rpe" in sql
     assert ";" not in sql  # um statement so (RDS Data API)
 
 
