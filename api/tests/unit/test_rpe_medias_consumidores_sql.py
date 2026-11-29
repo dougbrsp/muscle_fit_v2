@@ -71,6 +71,39 @@ def test_volume_service_sql_media_sem_tecnica(metodo):
     assert "COUNT(es.id) AS sets_count" in sql
 
 
+class _Parou(Exception):
+    pass
+
+
+def test_ativacao_diaria_rpe_9_10_sem_tecnica():
+    sqls: list[str] = []
+
+    def _fake(sql, params=()):
+        sqls.append(sql)
+        raise _Parou
+
+    service = VolumeService()
+    service.fetch_all = _fake
+    service._days_ago = lambda user_id, days: date(2026, 11, 1)
+    with pytest.raises(_Parou):
+        service.get_daily_muscle_activation(days=7, user_id=1)
+    assert f"AND {CONTA_ES} THEN 1 ELSE 0 END) AS had_rpe_9_10" in sqls[0]
+    # Series seguem com a tecnica: o predicado nao vai ao JOIN/WHERE.
+    assert CONTA_ES not in sqls[0].split("FROM exercises")[1]
+
+
+def test_sessoes_recentes_media_pelo_dono():
+    from app.intelligence.progression_service import ProgressionService
+
+    sqls: list[str] = []
+    service = ProgressionService()
+    service.fetch_all = lambda sql, params=(): sqls.append(sql) or []
+    service._days_ago = lambda user_id, days: date(2026, 11, 1)
+    service.get_recent_sessions(days=30, user_id=1)
+    assert f"{AVG_ES} AS avg_rpe" in sqls[0]
+    assert "AVG(es.rpe)" not in sqls[0]
+
+
 def test_series_por_grupo_mapeado_rpe_sem_tecnica():
     sc = {
         "date_col": "local_date", "original_name": "original_name", "exercise_id": "id",

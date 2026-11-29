@@ -739,7 +739,7 @@ são a referência viva.
 | `fallback_registro_serie_cadeia` | só no Modo Treino (`modo-treino/`, `lib/workout-mode-*`): número de 2 dígitos no fim de uma cadeia de `??` de reps/carga (`lastSet?.reps ?? 10`, `suggested_load_kg ?? 20`) | `domain/prescription_defaults.py` | E8, ZEPP-B2 | B2 da Evolução ZEPP (2026-10-19, nasce vazia, revisão do guardião) |
 | `medida_serie` | medida da série comparada ou atribuída a literal (`== 'duration'`, `=== 'max_reps'`, `es.measure = 'duration'`, `'max_reps' in …`, `measure == 'reps'`) fora do dono (py e ts, repo inteiro; acesso pelo Enum, funções do dono e chaves de JSON não casam) | `domain/set_measures.py` (FE via `set-measures.ts`, que lê o JSON gerado) | T1 | T1 medidas de série (2026-10-20, nasce vazia, §60) |
 | `comparacao_plano_nutricao` | diferença/percentual da comparação plano vigente × rascunho (`diff`/`diff_percent` atribuídos com aritmética sobre `draft`/`current`) fora do dono (py e ts; escopo `nutrition_plans.py` e `PlanComparison*.tsx`; allowlist vazia) | `domain/nutrition/plan_comparison.py` | #344 | #344 (2026-11-27): a rota e a tela só repassam o valor pronto |
-| `rpe_medio_sem_regra` | média, soma ou contagem de RPE alto em SQL sem a regra do dono (só py, repo inteiro): `AVG(x.rpe)` e `SUM(x.rpe)` sempre; `THEN x.rpe [ELSE 0] END` e `WHEN`/`WHERE x.rpe >` quando a linha não cita `rpe_counts` nem `counts_for_rpe` (`AVG(avg_rpe)`, `GROUP BY ... es.rpe` e somas em Python não casam) | `set_types.py` (`sql_avg_rpe`, `sql_counts_for_rpe`) | #366 | #366 (2026-11-29, §111): 2 entradas permanentes (`progression_service.py`, JOIN só de séries de trabalho; `muscle_groups_mapped.py`, a subconsulta já aplica a regra) |
+| `rpe_medio_sem_regra` | média, soma ou contagem de RPE alto em SQL sem a regra do dono (só py, repo inteiro): `AVG(x.rpe)` e `SUM(x.rpe)` sempre; `THEN x.rpe [ELSE 0] END`, `WHEN`/`WHERE x.rpe >`, contagem (`COUNT(x.rpe)`, `WHEN x.rpe IS NOT NULL THEN 1`) e faixa (`x.rpe BETWEEN`) quando a linha não cita `rpe_counts` nem `counts_for_rpe` (`AVG(avg_rpe)`, `COUNT(t.rpe)` da subconsulta que já aplica a regra, `GROUP BY ... es.rpe` e somas em Python não casam) | `set_types.py` (`sql_avg_rpe`, `sql_counts_for_rpe`) | #366 | #366 (2026-11-29, §111): 1 entrada permanente (`muscle_groups_mapped.py`, a subconsulta já aplica a regra); `progression_service.py` saiu em L90 |
 
 Entradas **permanentes** (falso positivo semântico, documentado no próprio teste):
 `metrics_registry.py` em `dose_reduzida` (0,75 de participação e de delta de RPE),
@@ -8365,22 +8365,24 @@ Regra: aplicação de técnica avançada (rest-pause, drop set, repetição for�
 - `api/app/intelligence/volume_service.py`: `get_recent_exercise_volume` e `get_volume_trend` em SQL (`sql_avg_rpe`); as agregações em Python de `get_muscle_group_overview`, `get_rolling_weekly_trend_by_muscle_group` e `get_workout_sessions_timeline` (`is_technique_application`).
 - `api/app/intelligence/cardio_context_service.py`: `_get_recent_workouts` (`sql_avg_rpe`).
 - `api/app/muscle_groups_mapped.py`: `_load_rows_sql` (a subconsulta põe o RPE da aplicação como nulo por `sql_counts_for_rpe`; a linha segue em séries e volume).
-- `api/app/services.py`: `high_rpe_sets` (filtro `sql_counts_for_rpe`).
+- `api/app/services.py`: `high_rpe_sets` (filtro `sql_counts_for_rpe`), consumido pela rota `/sets/high-rpe` e pelo contexto da geração de ficha.
+- `api/app/intelligence/volume_service.py`: `get_daily_muscle_activation`, indicador `had_rpe_9_10` (2026-11-29, L90). Decisão: o campo quer dizer "o grupo teve série de esforço alto no dia" (o RPE alto da regra), não "qualquer linha nessa faixa": o contrato do frontend (`MuscleGroupsDailyActivationItem` em `frontend/src/lib/analytics-types.ts`) o descreve como a "série em RPE" que, junto com o mínimo de séries, marca a célula como "ativado"; a aplicação de técnica não é série de esforço própria (o esforço é o da âncora), então o `WHEN` passou a exigir `sql_counts_for_rpe` (constante `_ES_COUNTS_FOR_RPE`). A faixa do RPE segue no SQL do campo, como antes. A contagem de séries (`sets_count`/`direct_sets`) continua com a aplicação pela fatia do bloco.
+- `api/app/intelligence/progression_service.py`: `get_recent_sessions` passou a usar `sql_avg_rpe` (constante `_ES_AVG_RPE`) em vez do `AVG` direto (2026-11-29, L90). Resultado idêntico: o `LEFT JOIN exercise_sets` já filtra por `sql_is_working`, que só deixa entrar `working`/nulo/vazio, nenhum deles aplicação de técnica; a entrada do arquivo saiu da allowlist da guarda.
 - Somas `rpe_sum`/`rpe_n` com `sql_counts_for_rpe`: `api/app/intelligence/dashboard/adherence_service.py`, `engine_service.py`, `muscle_summary_service.py` e `api/app/intelligence/report/daily_breakdown.py`.
 
 **Consumidores que não mudaram (já recebem o RPE sem a técnica).**
-- `api/app/intelligence/progression_service.py` e `api/app/intelligence/dashboard/exposure_service.py`: só séries de trabalho (`sql_is_working`), portanto sem aplicação de técnica.
+- `api/app/intelligence/dashboard/exposure_service.py`: só séries de trabalho (`sql_is_working`), portanto sem aplicação de técnica.
 - `api/app/intelligence/slot_session_comparison.py`: consome o `avg_rpe` de `volume_service.get_recent_exercise_volume`.
 - `services._recompute_activity_avg_rpe` e `api/app/workout_sessions.py`: média de `exercises.avg_rpe`, gravado por `compute_exercise_stats` com a regra.
 - Curva de e1RM de `analytics.py` (`GROUP BY ... es.rpe`, não é média) e listagens que mostram o RPE de cada série.
 
-**Guarda.** Padrão `rpe_medio_sem_regra` (dono `set_types.py`; só Python, repo inteiro). Acusa `AVG(x.rpe)` e `SUM(x.rpe)` sempre, e `THEN x.rpe [ELSE 0] END` e `WHEN`/`WHERE x.rpe >` quando a linha não interpola a condição do dono (`rpe_counts`/`counts_for_rpe` no nome). Allowlist com 2 entradas permanentes, que a linha não distingue: `progression_service.py` (`AVG(es.rpe)` com o JOIN só de séries de trabalho) e `muscle_groups_mapped.py` (`SUM(t.rpe)` sobre a subconsulta que já aplica `sql_counts_for_rpe`). Linha na tabela de padrões.
+**Guarda.** Padrão `rpe_medio_sem_regra` (dono `set_types.py`; só Python, repo inteiro). Acusa `AVG(x.rpe)` e `SUM(x.rpe)` sempre, e, quando a linha não interpola a condição do dono (`rpe_counts`/`counts_for_rpe` no nome): `THEN x.rpe [ELSE 0] END`, `WHEN`/`WHERE x.rpe >`, a contagem (`COUNT(x.rpe)` e `WHEN x.rpe IS NOT NULL THEN 1`, desde 2026-11-29 L90) e a faixa (`x.rpe BETWEEN`, idem). `COUNT(t.rpe)` não casa: `t` é a subconsulta de `muscle_groups_mapped._load_rows_sql`, cujo `rpe` já sai de `sql_counts_for_rpe`. Allowlist com 1 entrada permanente, que a linha não distingue: `muscle_groups_mapped.py` (`SUM(t.rpe)` sobre essa subconsulta). A entrada de `progression_service.py` saiu em 2026-11-29 (L90), com a troca pelo `sql_avg_rpe`. Linha na tabela de padrões.
 
 **Limites conhecidos.**
 - Em `volume_service.get_recent_exercise_volume` e no comparativo por slot (`slot_session_comparison`), a média entre exercícios continua ponderada pela contagem de séries físicas (decisão do usuário de 2026-11-17 sobre a ponderação).
 - A dose de recuperação em `volume_service.get_muscle_group_overview` continua usando o RPE bruto de cada série, inclusive de técnica (não é média de RPE).
 - O SQL só é exercitado em MySQL na integração do CI.
-- `intelligence/progression_service.py` calcula a média só sobre séries de trabalho por `sql_is_working` (fronteira própria, anterior a esta entrega).
+- `intelligence/progression_service.py` calcula a média só sobre séries de trabalho por `sql_is_working` (fronteira própria, anterior a esta entrega); desde L90 a expressão da média é a do dono.
 - A guarda é por linha: condição do dono numa linha e `THEN x.rpe` na seguinte, ou condição com nome sem `rpe_counts`/`counts_for_rpe`, escapam.
 
 ### Impacto em produção
@@ -8389,3 +8391,20 @@ Regra: aplicação de técnica avançada (rest-pause, drop set, repetição for�
 - Só essas 20 saem da média e da contagem de RPE alto, o que reduz esses números nas 4 atividades e nos agregados que as incluem. Volume, séries e reps não mudam. Sem migração.
 - Com a issue #366 (que passa a gravar o RPE de cada etapa de rest-pause e drop set), o número de linhas afetadas cresce a partir da promoção. A seção 110 descreve essa entrega.
 - Os números alterados alimentam telas e dois contextos de IA (a carga de treino semanal no contexto do cardio e do agregador do dashboard, por `training_load_service.get_weekly_summary`; e `services.high_rpe_sets` no contexto da geração de ficha), e não uma decisão de motor no domínio.
+- L90 (2026-11-29), `progression_service.get_recent_sessions`: nenhum número muda (o JOIN por `sql_is_working` já excluía a técnica; só a expressão passou a ser a do dono).
+- L90, `had_rpe_9_10` de `/analytics/muscle-groups-daily-activation` (e `get_daily_muscle_activation` em geral): passa de verdadeiro para falso em cada par (dia, exercício) cuja única série na faixa do campo era aplicação de técnica; o OR por grupo só muda se nenhum outro exercício do grupo no dia tiver série de trabalho na faixa. Hoje nenhum componente do frontend lê o campo (só o tipo o declara) e `generation/activation_window.py` não o usa, então não há mudança visível; o efeito é só na resposta da API. Medição (somente leitura) dos pares (atividade, exercício) que mudam:
+
+```sql
+SELECT a.id AS activity_id, a.local_date, e.id AS exercise_id,
+       SUM(COALESCE(LOWER(TRIM(es.set_type)), 'working') IN ('drop set','drop-set','drop_set','dropset','forced_rep','forced_reps','rest pause','rest-pause','rest_pause','restpause')) AS tecnica_na_faixa
+FROM exercises e
+JOIN activities a ON a.id = e.activity_id
+JOIN exercise_sets es ON es.exercise_id = e.id
+WHERE es.rpe BETWEEN 9 AND 10
+  AND COALESCE(LOWER(TRIM(es.set_type)), 'working') NOT IN ('feeler','feeler_set','laboral','warm-up','warm_up','warmup')
+  AND es.reps_pending = 0
+GROUP BY a.id, a.local_date, e.id
+HAVING tecnica_na_faixa = COUNT(*);
+```
+
+As listas e o filtro de reps pendentes são os que `set_types.sql_is_technique_application`, `sql_not_preparatory` e `sql_set_confirmed` geram hoje (copiados só para a medição). Pela medição de 2026-11-29 acima (20 linhas de técnica com RPE, todas em RPE alto, em 7 exercícios de 4 atividades), no máximo esses 7 pares podem mudar.
