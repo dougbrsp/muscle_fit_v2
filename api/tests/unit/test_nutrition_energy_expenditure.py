@@ -191,3 +191,96 @@ def test_comparacao_por_sessao_marca_o_dia_misto_e_nenhum_lado_e_o_usado():
     assert corpo["partial"] is True and not any(lado["is_used"] for lado in corpo["sides"])
     todas = ee.compare_sessions_kcal([_s(300, 30)], weight_kg=80).to_dict()
     assert todas["partial"] is False and [lado["is_used"] for lado in todas["sides"]] == [True, False]
+
+
+# --- #364: parcela provisória do treino só do app, composição e rótulos ------------------------------------------------
+from datetime import datetime, timedelta  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from app.domain.nutrition import activity_energy as ae_mod  # noqa: E402
+from app.domain.nutrition import adaptive_energy as adp  # noqa: E402
+from app.domain.nutrition import labels as lb  # noqa: E402
+
+_T0 = datetime(2026, 11, 28, 18, 0)
+
+
+def _imp(i="a", start=_T0, minutos=60, kcal=400.0):
+    cru = ae_mod.RawActivity(
+        id=i, start=start, duration_seconds=minutos * 60, kind="strength", calories_kcal=kcal,
+        calorie_mode=ae_mod.CalorieMode.ACTIVE,
+    )
+    return ae_mod.normalize_activity(cru)
+
+
+def _sess(kcal=None, minutos=60, start=_T0, linked=False):
+    return ee.SessionKcal(calories_kcal=kcal, duration_min=minutos, start=start, intervals_linked=linked)
+
+
+def test_app_only_informada_entra_e_sem_kcal_entra_estimada():
+    r = ee.app_only_provisional([_sess(kcal=300.0)], weight_kg=80, bmr_kcal=None)
+    assert r.kcal == 300.0 and r.sessions == 1 and r.estimated_sessions == 0
+    r = ee.app_only_provisional([_sess(kcal=None, start=None)], weight_kg=80)
+    assert r.kcal == ee.training_kcal_met(80, 60) and r.sessions == 1 and r.estimated_sessions == 1
+
+
+def test_app_only_vinculada_dia_vazio_e_exclude_ficam_de_fora():
+    assert ee.app_only_provisional([_sess(kcal=300.0, linked=True)]).kcal == 0.0
+    assert ee.app_only_provisional([]).kcal == 0.0
+    excluida = ae_mod.normalize_activity(
+        ae_mod.RawActivity(
+            id="a", start=_T0, duration_seconds=3600, kind="strength", calories_kcal=400.0,
+            calorie_mode=ae_mod.CalorieMode.ACTIVE, correction=ae_mod.ActivityCorrection("a", "exclude"),
+        )
+    )
+    # vinculada + importada excluída: 0 (a confirmação também será 0)
+    assert ee.app_only_provisional([_sess(kcal=300.0, linked=True)], [excluida]).kcal == 0.0
+    # sem vínculo: a importada excluída não casa; a sessão do app conta
+    assert ee.app_only_provisional([_sess(kcal=300.0)], [excluida]).kcal == 300.0
+
+
+def test_app_only_duplicata_da_importada_conta_uma_vez_em_qualquer_ordem():
+    for inicio_imp in (_T0 - timedelta(minutes=5), _T0 + timedelta(minutes=5)):
+        r = ee.app_only_provisional([_sess(kcal=300.0)], [_imp(start=inicio_imp)])
+        assert r.kcal == 0.0 and r.sessions == 0
+    longe = ee.app_only_provisional([_sess(kcal=300.0)], [_imp(start=_T0 + timedelta(hours=5))])
+    assert longe.kcal == 300.0
+
+
+def _estimativa(state=None, open_=True, pending=False, adj=50.0):
+    return SimpleNamespace(
+        estimated_kcal=2500.0 + adj, base_kcal=2500.0, adjustment_kcal=adj, confidence=0.8, confidence_level="high",
+        bootstrap=False, activity_pending=pending, day_open=open_, adjustment_state=state, provisional_activity_kcal=700.0 if state else None,
+    )
+
+
+def _notas(est):
+    return ee._adaptive_breakdown(ee.adaptive_tdee_result(est, 1800.0).adaptive, est.estimated_kcal).notes
+
+
+def test_notas_por_estado_do_ajuste():
+    assert _notas(_estimativa(adp.ADJUSTMENT_STATE_PROVISIONAL)) == (ee.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PROVISIONAL,)
+    assert _notas(_estimativa(adp.ADJUSTMENT_STATE_NO_DATA, adj=0.0)) == (ee.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA,)
+    assert _notas(_estimativa(adp.ADJUSTMENT_STATE_CONFIRMED, open_=False)) == ()
+    assert ee.BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN not in _notas(_estimativa(adp.ADJUSTMENT_STATE_PROVISIONAL))
+
+
+def test_retrato_antigo_sem_estado_e_lido_como_antes_e_estado_gravado_volta():
+    antigo = ee.adaptive_tdee_result(_estimativa(None, adj=0.0), 1800.0).to_dict()
+    assert "adjustment_state" not in antigo["adaptive"]
+    lido = ee.tdee_result_from_stored(antigo)
+    assert lido.adaptive.adjustment_state is None
+    assert ee._adaptive_breakdown(lido.adaptive, 2500.0).notes == (ee.BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN,)
+    novo = ee.adaptive_tdee_result(_estimativa(adp.ADJUSTMENT_STATE_PROVISIONAL), 1800.0).to_dict()
+    reli = ee.tdee_result_from_stored(novo).adaptive
+    assert reli.adjustment_state == adp.ADJUSTMENT_STATE_PROVISIONAL and reli.provisional_activity_kcal == 700.0
+    novo["adaptive"]["adjustment_state"] = ["x"]  # corrompido: vira None
+    assert ee.tdee_result_from_stored(novo).adaptive.adjustment_state is None
+
+
+def test_todo_estado_e_nota_tem_rotulo_e_texto_corrigido():
+    for estado in (adp.ADJUSTMENT_STATE_PROVISIONAL, adp.ADJUSTMENT_STATE_CONFIRMED, adp.ADJUSTMENT_STATE_NO_DATA):
+        assert lb.ADJUSTMENT_STATE_LABELS[estado]
+    for nota in (ee.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PROVISIONAL, ee.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA):
+        assert lb.TDEE_BREAKDOWN_NOTE_LABELS[nota]
+    for texto in (lb.TDEE_BREAKDOWN_NOTE_LABELS[ee.BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN], lb.DATA_QUALITY_FLAG_LABELS[adp.FLAG_DAY_IN_PROGRESS]):
+        assert "só entra quando o dia fechar" not in texto

@@ -64,7 +64,7 @@ function ActivityActions({ activity }: { activity: AdaptiveActivity }) {
   );
 }
 
-function ActivityRow({ activity, editable }: { activity: AdaptiveActivity; editable: boolean }) {
+function ActivityRow({ activity, editable, imported }: { activity: AdaptiveActivity; editable: boolean; imported: boolean }) {
   const duplicata = (activity.possible_duplicate_of?.length ?? 0) > 0 || activity.duplicate_of != null;
   const excluida = activity.excluded === true || activity.correction?.action === ADAPTIVE_CODES.exclude;
   const reclassificada = activity.correction?.action === ADAPTIVE_CODES.reclassify;
@@ -87,6 +87,11 @@ function ActivityRow({ activity, editable }: { activity: AdaptiveActivity; edita
         {activity.source === ACTIVITY_BADGE_CODES.sourceIntervals && (
           <Badge size="xs" color="grape" variant="light" data-testid="adaptativo-origem">
             {adaptiveLabel('activity_source', activity.source)}
+          </Badge>
+        )}
+        {imported && !excluida && activity.source === ACTIVITY_BADGE_CODES.sourceIntervals && (
+          <Badge size="xs" color="yellow" variant="light" data-testid="adaptativo-atividade-importada">
+            {adaptiveLabel('provisional_origin', 'imported')}
           </Badge>
         )}
         {!excluida && (
@@ -178,12 +183,17 @@ export function ActivityDayList({
           )}
         </Group>
       </Group>
+      {estado === DAY_SYNC.pending && day.provisional_active_kcal != null && atividades.length > 0 && (
+        <Text size="xs" fw={600} c={BRAND.textPrimary} data-testid="adaptativo-dia-provisorio">
+          {adaptiveLabel('provisional_origin', 'imported')}: {formatKcal(day.provisional_active_kcal)}
+        </Text>
+      )}
       {atividades.length === 0 ? (
         <Text size="xs" c="dimmed">
           Nenhuma atividade importada.
         </Text>
       ) : (
-        atividades.map((a, i) => <ActivityRow key={String(a.id ?? a.external_id ?? i)} activity={a} editable={editable} />)
+        atividades.map((a, i) => <ActivityRow key={String(a.id ?? a.external_id ?? i)} activity={a} editable={editable} imported={estado === DAY_SYNC.pending} />)
       )}
     </Stack>
   );

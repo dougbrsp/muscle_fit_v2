@@ -1161,7 +1161,7 @@
         "activity_adjustment_clamped": "Ajuste diário pelas atividades limitado ao máximo permitido.",
         "adaptive_update_clamped": "Atualização do gasto limitada ao passo máximo permitido.",
         "history_unavailable": "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
-        "day_in_progress": "Dia em andamento: o ajuste pela atividade só entra quando o dia fechar e sincronizar.",
+        "day_in_progress": "Dia em andamento: o ajuste pela atividade é provisório (só com o que já foi registrado) e se confirma quando o dia fechar e sincronizar.",
         "weight_missing": "Sem pesagem no período.",
         "weight_invalid_readings_ignored": "Pesagens inválidas foram ignoradas.",
         "weight_outlier": "Uma pesagem atípica foi desconsiderada.",
@@ -1214,6 +1214,26 @@
       },
       "activity_source": {
         "intervals_icu": "Intervals"
+      },
+      "adjustment_state": {
+        "provisional": "Provisório: com a atividade registrada até agora",
+        "confirmed": "Confirmado: com a atividade sincronizada do dia",
+        "no_data": "Sem dados de atividade: sem ajuste"
+      },
+      "provisional_origin": {
+        "imported": "Atividade importada do Intervals",
+        "app_only": "Treino do app (sem atividade no Intervals; vale só até o dia confirmar)"
+      },
+      "provisional_kcal_nature": {
+        "reported": "Calorias informadas",
+        "estimated": "Calorias estimadas pela duração do treino"
+      },
+      "adjustment_usage": {
+        "live": "Em uso no plano vigente",
+        "preview": "Simulação (prévia do plano)"
+      },
+      "provisional_text": {
+        "title": "Atividade computada até agora"
       }
     },
     "adaptive_codes": {

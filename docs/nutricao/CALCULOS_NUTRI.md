@@ -88,7 +88,7 @@ Este modo é uma escolha de dois caminhos, decidida dia a dia (`effective_tdee_b
 
 Este é o quarto modo, criado pela ADR 0005. Ele não usa fator × TMB. O gasto do dia vem de `adaptive_energy.estimate_for_day`.
 
-- **Sem desconto de repouso do explícito.** O treino do app não entra no gasto do dia. `compute_daily_target` ignora a kcal da sessão no modo adaptativo. O `training_kcal` gravado fica bruto.
+- **Sem desconto de repouso do explícito.** O treino do app não entra no gasto confirmado do dia: `compute_daily_target` ignora a kcal da sessão no modo adaptativo e o `training_kcal` gravado fica bruto. O treino lançado só no app entra apenas no ajuste provisório de hoje e do dia anterior não confirmado (seção 108 do mapa dos motores, ADR 0040).
 - O desconto do repouso das atividades é próprio deste modo, pelo `watch_calorie_mode` do plano (`activity_energy`, seção 4).
 - Atividades do Intervals entram pelo histórico (`load_history`, não auditado nesta leitura), com a deduplicação do `activity_energy`.
 
@@ -99,7 +99,7 @@ Este é o quarto modo, criado pela ADR 0005. Ele não usa fator × TMB. O gasto 
 - **Gasto observado**: `observado = média da ingestão (dias completos) − inclinação do peso (kg/dia) × densidade (kcal/kg)`.
 - **Densidade**: `tissue_energy_density` (`energy_density.py`). Fração de gordura = MG / (MG + 10,4). Densidade = fração × 9.400 + (1 − fração) × 1.800 (`FAT_TISSUE_KCAL_PER_KG`, `LEAN_TISSUE_KCAL_PER_KG`).
 - **Suavização**: `EXPENDITURE_ALPHA = 0,20`. A variação por atualização é limitada a `EXPENDITURE_MAX_STEP_KCAL = 75` kcal.
-- **Ajuste do dia**: `(atividade ativa do dia − média da atividade ativa da janela) × 0,60`, limitado entre −250 e +300 kcal (`ACTIVITY_ADJUSTMENT_*`). Só vale em dia passado com atividade confirmada. Hoje e dia futuro não recebem ajuste (`day_open`).
+- **Ajuste do dia**: `(atividade ativa do dia − média da atividade ativa da janela) × 0,60`, limitado entre −250 e +300 kcal (`ACTIVITY_ADJUSTMENT_*`). O ajuste confirmado vale em dia passado com atividade confirmada. Hoje e o dia anterior ainda não confirmado (até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`) recebem o ajuste provisório: mesma fórmula, com a atividade já registrada (importadas do Intervals mais treino só do app), contra a média dos dias confirmados, com piso `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL` e o mesmo teto; sem atividade ou sem média, o ajuste é zero. Na confirmação vale só o Intervals. Dia futuro não recebe ajuste (`day_open`). Detalhes na seção 108 do mapa dos motores.
 - **Confiança**: `clamp((dias válidos − 7) / 14, 0, 1)`. Nível baixo abaixo de 0,40, médio de 0,40 a 0,80, alto acima de 0,80 (`confidence_level`).
 - **Peso de tendência**: EMA de meia-vida de 7 dias, `WEIGHT_ALPHA = 1 − 2^(−1/7) ≈ 0,0943` (`weight_trend.py`, L54 e L55). Janela de 21 dias (`TREND_WINDOW_DAYS`). A inclinação vem de regressão sobre a janela (`assess_window`).
 

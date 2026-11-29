@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Button, Card, Group, Modal, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Modal, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconAlertTriangle, IconCheck, IconRefresh } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -55,7 +55,7 @@ function Line({ label, value }: { label: string; value: string }) {
 }
 
 /** Meta de hoje com cada etapa do motor: TMB -> treino -> TDEE -> alvo -> macros. */
-export function TodayTargetCard({ target }: { target: NutritionTargetDetail }) {
+export function TodayTargetCard({ target, usageLabel }: { target: NutritionTargetDetail; usageLabel?: string | null }) {
   const natureza = nutritionLabel(TRAINING_KCAL_NATURE_OPTIONS, target.training.kcal_nature);
   const fator = formatNumberOrDash(target.tdee.activity_factor, 3);
   // Diferença REAL para o gasto (já com gramas manuais, ciclo e prioridade), calculada pelo motor.
@@ -66,6 +66,11 @@ export function TodayTargetCard({ target }: { target: NutritionTargetDetail }) {
         <Title order={4} c={BRAND.textPrimary}>
           Meta de hoje
         </Title>
+        {usageLabel && (
+          <Badge color="blue" variant="outline" style={{ alignSelf: 'flex-start' }} data-testid="plano-uso-adaptativo">
+            {usageLabel}
+          </Badge>
+        )}
         <Line
           label={`TMB (${nutritionLabel(BMR_FORMULA_OPTIONS, target.bmr.formula) ?? '-'})`}
           value={formatKcal(target.bmr.kcal)}
@@ -270,7 +275,7 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
     <Stack gap="md">
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
         <SubjectCard subject={preview.subject} />
-        <TodayTargetCard target={preview.target} />
+        <TodayTargetCard target={preview.target} usageLabel={preview.adjustment_usage_label} />
         <GoalCard goal={preview.goal} />
       </SimpleGrid>
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">

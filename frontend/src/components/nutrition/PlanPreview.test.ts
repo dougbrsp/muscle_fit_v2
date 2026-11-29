@@ -188,6 +188,19 @@ describe('TodayTargetCard: composição do gasto (só renderiza `tdee_breakdown`
     expect(host.querySelector('[data-testid="adaptativo-falta"]')?.textContent).toContain('(3 de 7)');
   });
 
+  it('prévia: em uso × simulação vem do texto da API; sem ele, nada', async () => {
+    await montar(alvo({ energy: { activity_adjustment_state: 'no_data' } }));
+    expect(host.querySelector('[data-testid="plano-uso-adaptativo"]')).toBeNull();
+    expect(host.querySelector('[data-testid="adaptativo-estado-ajuste"]')?.textContent).toContain('Sem dados');
+    await act(async () => root?.unmount());
+    host.innerHTML = '';
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(MantineProvider, { env: 'test' }, createElement(TodayTargetCard, { target: alvo({}), usageLabel: 'Simulação (prévia do plano)' })));
+    });
+    expect(host.querySelector('[data-testid="plano-uso-adaptativo"]')?.textContent).toBe('Simulação (prévia do plano)');
+  });
+
   it('legado: sem `energy`, nada de confiança', async () => {
     await montar(alvo({}));
     expect(host.querySelector('[data-testid="adaptativo-confianca"]')).toBeNull();

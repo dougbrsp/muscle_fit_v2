@@ -280,7 +280,11 @@ TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_CONFIDENCE_MEDIUM: "Confiança média: o gasto adaptativo ainda está ganhando peso.",
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ACTIVITY_PENDING: "Atividades deste dia ainda não sincronizadas: sem ajuste pela atividade.",
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_HISTORY_UNAVAILABLE: "Não foi possível ler o histórico agora: este dia mostra só a estimativa inicial.",
-    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN: "Dia em andamento: o ajuste pela atividade só entra quando o dia fechar e sincronizar.",
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN: "Dia em andamento: sem ajuste pela atividade neste cálculo.",
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PROVISIONAL: (
+        "Ajuste provisório: usa a atividade registrada até agora e se confirma quando o dia fechar e sincronizar."
+    ),
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: "Sem atividade computada ainda: sem ajuste pela atividade.",
 }
 
 
@@ -352,7 +356,10 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.FLAG_ADJUSTMENT_CLAMPED: "Ajuste diário pelas atividades limitado ao máximo permitido.",
     adaptive_energy_mod.FLAG_UPDATE_CLAMPED: "Atualização do gasto limitada ao passo máximo permitido.",
     adaptive_energy_mod.FLAG_HISTORY_UNAVAILABLE: "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
-    adaptive_energy_mod.FLAG_DAY_IN_PROGRESS: "Dia em andamento: o ajuste pela atividade só entra quando o dia fechar e sincronizar.",
+    adaptive_energy_mod.FLAG_DAY_IN_PROGRESS: (
+        "Dia em andamento: o ajuste pela atividade é provisório (só com o que já foi registrado) e se confirma "
+        "quando o dia fechar e sincronizar."
+    ),
     weight_trend_mod.FLAG_WEIGHT_MISSING: "Sem pesagem no período.",
     weight_trend_mod.FLAG_WEIGHT_INVALID_READINGS: "Pesagens inválidas foram ignoradas.",
     weight_trend_mod.FLAG_WEIGHT_OUTLIER: "Uma pesagem atípica foi desconsiderada.",
@@ -419,6 +426,33 @@ ACTIVITY_KCAL_CLASSIFICATION_LABELS: Final[Mapping[str, str]] = {
     activity_mod.KCAL_CLASSIFICATION_MANUAL: "Manual",
 }
 # Origem da atividade, indexada pelo valor de `source` do payload.
+# Ajuste pela atividade do dia (#364): estado (`adaptive_energy.ADJUSTMENT_STATE_*`), origem e natureza da parcela
+# provisória e uso do retrato (plano vigente × simulação). A tela só exibe estes textos.
+ADJUSTMENT_STATE_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.ADJUSTMENT_STATE_PROVISIONAL: "Provisório: com a atividade registrada até agora",
+    adaptive_energy_mod.ADJUSTMENT_STATE_CONFIRMED: "Confirmado: com a atividade sincronizada do dia",
+    adaptive_energy_mod.ADJUSTMENT_STATE_NO_DATA: "Sem dados de atividade: sem ajuste",
+}
+PROVISIONAL_ACTIVITY_TITLE: Final[str] = "Atividade computada até agora"
+PROVISIONAL_ORIGIN_IMPORTED: Final[str] = "imported"
+PROVISIONAL_ORIGIN_APP_ONLY: Final[str] = "app_only"
+PROVISIONAL_ORIGIN_LABELS: Final[Mapping[str, str]] = {
+    PROVISIONAL_ORIGIN_IMPORTED: "Atividade importada do Intervals",
+    PROVISIONAL_ORIGIN_APP_ONLY: "Treino do app (sem atividade no Intervals; vale só até o dia confirmar)",
+}
+PROVISIONAL_KCAL_NATURE_REPORTED: Final[str] = "reported"
+PROVISIONAL_KCAL_NATURE_ESTIMATED: Final[str] = "estimated"
+PROVISIONAL_KCAL_NATURE_LABELS: Final[Mapping[str, str]] = {
+    PROVISIONAL_KCAL_NATURE_REPORTED: "Calorias informadas",
+    PROVISIONAL_KCAL_NATURE_ESTIMATED: "Calorias estimadas pela duração do treino",
+}
+ADJUSTMENT_USAGE_LIVE: Final[str] = "live"
+ADJUSTMENT_USAGE_PREVIEW: Final[str] = "preview"
+ADJUSTMENT_USAGE_LABELS: Final[Mapping[str, str]] = {
+    ADJUSTMENT_USAGE_LIVE: "Em uso no plano vigente",
+    ADJUSTMENT_USAGE_PREVIEW: "Simulação (prévia do plano)",
+}
+
 ACTIVITY_SOURCE_LABELS: Final[Mapping[str, str]] = {
     activity_mod.FINGERPRINT_SOURCE_DEFAULT: "Intervals",
 }

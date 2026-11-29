@@ -144,6 +144,16 @@ describe('DayEnergySection', () => {
     expect(texto()).toMatch(/Ajuste relativo-120 kcal/);
   });
 
+  it('provisório: mesmo estado e atividade computada do cartão, e total provisório do dia', async () => {
+    await montar({
+      energy: { activity_adjustment_state: 'provisional', provisional_activity_calories: 700, provisional_imported_calories: 700, provisional_app_only_calories: 0 },
+      activities: { day: '2026-11-04', sync_status: 'pending', active_kcal: null, provisional_active_kcal: 700, activities: [] },
+    });
+    await abrir();
+    expect(host.querySelector('[data-testid="adaptativo-estado-ajuste"]')?.textContent).toBe(adaptiveLabel('adjustment_state', 'provisional'));
+    expect(host.querySelector('[data-testid="adaptativo-provisorio"]')?.textContent).toContain('700 kcal');
+  });
+
   it('atividades: duplicata, fora do total e dia pendente', async () => {
     await montar({
       activities: {

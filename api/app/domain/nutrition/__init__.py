@@ -230,6 +230,11 @@ def export_for_frontend() -> dict[str, Any]:
             "activity_correction_energy_kind": dict(lb.ACTIVITY_CORRECTION_ENERGY_KIND_LABELS),
             "activity_kcal_classification": dict(lb.ACTIVITY_KCAL_CLASSIFICATION_LABELS),
             "activity_source": dict(lb.ACTIVITY_SOURCE_LABELS),
+            "adjustment_state": dict(lb.ADJUSTMENT_STATE_LABELS),
+            "provisional_origin": dict(lb.PROVISIONAL_ORIGIN_LABELS),
+            "provisional_kcal_nature": dict(lb.PROVISIONAL_KCAL_NATURE_LABELS),
+            "adjustment_usage": dict(lb.ADJUSTMENT_USAGE_LABELS),
+            "provisional_text": {"title": lb.PROVISIONAL_ACTIVITY_TITLE},
         },
         # Códigos que o frontend compara (sem repetir literais): origem da completude e tipo de energia da correção.
         "adaptive_codes": {

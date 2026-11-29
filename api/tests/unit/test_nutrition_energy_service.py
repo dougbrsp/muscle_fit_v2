@@ -167,15 +167,17 @@ def _sem_registro_do_sync(consultas: list[str]) -> list[str]:
             and c != _CURRENT_SCHEMA_SQL and c not in (adj.CLOSURES_SQL, adj.CORRECTIONS_SQL)]
 
 
-def test_sem_atividade_importada_o_dia_nao_e_confirmado_e_so_ha_tres_selects(db):
+def test_sem_atividade_importada_o_dia_nao_e_confirmado_e_so_ha_quatro_selects(db):
     _historico(db)
     consultas: list[str] = []
     cursor = db.conn().cursor()
     original = cursor.execute
     cursor.execute = lambda sql, params=None: (consultas.append(sql), original(sql, params))[1]  # type: ignore[method-assign]
     bloco = svc_energy.shadow_block(cursor, ALUNO, HOJE, _series(db), FUSO)
-    # refeições, TMB gravada e prova de sincronização (sem atividades, sem 4ª consulta); fora a leitura das execuções do sync
-    assert len(_sem_registro_do_sync(consultas)) == 3
+    # refeições, TMB gravada, prova de sincronização e sessões do app (#364; antes 3, sem atividades); fora a leitura das
+    # execuções do sync
+    assert len(_sem_registro_do_sync(consultas)) == 4
+    assert consultas.count(svc_energy.APP_SESSIONS_SQL) == 1
     assert sum(1 for c in consultas if c == svc_energy.SYNC_RUNS_SQL) == 1
     # Lote G (108): 1 SELECT de fechamentos e 1 de correções por carga do histórico
     assert [consultas.count(adj.CLOSURES_SQL), consultas.count(adj.CORRECTIONS_SQL)] == [1, 1]
@@ -183,7 +185,7 @@ def test_sem_atividade_importada_o_dia_nao_e_confirmado_e_so_ha_tres_selects(db)
     assert svc_energy.SHADOW_ACTIVITIES_SQL not in consultas
 
 
-def test_com_atividades_sao_quatro_selects(db):
+def test_com_atividades_sao_cinco_selects(db):
     _historico(db)
     db.add_intervals_row(ALUNO, HOJE - timedelta(days=1), "Run", 200.0, start=INICIO_FORCA, synced_at=SYNC_UTC)
     consultas: list[str] = []
@@ -191,7 +193,7 @@ def test_com_atividades_sao_quatro_selects(db):
     original = cursor.execute
     cursor.execute = lambda sql, params=None: (consultas.append(sql), original(sql, params))[1]  # type: ignore[method-assign]
     svc_energy.shadow_block(cursor, ALUNO, HOJE, _series(db), FUSO)
-    assert len(_sem_registro_do_sync(consultas)) == 4
+    assert len(_sem_registro_do_sync(consultas)) == 5  # antes da #364: 4
 
 
 def test_tmb_gravada_na_meta_do_dia_tem_prioridade_sobre_a_do_sujeito():
@@ -261,7 +263,9 @@ def test_export_para_o_frontend_traz_os_rotulos_por_grupo_e_codigo():
     assert set(rotulos) == {"confidence_level", "calorie_mode", "activity_flag", "data_quality_flag",
                             "suspension_reason", "unavailable_reason", "day_sync_status", "day_confirmation_source",
                             "completeness_source", "activity_correction_action", "activity_correction_energy_kind",
-                            "report_adaptive_basis", "activity_kcal_classification", "activity_source"}
+                            "report_adaptive_basis", "activity_kcal_classification", "activity_source",
+                            "adjustment_state", "provisional_origin", "provisional_kcal_nature", "adjustment_usage",
+                            "provisional_text"}
     assert rotulos["confidence_level"]["high"] == "Alta"
     assert set(rotulos["activity_kcal_classification"]) == {ae.KCAL_CLASSIFICATION_AUTO, ae.KCAL_CLASSIFICATION_MANUAL}
     assert set(rotulos["activity_source"]) == {ae.FINGERPRINT_SOURCE_DEFAULT}
@@ -284,8 +288,9 @@ def test_dashboard_traz_o_bloco_adaptive_energy_e_mantem_o_adaptive_tdee(db):
     corpo = resposta.json()
     assert corpo["adaptive_tdee"]["applied"] is False  # o bloco antigo continua como estava
     bloco = corpo["adaptive_energy"]
-    assert set(bloco) == {"available", "applied", "algorithm_version", "unavailable_reason", "unavailable_reason_label",
-                          "state", "days"}
+    assert set(bloco) == {"available", "applied", "adjustment_usage", "adjustment_usage_label", "algorithm_version",
+                          "unavailable_reason", "unavailable_reason_label", "state", "days"}
+    assert bloco["adjustment_usage"] == nutrition_labels.ADJUSTMENT_USAGE_PREVIEW  # plano legado: simulação
     assert bloco["available"] is True and bloco["applied"] is False and len(bloco["days"]) == 7
     assert {"adaptive_tdee", "confidence", "confidence_level", "suspension_reasons", "data_quality_flags",
             "weight_slope_kg_per_week", "trend_weight_kg"} <= set(bloco["state"])
@@ -347,3 +352,128 @@ def test_previa_traz_tdee_breakdown_extra_activity_e_tdee_basis_no_modo_automati
     quebra = alvo["tdee_breakdown"]
     assert quebra["parts"][0]["code"] == "base"
     assert sum(parte["kcal"] for parte in quebra["parts"]) == quebra["total_kcal"]
+
+
+# ---------------------------------------------------------------------------
+# Atividade provisória do dia (#364): o serviço só entrega as parcelas; a conta é do dono
+# ---------------------------------------------------------------------------
+
+SYNC_ANTES_DE_ONTEM_CONFIRMAR = datetime(2026, 11, 5, 3, 0)  # 00:00 locais do dia 05: o dia 04 ainda não fechou (+5 h)
+
+
+def _media_de_atividade(db, sync: datetime = SYNC_UTC, kcal: float = 200.0) -> None:
+    """29 dias de corrida confirmados (média ~200 kcal), para o ajuste ter contra o que comparar."""
+    for i in range(1, 30):
+        dia = HOJE - timedelta(days=i)
+        db.add_intervals_row(ALUNO, dia, "Run", kcal, start=datetime.combine(dia, datetime.min.time()) + timedelta(hours=7),
+                             name="Corrida", synced_at=sync)
+
+
+def _vinculando_a_sessao(cursor, intervals_activity_id=7):
+    """O fake não projeta o vínculo: a linha das sessões vem como o banco a devolveria (com a atividade vinculada)."""
+    original = cursor.execute
+
+    def execute(sql, params=None):
+        if sql == svc_energy.APP_SESSIONS_SQL:
+            original(sql, params)
+            linhas = cursor.fetchall()
+            return cursor._result([{**l, "intervals_activity_id": intervals_activity_id} for l in linhas])
+        return original(sql, params)
+
+    cursor.execute = execute  # type: ignore[method-assign]
+    return cursor
+
+
+def _estimativa(db, dia: date = HOJE, vinculada: bool = False):
+    cursor = db.conn().cursor()
+    if vinculada:
+        _vinculando_a_sessao(cursor)
+    historico = svc_energy.load_history(cursor, ALUNO, HOJE, _series(db), "active", FUSO)
+    return historico, historico.estimate_for_day(dia, HOJE)
+
+
+def test_hoje_com_atividade_importada_acima_da_media_a_meta_responde_e_o_estado_e_provisorio(db):
+    _historico(db)
+    _media_de_atividade(db)
+    historico, sem_atividade = _estimativa(db)
+    # sem atividade hoje: nenhuma redução (ajuste 0), estado `no_data`, igual ao cálculo de antes da #364
+    assert sem_atividade.adjustment_kcal == 0.0
+    assert sem_atividade.snapshot["activity_adjustment_state"] == adaptive.ADJUSTMENT_STATE_NO_DATA
+    anterior = adaptive.estimate_for_day(historico.states, HOJE, HOJE)
+    assert anterior.estimated_kcal == sem_atividade.estimated_kcal and "activity_adjustment_state" not in anterior.snapshot
+    db.add_intervals_row(ALUNO, HOJE, "Run", 700.0, start=datetime(2026, 11, 5, 7, 0), name="Corrida", synced_at=SYNC_UTC)
+    _, com_atividade = _estimativa(db)
+    assert com_atividade.snapshot["activity_adjustment_state"] == adaptive.ADJUSTMENT_STATE_PROVISIONAL
+    assert com_atividade.adjustment_kcal > 0 and com_atividade.estimated_kcal > sem_atividade.estimated_kcal
+    assert com_atividade.base_kcal == sem_atividade.base_kcal
+    assert com_atividade.snapshot["provisional_imported_calories"] == 700.0
+    assert com_atividade.snapshot["provisional_app_only_calories"] == 0.0
+
+
+def test_treino_so_do_app_entra_no_provisorio_e_com_vinculo_conta_uma_vez(db):
+    _historico(db)
+    _media_de_atividade(db)
+    db.add_activity(ALUNO, HOJE, kcal=600.0, seconds=3600)  # concluída, sem vínculo ao Intervals
+    _, so_app = _estimativa(db)
+    assert so_app.snapshot["activity_adjustment_state"] == adaptive.ADJUSTMENT_STATE_PROVISIONAL
+    assert so_app.snapshot["provisional_app_only_calories"] == 600.0 and so_app.snapshot["provisional_imported_calories"] == 0.0
+    _, vinculada = _estimativa(db, vinculada=True)  # o mesmo treino, vinculado: vale a importada (nenhuma aqui)
+    assert vinculada.snapshot["activity_adjustment_state"] == adaptive.ADJUSTMENT_STATE_NO_DATA and vinculada.adjustment_kcal == 0.0
+    db.add_intervals_row(ALUNO, HOJE, "WeightTraining", 700.0, start=datetime(2026, 11, 5, 18, 0), synced_at=SYNC_UTC)
+    _, uma_vez = _estimativa(db, vinculada=True)
+    assert uma_vez.snapshot["provisional_activity_calories"] == 700.0  # importada, sem somar a sessão vinculada
+
+
+def test_dia_anterior_nao_confirmado_mantem_o_provisorio_e_o_confirmado_usa_o_confirmado(db):
+    ontem = HOJE - timedelta(days=1)
+    _historico(db)
+    _media_de_atividade(db, sync=SYNC_ANTES_DE_ONTEM_CONFIRMAR)
+    db.add_activity(ALUNO, ontem, kcal=600.0, seconds=3600)
+    _, aberto = _estimativa(db, ontem)
+    assert aberto.snapshot["activity_adjustment_state"] == adaptive.ADJUSTMENT_STATE_PROVISIONAL
+    assert aberto.snapshot["provisional_app_only_calories"] == 600.0
+    db.intervals_rows.clear()
+    _media_de_atividade(db)  # sincronização depois das 05:00 locais: o dia anterior fecha
+    _, fechado = _estimativa(db, ontem)
+    assert fechado.snapshot["activity_adjustment_state"] == adaptive.ADJUSTMENT_STATE_CONFIRMED
+    assert fechado.snapshot["provisional_activity_calories"] is None  # vale só o confirmado (o treino só do app não conta)
+
+
+def test_provisorio_so_cobre_hoje_e_o_dia_anterior_e_a_consulta_e_uma_so(db):
+    _historico(db)
+    _media_de_atividade(db)
+    consultas: list = []
+    cursor = db.conn().cursor()
+    original = cursor.execute
+    cursor.execute = lambda sql, params=None: (consultas.append((sql, params)), original(sql, params))[1]  # type: ignore[method-assign]
+    historico = svc_energy.load_history(cursor, ALUNO, HOJE, _series(db), "active", FUSO)
+    assert set(historico.provisional) == {HOJE, HOJE - timedelta(days=1)}
+    (parametros,) = [p for s, p in consultas if s == svc_energy.APP_SESSIONS_SQL]
+    assert parametros == (ALUNO, HOJE - timedelta(days=1), HOJE)
+
+
+def test_sql_de_sessoes_e_o_mesmo_da_meta_e_o_vinculo_fica_fora_do_hash_dos_modos_legados():
+    from app.domain.nutrition.energy_expenditure import SessionKcal
+
+    assert svc_energy.APP_SESSIONS_SQL == svc._SESSIONS_SQL and "done" in svc_energy.APP_SESSIONS_SQL
+    assert SessionKcal(calories_kcal=400, duration_min=60, intervals_linked=True).to_dict() == \
+        SessionKcal(calories_kcal=400, duration_min=60).to_dict()
+    linhas = [{"local_date": HOJE, "calories_kcal": Decimal("400"), "duration_seconds": 3600, "started_at": None,
+               "intervals_activity_id": 9}]
+    (sessao,) = svc_energy.app_sessions_of(linhas)[HOJE]
+    assert sessao.intervals_linked is True and sessao.duration_min == 60.0 and sessao.calories_kcal == 400.0
+
+
+def test_bloco_da_evolucao_traz_o_retrato_da_estimativa_de_hoje_e_o_uso(db):
+    _historico(db)
+    _media_de_atividade(db)
+    db.add_intervals_row(ALUNO, HOJE, "Run", 700.0, start=datetime(2026, 11, 5, 7, 0), synced_at=SYNC_UTC)
+    cursor = db.conn().cursor()
+    historico = svc_energy.load_history(cursor, ALUNO, HOJE, _series(db), "active", FUSO)
+    bloco = svc_energy.shadow_block(cursor, ALUNO, HOJE, _series(db), FUSO, applied=True, history=historico)
+    estimativa = historico.estimate_for_day(HOJE, HOJE)
+    assert bloco["state"] == estimativa.snapshot_dict()  # o MESMO retrato da meta
+    assert bloco["state"]["activity_adjustment_state"] == adaptive.ADJUSTMENT_STATE_PROVISIONAL
+    assert bloco["adjustment_usage"] == nutrition_labels.ADJUSTMENT_USAGE_LIVE
+    assert bloco["adjustment_usage_label"] == nutrition_labels.ADJUSTMENT_USAGE_LABELS[nutrition_labels.ADJUSTMENT_USAGE_LIVE]
+    assert {"adaptive_tdee", "confidence", "weight_slope_kg_per_week", "trend_weight_kg"} <= set(bloco["state"])
