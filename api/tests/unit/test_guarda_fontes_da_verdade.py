@@ -2613,6 +2613,28 @@ PADROES: tuple[Padrao, ...] = (
         inventario="#344",
         escopo=("api/app/nutrition_plans.py", "frontend/src/components/nutrition/PlanComparison*"),
     ),
+    Padrao(
+        chave="rpe_medio_sem_regra",
+        regra="média, soma ou contagem de RPE alto em SQL sem a regra do dono (aplicação de técnica fora): "
+        "`AVG(es.rpe)`, `SUM(t.rpe)`, `THEN es.rpe ELSE 0 END` ou `CASE WHEN es.rpe >= ...` sem `sql_counts_for_rpe`",
+        # 2026-11-29 (#366, mapa §111): rest-pause, drop set e repetição forçada (`TECHNIQUE_APPLICATION_SET_TYPES`) não
+        # contam para a média de RPE nem para o RPE alto; FST-7/GVT contam. O SQL usa `sql_avg_rpe(...)` (a expressão
+        # inteira) ou `sql_counts_for_rpe(...)` interpolado na mesma linha (`{_RPE_COUNTS}`, `{_ES_COUNTS_FOR_RPE}`,
+        # `{rpe_counts}`): por isso as formas `THEN`/`WHEN`/`WHERE` só casam quando a linha não cita `rpe_counts` nem
+        # `counts_for_rpe`. `AVG(x.rpe)`/`SUM(x.rpe)` casam sempre (a condição não cabe dentro do agregado direto).
+        # Não casam: `AVG(avg_rpe)` (média de `exercises.avg_rpe`, já gravado com a regra), `GROUP BY ... es.rpe`
+        # (curva de e1RM), a listagem do RPE de cada série e as somas em Python. Limites conhecidos: condição numa
+        # linha e o `THEN es.rpe` na seguinte, ou nome da condição sem `rpe_counts`/`counts_for_rpe`.
+        regex=re.compile(
+            r"\b(?:AVG|SUM)\(\s*(?:\w+\.)?rpe\s*\)"
+            r"|^(?!.*(?:rpe_counts|counts_for_rpe)).*?(?:\bTHEN\s+(?:\w+\.)?rpe\s+(?:ELSE\s+0(?:\.0)?\s+)?END\b"
+            r"|\b(?:WHEN|WHERE)\s+(?:\w+\.)?rpe\s*>)",
+            re.I,
+        ),
+        donos=("api/app/set_types.py",),
+        inventario="#366 (RPE sem técnica)",
+        linguagens=frozenset({"py"}),
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2840,6 +2862,13 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "atividades_normalizadas": {},  # NUT-ADAPT (2026-11-05): nasce vazia
     "provisorio_so_app": {},  # NUT-ADAPT (2026-11-29, #364/#370): nasce vazia
     "balanco_percentual": {},  # NUT-BALANCO (2026-11-29, #372): nasce vazia
+    # #366 (2026-11-29, §111): só as duas formas que a linha não distingue; permanentes, nunca crescem.
+    "rpe_medio_sem_regra": {
+        # `AVG(es.rpe)` com o JOIN só de séries de trabalho (`{_ES_IS_WORKING}`): a técnica já está fora.
+        "api/app/intelligence/progression_service.py": 1,
+        # `SUM(t.rpe)` sobre a subconsulta `t`, cujo `rpe_expr` já aplica `sql_counts_for_rpe` (`_load_rows_sql`).
+        "api/app/muscle_groups_mapped.py": 1,
+    },
     "padrao_modo_caloria": {},  # NUT-ACABAMENTO (2026-11-18): nasce vazia
     "registro_execucoes_sync": {},  # NUT-ADAPT (2026-11-06): nasce vazia
     "composicao_gasto_previa": {},  # NUT-ADAPT (2026-11-05): nasce vazia
@@ -3950,6 +3979,19 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "total = protein_g * KCAL_PER_G_PROTEIN + fat_g * KCAL_PER_G_FAT", "x = ritmo * peso",
          "carbo_bruto = carb_remainder_g(kcal_dia, proteina, gordura)"),
     ),
+    "rpe_medio_sem_regra": (
+        ("ROUND(AVG(es.rpe), 2) AS avg_rpe", "AVG(s.rpe)", "AVG( es.rpe )", "avg(rpe)", "SUM(es.rpe) AS rpe_sum",
+         "SUM(t.rpe) AS rpe_sum,", "SUM(CASE WHEN es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,",
+         "ROUND(AVG(CASE WHEN es.set_type = 'working' THEN es.rpe END), 2)",
+         "SUM(CASE WHEN es.rpe >= 9 THEN 1 ELSE 0 END) AS high_rpe_sets", "WHERE s.rpe >= %s AND x = 1"),
+        ("{_ES_AVG_RPE} AS avg_rpe", "{_SQL_AVG_RPE},", "{sql_avg_rpe('es.set_type')} AS avg_rpe",
+         "SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,",
+         "SUM(CASE WHEN es.rpe >= {_high_rpe_min()} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets",
+         "f\"WHERE s.rpe >= %s AND {sql_counts_for_rpe('s.set_type')}\"", "rpe_expr = f\"CASE WHEN {rpe_counts} THEN {rpe_expr} END\"",
+         "SELECT ROUND(AVG(avg_rpe), 2) AS avg_rpe", "SELECT AVG(avg_rpe) AS avg_rpe FROM exercises",
+         "GROUP BY a.local_date, es.weight_kg, es.reps, es.rpe", "es.rpe,", "SUM(CASE WHEN es.rpe IS NOT NULL THEN 1 ELSE 0 END)",
+         "rpe_sum = sum(to_float(row.get('rpe_sum')) or 0.0 for row in rows)", "MAX(es.rpe) AS max_rpe"),
+    ),
     "peso_tendencia": (
         ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 21", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",
          "alpha = 1 - math.exp(math.log(0.5) / 7)", "const alpha = 1 - Math.exp(x);", "half_life_days = 7"),
@@ -4682,6 +4724,7 @@ def test_a_guarda_enxerga_a_regra_no_dono():
         "objetivo_treino_filtro_sql",  # o dono monta o fragmento pela constante TRAINING_GOAL_COLUMN, sem o nome literal
         "deload_filtro_sql",  # o dono monta o fragmento pela constante DELOAD_SOURCE_COLUMN, sem o nome literal
         "aprimoramento_tecnica_chave_literal",  # proibição pura: o dono lê o valor recebido, sem chave literal
+        "rpe_medio_sem_regra",  # o dono gera a média e a condição por interpolação (`sql_avg_rpe`, `sql_counts_for_rpe`)
         "medida_serie",  # o dono Python casa pelo Enum (`DURATION = "duration"`); o espelho TS lê o JSON e compara por `MEASURE_VALUES`, sem literal
     }
     for padrao in PADROES:

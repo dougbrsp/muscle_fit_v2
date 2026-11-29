@@ -9,12 +9,15 @@ from ..load_conventions import (
     sql_tonnage_excluded_sets,
     sql_tonnage_sum,
 )
-from ..set_types import sql_not_preparatory, sql_set_confirmed
+from ..set_types import sql_avg_rpe, sql_counts_for_rpe, sql_not_preparatory, sql_set_confirmed
 from .base import IntelligenceServiceBase
 from .dashboard.metrics_registry import HIGH_RPE_MIN
 
 
 _ES_NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+# Aplicacao de tecnica fora da media de RPE e do RPE alto (regra do dono).
+_ES_COUNTS_FOR_RPE = sql_counts_for_rpe("es.set_type")
+_ES_AVG_RPE = sql_avg_rpe("es.set_type")
 
 # M63: mesmos JOINs/regra do `volume_kg` global de `analytics.py` - series
 # `assisted`/`bodyweight` fora de reps x kg (M58).
@@ -60,8 +63,8 @@ class TrainingLoadService(IntelligenceServiceBase):
               COUNT(es.id) AS total_sets,
               {sql_tonnage_sum(convention)} AS total_volume_kg,
               {sql_tonnage_excluded_sets(convention)} AS tonnage_excluded_sets,
-              ROUND(AVG(es.rpe), 2) AS avg_rpe,
-              SUM(CASE WHEN es.rpe >= {int(HIGH_RPE_MIN)} THEN 1 ELSE 0 END) AS high_rpe_sets
+              {_ES_AVG_RPE} AS avg_rpe,
+              SUM(CASE WHEN es.rpe >= {int(HIGH_RPE_MIN)} AND {_ES_COUNTS_FOR_RPE} THEN 1 ELSE 0 END) AS high_rpe_sets
             FROM activities a
             LEFT JOIN exercises e ON e.activity_id = a.id
             -- Resumo semanal de treino (contagem/volume/RPE), nao modelo de

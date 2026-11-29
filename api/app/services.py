@@ -59,6 +59,7 @@ from .set_types import (
     is_preparatory_set,
     is_technique_application,
     normalize_set_type,
+    sql_counts_for_rpe,
     sql_is_working,
     sql_not_preparatory,
     sql_set_confirmed,
@@ -1713,7 +1714,11 @@ def high_rpe_sets(min_rpe: float | None = None, limit: int = 50, user_id: int | 
         with conn.cursor() as cur:
             # Aquecimento/serie de ajuste nao sao series de esforco real:
             # ficam fora de /sets/high-rpe. Legado com set_type NULL conta.
-            where = f"WHERE s.rpe >= %s AND {sql_not_preparatory('s.set_type')} AND {sql_set_confirmed('s.reps_pending')}"
+            # Aplicacao de tecnica tambem sai: mesmo "RPE alto" da contagem (dono).
+            where = (
+                f"WHERE s.rpe >= %s AND {sql_not_preparatory('s.set_type')} AND {sql_counts_for_rpe('s.set_type')}"
+                f" AND {sql_set_confirmed('s.reps_pending')}"
+            )
             params: list[Any] = [min_rpe]
             if user_id is not None:
                 where += " AND a.user_id = %s"

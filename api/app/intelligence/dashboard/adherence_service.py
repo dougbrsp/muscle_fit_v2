@@ -77,6 +77,7 @@ from ...set_types import (
     PREPARATORY_SET_TYPES,
     TECHNIQUE_APPLICATION_SET_TYPES,
     normalize_set_type,
+    sql_counts_for_rpe,
     sql_is_technique_application,
     sql_not_preparatory,
     sql_set_confirmed,
@@ -114,6 +115,8 @@ MAX_WORKOUTS_LIMIT = 50
 MAX_DETAIL_SETS = 400
 
 _NOT_PREPARATORY = sql_not_preparatory("es.set_type")
+# Media de RPE: aplicacao de tecnica fora (regra do dono, `set_types`).
+_RPE_COUNTS = f"{_NOT_PREPARATORY} AND {sql_counts_for_rpe('es.set_type')}"
 
 # Fase 5 (PR 4): "serie de trabalho" da COMPLETUDE nao inclui aplicacao de
 # tecnica (mini-bloco de rest-pause, drop, reps alem da falha) - ela e
@@ -207,8 +210,8 @@ SELECT
   a.id                     AS activity_id,
   COUNT(DISTINCT e.id)     AS exercises_count,
   SUM(CASE WHEN {_NOT_PREPARATORY} THEN 1 ELSE 0 END) AS physical_sets,
-  SUM(CASE WHEN {_NOT_PREPARATORY} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
-  SUM(CASE WHEN {_NOT_PREPARATORY} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n
 FROM activities a
 JOIN exercises e ON e.activity_id = a.id
 LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {sql_set_confirmed('es.reps_pending')}
@@ -259,8 +262,8 @@ SELECT
   SUM(CASE WHEN {_IS_APPLICATION} THEN 1 ELSE 0 END)                AS technique_sets,
   SUM(CASE WHEN {_NOT_PREPARATORY} THEN COALESCE(es.reps, 0) ELSE 0 END) AS total_reps,
   MAX(CASE WHEN {_NOT_PREPARATORY} THEN es.weight_kg ELSE NULL END) AS best_weight_kg,
-  SUM(CASE WHEN {_NOT_PREPARATORY} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
-  SUM(CASE WHEN {_NOT_PREPARATORY} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
+  SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n
 FROM activities a
 JOIN exercises e ON e.activity_id = a.id
 LEFT JOIN exercise_sets es ON es.exercise_id = e.id AND {sql_set_confirmed('es.reps_pending')}
@@ -1034,8 +1037,8 @@ def _session_payload(
             nature=DataNature.DERIVED,
             version_key="effective_sets_fatigue",
         ),
-        # Media simples do RPE das series de TRABALHO (a mesma fronteira de
-        # `physical_sets`, por isso a versao e a mesma). `None` sem nenhum RPE
+        # Media simples do RPE das series de TRABALHO (fronteira de
+        # `physical_sets`, sem as aplicacoes de tecnica: `_RPE_COUNTS`). `None` sem nenhum RPE
         # registrado - nunca 0, que seria "esforco zero".
         "avg_rpe": metric(
             round(rpe_sum / rpe_n, 2) if rpe_n else None,

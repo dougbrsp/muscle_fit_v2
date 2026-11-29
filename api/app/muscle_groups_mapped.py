@@ -11,7 +11,7 @@ from .intelligence.volume_comparison import pressure_rows
 from .intelligence.volume_service import OUTROS_GROUP, VolumeService
 from .access import require_permission
 from .security import Identity, get_current_identity
-from .set_types import sql_not_preparatory, sql_set_confirmed
+from .set_types import sql_counts_for_rpe, sql_not_preparatory, sql_set_confirmed
 # Leitura pura: estas rotas nao emitem DDL nem DML. `exercises.mapping_id` e
 # gravado na escrita (sessao/importacao via resolve_mapping_id; catalogo via
 # exercise_mapping_canonical.reclassify_after_catalog_change) - ver
@@ -139,6 +139,10 @@ def _load_rows_sql(sc: Dict[str, Any], *, bounded: bool, by_user: bool) -> str:
     reps_expr = f"COALESCE(s.{q(sc['reps'])}, 0)" if sc.get("reps") else "0"
     weight_expr = f"COALESCE(s.{q(sc['weight'])}, 0)" if sc.get("weight") else "0"
     rpe_expr = f"s.{q(sc['rpe'])}" if sc.get("rpe") else "NULL"
+    if sc.get("rpe") and sc.get("set_type"):
+        # Aplicacao de tecnica fora de rpe_sum/rpe_count (regra do dono); a linha segue em series/volume.
+        rpe_counts = sql_counts_for_rpe("s." + q(sc["set_type"]))
+        rpe_expr = f"CASE WHEN {rpe_counts} THEN {rpe_expr} END"
     canonical_id = "COALESCE(elm.canonical_exercise_id, e.mapping_id)"
 
     # Agregacao no SQL (padrao ANSI, sem funcao exclusiva de MySQL/pymysql):
