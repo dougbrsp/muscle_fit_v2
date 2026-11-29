@@ -9,7 +9,8 @@ Rotas (prefixo `/nutrition`):
                                    projeção até o alvo do plano e o TDEE adaptativo
                                    (só sugestão, `applied` sempre falso)
 - `GET /dashboard` também traz `adaptive_energy`: o gasto adaptativo em sombra (`nutrition_energy_service`, só leitura,
-                                   `applied` sempre falso, indisponível sem derrubar o dashboard)
+                                   `applied`/`adjustment_usage` = em uso no plano vigente adaptativo × simulação (códigos do
+                                   dono), indisponível sem derrubar o dashboard)
 - `GET /today?user_id=`            só HOJE: materializa a meta de hoje (como o diário)
                                    e devolve meta, total e balanço; é o que o card da
                                    home mobile lê

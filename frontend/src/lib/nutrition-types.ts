@@ -265,6 +265,9 @@ export type NutritionPlanPreview = {
   warnings: NutritionLimitation[];
   /** Checagem das gramas manuais contra o seu peso (null sem gramas manuais). */
   manual_check: NutritionManualCheck | null;
+  /** Uso do cálculo adaptativo mostrado (`live` | `preview`) e o texto pronto; null fora do plano adaptativo, ausente em backend antigo. */
+  adjustment_usage?: string | null;
+  adjustment_usage_label?: string | null;
 };
 
 /** Um valor comparado (`plan_comparison.compare_value`): `diff` = rascunho − vigente e `diff_percent` sobre o vigente, prontos da API. */

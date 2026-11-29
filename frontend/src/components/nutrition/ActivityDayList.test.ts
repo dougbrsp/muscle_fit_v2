@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { adaptiveLabel, type AdaptiveActivity } from '@/lib/nutrition-dashboard';
+import { adaptiveLabel, type AdaptiveActivity, type AdaptiveEnergyDay } from '@/lib/nutrition-dashboard';
 import * as api from '@/lib/nutrition-api';
 import { ActivityDayList } from './ActivityDayList';
 
@@ -80,7 +80,31 @@ const BASE: AdaptiveActivity = {
   correction: null,
 };
 
+async function montarDia(day: AdaptiveEnergyDay) {
+  root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root!.render(createElement(QueryClientProvider, { client }, createElement(MantineProvider, { env: 'test' }, createElement(ActivityDayList, { day }))));
+  });
+}
+
 describe('ActivityDayList', () => {
+  it('dia não confirmado: atividade Intervals como importada e total provisório identificado', async () => {
+    await montarDia({ day: '2026-11-04', sync_status: 'pending', active_kcal: null, provisional_active_kcal: 420, activities: [{ ...BASE, source: 'intervals_icu' }] });
+    expect(sel('adaptativo-atividade-importada')?.textContent).toContain('importada');
+    expect(sel('adaptativo-dia-provisorio')?.textContent).toContain('420 kcal');
+    expect(sel('adaptativo-dia-provisorio')?.textContent).toContain(adaptiveLabel('provisional_origin', 'imported'));
+    expect(sel('adaptativo-dia-provisorio')?.textContent).not.toContain(adaptiveLabel('provisional_text', 'title'));
+    expect(sel('adaptativo-dia-pendente')).not.toBeNull();
+  });
+
+  it('dia confirmado: sem selo de importada nem total provisório', async () => {
+    await montarDia({ day: '2026-11-04', sync_status: 'confirmed', active_kcal: 420, provisional_active_kcal: 420, activities: [{ ...BASE, source: 'intervals_icu' }] });
+    expect(sel('adaptativo-atividade-importada')).toBeNull();
+    expect(sel('adaptativo-dia-provisorio')).toBeNull();
+    expect(sel('adaptativo-dia-confirmado')).not.toBeNull();
+  });
+
   it('automática (sem correção): selo Automático e rótulo do modo vindo do JSON', async () => {
     await montar([BASE]);
     expect(sel('adaptativo-tipo-origem')?.textContent).toBe('Automático');

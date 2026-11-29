@@ -23,6 +23,7 @@ from app import nutrition_plans as plans_mod
 from app import nutrition_schema as schema
 from app import nutrition_targets_service as svc
 from app.domain.nutrition import adaptive_energy as adaptive
+from app.domain.nutrition import labels
 from app.domain.nutrition.daily_target import TargetWindow
 from app.security import Identity, get_current_identity
 from tests.support.nutrition_dashboard_fake import FakeDashboardDB
@@ -163,6 +164,7 @@ def test_gate_plano_legado_nao_dispara_nenhuma_consulta_nova_e_o_adaptativo_disp
     adaptativo = svc.settings_from_row(db.plans[_adaptativo(admin)["id"]])
     novas = {energy_svc.USER_TIMEZONE_SQL, energy_svc.MEAL_TOTALS_SQL, energy_svc.TARGET_BMR_SQL,
              energy_svc.INTERVALS_SYNC_SQL, energy_svc.SHADOW_ACTIVITIES_SQL}
+    sessoes = energy_svc.APP_SESSIONS_SQL  # o texto é o mesmo das sessões da meta: o legado já o roda 1x; o adaptativo, 2x (+1 do #364)
 
     def consultas(configuracao):
         cursor = db.conn().cursor()
@@ -170,12 +172,13 @@ def test_gate_plano_legado_nao_dispara_nenhuma_consulta_nova_e_o_adaptativo_disp
         original = cursor.execute
         cursor.execute = lambda sql, params=None: (executadas.append(sql), original(sql, params))[1]  # type: ignore[method-assign]
         entradas = svc.load_user_inputs(cursor, ALUNO, HOJE, HOJE, HOJE, [configuracao])
-        return [sql for sql in executadas if sql in novas], entradas
+        return [sql for sql in executadas if sql in novas], executadas.count(sessoes), entradas
 
-    do_legado, entradas_legado = consultas(legado)
+    do_legado, sessoes_legado, entradas_legado = consultas(legado)
     assert do_legado == [] and entradas_legado.energy == {}
-    do_adaptativo, entradas = consultas(adaptativo)
-    assert len(do_adaptativo) == 4  # fuso, refeições, TMB gravada e prova de sincronização (sem atividade importada)
+    do_adaptativo, sessoes_adaptativo, entradas = consultas(adaptativo)
+    assert len(do_adaptativo) == 4  # fuso, refeições, TMB gravada e prova de sincronização
+    assert sessoes_adaptativo == sessoes_legado + 1  # sessões do app dos dias do provisório (#364)
     assert set(entradas.energy) == {("gross", "auto")}
     db.add_intervals_row(ALUNO, HOJE - timedelta(days=1), "Run", 200.0, start=datetime(2026, 11, 4, 7, 0), synced_at=SYNC_UTC)
     assert len(consultas(adaptativo)[0]) == 5  # + atividades
@@ -381,6 +384,8 @@ def test_dashboard_com_plano_legado_segue_em_sombra_applied_false(db):
     assert _publicar(admin, _rascunho(admin)["id"]).status_code == 200
     bloco = _client("regular", ALUNO).get("/nutrition/dashboard").json()["adaptive_energy"]
     assert bloco["available"] is True and bloco["applied"] is False
+    assert bloco["adjustment_usage"] == labels.ADJUSTMENT_USAGE_PREVIEW  # simulação: a meta do plano legado não muda
+    assert bloco["state"]["activity_adjustment_state"] in {"no_data", "confirmed", "provisional"}
 
 
 def test_admin_vendo_aluno_e_terceiro_negado_no_dashboard_adaptativo(db):
@@ -403,3 +408,68 @@ def test_dia_do_diario_expoe_o_retrato_da_estimativa_sem_somar_treino_de_novo(db
     gravada = _metas_do_aluno(db)[HOJE]
     assert meta["tdee_kcal"] == pytest.approx(float(gravada["tdee_kcal"]), abs=0.01)  # a mesma gravada: nada somado de novo
     assert meta["extra_activity"]["kcal"] == 0.0
+
+
+# --- atividade provisória do dia (#364) ---------------------------------------------------------------------------
+
+
+def _com_corridas_e_corrida_de_hoje(db, kcal_hoje: float = 700.0) -> None:
+    for i in range(1, 30):
+        dia = HOJE - timedelta(days=i)
+        db.add_intervals_row(ALUNO, dia, "Run", 200.0, start=datetime.combine(dia, datetime.min.time()) + timedelta(hours=7),
+                             name="Corrida", synced_at=SYNC_UTC)
+    db.add_intervals_row(ALUNO, HOJE, "Run", kcal_hoje, start=datetime(2026, 11, 5, 7, 0), name="Corrida", synced_at=SYNC_UTC)
+
+
+def test_evolucao_diario_e_plano_mostram_o_mesmo_provisorio_de_hoje(db):
+    _historico(db)
+    _com_corridas_e_corrida_de_hoje(db)
+    admin = _client()
+    assert _publicar(admin, _adaptativo(admin, "active")["id"]).status_code == 200
+    gravada = _metas_do_aluno(db)[HOJE]["inputs_json"]["energy"]
+    assert gravada["activity_adjustment_state"] == "provisional" and gravada["activity_adjustment"] > 0
+    aluno = _client("regular", ALUNO)
+    bloco = aluno.get("/nutrition/dashboard").json()["adaptive_energy"]
+    assert bloco["applied"] is True and bloco["adjustment_usage"] == labels.ADJUSTMENT_USAGE_LIVE
+    for chave in ("base_tdee", "activity_adjustment", "estimated_tdee_today", "activity_adjustment_state",
+                  "provisional_activity_calories"):
+        assert bloco["state"][chave] == gravada[chave], chave
+    dia = aluno.get(f"/nutrition/days/{HOJE.isoformat()}").json()
+    assert dia["target"]["energy"]["activity_adjustment_state"] == "provisional"
+    assert dia["energy_detail"]["activities"]["provisional_active_kcal"] == 700.0
+    plano = aluno.get("/nutrition/me/plan").json()
+    assert plano["energy"]["estimated_tdee_today"] == gravada["estimated_tdee_today"]
+    assert float(_metas_do_aluno(db)[HOJE]["tdee_kcal"]) == pytest.approx(gravada["estimated_tdee_today"], abs=0.01)
+
+
+def test_previa_informa_simulacao_no_rascunho_e_em_uso_no_plano_vigente_e_nada_no_legado(db):
+    _historico(db)
+    admin = _client()
+    rascunho = _adaptativo(admin)
+    previa = admin.post(f"/nutrition/plans/{rascunho['id']}/preview").json()
+    assert previa["adjustment_usage"] == labels.ADJUSTMENT_USAGE_PREVIEW
+    assert previa["adjustment_usage_label"] == labels.ADJUSTMENT_USAGE_LABELS[labels.ADJUSTMENT_USAGE_PREVIEW]
+    assert _publicar(admin, rascunho["id"]).status_code == 200
+    vigente = admin.post(f"/nutrition/plans/{rascunho['id']}/preview").json()
+    assert vigente["adjustment_usage"] == labels.ADJUSTMENT_USAGE_LIVE
+    publicada = json.loads(db.plans[rascunho["id"]]["published_preview_json"])
+    assert publicada["adjustment_usage"] == labels.ADJUSTMENT_USAGE_PREVIEW  # gravada ANTES de publicar: ainda simulação
+    legado = admin.post(f"/nutrition/plans/{_rascunho(admin, strategy='bulking')['id']}/preview").json()
+    assert legado["adjustment_usage"] is None and legado["adjustment_usage_label"] is None
+
+
+def test_plano_legado_com_atividade_hoje_nao_muda_a_meta_nem_o_hash(db):
+    _historico(db)
+    admin = _client()
+    plano = _rascunho(admin)
+    assert _publicar(admin, plano["id"]).status_code == 200
+    antes = dict(_metas_do_aluno(db)[HOJE])
+    _com_corridas_e_corrida_de_hoje(db)  # atividade importada e treino do app: o legado nunca usa o provisório
+    db.add_activity(ALUNO, HOJE, kcal=600.0, seconds=3600)
+    settings = svc.settings_from_row(db.plans[plano["id"]])
+    entradas = svc.load_user_inputs(db.conn().cursor(), ALUNO, HOJE, HOJE, HOJE, [settings])
+    assert entradas.energy == {}
+    comp = svc.compute_day(entradas, settings, HOJE, HOJE)
+    assert "energy" not in comp.context.to_dict()
+    assert "intervals_linked" not in json.dumps(comp.context.to_dict())
+    assert antes["inputs_json"]["tdee_basis"] == "classic"

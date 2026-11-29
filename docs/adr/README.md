@@ -59,5 +59,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0037](0037-foto-do-prato-v2-evidencia-por-item.md) | Foto do prato v2, com dicas da pessoa e evidência por item (issue #323, fase A) | Aceita | 2026-11-26 |
 | [0038](0038-foto-do-prato-openai-com-fallback-haiku.md) | Foto do prato com OpenAI primária e fallback Haiku, após benchmark de modelos (issue #326) | Aceita | 2026-11-28 |
 | [0039](0039-alternativas-por-posicao-com-rotacao-semanal.md) | Alternativas por posição do slot de Modelo com rotação semanal calculada; fases A e B (issue #356) | Aceita | 2026-11-28 |
+| [0040](0040-gasto-adaptativo-provisorio-no-mesmo-dia.md) | Gasto adaptativo com ajuste provisório pela atividade do mesmo dia (issue #364) | Aceita | 2026-11-28 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

@@ -163,6 +163,43 @@ describe('AdaptiveEnergyCard', () => {
     expect(selo).not.toContain('sombra');
   });
 
+  it('provisório: selo do espelho, atividade computada com origens e "Atividade hoje" some', async () => {
+    const state = { ...ESTADO, activity_calories_today: null, activity_adjustment_state: 'provisional', provisional_activity_calories: 700, provisional_imported_calories: 500, provisional_app_only_calories: 200 };
+    await montar({ available: true, applied: true, adjustment_usage: 'live', adjustment_usage_label: 'Em uso no plano vigente', state, days: [] });
+    expect(host.querySelector('[data-testid="adaptativo-estado-ajuste"]')?.textContent).toBe(adaptiveLabel('adjustment_state', 'provisional'));
+    expect(host.querySelector('[data-testid="adaptativo-provisorio"]')?.textContent).toContain('700 kcal');
+    expect(host.textContent).toContain(adaptiveLabel('provisional_text', 'title'));
+    const origens = host.querySelector('[data-testid="adaptativo-provisorio-origens"]')?.textContent ?? '';
+    expect(origens).toContain('500 kcal');
+    expect(origens).toContain('200 kcal');
+    expect(texto()).not.toContain('Atividade hoje');
+    expect(host.querySelector('[data-testid="adaptativo-uso"]')?.textContent).toBe('Em uso no plano vigente');
+  });
+
+  it('confirmado e sem dados: só o selo; sem origens quando só há uma', async () => {
+    await montar({ available: true, applied: true, state: { ...ESTADO, activity_adjustment_state: 'confirmed' }, days: [] });
+    expect(host.querySelector('[data-testid="adaptativo-estado-ajuste"]')?.textContent).toBe(adaptiveLabel('adjustment_state', 'confirmed'));
+    expect(host.querySelector('[data-testid="adaptativo-provisorio"]')).toBeNull();
+    expect(texto()).toContain('Atividade hoje');
+    await act(async () => root?.unmount());
+    host.innerHTML = '';
+    await montar({ available: true, applied: true, state: { ...ESTADO, activity_adjustment_state: 'no_data', provisional_activity_calories: 90, provisional_imported_calories: 90, provisional_app_only_calories: 0 }, days: [] });
+    expect(host.querySelector('[data-testid="adaptativo-estado-ajuste"]')?.textContent).toBe(adaptiveLabel('adjustment_state', 'no_data'));
+    expect(host.querySelector('[data-testid="adaptativo-provisorio-origens"]')).toBeNull();
+  });
+
+  it('resposta antiga sem campos novos: sem selo de estado nem de uso', async () => {
+    await montar({ available: true, applied: false, state: ESTADO, days: [] });
+    expect(host.querySelector('[data-testid="adaptativo-estado-ajuste"]')).toBeNull();
+    expect(host.querySelector('[data-testid="adaptativo-uso"]')).toBeNull();
+    expect(texto()).toContain('Atividade hoje300 kcal');
+  });
+
+  it('simulação (preview): o texto de uso vem da API', async () => {
+    await montar({ available: true, applied: false, adjustment_usage: 'preview', adjustment_usage_label: 'Simulação (prévia do plano)', state: ESTADO, days: [] });
+    expect(host.querySelector('[data-testid="adaptativo-uso"]')?.textContent).toBe('Simulação (prévia do plano)');
+  });
+
   it('em sombra (applied=false): título e selo coerentes, ambos dizem sombra', async () => {
     await montar({ available: true, applied: false, state: ESTADO, days: [] });
     const titulo = host.querySelector('h4')?.textContent ?? '';
@@ -184,12 +221,17 @@ describe('AdaptiveEnergyCard', () => {
         'activity_flag',
         'activity_kcal_classification',
         'activity_source',
+        'adjustment_state',
+        'adjustment_usage',
         'calorie_mode',
         'completeness_source',
         'confidence_level',
         'data_quality_flag',
         'day_confirmation_source',
         'day_sync_status',
+        'provisional_kcal_nature',
+        'provisional_origin',
+        'provisional_text',
         'report_adaptive_basis',
         'suspension_reason',
         'unavailable_reason',

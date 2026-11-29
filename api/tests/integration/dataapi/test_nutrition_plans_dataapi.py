@@ -28,6 +28,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import migrate as m
+from app.domain.nutrition.adaptive_energy import ALGORITHM_VERSION
 from app import nutrition_plans  # noqa: F401 - importado no topo (use_backend troca o backend de modulos ja importados)
 from app.body_measurements_schema import reset_body_measurements_table_cache
 from app.nutrition_schema import reset_nutrition_tables_cache
@@ -240,7 +241,7 @@ def test_106_converge_e_as_colunas_do_modo_adaptativo_fazem_ida_e_volta(usuarios
         assert adaptativo.json()["energy_params"] == {"watch_calorie_mode": "gross"}
         publicado = admin.post(f"/nutrition/plans/{adaptativo.json()['id']}/publish", json={"expected_current_id": legado["id"]})
         assert publicado.status_code == 200, (backend, publicado.text)
-        assert publicado.json()["plan"]["energy_model_version"] == "adaptive-v1"
+        assert publicado.json()["plan"]["energy_model_version"] == ALGORITHM_VERSION
         with raw.cursor() as cur:
             cur.execute("SELECT energy_params_json, energy_model_version, published_preview_json FROM nutrition_plans WHERE id = %s",
                         (adaptativo.json()["id"],))
@@ -249,8 +250,8 @@ def test_106_converge_e_as_colunas_do_modo_adaptativo_fazem_ida_e_volta(usuarios
                         (HOJE, adaptativo.json()["id"]))
             meta = _json_coluna(cur.fetchone()["inputs_json"])
         assert _json_coluna(linha["energy_params_json"]) == {"watch_calorie_mode": "gross"}, backend
-        assert linha["energy_model_version"] == "adaptive-v1", backend
+        assert linha["energy_model_version"] == ALGORITHM_VERSION, backend
         assert _json_coluna(linha["published_preview_json"])["target"]["energy"] is not None, backend
-        assert meta["energy"]["algorithm_version"] == "adaptive-v1" and meta["tdee_basis"].startswith("adaptive"), backend
+        assert meta["energy"]["algorithm_version"] == ALGORITHM_VERSION and meta["tdee_basis"].startswith("adaptive"), backend
         resultados[backend] = (meta["tdee_basis"], meta["energy"]["algorithm_version"], linha["energy_model_version"])
     assert resultados["pymysql"] == resultados["data-api"]

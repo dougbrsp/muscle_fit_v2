@@ -2153,18 +2153,26 @@ PADROES: tuple[Padrao, ...] = (
     Padrao(
         chave="gasto_adaptativo_sombra",
         regra="constante do gasto adaptativo (suavização 0,20 e passo de 75 kcal, ajuste diário 0,60 com limites -250/+300, "
-        "confiança 7/14 dias, mínimo de dias completos, fração 0,70 da TMB, limites de plausibilidade, horizonte do replay) "
-        "ou a conta (`× 0,60` na atividade, `anterior ± 75`, `TMB × 1,20`) redefinidas fora do dono",
+        "confiança 7/14 dias, mínimo de dias completos, fração 0,70 da TMB, limites de plausibilidade, horizonte do replay, "
+        "piso e idade máxima do ajuste provisório, códigos do estado do ajuste) "
+        "ou a conta (`× 0,60` na atividade ou na atividade provisória, `anterior ± 75`, `TMB × 1,20`) redefinidas fora do dono",
         # 2026-11-05 (nutrição adaptativa, lote A, §94): dono `adaptive_energy` (estimador com estado, em sombra). O serviço
         # só monta as entradas e lê `to_public_dict`; a tela só exibe `confidence_level` e os kcal prontos. Defaults de
         # desenho nomeados no dono, sem fonte bibliográfica. A forma `nome = número` exige o NOME da constante, então
         # `opacity: 0.6` e afins no CSS não casam; as formas de conta exigem a palavra do domínio ao lado do número.
+        # 2026-11-28 (#364): o ajuste provisório do dia (piso 0, idade máxima 1 dia, estados `provisional`/`confirmed`/`no_data`)
+        # é do mesmo dono; a conta do provisório é a MESMA `× 0,60`, já acusada pela forma `activity`, e ganha a forma
+        # `provisional`/`provisório` por segurança. Rótulos e serviço só leem `ADJUSTMENT_STATE_*` do dono.
         regex=re.compile(
-            r"\b(?:EXPENDITURE_ALPHA|EXPENDITURE_MAX_STEP_KCAL|ACTIVITY_ADJUSTMENT_COEFFICIENT|ACTIVITY_ADJUSTMENT_MIN_KCAL"
+            r"\b(?:EXPENDITURE_ALPHA|ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL|ACTIVITY_PROVISIONAL_MAX_AGE_DAYS"
+            r"|EXPENDITURE_MAX_STEP_KCAL|ACTIVITY_ADJUSTMENT_COEFFICIENT|ACTIVITY_ADJUSTMENT_MIN_KCAL"
             r"|ACTIVITY_ADJUSTMENT_MAX_KCAL|CONFIDENCE_FLOOR_DAYS|CONFIDENCE_RAMP_DAYS|MIN_COMPLETE_DAYS_IN_WINDOW"
             r"|COMPLETE_MIN_INTAKE_BMR_SHARE|MAX_PLAUSIBLE_WEEKLY_CHANGE_KG|OBSERVED_BMR_SHARE_RANGE|SUSPENDED_CONFIDENCE_CAP"
             r"|CONFIDENCE_MEDIUM_FROM|CONFIDENCE_HIGH_FROM|REPLAY_HISTORY_DAYS|BOOTSTRAP_ACTIVITY_FACTOR)"
             r"\s*(?::[^=\n]+)?=\s*[\d(\[\-]"
+            r"""|\bADJUSTMENT_STATE_\w+\s*(?::[^=\n]+)?=\s*["']"""
+            r"|\b\w*(?:provisional|provisorio|provisório)\w*\s*\*\s*0[.,]60?\b"
+            r"|\b0[.,]60?\s*\*\s*\w*(?:provisional|provisorio|provisório)"
             r"|\b(?:smoothed|adaptive|previous)\w*\s*[-+]\s*75\b"
             r"|-250(?:\.0)?\s*,\s*\+?300(?:\.0)?\b"
             r"|\b\w*(?:adaptive|observed|observado|adaptativo)\w*\s*\*\s*0[.,]20?\b"
@@ -3787,9 +3795,16 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("EXPENDITURE_ALPHA: Final[float] = 0.20", "ACTIVITY_ADJUSTMENT_COEFFICIENT = 0.6", "const EXPENDITURE_MAX_STEP_KCAL = 75;",
          "ACTIVITY_ADJUSTMENT_MIN_KCAL: Final[float] = -250.0", "CONFIDENCE_RAMP_DAYS = 14", "REPLAY_HISTORY_DAYS = 90",
          "adj = clamp(x, -250, 300)", "novo = previous_adaptive + 75", "suave = 0.2 * observed + y",
-         "ajuste = delta_activity * 0.60", "gasto = tmb * 1.2", "COMPLETE_MIN_INTAKE_BMR_SHARE = 0.7"),
+         "ajuste = delta_activity * 0.60", "gasto = tmb * 1.2", "COMPLETE_MIN_INTAKE_BMR_SHARE = 0.7",
+         # #364: ajuste provisório do dia
+         "ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL: Final[float] = 0.0", "ACTIVITY_PROVISIONAL_MAX_AGE_DAYS = 1",
+         "const ACTIVITY_PROVISIONAL_MAX_AGE_DAYS = 2;", 'ADJUSTMENT_STATE_PROVISIONAL: Final[str] = "provisional"',
+         "ADJUSTMENT_STATE_NO_DATA = 'no_data'", "ajuste = provisorio_kcal * 0.6", "const adj = 0.6 * provisionalKcal;"),
         ("opacity: 0.6", "const alpha = 0.2;", "from .adaptive_energy import EXPENDITURE_ALPHA", "EXPENDITURE_ALPHA * observado_kcal",
-         "BOOTSTRAP_ACTIVITY_FACTOR = NON_EXERCISE_ACTIVITY_FACTORS[x]", "margin: 0.6em", "adaptive_kcal + estimate"),
+         "BOOTSTRAP_ACTIVITY_FACTOR = NON_EXERCISE_ACTIVITY_FACTORS[x]", "margin: 0.6em", "adaptive_kcal + estimate",
+         "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS", "(today - day).days <= adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
+         "estado = adaptive_mod.ADJUSTMENT_STATE_PROVISIONAL", "ADJUSTMENT_STATE_LABELS[ADJUSTMENT_STATE_PROVISIONAL]",
+         "provisional_kcal + app_only", "const provisional = ativ.provisional_active_kcal;"),
     ),
     "peso_tendencia": (
         ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 21", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",

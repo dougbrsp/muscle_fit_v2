@@ -4,6 +4,7 @@ import { Alert, Button, Group, Loader, Modal, Stack, Text } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks';
 import { IconAlertTriangle, IconSparkles } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateNutritionAfterActivityChange } from '@/lib/nutrition-api';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { RecoverableError } from '@/components/RecoverableError';
@@ -107,6 +108,7 @@ export function WorkoutModeClient() {
   // Activity já encerrada no servidor: descarta a sessão local sem o modal de
   // conclusão e sem chamar `finish` de novo.
   function handleSessionClosedOnServer() {
+    invalidateNutritionAfterActivityChange(queryClient);
     clearStoredSession();
     clearParkedSession();
     setSession(null);
@@ -130,6 +132,7 @@ export function WorkoutModeClient() {
   function handleWorkoutFinished(sessionId: number) {
     const workoutPlanId = session?.source === 'plan' ? (session.workout_plan_id ?? null) : null;
     clearStoredSession();
+    invalidateNutritionAfterActivityChange(queryClient);
     clearParkedSession();
     setSession(null);
     // Sem ia.modo_treino/editar o resumo de IA nem é pedido (o POST daria 403):

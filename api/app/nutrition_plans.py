@@ -99,6 +99,7 @@ from .intelligence.methodology_volume import is_training_slot_type
 from .access import require_permission
 from .access.deps import permissions_for_request
 from .nutrition_access import fetch_target_user, resolve_plan_owner, resolve_target_user
+from .nutrition_energy_service import adjustment_usage_public
 from .nutrition_schema import has_plan_policy_column, require_nutrition_tables, require_plan_energy_columns
 from .nutrition_targets_service import (
     DayComputation,
@@ -566,6 +567,12 @@ def _preview_payload(
         "blocking": nutrition_labels.limitation_items(bloqueios),
         "can_publish": not bloqueios,
         "manual_check": _manual_check_public(manual),
+        # Cálculo adaptativo mostrado: em uso (plano publicado) × simulação (rascunho/formulário). Só no plano adaptativo.
+        **(
+            adjustment_usage_public(row is not None and row.get("status") == PUBLISHED)
+            if hoje.settings.is_adaptive
+            else {"adjustment_usage": None, "adjustment_usage_label": None}
+        ),
     }
 
 

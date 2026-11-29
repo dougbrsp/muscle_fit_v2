@@ -433,7 +433,7 @@ def test_to_dict_contrato_e_serializavel():
         "algorithm_version",
         "data_quality_flags",
     }
-    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v1"
+    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v2"
     assert d["date"] == (D0 + timedelta(days=39)).isoformat()
     assert isinstance(d["data_quality_flags"], list)
 
