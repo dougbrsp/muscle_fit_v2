@@ -2,7 +2,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RedundancyPreviewResponse } from '@/lib/exercise-redundancy-api';
 import { loadComparison, visibleComparison } from './OptionComparison';
 
-const res = (n: number): RedundancyPreviewResponse => ({ items: [], options: [{ index: n }] as never });
+const res = (n: number): RedundancyPreviewResponse => ({
+  items: [],
+  options: [
+    {
+      index: n,
+      mapping_id: n,
+      equipment_id: null,
+      in_catalog: true,
+      resistance: {
+        registered: false,
+        status: 'unknown',
+        status_label: '',
+        confidence: 'low',
+        confidence_label: '',
+        reliable: false,
+        components: [],
+      },
+      contributions: [],
+    },
+  ],
+});
 
 describe('OptionComparison', () => {
   beforeEach(() => vi.useFakeTimers());

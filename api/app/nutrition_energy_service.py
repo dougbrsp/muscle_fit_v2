@@ -15,8 +15,10 @@ Decisões e limitações (documentadas, a confirmar com o usuário quando o modo
   `adaptive_energy.resolve_day_bmr` e `latest_bmr`. Aqui só se entregam os valores crus.
 - Força, sem dupla contagem: no adaptativo a FONTE é o Intervals. Entram TODAS as atividades de `intervals_activities`
   (inclui `WeightTraining`, com ou sem vínculo `activity_intervals_link`), uma vez só; `activities` (o treino do app)
-  NÃO é somada, senão a sessão vinculada contaria duas vezes. Sessão do app sem atividade no Intervals não entra (sem
-  relógio, o motor não tem kcal medida para ela); é o custo da fonte única, a reavaliar no Lote E.
+  NÃO é somada, senão a sessão vinculada contaria duas vezes. Sessão do app sem atividade no Intervals NÃO entra no
+  gasto confirmado nem na média histórica; entra só na parcela PROVISÓRIA de hoje e do dia anterior não confirmado
+  (até `adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`, #364; conta de `energy_expenditure.app_only_provisional`) e
+  deixa de valer quando o dia confirma.
 - Modo da kcal: parâmetro do plano adaptativo (`watch_calorie_mode`, Lote C); sem plano adaptativo (sombra) vale o padrão
   do dono, ATIVA (ADR 0016: entra como veio). `gross`/`unknown` explícitos descontam o repouso. A duração do desconto é de `activity_energy.activity_duration_seconds` (decorrido, com o movimento de reserva).
 - Dia confirmado (`activity_energy.day_confirmed`): `last_sync_at` = `MAX(synced_at)` das atividades, convertido para o
@@ -406,7 +408,8 @@ def compute_history(
             tmb_recente, calorie_mode,
         )
         provisorio[dia] = adaptive_mod.ProvisionalActivity(
-            imported_kcal=resumo.provisional_active_kcal, app_only_kcal=so_app.kcal
+            imported_kcal=resumo.provisional_active_kcal, app_only_kcal=so_app.kcal,
+            app_only_sessions=so_app.sessions, app_only_estimated_sessions=so_app.estimated_sessions,
         )
     return EnergyHistory(
         states=tuple(estados), days=atividades, has_data=not sem_dado, calorie_mode=calorie_mode, bmr_formula=bmr_formula,
@@ -512,6 +515,7 @@ def block_of(
     unavailable_reason: Optional[str] = None,
     applied: bool = False,
     estimate: Optional[adaptive_mod.DayEnergyEstimate] = None,
+    today: Optional[date] = None,
 ) -> dict[str, Any]:
     """Bloco público `adaptive_energy` do dashboard (contrato com o frontend). `applied` = o plano vigente é adaptativo
     e este estado é o que governa a meta. Com `estimate` (a de HOJE, do mesmo `estimate_for_day` da meta) o `state` é o
@@ -529,7 +533,12 @@ def block_of(
         if disponivel
         else nutrition_labels.adaptive_unavailable_label(unavailable_reason or UNAVAILABLE_NO_DATA),
         "state": retrato,
-        "days": [item.to_dict() for item in recentes],
+        # `provisional_eligible`: dia pendente que ainda recebe o ajuste provisório (regra do dono; sem `today`, falso).
+        "days": [
+            {**item.to_dict(), "provisional_eligible": today is not None and not item.confirmed
+             and adaptive_mod.in_provisional_window(item.day, today)}
+            for item in recentes
+        ],
     }
 
 
@@ -566,7 +575,7 @@ def shadow_block(
         estado = historico.state_today
         if estado is None:  # sem refeição nem peso no horizonte: nada a mostrar
             return unavailable_block(UNAVAILABLE_NO_DATA, applied)
-        return block_of(estado, historico.days, applied=applied, estimate=historico.estimate_for_day(today, today))
+        return block_of(estado, historico.days, applied=applied, estimate=historico.estimate_for_day(today, today), today=today)
     except Exception as erro:  # noqa: BLE001 - isolamento deliberado: a sombra não derruba o dashboard
         logger.warning("nutrition.adaptive_energy_shadow_failed error=%s at=%s", type(erro).__name__, _error_site(erro))
         return unavailable_block(UNAVAILABLE_ERROR, applied)

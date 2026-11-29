@@ -117,6 +117,18 @@ export function fmtSets(value: number | null | undefined, digits = 2): string {
   return fmtDecimal(value, digits);
 }
 
+/** Faixa aceita da Meta de Ativação (limites prontos da API); `null` sem efetivos ou iguais aos configurados. */
+export function fmtFaixaAceita(
+  min: number | null | undefined,
+  max: number | null | undefined,
+  effMin: number | null | undefined,
+  effMax: number | null | undefined,
+): string | null {
+  if (effMin == null || effMax == null) return null;
+  if (effMin === min && effMax === max) return null;
+  return `aceito de ${fmtSets(effMin, 2)} a ${fmtSets(effMax, 2)} (com margem)`;
+}
+
 /** Percentual já em pontos percentuais (`12.5` → `12,5%`). */
 export function fmtPercent(value: number | null | undefined, digits = 1): string {
   if (value == null || !Number.isFinite(Number(value))) return EM_DASH;

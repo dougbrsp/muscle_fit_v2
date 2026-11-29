@@ -40,11 +40,27 @@ Do Tech Lead:
 ## Trade-offs e consequências
 
 - Num dia com treino só do app, o ajuste aparece no dia e some na confirmação. A meta de um dia já passado muda até congelar em D+2.
-- Dia que congela sem confirmação guarda o retrato que tinha.
-- Excluir a atividade importada vinculada ao treino deixa o dia sem ajuste.
-- Atividade importada pelo job do Intervals só aparece na leitura seguinte (cache do cliente).
 - A troca de versão muda o hash das metas adaptativas dos dias não congelados (regravadas na leitura).
 - O provisório nunca reduz a meta: um dia de descanso só reduz depois da confirmação.
+
+### Limites que continuam (decisão do Tech Lead em 2026-11-29)
+
+- Atividade importada pelo job do Intervals só aparece na leitura seguinte (cache do cliente); o frontend não dispara sincronização.
+- Excluir a atividade importada vinculada a um treino do app deixa o dia sem ajuste provisório (a sessão vinculada não conta como "só do app").
+- Dia que congela em D+2 sem confirmação guarda o retrato que tinha.
+- O plano adaptativo lê as sessões do app duas vezes por carga (meta e histórico), com janelas diferentes.
+- Sessão do app sem peso e sem calorias fica fora do provisório sem aviso.
+- O `published_preview_json` gravado na publicação leva `adjustment_usage = preview` (sem leitor hoje).
+- O detalhe do dia do Diário (`nutrition_days.py`) ainda não envia `provisional_eligible`; fica para a entrega seguinte.
+
+### Resolvido em 2026-11-29
+
+- Sem média histórica, a atividade do dia agora aparece no retrato (estado `no_data`, ajuste 0, fora do hash).
+- O selo "importada" da lista de dias usa `provisional_eligible`, enviado por `nutrition_energy_service.block_of` (a lista da Evolução; o detalhe do Diário está nos limites acima).
+- Excluir ou reclassificar atividade na lista do Diário invalida também o check-in semanal.
+- Rótulos da flag de limite do ajuste e do dia em andamento reescritos (`labels.py`).
+- Códigos de estado do dia lidos do espelho gerado, sem literais no frontend.
+- Padrão `provisorio_so_app` na guarda dos motores.
 
 ## Impacto medido
 
@@ -53,7 +69,7 @@ Transcrito da seção 108 do mapa:
 - Sem migração. Produção (leitura de 2026-11-28, Tech Lead): só o usuário 1 tem plano nutricional; o plano publicado vigente (desde 2026-11-06) está em `explicit_training` (não adaptativo); há um rascunho em `adaptive_balance`. Hoje nenhuma meta do dia muda em produção: o provisório aparece só na simulação (Evolução e Prévia) até um plano adaptativo ser publicado.
 - DEV com cópia dos dados de produção do usuário 1 e o código desta entrega, bloco adaptativo da Evolução em 2026-11-28: uso `preview`; base adaptativa 2.638,6 kcal; atividade provisória do dia 931,0 kcal, toda importada (parcela só do app 0,0); média de atividade 692,8 kcal; ajuste provisório +142,9 kcal ((931,0 − 692,8) × 0,60); gasto estimado hoje 2.781,5 kcal; estado `provisional`. Antes desta entrega o mesmo bloco mostraria ajuste 0 e atividade de hoje vazia.
 - `adaptive-v2` muda o hash das entradas das metas de plano adaptativo dos dias ainda não congelados (regravadas na leitura); não há plano adaptativo publicado em produção.
-- Não medido: dia com treino só do app; conciliação na virada do dia com dados reais; efeito num plano adaptativo publicado.
+- Não medido (sem resultado afirmado): dia real com treino só no app; conciliação na virada do dia com dados reais; efeito num plano adaptativo publicado; conferência das telas em navegador.
 
 ## Status
 

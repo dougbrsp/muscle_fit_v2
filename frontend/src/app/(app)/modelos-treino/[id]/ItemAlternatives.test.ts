@@ -24,6 +24,7 @@ describe('optionLabel', () => {
 });
 
 describe('encaixe da rolagem', () => {
+  // Limite: confere o estilo declarado, não o encaixe real no navegador.
   it('o viewport rolável declara scroll-snap-type horizontal', () => {
     expect(OPTIONS_VIEWPORT_STYLE.scrollSnapType).toBe('x proximity');
   });

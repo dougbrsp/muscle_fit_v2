@@ -4,6 +4,7 @@ import {
   fmtDate,
   fmtDecimal,
   fmtDuration,
+  fmtFaixaAceita,
   fmtInt,
   fmtKg,
   fmtKgTotal,
@@ -116,5 +117,18 @@ describe('fmtDuration', () => {
     expect(fmtDuration(3600)).toBe('60 min');
     expect(fmtDuration(90)).toBe('2 min');
     expect(fmtDuration(0)).toBe('0 min');
+  });
+});
+
+describe('fmtFaixaAceita', () => {
+  it('efetivos diferentes dos configurados: texto com vírgula e 2 casas', () => {
+    expect(fmtFaixaAceita(8, 12, 7.76, 12.36)).toBe('aceito de 7,76 a 12,36 (com margem)');
+  });
+  it('efetivos iguais aos configurados: null', () => {
+    expect(fmtFaixaAceita(8, 12, 8, 12)).toBeNull();
+  });
+  it('efetivo ausente (null/undefined): null', () => {
+    expect(fmtFaixaAceita(8, 12, null, 12.36)).toBeNull();
+    expect(fmtFaixaAceita(8, 12, 7.76, undefined)).toBeNull();
   });
 });

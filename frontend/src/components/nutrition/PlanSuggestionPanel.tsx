@@ -141,7 +141,7 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
             )}
             <NutritionLimitations items={resultado.reasons} title="Motivos apontados pela IA" tone="info" />
             {previa.isFetching && !previa.data && <Loader size="sm" />}
-            {previa.data && <TodayTargetCard target={previa.data.target} />}
+            {previa.data && <TodayTargetCard target={previa.data.target} usageLabel={previa.data.adjustment_usage_label} />}
             {previa.data && (
               <NutritionLimitations items={previa.data.blocking} title="O motor não deixa publicar assim" tone="error" />
             )}

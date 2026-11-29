@@ -119,3 +119,75 @@ def test_payload_e_banco_tem_a_mesma_forma_canonica():
     for bruto in (json.dumps([P2, P3]), json.dumps([P2, P3]).encode()):
         banco = [{"sequence": 1, "name": "A", "items": [_item(alternatives_json=bruto, sets_count="3", prioritize=0)]}]
         assert tv.canonical_slots(payload) == tv.canonical_slots(banco)
+
+
+def _col(value):
+    return tv._alternative_pairs({"alternatives_json": value})
+
+
+@pytest.mark.parametrize("bad", ["{nao json", "[", '{"mapping_id": 1}', "5", 7, [None, 3, "x"]])
+def test_leitura_tolera_valor_corrompido(bad):
+    assert _col(bad) == []
+
+
+def test_uma_entrada_invalida_descarta_todas_as_alternativas():
+    raw = [P2, {"mapping_id": 9}, P3]
+    assert _col(raw) == []
+    assert _col(json.dumps(raw)) == []
+    assert _col(json.dumps(raw).encode()) == []
+
+
+_PARIDADE = [
+    [P2, P3],
+    [P2, P3, {"mapping_id": 40, "equipment_id": 6}],
+    [P2, P3, {"mapping_id": 40, "equipment_id": 6}, {"mapping_id": 50, "equipment_id": 7}],
+    [P3],
+    [],
+    None,
+    "",
+    "  ",
+    "{nao json",
+    '{"mapping_id": 1}',
+    "5",
+    7,
+    [P2, {"mapping_id": 9}, P3],
+    [P2, {"mapping_id": None, "equipment_id": 1}],
+    [P2, {"mapping_id": "abc", "equipment_id": 1}],
+    [P2, "lixo"],
+    [None, 3, "x"],
+    [{"mapping_id": True, "equipment_id": 2.7}],
+    [{"mapping_id": "4", "equipment_id": "5"}],
+    [{"mapping_id": -1, "equipment_id": 0}],
+    [{"mapping_id": 1.5, "equipment_id": []}],
+]
+
+
+@pytest.mark.parametrize("raw", _PARIDADE, ids=repr)
+@pytest.mark.parametrize("como", [lambda v: v, lambda v: json.dumps(v) if isinstance(v, list) else v,
+                                  lambda v: json.dumps(v).encode() if isinstance(v, list) else v],
+                         ids=["lista", "json", "bytes"])
+def test_paridade_com_item_options_do_dono(raw, como):
+    from app.generation import alternative_rotation as dono
+
+    valor = como(raw)
+    item = {"mapping_id": 1, "equipment_id": 1, "alternatives_json": valor}
+    esperado = [{"mapping_id": m, "equipment_id": e} for m, e in dono.item_options(item)[1:]]
+    assert _col(valor) == esperado
+
+
+def test_excedente_e_truncado_em_max_options_menos_1():
+    extra = [P2, P3, {"mapping_id": 40, "equipment_id": 6}]
+    assert _col(extra) == [P2, P3]
+
+
+def test_item_sem_par_fixo_difere_do_dono_de_proposito():
+    from app.generation import alternative_rotation as dono
+
+    item = {"alternatives_json": [P2]}
+    assert dono.item_options(item) == []
+    assert tv._alternative_pairs(item) == [P2]
+
+
+def test_leitura_bem_formada_inalterada():
+    assert _col(json.dumps([P3, P2])) == [P3, P2]
+    assert _col(None) == [] and _col("") == []

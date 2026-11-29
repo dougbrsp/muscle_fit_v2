@@ -4,8 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { MuscleStatusBadge } from '@/components/dashboard/MuscleStatusBadge';
 import { StatusBadge } from '@/components/dashboard/StatusBadge';
 import { dashboardKeys, fetchCycle } from '@/lib/dashboard-api';
-import { fmtSets } from '@/lib/dashboard-format';
-import type { CycleCoverageItem } from '@/lib/dashboard-v2-types';
+import { fmtFaixaAceita, fmtSets } from '@/lib/dashboard-format';
 import {
   DataCard,
   ListBlock,
@@ -27,14 +26,6 @@ const WEEKDAY_LABELS: Record<number, string> = {
   6: 'Sábado',
   7: 'Domingo',
 };
-
-// Mesmo texto do MinTargetMaxBar; só com os dois limites prontos da API e diferentes dos configurados.
-function faixaAceita(r: CycleCoverageItem): string | null {
-  const { effective_min_weekly_sets: lo, effective_max_weekly_sets: hi } = r;
-  if (lo == null || hi == null) return null;
-  if (lo === r.min_weekly_sets && hi === r.max_weekly_sets) return null;
-  return `aceito de ${fmtSets(lo, 2)} a ${fmtSets(hi, 2)} (com margem)`;
-}
 
 /** `/dashboard/ciclo`: posição no ciclo do Modelo e cobertura por grupo (mesma consulta do desktop). */
 export function CicloScreen() {
@@ -93,26 +84,34 @@ export function CicloScreen() {
                     getKey={(r) => r.muscle_group_id}
                     emptyTitle="Nenhum grupo muscular no ciclo"
                     emptyDescription="Nenhum grupo com meta, realizado ou projetado neste ciclo."
-                    renderItem={(r) => (
-                      <DataCard
-                        title={r.muscle_group}
-                        value={fmtSets(r.projected_weekly_sets)}
-                        status={r.status ? <MuscleStatusBadge status={r.status} /> : undefined}
-                        secondary={[
-                          { label: 'Meta / semana', value: fmtSets(r.target_weekly_sets) },
-                          ...(r.min_weekly_sets != null && r.max_weekly_sets != null
-                            ? [
-                                {
-                                  label: 'Faixa',
-                                  value: `mín ${fmtSets(r.min_weekly_sets, 1)} · alvo ${fmtSets(r.target_weekly_sets, 1)} · máx ${fmtSets(r.max_weekly_sets, 1)}`,
-                                },
-                              ]
-                            : []),
-                          ...(faixaAceita(r) ? [{ label: 'Faixa aceita', value: faixaAceita(r) as string }] : []),
-                          { label: 'Realizado (7 dias)', value: fmtSets(r.actual_weekly_sets) },
-                        ]}
-                      />
-                    )}
+                    renderItem={(r) => {
+                      const aceita = fmtFaixaAceita(
+                        r.min_weekly_sets,
+                        r.max_weekly_sets,
+                        r.effective_min_weekly_sets,
+                        r.effective_max_weekly_sets,
+                      );
+                      return (
+                        <DataCard
+                          title={r.muscle_group}
+                          value={fmtSets(r.projected_weekly_sets)}
+                          status={r.status ? <MuscleStatusBadge status={r.status} /> : undefined}
+                          secondary={[
+                            { label: 'Meta / semana', value: fmtSets(r.target_weekly_sets) },
+                            ...(r.min_weekly_sets != null && r.max_weekly_sets != null
+                              ? [
+                                  {
+                                    label: 'Faixa',
+                                    value: `mín ${fmtSets(r.min_weekly_sets, 1)} · máx ${fmtSets(r.max_weekly_sets, 1)}`,
+                                  },
+                                ]
+                              : []),
+                            ...(aceita ? [{ label: 'Faixa aceita', value: aceita }] : []),
+                            { label: 'Realizado (7 dias)', value: fmtSets(r.actual_weekly_sets) },
+                          ]}
+                        />
+                      );
+                    }}
                   />
                   <p className={styles.note}>O valor principal é o planejado por semana.</p>
                 </>
