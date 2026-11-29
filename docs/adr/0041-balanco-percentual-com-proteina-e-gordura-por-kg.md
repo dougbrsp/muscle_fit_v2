@@ -49,6 +49,7 @@ Do Tech Lead (decisões reversíveis, 2026-11-28 e 2026-11-29):
 - O ritmo mostrado pode diferir da meta quando um piso atua (limite 1 abaixo).
 - Proteína e gordura acima da meta não travam o rascunho; só a publicação para. A prévia desabilita Publicar (`can_publish`).
 - Planos existentes não mudam: sem a chave, o caminho de cálculo é o de antes.
+- Campos substituídos pelo modo: a lista é dona em `plan.CALORIE_BALANCE_REPLACES_FIELDS`. O espelho a exporta como `form_ranges.calorie_balance.replaces_fields` (`api/app/domain/nutrition/__init__.py`). O formulário a consome em `withCalorieBalance` (`frontend/src/lib/nutrition-plan-form.ts`), que anula esses campos iterando a lista do espelho, e não tem lista própria. A API recusa os mesmos campos com `calorie_balance_replaces_field:<campo>`.
 
 ## Limites que continuam (conferidos no código em 2026-11-29)
 
@@ -61,8 +62,9 @@ Do Tech Lead (decisões reversíveis, 2026-11-28 e 2026-11-29):
 7. **Check-in de plano no modo.** Devolve `calorie_balance_no_auto_proposal` (`REASON_CALORIE_BALANCE_NO_PROPOSAL`), sem ajuste proposto. Veredito e resumo continuam.
 8. **Pausa e refeed.** A fração é zerada por `as_maintenance` (que também limpa `balance_share`), e o dia traz `balance_share_ignored_phase`. A limitação `balance_share_ignored_maintenance` (`strategy.kcal_target`) só sai quando a estratégia de manutenção recebe a fração diretamente, sem passar pela entrada do plano, que recusa o modo.
 9. **Ciclo e viabilidade no descanso.** Com ciclo de carboidratos, os dias alto e baixo são conferidos por `plan.check_cycle_floors`, que verifica os limites de bloqueio dos macros do dia (gramas) e não lê `protein_fat_excess_kcal`. O alvo de descanso de `calorie_balance_checks` é calculado sem o ciclo. Não testado: se um dia alto ou baixo com excesso de proteína mais gordura é pego pelos limites de bloqueio.
-10. **Duas contas do carboidrato pelo restante.** A conta existe em `macros.macro_split` e em `carb_cycling.py` (`_day_with_fat_share`, anterior a esta entrega). A unificação num helper único fica para a entrega de limpeza seguinte.
+10. **Carboidrato pelo restante (resolvido em 2026-11-29).** A conta vive só em `macros.carb_remainder_g`. `macros.macro_split` e `carb_cycling._day_with_fat_share` a chamam. A guarda `balanco_percentual` não lista mais `carb_cycling.py` como dono: a chamada ao helper não casa, e a forma nova da conta ali é acusada.
 11. **Ciclo e gasto adaptativo.** `plan.check_cycle_floors` confere os dias do ciclo de carboidratos com `rest_day_context` sem a estimativa de energia. No adaptativo, os dias do ciclo são conferidos contra a estimativa inicial e não contra o gasto aprendido. Comportamento anterior à #372, mantido nesta entrega.
+12. **Descanso no automático fora de sincronia.** Em `auto_intervals`, `plan.calorie_balance_checks` confere o descanso com `daily_target.rest_day_context`, que passa `intervals_in_sync=True`. `energy_expenditure.effective_tdee_basis` põe esse dia como treino explícito com a rotina. O diário, com o Intervals fora de sincronia (`intervals_in_sync` falso), usa o fator do perfil, sem treino nem extras. Logo a checagem pode bloquear uma configuração que fecharia nos dias reais e pode deixar passar uma que fica inviável num descanso fora de sincronia. Não corrigido nesta entrega.
 
 ## Impacto em produção
 

@@ -236,6 +236,29 @@ def test_automatico_pelo_intervals_confere_o_descanso_pela_rotina(rotina):
     assert bloqueios == tuple(f"{pl.ERR_BALANCE_PROTEIN_FAT_EXCESS_REST_DAY}:{c}" for c in PROTEIN_FAT_EXCESS_FIELDS)
 
 
+def test_automatico_pelo_intervals_a_rotina_muda_o_resultado_do_descanso():
+    """Mesma configuração: a rotina leve fecha a conta no descanso e a sedentária não (prova que a rotina é lida)."""
+    resultado = {}
+    for rotina in ("light", "sedentary"):
+        validacao = _plano(
+            protein_g_per_kg=2.4, manual_targets=_balanco(share=0.15, gordura=1.5), tdee_mode="auto_intervals",
+            activity_level=rotina,
+        )
+        assert validacao.ok, validacao.errors
+        s = validacao.settings
+        params = s.plan_params()
+        hoje = compute_daily_target(
+            PESADO, params, DayContext(day=DIA, is_training_day=True, training_kcal_reported=1500, intervals_in_sync=True)
+        )
+        assert pl.calorie_balance_checks(s, PESADO, hoje)[0] == ()  # só hoje: a conta fecha nas duas
+        descanso = compute_daily_target(PESADO, params, rest_day_context(params.tdee_mode, DIA))
+        resultado[rotina] = (descanso.macros.kcal, pl.calorie_balance_checks(s, PESADO, hoje, rest_day=DIA)[0])
+    assert resultado["light"][0] > resultado["sedentary"][0]  # premissa: a rotina muda o alvo do descanso
+    assert not any("_rest_day" in c for c in resultado["light"][1]) and resultado["light"][1] == ()
+    esperados = tuple(f"{pl.ERR_BALANCE_PROTEIN_FAT_EXCESS_REST_DAY}:{c}" for c in PROTEIN_FAT_EXCESS_FIELDS)
+    assert resultado["sedentary"][1] == esperados
+
+
 def test_ciclo_que_varia_as_kcal_com_o_modo_avisa():
     ciclo = {str(d): "normal" for d in range(7)} | {"0": "high", "3": "low"}
     s = _plano(cycle_days=ciclo).settings

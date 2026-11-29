@@ -1364,6 +1364,11 @@
         "key": "calorie_balance",
         "share_key": "share",
         "fat_g_per_kg_key": "fat_g_per_kg",
+        "replaces_fields": [
+          "weekly_rate_share",
+          "surplus_share",
+          "carb_min_g_per_kg"
+        ],
         "share_max": {
           "cutting": 0.25,
           "bulking": 0.2

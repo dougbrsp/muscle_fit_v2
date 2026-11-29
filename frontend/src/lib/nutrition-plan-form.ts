@@ -90,13 +90,12 @@ export function withCalorieBalance<T extends NutritionPlanSettingsPayload>(
   fatGPerKg: FormNumber,
 ): T {
   if (!on) return payload;
+  const substituidos = Object.fromEntries(CALORIE_BALANCE_RANGES.replaces_fields.map((campo) => [campo, null]));
   return {
     ...payload,
     advanced: false,
     fat_kcal_share: null,
-    weekly_rate_share: null,
-    surplus_share: null,
-    carb_min_g_per_kg: null,
+    ...substituidos,
     macro_priority: DEFAULT_MACRO_PRIORITY,
     manual_targets: { calorie_balance: { share: balancePercentToShare(percent), fat_g_per_kg: numberOrNull(fatGPerKg) } },
     manual_training_mode: null,

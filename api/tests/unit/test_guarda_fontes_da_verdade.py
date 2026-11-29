@@ -2250,10 +2250,10 @@ PADROES: tuple[Padrao, ...] = (
         # (`strategy._balance_target`, tetos `CUT_MAX_DEFICIT_SHARE`/`BALANCE_SURPLUS_MAX_SHARE`, pisos `_intake_floors`);
         # gramas por kg e carboidrato pelo restante em `macros.macro_split`; entrada e validações em `plan`. Rotas, check-in
         # e telas só consomem; no frontend só a conversão de unidade percentual <-> fração (`/ 100`, `* 100`, sem gasto).
-        # Donos listados: `strategy.py` (`tdee_kcal * (1.0 + sinal * fracao)`) e `macros.py` (`params.fat_g_per_kg * peso`,
-        # `proteina * KCAL_PER_G_PROTEIN - gordura * KCAL_PER_G_FAT`); `plan.py` só valida a forma e não tem as contas.
-        # `carb_cycling.py` (`carbo_bruto = (kcal_dia - proteina * ... - gordura * ...) / KCAL_PER_G_CARB`, já existente) é o dono do ciclo:
-        # com proteína e gordura fixas em gramas, o carboidrato do dia sai do restante da kcal do ciclo; o padrão acusa forma nova fora dele.
+        # Donos listados: `strategy.py` (`tdee_kcal * (1.0 + sinal * fracao)`) e `macros.py` (`params.fat_g_per_kg * peso`;
+        # o carboidrato pelo restante mora só em `macros.carb_remainder_g`: `(kcal - protein_g * KCAL_PER_G_PROTEIN - fat_g * KCAL_PER_G_FAT)
+        # / KCAL_PER_G_CARB`); `plan.py` só valida a forma e não tem as contas. `carb_cycling.py` não é dono: chama
+        # `carb_remainder_g(...)` e a chamada não casa; forma nova da conta ali é acusada.
         # A fração aplicada ao gasto só casa com nome em minúsculas (`share`, `fracao`, `balance_share`, `pct`...): constante
         # nomeada (`CUT_MAX_DEFICIT_SHARE`, `MAINT_TOLERANCE_SHARE`) em `weekly_checkin` e `strategy` é regra de outro dono e
         # não casa. A proteína por kg já era multiplicada só em `macros` (nenhum outro padrão barrava a conta; os exemplos
@@ -2280,7 +2280,6 @@ PADROES: tuple[Padrao, ...] = (
         donos=(
             "api/app/domain/nutrition/strategy.py",
             "api/app/domain/nutrition/macros.py",
-            "api/app/domain/nutrition/carb_cycling.py",
         ),
         inventario="NUT-BALANCO (#372)",
     ),
@@ -3940,14 +3939,16 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "gordura_g = weight_kg * fat_g_per_kg", "const g = fatGPerKg * weightKg;", "prot = protein_g_per_kg * weight",
          "gordura = params.fat_g_per_kg * peso", "restante = energia - proteina * KCAL_PER_G_PROTEIN - gordura * KCAL_PER_G_FAT",
          "carb = (kcal - 4 * protein_g - 9 * fat_g) / 4", "const carb = (kcal - protein * 4 - fat * 9) / 4;",
-         "carb_g = (kcal - protein_g * KCAL_PER_G_PROTEIN - fat_g * KCAL_PER_G_FAT) / KCAL_PER_G_CARB"),
+         "carb_g = (kcal - protein_g * KCAL_PER_G_PROTEIN - fat_g * KCAL_PER_G_FAT) / KCAL_PER_G_CARB",
+         "return (kcal - protein_g * KCAL_PER_G_PROTEIN - fat_g * KCAL_PER_G_FAT) / KCAL_PER_G_CARB"),
         ("piso = tdee_base * (1.0 - CUT_MAX_DEFICIT_SHARE)", "faixa = (tdee * (1.0 - MAINT_TOLERANCE_SHARE), tdee)",
          "piso = tdee_ref * (1.0 + faixa[0])", "const pct = balancePercentToShare(percent);", "share = percent / 100",
          "percent = share * 100", "const pct = Math.round(share * 100);", "tdee = comp.target.tdee.kcal",
          "from .macros import KCAL_PER_G_FAT", "fat = balance.fat_g_per_kg", "label = `${fatGPerKg} g/kg`",
          "gordura = fat_kcal_share * energia / KCAL_PER_G_FAT", "fat_g_per_kg: Optional[float] = None",
          "gordura = (energia - proteina * KCAL_PER_G_PROTEIN - carbo * KCAL_PER_G_CARB) / KCAL_PER_G_FAT",
-         "total = protein_g * KCAL_PER_G_PROTEIN + fat_g * KCAL_PER_G_FAT", "x = ritmo * peso"),
+         "total = protein_g * KCAL_PER_G_PROTEIN + fat_g * KCAL_PER_G_FAT", "x = ritmo * peso",
+         "carbo_bruto = carb_remainder_g(kcal_dia, proteina, gordura)"),
     ),
     "peso_tendencia": (
         ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 21", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",

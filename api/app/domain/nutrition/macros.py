@@ -129,6 +129,12 @@ def kcal_from_macros(protein_g: Any, carb_g: Any, fat_g: Any, alcohol_g: Any = 0
     )
 
 
+def carb_remainder_g(kcal: float, protein_g: float, fat_g: float) -> float:
+    """Carboidrato pelo restante das kcal depois da proteína e da gordura (Atwater), BRUTO: negativo quando P + G
+    passam das kcal; quem chama decide o corte em zero e o aviso. Fonte única desta conta (macro_split e ciclo)."""
+    return (kcal - protein_g * KCAL_PER_G_PROTEIN - fat_g * KCAL_PER_G_FAT) / KCAL_PER_G_CARB
+
+
 def fiber_target_g(kcal: Any) -> Optional[float]:
     energia = positive_number(kcal)
     if energia is None:
@@ -228,13 +234,12 @@ def macro_split(kcal: Any, params: StrategyParams, weight_kg: Any = None, ffm_kg
     if em_g_por_kg and peso is None:  # gordura em g/kg sem peso (base de proteína legada por MLG)
         return _not_computable(params, base_kg, (LIMIT_MISSING_PROTEIN_BASIS,))
     gordura = params.fat_g_per_kg * peso if em_g_por_kg else params.fat_kcal_share * energia / KCAL_PER_G_FAT  # type: ignore[operator]
-    restante = energia - proteina * KCAL_PER_G_PROTEIN - gordura * KCAL_PER_G_FAT
+    carbo = carb_remainder_g(energia, proteina, gordura)
     excesso = None
-    if restante < 0:
-        excesso = -restante if em_g_por_kg else None
-        restante = 0.0
+    if carbo < 0:
+        excesso = -carbo * KCAL_PER_G_CARB if em_g_por_kg else None  # exato: ×4 desfaz o ÷4 do helper
+        carbo = 0.0
         limitacoes.append(LIMIT_KCAL_BELOW_PROTEIN_AND_FAT)
-    carbo = restante / KCAL_PER_G_CARB
     if (
         not em_g_por_kg
         and params.strategy == Strategy.BULKING
