@@ -85,7 +85,7 @@ O Tech Lead apresenta `confirmations.gate` com o formulário nativo `AskUserQues
 | `status` | Estado, tarefas prontas, formulários, decisões, revisores, recibos e evidências |
 | `claim ID` e `report ID resultado.json` | Início e fim do autor. Resultado contém `status` (`done` ou `blocked`), `evidence` e, opcional, `submodule_commit_message`; o `report` commita localmente os submódulos sujos da tarefa |
 | `review` e `verdict REVISOR parecer.json` | Parecer sobre a revisão congelada. Informe `revision`, `agent_id` observado em recibo, `status` (`pass`, `changes`, `blocked`) e `evidence` |
-| `verify testes.json` | Roda `verify.py` e registra exit code e log. O manifesto contém `backend_tests` e `frontend_tests` como listas de caminhos relativos |
+| `verify testes.json` | Roda o gate local direcionado e registra exit code e log. O manifesto contém `backend_tests` e `frontend_tests`; testes unitários alterados entram automaticamente. Ruff/compilação/typecheck cobrem produção afetada, a guarda global roda uma vez quando algum fonte varrido muda e a suíte do harness fica restrita a scripts, hooks e configuração executáveis |
 | `rework ID [ID ...]` | Reabre apenas os autores afetados. Revisa e verifica o diff inteiro novamente |
 | `ready` | Compara a versão pronta com a revisão aprovada e validada |
 | `archive` | Arquiva um estado terminal após a conclusão ou o encerramento confirmado, preservando os arquivos |

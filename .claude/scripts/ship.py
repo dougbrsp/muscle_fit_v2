@@ -22,6 +22,7 @@ RISKS = {"motores", "producao", "seguranca"}
 PROTECTED_BRANCHES = {"develop", "main", "master"}
 MAX_TASKS = 6
 MAX_REWORK = 5
+VERIFY_TIMEOUT = 1800  # tem de ser maior que verify.LONG_STEPS_TIMEOUT
 MAX_GATES = 3
 
 
@@ -484,7 +485,7 @@ def advance(state, tasks, args):
         with log.open("wb") as output:
             try:
                 result = subprocess.run([sys.executable, str(ROOT / ".claude/scripts/verify.py"),
-                                         "--targets", str(targets)], cwd=ROOT, timeout=900,
+                                         "--targets", str(targets)], cwd=ROOT, timeout=VERIFY_TIMEOUT,
                                         stdout=output, stderr=subprocess.STDOUT)
                 code = result.returncode
             except subprocess.TimeoutExpired:
