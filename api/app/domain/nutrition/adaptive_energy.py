@@ -44,7 +44,9 @@ Regras (todas as constantes abaixo são nomeadas; nada é escrito na conta):
 - Ajuste diário (spec §13): ajuste = clamp((hoje − média da janela) ×
   `ACTIVITY_ADJUSTMENT_COEFFICIENT`, `MIN`, `MAX`). Descanso CONFIRMADO entra
   como zero; dia não confirmado fica fora da média e, se for hoje, o ajuste
-  é 0 com a flag `activity_pending`.
+  é 0 com a flag `activity_pending`. Para a META do dia (`estimate_for_day`), hoje e o dia anterior não confirmado
+  (até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`) usam o ajuste PROVISÓRIO: mesma fórmula, piso
+  `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL`, com a atividade importada e o treino lançado só no app (#364).
 - Déficit e meta de consumo NÃO são calculados aqui (strategy.py/daily_target.py).
 
 Defaults de desenho, SEM fonte bibliográfica (a confirmar pelo usuário):
@@ -676,6 +678,9 @@ class ProvisionalActivity:
 
     imported_kcal: float = 0.0
     app_only_kcal: float = 0.0
+    # Sessões do app que entraram em `app_only_kcal` e quantas por estimativa (MET): só exibição (natureza das kcal).
+    app_only_sessions: int = 0
+    app_only_estimated_sessions: int = 0
 
     @property
     def total_kcal(self) -> float:
@@ -689,8 +694,14 @@ def _provisional_adjustment(estado: AdaptiveEnergyState, prov: Optional[Provisio
         return None
     bruto = (prov.total_kcal - estado.activity_average_kcal) * ACTIVITY_ADJUSTMENT_COEFFICIENT
     ajuste = _clamp(bruto, ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL, ACTIVITY_ADJUSTMENT_MAX_KCAL)
-    # Só o TETO é "limitado ao máximo"; levar ao piso zero não gera a flag (rótulo fala em máximo).
+    # No provisório só o TETO gera a flag; levar ao piso zero é a regra do dia incompleto, não limite da faixa.
     return ajuste, bruto > ACTIVITY_ADJUSTMENT_MAX_KCAL
+
+
+def in_provisional_window(day: date, today: date) -> bool:
+    """O dia (hoje ou até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS` atrás) ainda pode receber o ajuste provisório, se não
+    estiver confirmado. Única regra de idade: `estimate_for_day` e o payload dos dias usam esta função."""
+    return day <= today and (today - day).days <= ACTIVITY_PROVISIONAL_MAX_AGE_DAYS
 
 
 def estimate_for_day(
@@ -703,12 +714,14 @@ def estimate_for_day(
 
     - Dia PASSADO (`day < today`): o estado DAQUELE dia (a janela que terminava nele), com o ajuste pela atividade
       que valeu (0 + `activity_pending` se o dia não foi confirmado). Sem estado para o dia: `None`.
-    - Hoje e dia futuro: a BASE do estado mais recente até hoje, SEM ajuste (`day_open`), flag `day_in_progress`.
+    - Hoje e dia futuro: a BASE do estado mais recente até hoje, flag `day_in_progress`; ajuste 0 (`day_open`),
+      exceto o provisório de hoje (abaixo).
     - Sem base (sem TMB): `None` (a meta já não é calculável sem TMB).
     - `provisional` (#364, por data; `None` = comportamento anterior, retrato sem campos novos): hoje e o dia anterior
       não confirmado (até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`) usam o ajuste provisório (mesma fórmula, piso
       `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL`, teto atual) contra a média dos dias CONFIRMADOS; sem atividade ou sem
-      média, 0 (`no_data`). Dia confirmado usa o ajuste confirmado. Nada disso toca o `replay`/calibração."""
+      média, 0 (`no_data`); nesse caso o retrato ainda informa a atividade do dia (só exibição, fora do hash).
+      Dia confirmado usa o ajuste confirmado (`ADJUSTMENT_STATE_CONFIRMED`). Nada disso toca o `replay`/calibração."""
     por_dia = {estado.day: estado for estado in states}
     aberto = day >= today
     if aberto:
@@ -727,7 +740,7 @@ def estimate_for_day(
     flags = list(retrato["data_quality_flags"])
     nao_confirmado = aberto or FLAG_ACTIVITY_PENDING in flags
     prov = provisional.get(day) if provisional is not None else None
-    elegivel = nao_confirmado and day <= today and (today - day).days <= ACTIVITY_PROVISIONAL_MAX_AGE_DAYS
+    elegivel = nao_confirmado and in_provisional_window(day, today)
     calculo = _provisional_adjustment(estado, prov) if elegivel else None
     if aberto:
         ajuste = 0.0
@@ -750,8 +763,14 @@ def estimate_for_day(
                 flags.append(FLAG_ADJUSTMENT_CLAMPED)
         retrato["activity_adjustment_state"] = situacao
         retrato["provisional_activity_calories"] = None if provisorio_kcal is None else _round_kcal(provisorio_kcal)
-        retrato["provisional_imported_calories"] = None if calculo is None else _round_kcal(prov.imported_kcal)
-        retrato["provisional_app_only_calories"] = None if calculo is None else _round_kcal(prov.app_only_kcal)
+        # Só exibição: a atividade do dia aparece também em `no_data` (ajuste 0); nada disto entra no hash (`to_dict`).
+        mostrar = elegivel and prov is not None and prov.total_kcal > 0.0
+        if mostrar and provisorio_kcal is None:
+            retrato["provisional_activity_calories"] = _round_kcal(prov.total_kcal)
+        retrato["provisional_imported_calories"] = _round_kcal(prov.imported_kcal) if mostrar else None
+        retrato["provisional_app_only_calories"] = _round_kcal(prov.app_only_kcal) if mostrar else None
+        retrato["provisional_app_only_sessions"] = prov.app_only_sessions if mostrar else None
+        retrato["provisional_app_only_estimated_sessions"] = prov.app_only_estimated_sessions if mostrar else None
     retrato["data_quality_flags"] = list(dict.fromkeys(flags))
     return _estimate_from(
         day, estado.base_kcal, ajuste, estado.confidence, estado.adaptive_kcal is None, pendente, aberto, retrato,

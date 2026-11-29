@@ -3,14 +3,14 @@
 import { Badge, Button, Group, Stack, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { fmtDate, fmtDateTime, fmtDecimal } from '@/lib/dashboard-format';
-import { deleteActivityCorrection, diaryKeys, nutritionErrorInfo, putActivityCorrection } from '@/lib/nutrition-api';
-import { adaptiveLabel, ADAPTIVE_CODES, dashboardKeys, type AdaptiveActivity, type AdaptiveEnergyDay } from '@/lib/nutrition-dashboard';
+import { deleteActivityCorrection, invalidateNutritionAfterActivityChange, nutritionErrorInfo, putActivityCorrection } from '@/lib/nutrition-api';
+import { adaptiveLabel, ADAPTIVE_CODES, type AdaptiveActivity, type AdaptiveEnergyDay } from '@/lib/nutrition-dashboard';
 import { ACTIVITY_BADGE_CODES } from '@/lib/nutrition-constants';
 import { formatKcal } from '@/lib/nutrition-format';
 import { BRAND } from '@/theme';
 
-/** Códigos do estado do dia (`sync_status` do motor); único lugar com os literais. */
-const DAY_SYNC = { confirmed: 'confirmed', pending: 'pending' } as const;
+/** Códigos do estado do dia (`sync_status` do motor), lidos do espelho gerado. */
+const DAY_SYNC = { confirmed: ADAPTIVE_CODES.daySyncConfirmed, pending: ADAPTIVE_CODES.daySyncPending } as const;
 
 /** Ações de correção manual (Lote G): o backend aplica e devolve o dia; aqui só dispara e invalida as queries. */
 function ActivityActions({ activity }: { activity: AdaptiveActivity }) {
@@ -28,8 +28,8 @@ function ActivityActions({ activity }: { activity: AdaptiveActivity }) {
           : { action: ADAPTIVE_CODES.reclassify, energy_kind: acao },
       );
     },
-    onSuccess: () =>
-      Promise.all([qc.invalidateQueries({ queryKey: diaryKeys.all }), qc.invalidateQueries({ queryKey: dashboardKeys.all })]),
+    // O helper central cobre diário, painel e check-in semanal.
+    onSuccess: () => invalidateNutritionAfterActivityChange(qc),
   });
   if (activityId == null) return null;
   const corrigida = activity.correction != null || activity.excluded === true;
@@ -91,7 +91,7 @@ function ActivityRow({ activity, editable, imported }: { activity: AdaptiveActiv
         )}
         {imported && !excluida && activity.source === ACTIVITY_BADGE_CODES.sourceIntervals && (
           <Badge size="xs" color="yellow" variant="light" data-testid="adaptativo-atividade-importada">
-            {adaptiveLabel('provisional_origin', 'imported')}
+            {adaptiveLabel('provisional_origin', ADAPTIVE_CODES.originImported)}
           </Badge>
         )}
         {!excluida && (
@@ -151,6 +151,8 @@ export function ActivityDayList({
   const atividades = day.activities ?? [];
   // Exibição apenas: o estado vem do motor (`sync_status`); sem ele (payload antigo) usa o `confirmed` recebido.
   const estado = day.sync_status ?? (day.confirmed === true ? DAY_SYNC.confirmed : day.confirmed === false ? DAY_SYNC.pending : null);
+  // `provisional_eligible` vem do motor; ausente (rota do Diário) mantém o comportamento atual.
+  const elegivel = day.provisional_eligible !== false;
   return (
     <Stack gap={6} data-testid="adaptativo-dia">
       <Group gap="xs" justify={showDate ? 'space-between' : 'flex-start'} wrap="wrap">
@@ -183,9 +185,9 @@ export function ActivityDayList({
           )}
         </Group>
       </Group>
-      {estado === DAY_SYNC.pending && day.provisional_active_kcal != null && atividades.length > 0 && (
+      {estado === DAY_SYNC.pending && elegivel && day.provisional_active_kcal != null && atividades.length > 0 && (
         <Text size="xs" fw={600} c={BRAND.textPrimary} data-testid="adaptativo-dia-provisorio">
-          {adaptiveLabel('provisional_origin', 'imported')}: {formatKcal(day.provisional_active_kcal)}
+          {adaptiveLabel('provisional_origin', ADAPTIVE_CODES.originImported)}: {formatKcal(day.provisional_active_kcal)}
         </Text>
       )}
       {atividades.length === 0 ? (
@@ -193,7 +195,7 @@ export function ActivityDayList({
           Nenhuma atividade importada.
         </Text>
       ) : (
-        atividades.map((a, i) => <ActivityRow key={String(a.id ?? a.external_id ?? i)} activity={a} editable={editable} imported={estado === DAY_SYNC.pending} />)
+        atividades.map((a, i) => <ActivityRow key={String(a.id ?? a.external_id ?? i)} activity={a} editable={editable} imported={estado === DAY_SYNC.pending && elegivel} />)
       )}
     </Stack>
   );

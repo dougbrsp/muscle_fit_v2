@@ -2215,6 +2215,33 @@ PADROES: tuple[Padrao, ...] = (
         inventario="NUT-ADAPT (§94)",
     ),
     Padrao(
+        chave="provisorio_so_app",
+        regra="a regra da parcela só do app no gasto adaptativo refeita fora do dono: somar a parcela só do app à atividade ou ao gasto "
+        "(`imported_kcal + app_only_kcal`), comparar a idade do dia com `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS` ou aplicar o piso "
+        "`ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL` (`max(0, ...)` com o ajuste provisório)",
+        # 2026-11-29 (#364, #370): treino lançado só no app entra SÓ no ajuste provisório do dia. Donos: `energy_expenditure`
+        # (`app_only_provisional`: quais sessões contam e por quanto) e `adaptive_energy` (`ProvisionalActivity`,
+        # `in_provisional_window`, `estimate_for_day`: como a parcela entra e até que idade). O serviço só monta entradas;
+        # as telas só exibem `provisional_app_only_calories`. A soma casa só com `+` colado a um nome com `app_only`/`appOnly`
+        # (leitura, atribuição de campo e `nome=` não casam). Limites conhecidos: soma por `sum(...)`/`reduce`, por f-string ou
+        # com nome sem `app_only`; a idade comparada com o número `1` solto; o piso feito com `if x < 0` ou com `max` quebrado em
+        # linhas; só `max(0, ...)` com `provisional` no mesmo parêntese.
+        regex=re.compile(
+            r"\b\w*(?:app_?only|appOnly)\w*\s*\+\s*[\w.(]"
+            r"|[\w)\]]\s*\+\s*\w*(?:app_?only|appOnly)\w*\b(?!\s*[:=(])"
+            r"|(?:[<>]=?)\s*(?:\w+\.)*ACTIVITY_PROVISIONAL_MAX_AGE_DAYS\b"
+            r"|\b(?:\w+\.)*ACTIVITY_PROVISIONAL_MAX_AGE_DAYS\s*[<>]"
+            r"|\b(?:max|min|clamp|_clamp|Math\.max|Math\.min)\s*\([^)\n]*\bACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL\b"
+            r"|\b(?:max|Math\.max)\s*\(\s*0(?:\.0)?\s*,[^)\n]*(?:provisional|provisorio|provisório)"
+            r"|\b(?:max|Math\.max)\s*\([^)\n]*(?:provisional|provisorio|provisório)\w*[^)\n]*,\s*0(?:\.0)?\s*\)",
+            re.I,
+        ),
+        # Dono único da guarda: `adaptive_energy` (a guarda exige que a regex veja a regra no dono, e `energy_expenditure`,
+        # que só escolhe as sessões e a kcal, não tem soma, idade nem piso do provisório). Qualquer forma nova ali é acusada.
+        donos=("api/app/domain/nutrition/adaptive_energy.py",),
+        inventario="NUT-ADAPT (#364)",
+    ),
+    Padrao(
         chave="peso_tendencia",
         regra="constante do peso de tendência (meia-vida de 7 dias, janela de 21, histórico mínimo/ideal, pesagens por semana, "
         "faixa plausível, outlier) ou o alfa da EMA (`1 - exp(...)`) redefinidos fora do dono",
@@ -2769,6 +2796,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "gasto_adaptativo_sombra": {},  # NUT-ADAPT (2026-11-05): nasce vazia (o serviço monta entradas e lê `to_public_dict`)
     "peso_tendencia": {},  # NUT-ADAPT (2026-11-05): nasce vazia
     "atividades_normalizadas": {},  # NUT-ADAPT (2026-11-05): nasce vazia
+    "provisorio_so_app": {},  # NUT-ADAPT (2026-11-29, #364/#370): nasce vazia
     "padrao_modo_caloria": {},  # NUT-ACABAMENTO (2026-11-18): nasce vazia
     "registro_execucoes_sync": {},  # NUT-ADAPT (2026-11-06): nasce vazia
     "composicao_gasto_previa": {},  # NUT-ADAPT (2026-11-05): nasce vazia
@@ -3849,6 +3877,17 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS", "(today - day).days <= adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
          "estado = adaptive_mod.ADJUSTMENT_STATE_PROVISIONAL", "ADJUSTMENT_STATE_LABELS[ADJUSTMENT_STATE_PROVISIONAL]",
          "provisional_kcal + app_only", "const provisional = ativ.provisional_active_kcal;"),
+    ),
+    "provisorio_so_app": (
+        ("total = imported_kcal + app_only_kcal", "const soma = importedKcal + appOnlyKcal;",
+         "ativ = provisional_imported_calories + provisional_app_only_calories", "gasto = base + app_only.kcal",
+         "if (today - day).days <= ACTIVITY_PROVISIONAL_MAX_AGE_DAYS:", "ok = idade < adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
+         "ajuste = max(0, provisional_kcal - media)", "ajuste = Math.max(0, provisionalKcal);",
+         "ajuste = max(ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL, bruto)", "ajuste = max(provisional_adjustment, 0.0)"),
+        ("provisional_app_only_calories=so_app.kcal", "app_only_kcal=so_app.kcal,", "const app = estado.provisional_app_only_calories;",
+         "if (!prov.provisional_app_only_sessions) return null;", "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
+         "elegivel = in_provisional_window(day, today)", "retrato['provisional_app_only_calories'] = None",
+         "app_only_sessions: int = 0", "total = imported_kcal + extra", "x = max(0, saldo)"),
     ),
     "peso_tendencia": (
         ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 21", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",

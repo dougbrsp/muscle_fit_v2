@@ -4,7 +4,7 @@ import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AdaptiveEnergy, AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
-import { adaptiveLabel } from '@/lib/nutrition-dashboard';
+import { adaptiveLabel, ADAPTIVE_CODES } from '@/lib/nutrition-dashboard';
 import motorConstants from '@/lib/motor-constants.generated.json';
 import { AdaptiveEnergyCard } from './AdaptiveEnergyCard';
 
@@ -79,6 +79,12 @@ const ATIVIDADE = {
 };
 
 describe('AdaptiveEnergyCard', () => {
+  it('códigos de estado do mapa de cores existem no espelho e são distintos', () => {
+    const { stateProvisional, stateConfirmed, stateNoData } = ADAPTIVE_CODES;
+    const codigos = [stateProvisional, stateConfirmed, stateNoData];
+    expect(codigos.every((c) => typeof c === 'string' && c.length > 0) && new Set(codigos).size === 3).toBe(true);
+  });
+
   it('bloco ausente: não aparece', async () => {
     await montar(undefined);
     expect(host.querySelector('[data-testid="adaptativo-cartao"], [data-testid="adaptativo-indisponivel"]')).toBeNull();
@@ -198,6 +204,39 @@ describe('AdaptiveEnergyCard', () => {
   it('simulação (preview): o texto de uso vem da API', async () => {
     await montar({ available: true, applied: false, adjustment_usage: 'preview', adjustment_usage_label: 'Simulação (prévia do plano)', state: ESTADO, days: [] });
     expect(host.querySelector('[data-testid="adaptativo-uso"]')?.textContent).toBe('Simulação (prévia do plano)');
+  });
+
+  it('um único selo de uso: o da API; o antigo só sem o campo da API', async () => {
+    await montar({ available: true, applied: false, adjustment_usage: 'preview', adjustment_usage_label: 'Simulação (prévia do plano)', state: ESTADO, days: [] });
+    expect(host.querySelector('[data-testid="adaptativo-uso"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="adaptativo-selo"]')).toBeNull();
+    await act(async () => root?.unmount());
+    host.innerHTML = '';
+    await montar({ available: true, applied: false, state: ESTADO, days: [] });
+    expect(host.querySelector('[data-testid="adaptativo-uso"]')).toBeNull();
+    expect(host.querySelector('[data-testid="adaptativo-selo"]')).not.toBeNull();
+  });
+
+  it('no_data com atividade do dia: mostra a atividade e a natureza das calorias da parcela do app', async () => {
+    const base = { ...ESTADO, activity_calories_today: null, activity_adjustment_state: 'no_data', provisional_activity_calories: 700, provisional_imported_calories: 500, provisional_app_only_calories: 200 };
+    const natureza = () => host.querySelector('[data-testid="adaptativo-provisorio-natureza"]')?.textContent ?? '';
+    const est = adaptiveLabel('provisional_kcal_nature', 'estimated');
+    const inf = adaptiveLabel('provisional_kcal_nature', 'reported');
+    await montar({ available: true, applied: true, state: { ...base, provisional_app_only_sessions: 2, provisional_app_only_estimated_sessions: 2 }, days: [] });
+    expect(host.querySelector('[data-testid="adaptativo-provisorio"]')?.textContent).toContain('700 kcal');
+    expect(host.querySelector('[data-testid="adaptativo-estado-ajuste"]')?.textContent).toBe(adaptiveLabel('adjustment_state', 'no_data'));
+    expect(natureza()).toContain(est);
+    expect(natureza()).not.toContain(inf);
+    for (const [sessoes, estimadas, esperado] of [[2, 0, [inf]], [2, 1, ['2 sessões: 1', est, inf]]] as const) {
+      await act(async () => root?.unmount());
+      host.innerHTML = '';
+      await montar({ available: true, applied: true, state: { ...base, provisional_app_only_sessions: sessoes, provisional_app_only_estimated_sessions: estimadas }, days: [] });
+      for (const t of esperado) expect(natureza()).toContain(t);
+    }
+    await act(async () => root?.unmount());
+    host.innerHTML = '';
+    await montar({ available: true, applied: true, state: base, days: [] });
+    expect(natureza()).toBe('');
   });
 
   it('em sombra (applied=false): título e selo coerentes, ambos dizem sombra', async () => {

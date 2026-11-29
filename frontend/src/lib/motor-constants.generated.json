@@ -1158,10 +1158,10 @@
         "partial_days_excluded": "Dias com registro parcial ficaram fora da média.",
         "update_suspended": "Atualização do gasto adaptativo suspensa (veja os motivos).",
         "adaptive_unavailable": "Gasto adaptativo ainda indisponível; usando a estimativa inicial.",
-        "activity_adjustment_clamped": "Ajuste diário pelas atividades limitado ao máximo permitido.",
+        "activity_adjustment_clamped": "Ajuste diário pelas atividades limitado à faixa permitida.",
         "adaptive_update_clamped": "Atualização do gasto limitada ao passo máximo permitido.",
         "history_unavailable": "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
-        "day_in_progress": "Dia em andamento: o ajuste pela atividade é provisório (só com o que já foi registrado) e se confirma quando o dia fechar e sincronizar.",
+        "day_in_progress": "Dia em andamento: o ajuste pela atividade ainda pode mudar até o dia fechar e sincronizar.",
         "weight_missing": "Sem pesagem no período.",
         "weight_invalid_readings_ignored": "Pesagens inválidas foram ignoradas.",
         "weight_outlier": "Uma pesagem atípica foi desconsiderada.",
@@ -1218,7 +1218,7 @@
       "adjustment_state": {
         "provisional": "Provisório: com a atividade registrada até agora",
         "confirmed": "Confirmado: com a atividade sincronizada do dia",
-        "no_data": "Sem dados de atividade: sem ajuste"
+        "no_data": "Sem dados para ajustar: falta atividade do dia ou histórico para comparar"
       },
       "provisional_origin": {
         "imported": "Atividade importada do Intervals",
@@ -1246,6 +1246,15 @@
       "kcal_classification_auto": "auto",
       "kcal_classification_manual": "reclassify",
       "activity_source_intervals": "intervals_icu",
+      "adjustment_state_provisional": "provisional",
+      "adjustment_state_confirmed": "confirmed",
+      "adjustment_state_no_data": "no_data",
+      "provisional_origin_imported": "imported",
+      "provisional_origin_app_only": "app_only",
+      "provisional_kcal_nature_reported": "reported",
+      "provisional_kcal_nature_estimated": "estimated",
+      "day_sync_status_confirmed": "confirmed",
+      "day_sync_status_pending": "pending",
       "notice_meal_item_low_confidence": "meal_item_low_confidence"
     },
     "notices": {

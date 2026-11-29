@@ -154,6 +154,8 @@ export type AdaptiveEnergyDay = {
   active_kcal?: number | null;
   /** Total provisório do dia (soma das que contam, antes da confirmação); ausente em backend antigo. */
   provisional_active_kcal?: number | null;
+  /** Só no dia pendente que ainda recebe ajuste provisório; ausente (rota do Diário) mantém o comportamento atual. */
+  provisional_eligible?: boolean | null;
   counted_activities?: number | null;
   has_possible_duplicates?: boolean | null;
   reduced_precision?: boolean | null;
@@ -192,6 +194,9 @@ export type AdaptiveEnergyState = {
   provisional_activity_calories?: number | null;
   provisional_imported_calories?: number | null;
   provisional_app_only_calories?: number | null;
+  /** Sessões só do app na parcela e quantas tiveram a kcal estimada pela duração; null = não informado. */
+  provisional_app_only_sessions?: number | null;
+  provisional_app_only_estimated_sessions?: number | null;
 };
 
 /** Gasto adaptativo em sombra: só calculado e exibido, nenhuma meta usa (`applied: false`). */
@@ -242,6 +247,15 @@ export const ADAPTIVE_CODES = {
   reclassify: ADAPTIVE_CODES_JSON.correction_action_reclassify,
   kindActive: ADAPTIVE_CODES_JSON.correction_energy_kind_active,
   kindGross: ADAPTIVE_CODES_JSON.correction_energy_kind_gross,
+  stateProvisional: ADAPTIVE_CODES_JSON.adjustment_state_provisional,
+  stateConfirmed: ADAPTIVE_CODES_JSON.adjustment_state_confirmed,
+  stateNoData: ADAPTIVE_CODES_JSON.adjustment_state_no_data,
+  originImported: ADAPTIVE_CODES_JSON.provisional_origin_imported,
+  originAppOnly: ADAPTIVE_CODES_JSON.provisional_origin_app_only,
+  daySyncConfirmed: ADAPTIVE_CODES_JSON.day_sync_status_confirmed,
+  daySyncPending: ADAPTIVE_CODES_JSON.day_sync_status_pending,
+  kcalNatureReported: ADAPTIVE_CODES_JSON.provisional_kcal_nature_reported,
+  kcalNatureEstimated: ADAPTIVE_CODES_JSON.provisional_kcal_nature_estimated,
 } as const;
 
 export function adaptiveLabel(group: string, code: string | null | undefined): string {

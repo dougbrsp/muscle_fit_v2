@@ -477,3 +477,22 @@ def test_bloco_da_evolucao_traz_o_retrato_da_estimativa_de_hoje_e_o_uso(db):
     assert bloco["adjustment_usage"] == nutrition_labels.ADJUSTMENT_USAGE_LIVE
     assert bloco["adjustment_usage_label"] == nutrition_labels.ADJUSTMENT_USAGE_LABELS[nutrition_labels.ADJUSTMENT_USAGE_LIVE]
     assert {"adaptive_tdee", "confidence", "weight_slope_kg_per_week", "trend_weight_kg"} <= set(bloco["state"])
+
+
+def test_dias_do_bloco_marcam_provisional_eligible_pela_regra_do_dono():
+    hoje = date(2026, 11, 29)
+    pendentes = [ae.DayActivity(day=hoje - timedelta(days=n), confirmed=False, active_kcal=None) for n in (3, 2, 1, 0)]
+    confirmado = ae.DayActivity(day=hoje - timedelta(days=5), confirmed=True, active_kcal=0.0)
+    dias = (confirmado, *pendentes)
+    bloco = svc_energy.block_of(None, dias, today=hoje)
+    elegivel = {d["day"]: d["provisional_eligible"] for d in bloco["days"]}
+    assert elegivel == {
+        (hoje - timedelta(days=5)).isoformat(): False, (hoje - timedelta(days=3)).isoformat(): False,
+        (hoje - timedelta(days=2)).isoformat(): False, (hoje - timedelta(days=1)).isoformat(): True,
+        hoje.isoformat(): True,
+    }
+    sem_hoje = svc_energy.block_of(None, dias)["days"]
+    assert not any(d["provisional_eligible"] for d in sem_hoje)
+    # aditivo: nenhum campo existente mudou
+    assert all({k: v for k, v in d.items() if k != "provisional_eligible"} == item.to_dict()
+               for d, item in zip(bloco["days"], reversed(dias)))

@@ -503,6 +503,19 @@ def test_provisorio_sem_media_historica_nao_ajusta():
     assert est.adjustment_kcal == 0.0 and est.snapshot["activity_adjustment_state"] == ae.ADJUSTMENT_STATE_NO_DATA
 
 
+def test_no_data_informa_a_atividade_do_dia_sem_mexer_em_ajuste_gasto_nem_hash():
+    estados = _estados(1, ativas=lambda i: None, confirmado=lambda i: False)
+    com = ae.estimate_for_day(estados, D0, D0, {D0: PA(700.0, 200.0, 2, 1)})
+    sem = ae.estimate_for_day(estados, D0, D0, {D0: PA(0.0)})
+    snap = com.snapshot
+    assert snap["activity_adjustment_state"] == ae.ADJUSTMENT_STATE_NO_DATA
+    assert (snap["provisional_activity_calories"], snap["provisional_imported_calories"]) == (900.0, 700.0)
+    assert (snap["provisional_app_only_calories"], snap["provisional_app_only_sessions"]) == (200.0, 2)
+    assert snap["provisional_app_only_estimated_sessions"] == 1
+    assert sem.snapshot["provisional_activity_calories"] is None and sem.snapshot["provisional_app_only_sessions"] is None
+    assert (com.adjustment_kcal, com.estimated_kcal, com.to_dict()) == (sem.adjustment_kcal, sem.estimated_kcal, sem.to_dict())
+
+
 def test_dia_anterior_nao_confirmado_mantem_o_provisorio_ate_a_idade_maxima():
     estados = _estados(40, ativas=lambda i: None if i in (37, 38) else 600.0, confirmado=lambda i: i not in (37, 38))
     ontem, antes = D0 + timedelta(days=38), D0 + timedelta(days=37)

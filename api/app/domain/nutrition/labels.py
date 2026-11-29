@@ -284,7 +284,7 @@ TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PROVISIONAL: (
         "Ajuste provisório: usa a atividade registrada até agora e se confirma quando o dia fechar e sincronizar."
     ),
-    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: "Sem atividade computada ainda: sem ajuste pela atividade.",
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: "Sem ajuste pela atividade: falta atividade do dia ou histórico para comparar.",
 }
 
 
@@ -353,12 +353,11 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.FLAG_PARTIAL_DAYS_EXCLUDED: "Dias com registro parcial ficaram fora da média.",
     adaptive_energy_mod.FLAG_UPDATE_SUSPENDED: "Atualização do gasto adaptativo suspensa (veja os motivos).",
     adaptive_energy_mod.FLAG_ADAPTIVE_UNAVAILABLE: "Gasto adaptativo ainda indisponível; usando a estimativa inicial.",
-    adaptive_energy_mod.FLAG_ADJUSTMENT_CLAMPED: "Ajuste diário pelas atividades limitado ao máximo permitido.",
+    adaptive_energy_mod.FLAG_ADJUSTMENT_CLAMPED: "Ajuste diário pelas atividades limitado à faixa permitida.",
     adaptive_energy_mod.FLAG_UPDATE_CLAMPED: "Atualização do gasto limitada ao passo máximo permitido.",
     adaptive_energy_mod.FLAG_HISTORY_UNAVAILABLE: "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
     adaptive_energy_mod.FLAG_DAY_IN_PROGRESS: (
-        "Dia em andamento: o ajuste pela atividade é provisório (só com o que já foi registrado) e se confirma "
-        "quando o dia fechar e sincronizar."
+        "Dia em andamento: o ajuste pela atividade ainda pode mudar até o dia fechar e sincronizar."
     ),
     weight_trend_mod.FLAG_WEIGHT_MISSING: "Sem pesagem no período.",
     weight_trend_mod.FLAG_WEIGHT_INVALID_READINGS: "Pesagens inválidas foram ignoradas.",
@@ -431,7 +430,7 @@ ACTIVITY_KCAL_CLASSIFICATION_LABELS: Final[Mapping[str, str]] = {
 ADJUSTMENT_STATE_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.ADJUSTMENT_STATE_PROVISIONAL: "Provisório: com a atividade registrada até agora",
     adaptive_energy_mod.ADJUSTMENT_STATE_CONFIRMED: "Confirmado: com a atividade sincronizada do dia",
-    adaptive_energy_mod.ADJUSTMENT_STATE_NO_DATA: "Sem dados de atividade: sem ajuste",
+    adaptive_energy_mod.ADJUSTMENT_STATE_NO_DATA: "Sem dados para ajustar: falta atividade do dia ou histórico para comparar",
 }
 PROVISIONAL_ACTIVITY_TITLE: Final[str] = "Atividade computada até agora"
 PROVISIONAL_ORIGIN_IMPORTED: Final[str] = "imported"

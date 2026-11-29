@@ -40,6 +40,7 @@ from .db import transaction
 from .domain import cardio_prescription
 from .domain import training_goal as goal_domain
 from .domain.set_measures import normalize_measure
+from .generation.alternative_rotation import MAX_OPTIONS
 from .template_assignments import _as_moment, db_now
 
 TABLE = "workout_plan_template_versions"
@@ -254,17 +255,30 @@ def _alternative_pairs(item: Any) -> list[dict[str, int]]:
     (a ordem e a da rotacao: nao ordena). Aceita o campo do payload
     (`alternatives`: pares pydantic ou dicts) ou a coluna crua
     (`alternatives_json`: `str`/`bytes`/lista). Vazio/NULL/"" = `[]`."""
+    # Difere do dono so em item sem par fixo: ele da `[]`; aqui so se leem as alternativas (a validacao ao salvar decide).
     value = _get(item, _ALTERNATIVES_FIELD)
     if value is None:
         value = _get(item, _ALTERNATIVES_COLUMN)
     if isinstance(value, (bytes, bytearray)):
-        value = value.decode("utf-8")
+        value = value.decode("utf-8", errors="replace")
     if isinstance(value, str):
-        value = json.loads(value) if value.strip() else None
-    return [
-        {"mapping_id": int(_get(p, "mapping_id")), "equipment_id": int(_get(p, "equipment_id"))}
-        for p in (value or [])
-    ]
+        try:
+            value = json.loads(value) if value.strip() else None
+        except ValueError:
+            return []
+    if not isinstance(value, (list, tuple)):
+        return []
+    # Espelha `alternative_rotation.item_options`: uma entrada invalida descarta TODAS as alternativas.
+    pairs: list[dict[str, int]] = []
+    for p in value:
+        try:
+            m, e = _get(p, "mapping_id"), _get(p, "equipment_id")
+            if m is None or e is None:
+                return []
+            pairs.append({"mapping_id": int(m), "equipment_id": int(e)})
+        except (TypeError, ValueError):
+            return []
+    return pairs[: MAX_OPTIONS - 1]  # como o dono: trunca o excedente (so dado antigo/corrompido)
 
 
 def is_archivable(superseded_at: Any, archived_at: Any = None) -> bool:
