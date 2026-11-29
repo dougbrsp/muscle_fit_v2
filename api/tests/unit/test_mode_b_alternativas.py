@@ -17,7 +17,9 @@ import app.generation as generation
 from app import services, workout_plan_ai
 from app.generation import mode_b
 from app.intelligence import volume_service
+from app.domain.prescription import WARNING_MODEL_TECHNIQUE_INVALID
 from app.intelligence.dashboard import time_windows
+from tests.support import progression_fixtures as fx
 
 DIRETA, SCOTT, MARTELO, SUPINO = 10, 11, 12, 20
 HALTER, BARRA, CABO = 1, 2, 3
@@ -81,6 +83,7 @@ def _gerar(
     gym_id: Optional[int] = None,
     inactive: frozenset[tuple[int, int]] = frozenset(),
     all_inactive: bool = False,
+    prescribe: Any = None,
 ):
     conn = FakeConn(first_plan if first_plan is not None else {"plan_date": date.fromisoformat(BASE), "created_at": None})
     prescribed: list[Any] = []
@@ -113,7 +116,9 @@ def _gerar(
     monkeypatch.setattr(mode_b, "_load_amazfit_names", lambda c, ids: {})
     monkeypatch.setattr(mode_b, "gym_contexts_by_gym_equipment", lambda c, ids: {})
     monkeypatch.setattr(mode_b, "load_laboral_defaults", lambda c, ids: {})
-    monkeypatch.setattr(mode_b, "prescribe_pairs", lambda c, user_id, requests, **k: prescribed.extend(requests) or {})
+    monkeypatch.setattr(
+        mode_b, "prescribe_pairs", prescribe or (lambda c, user_id, requests, **k: prescribed.extend(requests) or {})
+    )
     monkeypatch.setattr(time_windows, "user_today_for", lambda c, user_id: date(2026, 11, 4))
     monkeypatch.setattr(volume_service.VolumeService, "get_muscle_activation_for_exercises", lambda self, payload: [])
     draft = mode_b.generate_plan_draft_from_equipment_template(
@@ -265,3 +270,52 @@ def test_linha_do_rascunho_sem_chave_nova(monkeypatch):
     com, _, _ = _gerar(monkeypatch, _rosca(), plan_date="2026-11-04")
     sem, _, _ = _gerar(monkeypatch, _rosca(with_alts=False), plan_date="2026-11-04")
     assert com["exercises"][0].keys() == sem["exercises"][0].keys()
+
+
+def _prescricao_real(monkeypatch, safety_by_pair):
+    """`prescribe_pairs` REAL (motor da tecnica e do aviso); so o banco e simulado."""
+    from app import progression_state as ps
+    from app.generation import deterministic_prescription as dp
+    from app.intelligence import session_fatigue_reader
+
+    monkeypatch.setattr(ps, "load_laboral_ids", lambda conn, ids: frozenset())
+    monkeypatch.setattr(dp, "resolve_training_safety_bulk", lambda conn, pairs: safety_by_pair)
+    monkeypatch.setattr(ps, "load_technique_catalog", lambda conn: fx.CATALOG)
+    monkeypatch.setattr(ps, "load_primary_groups", lambda conn, ids: ({i: 5 for i in ids}, {i: 1.0 for i in ids}))
+    monkeypatch.setattr(ps, "load_exercise_flags", lambda conn, ids: {})
+    monkeypatch.setattr(ps, "load_equipment_steps", lambda conn, ids: {})
+    monkeypatch.setattr(ps, "load_user_flags", lambda conn, uid: False)
+    monkeypatch.setattr(ps, "load_all_group_states", lambda conn, uid: {})
+    monkeypatch.setattr(ps, "load_tracks", lambda conn, uid: {})
+    monkeypatch.setattr(ps, "load_user_load_ceilings", lambda conn, uid: {})
+    monkeypatch.setattr(dp, "current_e1rm_for_requests", lambda conn, uid, reqs, now: {})
+    monkeypatch.setattr(session_fatigue_reader, "load_contributions", lambda conn, ids: {})
+    return dp.prescribe_pairs
+
+
+def test_tecnica_incompativel_com_a_opcao_da_semana_sai_sem_tecnica_e_a_rotacao_nao_pula(monkeypatch):
+    # Direta (opcao 1) aceita FST-7; Scott (opcao da semana 2) nao. A rotacao fica
+    # na Scott: a ficha perde a tecnica e avisa, sem trocar de opcao por isso.
+    safety = {
+        (DIRETA, BARRA): fx.safety(max_safe_rpe=10, exercise_id=DIRETA, equipment_id=BARRA),
+        (SCOTT, HALTER): fx.safety(max_safe_rpe=10, exercise_id=SCOTT, equipment_id=HALTER, techniques={"fst7": 0}),
+        (MARTELO, CABO): fx.safety(max_safe_rpe=10, exercise_id=MARTELO, equipment_id=CABO),
+    }
+    aviso = mode_b._warning_text(WARNING_MODEL_TECHNIQUE_INVALID, "Rosca Scott")
+
+    draft, _, _ = _gerar(monkeypatch, _com_fst7(), plan_date="2026-11-09", prescribe=_prescricao_real(monkeypatch, safety))
+    assert [e["mapping_id"] for e in draft["exercises"]] == [SCOTT]
+    assert draft["exercises"][0]["advanced_technique"] is None
+    assert aviso in _avisos(draft)
+
+    # controle: na semana 1 (Direta, compativel) a tecnica fica e nao ha aviso
+    draft, _, _ = _gerar(monkeypatch, _com_fst7(), plan_date="2026-11-04", prescribe=_prescricao_real(monkeypatch, safety))
+    assert [e["mapping_id"] for e in draft["exercises"]] == [DIRETA]
+    assert draft["exercises"][0]["advanced_technique"] == "fst7"
+    assert not any("técnica avançada" in a for a in _avisos(draft))
+
+
+def _com_fst7() -> list[dict[str, Any]]:
+    items = _rosca()
+    items[0]["advanced_technique"] = "fst7"
+    return items

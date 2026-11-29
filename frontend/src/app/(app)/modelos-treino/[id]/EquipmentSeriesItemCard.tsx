@@ -286,7 +286,8 @@ export function EquipmentSeriesItemCard({
               : null
           }
           activation={activation}
-          otherOptions={optionNames.slice(1)}
+          otherOptions={equipmentOptionsQuery.isPending ? [] : optionNames.slice(1)}
+          otherOptionsCount={Math.max(options.length - 1, 0)}
           techniqueLabel={isCardio ? null : itemTechnique?.label}
           measureText={isCardio ? null : itemMeasureSummary(item)}
           warmupSets={isCardio ? null : item.warmup_sets_count}

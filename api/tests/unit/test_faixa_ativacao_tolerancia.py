@@ -203,3 +203,14 @@ def test_projecao_faixa_efetiva_calculada_sobre_brutos():
     )
     row = project_activation(inputs)[0]
     assert (row.effective_minimum, row.effective_maximum) == (15.53, 20.6)  # bruto 15,53455; sobre o arredondado (16,02) daria 15,54
+
+
+def test_faixa_efetiva_da_avaliacao_exibida_com_round_half_up(monkeypatch):
+    # Empates reais: round(72.645, 2) == 72.64 e round(1.005, 2) == 1.0 (round_half_up: 72.65 e 1.01).
+    from app.intelligence import volume_service
+
+    monkeypatch.setattr(volume_service, "effective_activation_range", lambda lo, hi: (72.645, 1.005))
+    a = assess_activation_against_target(
+        18, {"sets_count": 18, "min_weekly_sets": 16, "max_weekly_sets": 20, "target_source": "training_type"}
+    )
+    assert (a["effective_min_sets"], a["effective_max_sets"]) == (72.65, 1.01)

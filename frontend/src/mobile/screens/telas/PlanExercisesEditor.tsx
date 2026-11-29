@@ -22,6 +22,7 @@ import {
   isSavedRow,
   prescriptionBadges,
   progressionBadge,
+  rotationBadge,
   formatActivationList,
 } from '@/app/(app)/planos-treino/ExercisesTable';
 import { RpePerSetField } from '@/app/(app)/modelos-treino/[id]/RpePerSetField';
@@ -39,6 +40,7 @@ import {
   type DraftSwapOptions,
   type SwapEligibilityIndex,
 } from '@/lib/exercise-swap-options';
+import type { RotationAuditEntry } from '@/lib/alternative-rotation';
 import type { MappingCanonicalOptionsResponse } from '@/lib/mappings-types';
 import { DEFAULT_REPS_TARGET, DEFAULT_RPE_TARGET } from '@/lib/prescription-defaults';
 import { fetchSuggestedProgressionPatch } from '@/lib/suggested-progression-apply';
@@ -60,6 +62,8 @@ type Props = {
   onSwapEquipment?: (exercise: WorkoutPlanExercise) => void;
   /** Rascunho gerado: escolher equipamento da linha (só passado com academia escolhida). */
   onPickDraftEquipment?: (index: number) => void;
+  /** Rascunho gerado: auditoria da rotação por `mapping_id` escolhido (selo "Opção k de N"). Ausente = sem selo. */
+  rotationAudit?: Map<number, RotationAuditEntry>;
   onRefreshPrescription?: () => void;
   refreshingPrescription?: boolean;
   refreshPrescriptionError?: string | null;
@@ -82,6 +86,7 @@ export function PlanExercisesEditor({
   draftSwapOptions,
   onSwapEquipment,
   onPickDraftEquipment,
+  rotationAudit,
   onRefreshPrescription,
   refreshingPrescription = false,
   refreshPrescriptionError = null,
@@ -228,7 +233,8 @@ export function PlanExercisesEditor({
     const index = editIndex;
     const swapEligibility = rowSwapEligibility(exercise as WorkoutPlanExercise & DraftRowKey, swapOptions, draftSwapOptions);
     const rowOptions = filterBySwapEligibility(autocompleteData, swapEligibility);
-    const prescBadges = prescriptionBadges(exercise);
+    const rotBadge = rotationBadge(exercise, rotationAudit);
+    const prescBadges = rotBadge ? [rotBadge, ...prescriptionBadges(exercise)] : prescriptionBadges(exercise);
     const configBadges = advancedConfigBadges(exercise);
     const breakdown = breakdowns[index];
     const hasBreakdown =
@@ -494,7 +500,7 @@ export function PlanExercisesEditor({
             <ListRow
               key={index}
               title={`${ex.sequence}. ${ex.exercise_name || 'Novo exercício'}`}
-              subtitle={[ex.muscle_primary, ex.equipment_name].filter(Boolean).join(' · ')}
+              subtitle={[ex.muscle_primary, ex.equipment_name, rotationBadge(ex, rotationAudit)?.label].filter(Boolean).join(' · ')}
               value={[ex.sets_count ? `${ex.sets_count}×${ex.reps_target || ''}` : null, ex.load_target].filter(Boolean).join(' ')}
               onClick={() => setEditing(index)}
             />

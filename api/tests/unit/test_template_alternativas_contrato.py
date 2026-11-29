@@ -83,3 +83,13 @@ def test_limite_do_modelo_de_entrada_e_o_do_dono():
 
     metadata = WorkoutPlanTemplateSlotItemIn.model_fields["alternatives"].metadata
     assert [m.max_length for m in metadata if hasattr(m, "max_length")] == [MAX_OPTIONS - 1]
+
+
+def test_modelo_recusa_alternativas_alem_do_limite_do_dono():
+    from pydantic import ValidationError
+
+    from app.generation.alternative_rotation import MAX_OPTIONS
+
+    alts = [{"mapping_id": 200 + i, "equipment_id": 6} for i in range(MAX_OPTIONS)]
+    with pytest.raises(ValidationError):
+        modelo([item(alternatives=alts)])

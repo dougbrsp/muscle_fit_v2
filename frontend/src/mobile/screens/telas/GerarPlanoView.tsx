@@ -16,6 +16,7 @@ import {
   stampGeneratedRows,
   type DraftSwapOptionsResponse,
 } from '@/lib/exercise-swap-options';
+import { rotationAuditByMapping } from '@/lib/alternative-rotation';
 import type { ApiListResponse, Gym } from '@/lib/gyms-types';
 import {
   DEFAULT_MAX_REST_SECONDS,
@@ -126,6 +127,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
     enabled: generatedIds.length > 0,
   });
   const draftSwapOptions = draftSwapOptionsState(swapOptionsQuery, generatedIds.length > 0);
+  const rotationAudit = useMemo(() => rotationAuditByMapping(draft), [draft]);
 
   const createMutation = useMutation({
     mutationFn: (payload: WorkoutPlanInput) => apiFetch<WorkoutPlan>('/workout-plans', { method: 'POST', body: JSON.stringify(payload) }),
@@ -189,7 +191,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
                 onChange={(v) => setStatus(v || 'planned')}
                 allowDeselect={false}
               />
-              <GenerationWarnings draft={draft} />
+              <GenerationWarnings draft={draft} rotationAudit={rotationAudit} />
             </>
           )}
           <PlanExercisesEditor
@@ -197,6 +199,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
             onChange={setDraftExercises}
             draftSwapOptions={draftSwapOptions}
             onPickDraftEquipment={gymId ? setEquipmentRow : undefined}
+            rotationAudit={rotationAudit}
             onEditingChange={setEditingRow}
           />
           {gymId ? (

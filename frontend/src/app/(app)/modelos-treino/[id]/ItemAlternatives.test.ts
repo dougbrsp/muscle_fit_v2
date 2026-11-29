@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_ALTERNATIVE_OPTIONS, optionForWeek } from '@/lib/alternative-rotation';
 import type { EquipmentExerciseLink } from '@/lib/equipment-exercises-types';
-import { availablePairs, optionButtonsState, optionLabel, rotationSequenceText } from './ItemAlternatives';
+import { OPTIONS_VIEWPORT_STYLE, availablePairs, optionButtonsState, optionLabel, rotationSequenceText } from './ItemAlternatives';
 import { contributionText, resistanceLines, roleText } from './OptionComparison';
 
 const pair = (equipment_id: number, exercise_id: number, exercise_name: string): EquipmentExerciseLink =>
@@ -20,6 +20,12 @@ describe('optionLabel', () => {
   it('par fora do catálogo: aviso de inativo; carregando não acusa inativo', () => {
     expect(optionLabel({ equipment_id: 9, mapping_id: 99 }, PAIRS).inactive).toBe(true);
     expect(optionLabel({ equipment_id: 9, mapping_id: 99 }, [], true).inactive).toBe(false);
+  });
+});
+
+describe('encaixe da rolagem', () => {
+  it('o viewport rolável declara scroll-snap-type horizontal', () => {
+    expect(OPTIONS_VIEWPORT_STYLE.scrollSnapType).toBe('x proximity');
   });
 });
 

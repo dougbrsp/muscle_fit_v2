@@ -46,7 +46,7 @@ export type RedundancyPreviewResponse = { items: RedundancyPair[]; options?: Red
 
 export function previewRedundancy(
   items: RedundancyPreviewItem[],
-  targetIndex: number,
+  targetIndex: number | undefined,
   signal?: AbortSignal,
   minLevel?: RedundancyMinLevel,
 ): Promise<RedundancyPreviewResponse> {
@@ -54,7 +54,8 @@ export function previewRedundancy(
     method: 'POST',
     body: JSON.stringify({
       items: items.map((i) => (i.equipment_id ? { mapping_id: i.mapping_id, equipment_id: i.equipment_id } : { mapping_id: i.mapping_id })),
-      target_index: targetIndex,
+      // Sem alvo = todos os pares (backend: target_index é opcional).
+      ...(targetIndex !== undefined ? { target_index: targetIndex } : {}),
       ...(minLevel ? { min_level: minLevel } : {}),
     }),
     signal,
