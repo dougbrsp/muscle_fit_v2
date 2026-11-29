@@ -485,7 +485,7 @@ def test_provisorio_abaixo_da_media_ou_sem_atividade_nunca_reduz(total):
     est = ae.estimate_for_day(_estados_hoje_aberto(), HOJE, HOJE, _prov(HOJE, total))
     assert est.adjustment_kcal == 0.0 and est.estimated_kcal == est.base_kcal
     assert est.snapshot["activity_adjustment_state"] == (ae.ADJUSTMENT_STATE_NO_DATA if total == 0 else ae.ADJUSTMENT_STATE_PROVISIONAL)
-    assert ae.FLAG_ADJUSTMENT_CLAMPED not in est.snapshot["data_quality_flags"]  # piso não é "limitado ao máximo"
+    assert ae.FLAG_ADJUSTMENT_CLAMPED not in est.snapshot["data_quality_flags"]  # piso não é "limitado à faixa permitida"
 
 
 def test_provisorio_flag_de_limite_so_no_teto():

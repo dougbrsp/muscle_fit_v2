@@ -20,6 +20,11 @@ Dono único (mapa `docs/motores/FONTES_DA_VERDADE.md` §3.7; guarda
   deixar o carboidrato abaixo do piso (carbo mínimo do bulking, senão `MIN_CARB_G_PER_KG`).
 - Ciclo de carbo: a fração de gordura EFETIVA do dia vale também depois do ciclo (a gordura
   acompanha a kcal final do dia; ver `carb_cycling.apply_cycle_over_base`).
+- Gordura em g/kg (#372, `StrategyParams.fat_g_per_kg`): proteína = peso × `protein_g_per_kg`, gordura = peso ×
+  `fat_g_per_kg`, carboidrato = (kcal − 4 × proteína − 9 × gordura) ÷ 4. Nesse modo `fat_kcal_share`,
+  `carb_min_g_per_kg` e `macro_priority` NÃO participam da conta; no ciclo a gordura fica em gramas (só o carbo
+  varia). Proteína + gordura acima da kcal: carboidrato 0, `LIMIT_KCAL_BELOW_PROTEIN_AND_FAT` e o excedente em
+  `MacroTargets.protein_fat_excess_kcal` (campos a ajustar: `PROTEIN_FAT_EXCESS_FIELDS`). Precisão completa.
 
 Módulo PURO: sem banco, sem FastAPI, sem I/O.
 """
@@ -63,6 +68,9 @@ LIMIT_MISSING_KCAL = "missing_kcal"
 LIMIT_MISSING_PROTEIN_BASIS = "missing_protein_basis"
 LIMIT_KCAL_BELOW_PROTEIN_AND_FAT = "kcal_below_protein_and_fat"
 LIMIT_CARB_BELOW_MIN = "carb_below_min_g_per_kg"
+
+# Gordura em g/kg (#372): os parâmetros do plano que fazem proteína + gordura passar da kcal do dia.
+PROTEIN_FAT_EXCESS_FIELDS: Final[tuple[str, ...]] = ("protein_g_per_kg", "fat_g_per_kg")
 
 
 @dataclass(frozen=True)
@@ -141,6 +149,8 @@ class MacroTargets:
     protein_basis_kg: Optional[float]
     protein_g_per_kg: Optional[float]
     limitations: tuple[str, ...] = ()
+    # Só no modo gordura em g/kg (#372): kcal de proteína + gordura acima da meta (carboidrato zerado); senão None.
+    protein_fat_excess_kcal: Optional[float] = None
 
     @property
     def computable(self) -> bool:
@@ -158,7 +168,9 @@ class MacroTargets:
         )
 
     def to_dict(self) -> dict[str, Any]:
+        excesso = {} if self.protein_fat_excess_kcal is None else {"protein_fat_excess_kcal": self.protein_fat_excess_kcal}
         return {
+            **excesso,
             "kcal": self.kcal,
             "protein_g": self.protein_g,
             "carb_g": self.carb_g,
@@ -211,15 +223,21 @@ def macro_split(kcal: Any, params: StrategyParams, weight_kg: Any = None, ffm_kg
         return _not_computable(params, base_kg, tuple(limitacoes))
 
     proteina = params.protein_g_per_kg * base_kg
-    gordura = params.fat_kcal_share * energia / KCAL_PER_G_FAT
+    peso = positive_number(weight_kg)
+    em_g_por_kg = params.fat_g_per_kg is not None
+    if em_g_por_kg and peso is None:  # gordura em g/kg sem peso (base de proteína legada por MLG)
+        return _not_computable(params, base_kg, (LIMIT_MISSING_PROTEIN_BASIS,))
+    gordura = params.fat_g_per_kg * peso if em_g_por_kg else params.fat_kcal_share * energia / KCAL_PER_G_FAT  # type: ignore[operator]
     restante = energia - proteina * KCAL_PER_G_PROTEIN - gordura * KCAL_PER_G_FAT
+    excesso = None
     if restante < 0:
+        excesso = -restante if em_g_por_kg else None
         restante = 0.0
         limitacoes.append(LIMIT_KCAL_BELOW_PROTEIN_AND_FAT)
     carbo = restante / KCAL_PER_G_CARB
-    peso = positive_number(weight_kg)
     if (
-        params.strategy == Strategy.BULKING
+        not em_g_por_kg
+        and params.strategy == Strategy.BULKING
         and params.carb_min_g_per_kg is not None
         and peso is not None
         and carbo < params.carb_min_g_per_kg * peso
@@ -235,6 +253,7 @@ def macro_split(kcal: Any, params: StrategyParams, weight_kg: Any = None, ffm_kg
         protein_basis_kg=base_kg,
         protein_g_per_kg=params.protein_g_per_kg,
         limitations=tuple(limitacoes),
+        protein_fat_excess_kcal=excesso,
     )
 
 
@@ -290,13 +309,14 @@ def macro_split_for_priority(
     ffm_kg: Any = None,
 ) -> MacroTargets:
     """Gramas do dia pela prioridade de macros. Sem prioridade ou BALANCED é
-    exatamente `macro_split`. Prioridade desconhecida -> `ValueError`."""
+    exatamente `macro_split`. Prioridade desconhecida -> `ValueError`. Gordura em g/kg (#372): a prioridade não
+    participa (é `macro_split`)."""
     prioridade = normalize_macro_priority(priority)
     if prioridade is None:
         raise ValueError(ERR_INVALID_MACRO_PRIORITY)
     energia = positive_number(kcal)
     base_kg = positive_number(ffm_kg) if params.protein_basis == ProteinBasis.FAT_FREE_MASS else positive_number(weight_kg)
-    if prioridade == MacroPriority.BALANCED or energia is None or base_kg is None:
+    if prioridade == MacroPriority.BALANCED or params.fat_g_per_kg is not None or energia is None or base_kg is None:
         return macro_split(kcal, params, weight_kg, ffm_kg)
     share = _fat_share_for_priority(params, prioridade, energia, base_kg, positive_number(weight_kg))
     return macro_split(kcal, replace(params, fat_kcal_share=share), weight_kg, ffm_kg)

@@ -276,7 +276,7 @@ def _alternative_pairs(item: Any) -> list[dict[str, int]]:
             if m is None or e is None:
                 return []
             pairs.append({"mapping_id": int(m), "equipment_id": int(e)})
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # OverflowError: `Infinity` do JSON vira float inf
             return []
     return pairs[: MAX_OPTIONS - 1]  # como o dono: trunca o excedente (so dado antigo/corrompido)
 

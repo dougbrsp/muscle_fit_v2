@@ -28,7 +28,7 @@ function ActivityActions({ activity }: { activity: AdaptiveActivity }) {
           : { action: ADAPTIVE_CODES.reclassify, energy_kind: acao },
       );
     },
-    // O helper central cobre diário, painel e check-in semanal.
+    // O helper central cobre diário, painel e check-in; devolver a promessa mantém a mutação pendente até terminar.
     onSuccess: () => invalidateNutritionAfterActivityChange(qc),
   });
   if (activityId == null) return null;

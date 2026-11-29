@@ -17,9 +17,11 @@ import {
   STRATEGY_OPTIONS,
   TDEE_MODE_OPTIONS,
   WEEKDAY_OPTIONS,
+  calorieBalanceDirection,
   nutritionLabel,
 } from '@/lib/nutrition-constants';
 import { formatShareAsPercent } from '@/lib/nutrition-format';
+import { formatBalancePercent, formatGPerKg } from '@/lib/nutrition-plan-form';
 import { ADAPTIVE_TDEE_MODE, DEFAULT_WATCH_CALORIE_MODE, adaptiveLabel, type AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
 import { fmtInt } from '@/lib/dashboard-format';
 import type { NutritionGoal, NutritionPlan } from '@/lib/nutrition-types';
@@ -60,14 +62,24 @@ export function PlanSummary({
   energy?: AdaptiveEnergyState | null;
 }) {
   const proteinBasis = nutritionLabel(PROTEIN_BASIS_OPTIONS, plan.protein_basis);
+  const balanco = plan.calorie_balance ?? null;
   const linhas: { label: string; value: string }[] = [
     { label: 'Estratégia', value: nutritionLabel(STRATEGY_OPTIONS, plan.strategy) ?? '-' },
     {
       label: 'Proteína',
       value: `${formatNumberOrDash(plan.protein_g_per_kg, 2)}${proteinBasis ? ` ${proteinBasis}` : ''}`,
     },
-    { label: 'Gordura', value: `${formatShareAsPercent(plan.fat_kcal_share)} das kcal` },
+    {
+      label: 'Gordura',
+      value: balanco ? formatGPerKg(balanco.fat_g_per_kg) : `${formatShareAsPercent(plan.fat_kcal_share)} das kcal`,
+    },
   ];
+  if (balanco) {
+    linhas.push({
+      label: 'Ajuste calórico',
+      value: `${calorieBalanceDirection(plan.strategy) ?? 'Ajuste'} de ${formatBalancePercent(balanco.share)} do gasto`,
+    });
+  }
   if (plan.weekly_rate_share != null) {
     linhas.push({ label: 'Ritmo de perda', value: `${formatShareAsPercent(plan.weekly_rate_share, 2)} do peso por semana` });
   }
@@ -88,7 +100,8 @@ export function PlanSummary({
       label: 'Gramas manuais',
       value: `Proteína ${formatNumberOrDash(p, 0)} g · Carboidrato ${formatNumberOrDash(c, 0)} g · Gordura ${formatNumberOrDash(g, 0)} g (${nutritionLabel(MANUAL_TRAINING_MODE_OPTIONS, plan.manual_targets.training_mode) ?? '-'})`,
     });
-  } else {
+  } else if (!balanco) {
+    // No ajuste percentual a prioridade não se aplica (a gordura é em g/kg).
     linhas.push({
       label: 'Prioridade de macros',
       value: nutritionLabel(MACRO_PRIORITY_OPTIONS, plan.macro_priority) ?? '-',

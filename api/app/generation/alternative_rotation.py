@@ -84,7 +84,7 @@ def _int_pair(entry: Any) -> Optional[Pair]:
     try:
         m, e = _get(entry, "mapping_id"), _get(entry, "equipment_id")
         return (int(m), int(e)) if m is not None and e is not None else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: `Infinity` do JSON vira float inf
         return None
 
 

@@ -137,6 +137,34 @@ describe('ActivityDayList', () => {
     expect(chaves).toContain(JSON.stringify(dashboardKeys.all));
   });
 
+  it('a mutação só sai de pendente depois das invalidações (onSuccess devolve a promessa)', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let liberar: () => void = () => {};
+    const segura = new Promise<void>((resolve) => {
+      liberar = resolve;
+    });
+    vi.spyOn(client, 'invalidateQueries').mockImplementation(() => segura);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(MantineProvider, { env: 'test' }, createElement(ActivityDayList, { day: { day: '2026-11-04', confirmed: true, activities: [BASE] }, editable: true })),
+        ),
+      );
+    });
+    await act(async () => {
+      sel('atividade-excluir')!.click();
+    });
+    expect(client.isMutating()).toBe(1);
+    await act(async () => {
+      liberar();
+      await segura;
+    });
+    expect(client.isMutating()).toBe(0);
+  });
+
   it('dia confirmado: sem selo de importada nem total provisório', async () => {
     await montarDia({ day: '2026-11-04', sync_status: 'confirmed', active_kcal: 420, provisional_active_kcal: 420, activities: [{ ...BASE, source: 'intervals_icu' }] });
     expect(sel('adaptativo-atividade-importada')).toBeNull();

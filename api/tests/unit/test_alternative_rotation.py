@@ -59,6 +59,9 @@ def test_item_options_corrompido_e_motor_escolhe():
     assert ar.item_options(_item(alternatives_json="{nao json")) == [(1, 10)]
     assert ar.item_options(_item(alternatives=[{"mapping_id": 2}])) == [(1, 10)]
     assert ar.item_options(_item(alternatives="42")) == [(1, 10)]
+    # `Infinity` no JSON vira float inf: int(inf) levanta OverflowError, tratado como valor inválido.
+    assert ar.item_options(_item(alternatives_json='[{"mapping_id": Infinity, "equipment_id": 2}]')) == [(1, 10)]
+    assert ar.item_options(_item(alternatives=[{"mapping_id": 2, "equipment_id": float("-inf")}])) == [(1, 10)]
     assert ar.item_options({"mapping_id": None, "equipment_id": None, "alternatives": ALTS}) == []
     assert ar.item_options({"mapping_id": 1, "equipment_id": None}) == []
 

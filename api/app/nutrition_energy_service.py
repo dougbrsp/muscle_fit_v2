@@ -401,7 +401,7 @@ def compute_history(
     # Provisório de hoje e do dia anterior (os únicos que o dono usa): importadas do dia + treino só do app (sem vínculo,
     # deduplicado pelo dono). A fórmula do ajuste é de `adaptive_energy.estimate_for_day`; aqui só se entregam as parcelas.
     provisorio = {}
-    for dia in (today - timedelta(days=k) for k in range(adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS + 1)):
+    for dia in (d for d in dias if adaptive_mod.in_provisional_window(d, today)):  # a janela é do dono
         resumo = por_dia[dia]
         so_app = ee_mod.app_only_provisional(
             rows.app_sessions.get(dia, ()), resumo.activities, sujeitos[dia].subject.weight_kg, ee_mod.met_for_session(None),
@@ -534,12 +534,15 @@ def block_of(
         else nutrition_labels.adaptive_unavailable_label(unavailable_reason or UNAVAILABLE_NO_DATA),
         "state": retrato,
         # `provisional_eligible`: dia pendente que ainda recebe o ajuste provisório (regra do dono; sem `today`, falso).
-        "days": [
-            {**item.to_dict(), "provisional_eligible": today is not None and not item.confirmed
-             and adaptive_mod.in_provisional_window(item.day, today)}
-            for item in recentes
-        ],
+        "days": [activity_day_public(item, today) for item in recentes],
     }
+
+
+def activity_day_public(item: activity_mod.DayActivity, today: Optional[date]) -> dict[str, Any]:
+    """Dia de atividade para a API + `provisional_eligible` (pendente que ainda recebe o ajuste provisório, pela janela do
+    dono `adaptive_energy.in_provisional_window`; sem `today`, falso). Usado pelo dashboard e pelo dia do Diário."""
+    elegivel = today is not None and not item.confirmed and adaptive_mod.in_provisional_window(item.day, today)
+    return {**item.to_dict(), "provisional_eligible": elegivel}
 
 
 def adjustment_usage_public(applied: bool) -> dict[str, str]:

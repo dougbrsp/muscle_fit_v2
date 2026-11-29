@@ -34,6 +34,8 @@ type Props = {
   onKeep: () => void;
   /** O formulário fica travado enquanto o job roda: "o que mudou" é contra o estado enviado. */
   onPendingChange: (pending: boolean) => void;
+  /** Com texto, a sugestão fica oculta e a linha explica por quê (ex.: ajuste calórico percentual, que a IA não conhece). */
+  unavailableReason?: string | null;
 };
 
 const MENSAGEM_DE_FALHA = 'Não foi possível gerar a sugestão.';
@@ -43,7 +45,7 @@ const MENSAGEM_DE_FALHA = 'Não foi possível gerar a sugestão.';
  * rascunho; aqui ficam o que mudou, os motivos (códigos do motor com rótulo) e o resultado do motor para o formulário
  * como está, recalculado a cada ajuste. Nada é gravado até "Salvar rascunho".
  */
-export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, onKeep, onPendingChange }: Props) {
+export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, onKeep, onPendingChange, unavailableReason = null }: Props) {
   const queryClient = useQueryClient();
   const [resultado, setResultado] = useState<PlanSuggestionResult | null>(null);
 
@@ -77,6 +79,14 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
       : { message: sugestao.error.message || MENSAGEM_DE_FALHA, items: [] }
     : null;
   const erroPrevia = previa.isError ? nutritionErrorInfo(previa.error, 'Não foi possível calcular o formulário.') : null;
+
+  if (unavailableReason) {
+    return (
+      <Text size="sm" c={BRAND.textMuted} data-testid="sugestao-indisponivel">
+        {unavailableReason}
+      </Text>
+    );
+  }
 
   return (
     <Stack gap="xs">

@@ -1,6 +1,6 @@
 # Análise dos sinais corporais do gasto adaptativo (issue #364, item 5)
 
-- **Data de referência**: 28/11/2026; referências ao código e levantamento de dados conferidos em 29/11/2026.
+- **Data de referência**: 28/11/2026; referências ao código conferidas em 29/11/2026. O levantamento de dados é de 28/11/2026, sem nova leitura de produção.
 - **Escopo**: documentar a origem e o papel de cada sinal do estimador de gasto adaptativo, propor o método para avaliar se tendências de composição corporal e de medidas por fita acrescentam informação e registrar se os dados de produção permitem essa avaliação.
 - **Fontes**: `docs/motores/FONTES_DA_VERDADE.md` (seção 108), `docs/nutricao/CALCULOS_NUTRI.md`, `docs/adr/0040-gasto-adaptativo-provisorio-no-mesmo-dia.md`. O código é citado por nome de símbolo, não por número de linha.
 
@@ -37,7 +37,7 @@ O percentual resultante só vira massa gorda se estiver em `BODY_FAT_RANGE_VALID
 - Cintura, pescoço e quadril: percentual de gordura pela fórmula da Marinha dos EUA, que vira massa gorda.
 - Em todas, entra a leitura mais recente válida até o dia (`subject.latest_valid`). As tendências dessas séries (inclinação da massa gorda, da massa livre de gordura ou da cintura) não entram como sinais independentes do gasto.
 
-## 3. Levantamento de dados em produção (2026-11-28 e 2026-11-29)
+## 3. Levantamento de dados em produção (2026-11-28)
 
 Contagens medidas pelo Tech Lead por leitura (SELECT) do banco de produção, transcritas sem alteração:
 
@@ -70,9 +70,9 @@ Os sinais de composição corporal e de fita continuam FORA do estimador, como a
 
 Valores que vêm do código ou do método da seção 4:
 
-- Janela do estimador: `WINDOW_DAYS` = 21 dias (3 semanas).
-- Mínimo de dias completos por janela: `MIN_COMPLETE_DAYS_IN_WINDOW` = 14.
-- Mínimo de histórico de peso: `MIN_HISTORY_DAYS` = 14 dias; mínimo de pesagens: `MIN_WEIGHINS_PER_WEEK` = 2 por semana.
+- Janela do estimador: `WINDOW_DAYS` = 21 dias (3 semanas) (conferido em 2026-11-29).
+- Mínimo de dias completos por janela: `MIN_COMPLETE_DAYS_IN_WINDOW` = 14 (conferido em 2026-11-29).
+- Mínimo de histórico de peso: `MIN_HISTORY_DAYS` = 14 dias (conferido em 2026-11-29); mínimo de pesagens: `MIN_WEIGHINS_PER_WEEK` = 2 por semana (conferido em 2026-11-29).
 - Cada janela precisa de seguimento posterior para comparar o gasto previsto com o observado (seção 4, item 1); com janela e seguimento de mesmo tamanho, uma janela independente ocupa 6 semanas.
 
 Valores que o método não define; proposta do Tech Lead, a confirmar pelo usuário:

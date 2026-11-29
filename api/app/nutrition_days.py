@@ -52,7 +52,13 @@ from .domain.nutrition.weekly_budget import complete_energy_kcal, day_balance, t
 from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
 from . import nutrition_adjustments as adjustments
-from .nutrition_energy_service import DEFAULT_BMR_FORMULA_VALUE, DEFAULT_CALORIE_MODE, horizon_days, load_day_energy
+from .nutrition_energy_service import (
+    DEFAULT_BMR_FORMULA_VALUE,
+    DEFAULT_CALORIE_MODE,
+    activity_day_public,
+    horizon_days,
+    load_day_energy,
+)
 from .nutrition_meals import day_totals, meals_public, read_meal_rows, totals_public
 from .nutrition_schema import require_adjustment_tables, require_diary_tables, require_nutrition_tables
 from .nutrition_targets_service import (
@@ -241,7 +247,7 @@ def energy_detail(
             entradas.series if entradas is not None else (lambda: load_user_inputs(cur, user_id, today, today, today).series),
             modo, None, formula, need_history=meta.get("energy") is not None,
         )
-        detalhe["activities"] = visao.activity.to_dict() if visao.activity is not None else None
+        detalhe["activities"] = activity_day_public(visao.activity, today) if visao.activity is not None else None
         if meta.get("energy") is not None:  # só plano adaptativo: no legado a origem da completude não existe
             detalhe[COMPLETENESS_KEY] = visao.completeness_source
     except Exception as erro:  # noqa: BLE001
