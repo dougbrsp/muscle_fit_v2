@@ -34,6 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional
 
+from ..intelligence.dashboard.coercion import round_half_up
 from ..intelligence.methodology_volume import weekly_window_days
 from ..intelligence.volume_service import classify_weekly_volume_status, effective_activation_range
 
@@ -106,9 +107,11 @@ def sum_projected_by_group(preview_days: Iterable[Mapping[str, Any]]) -> dict[st
     projected: dict[str, float] = {}
     for day in preview_days or []:
         for group in day.get("groups") or []:
-            projected[group["muscle_group"]] = projected.get(group["muscle_group"], 0.0) + float(
-                group["total_equivalent"]
-            )
+            # #355: soma o bruto quando a previa o traz; senao o arredondado (previas antigas).
+            value = group.get("total_equivalent_raw")
+            if value is None:
+                value = group["total_equivalent"]
+            projected[group["muscle_group"]] = projected.get(group["muscle_group"], 0.0) + float(value)
     return projected
 
 
@@ -156,8 +159,8 @@ def project_activation(inputs: ActivationProjectionInputs) -> tuple[ActivationPr
                 maximum=maximum,
                 window_days=window_days,
                 status=status,
-                effective_minimum=round(effective_min, 2),
-                effective_maximum=round(effective_max, 2),
+                effective_minimum=round_half_up(effective_min),
+                effective_maximum=round_half_up(effective_max),
             )
         )
     return tuple(rows)

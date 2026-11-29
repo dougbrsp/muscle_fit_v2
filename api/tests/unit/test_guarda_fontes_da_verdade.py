@@ -168,6 +168,27 @@ _ROTULOS_SITE = (
     r"|(?:Coxa|Panturrilha) (?:esquerda|direita))"
 )
 
+# Nome de mínimo/máximo/meta por SEGMENTO de identificador (início/fim, `_`, ponto ou camelCase):
+# `min_sets`, `maxSets`, `row.max`, `MAX_SETS`, `targets.max.value` casam; `minutes`, `metadata`,
+# `maximize` não. O padrão `tolerancia_faixa_ativacao` usa estes pedaços.
+_SEG_FAIXA = (
+    r"(?:(?<![A-Za-z])(?:min|max|targets?|meta|alvo|faixa|range)(?![a-z])"
+    r"|(?<=[a-z0-9_])(?:Min|Max|Targets?|Meta|Alvo|Faixa|Range)(?![a-z])"
+    r"|(?<![A-Za-z])(?:MIN|MAX|TARGETS?|META|ALVO|FAIXA|RANGE)(?![A-Za-z]))"
+)
+# Chave de string com segmento de faixa: `row["max"]`, `row['min_sets']`, `t.get("max")`.
+_CHAVE_FAIXA = (
+    rf"""(?:\[\s*["'](?=\w*{_SEG_FAIXA})\w+["']\s*\]"""
+    rf"""|\.get\(\s*["'](?=\w*{_SEG_FAIXA})\w+["']\s*(?:,[^)]*)?\))"""
+)
+_NOME_FAIXA = (
+    rf"(?:(?<![\w.])[\w.]+{_CHAVE_FAIXA}"
+    rf"|(?<![\w.])(?=[\w.]*{_SEG_FAIXA})[\w.]+\)?(?:\[[^\]]*\])?)"
+)
+_NOME_FAIXA_A_DIREITA = rf"(?:[\w.]+{_CHAVE_FAIXA}|(?=[\w.]*{_SEG_FAIXA})[\w.]+)"
+_FATOR_FAIXA = r"(?:0\.97|1\.03)(?![\w.])"
+_PCT_FAIXA = r"(?:0\.03|ACTIVATION_RANGE_TOLERANCE_PCT)(?![\w.])"
+
 PADROES: tuple[Padrao, ...] = (
     Padrao(
         chave="epley",
@@ -518,11 +539,18 @@ PADROES: tuple[Padrao, ...] = (
         regra="margem de 3% da faixa da Meta de Ativação (mín × 0,97 / máx × 1,03) fora do dono",
         # Issue #355 (2026-11-28): dono `volume_service.effective_activation_range`
         # (`ACTIVATION_RANGE_TOLERANCE_PCT`); telas só leem a faixa efetiva da API.
-        # Exige nome de mínimo/máximo/meta ao lado do fator: 1.03 de nutrição/carga não casa.
+        # Acusa qualquer nome com segmento min/max/target/meta/alvo/faixa/range (também chave de
+        # string `row["max"]`/`.get("max")`) multiplicado ou dividido por 0,97/1,03: `calories * 1.03`
+        # não casa, mas `target_calories * 1.03` e `meta_kcal * 1.03` casam. Se código legítimo de
+        # outro domínio casar, renomeia-se a variável ou ajusta-se a regex, nunca a allowlist.
+        # Nome casado por segmento (não por substring) e com acesso por atributo; cobre o fator
+        # dos dois lados, a divisão, `(1 ± 0.03)` e a soma `x + x * 0.03`.
         regex=re.compile(
-            r"\b\w*(?:[Mm]in|[Mm]ax|[Tt]arget|[Mm]eta|[Aa]lvo|[Ff]aixa|[Rr]ange)\w*\)?(?:\[[^\]]*\])?\s*\*\s*(?:0\.97|1\.03)(?![\w.])"
-            r"|(?<![\w.])(?:0\.97|1\.03)\s*\*\s*\w*(?:[Mm]in|[Mm]ax|[Tt]arget|[Mm]eta|[Aa]lvo|[Ff]aixa|[Rr]ange)"
-            r"|\b\w*(?:[Mm]in|[Mm]ax|[Tt]arget|[Mm]eta|[Aa]lvo|[Ff]aixa|[Rr]ange)\w*\)?\s*\*\s*\(\s*1\s*[-+]\s*(?:0\.03|ACTIVATION_RANGE_TOLERANCE_PCT)\s*\)"
+            rf"{_NOME_FAIXA}\s*[*/]\s*{_FATOR_FAIXA}"
+            rf"|(?<![\w.]){_FATOR_FAIXA}\s*\*\s*{_NOME_FAIXA_A_DIREITA}"
+            rf"|{_NOME_FAIXA}\s*\*\s*\(\s*1\s*[-+]\s*{_PCT_FAIXA}\s*\)"
+            rf"|[+-]\s*{_NOME_FAIXA_A_DIREITA}\)?(?:\[[^\]]*\])?\s*\*\s*{_PCT_FAIXA}"
+            rf"|[+-]\s*{_PCT_FAIXA}\s*\*\s*{_NOME_FAIXA_A_DIREITA}"
         ),
         donos=("api/app/intelligence/volume_service.py",),
         inventario="E4",
@@ -3309,9 +3337,23 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "tolerancia_faixa_ativacao": (
         ("effective_max = max_sets * 1.03", "const limite = target.max * 1.03;", "min_sets * 0.97",
-         "1.03 * weeklyMax", "lo = meta_min * (1 - 0.03)", "faixa_max * (1 + 0.03)"),
+         "1.03 * weeklyMax", "lo = meta_min * (1 - 0.03)", "faixa_max * (1 + 0.03)",
+         "limite = 1.03 * row.max", "limite = targets.max.value * 1.03", "lo = min_sets / 0.97",
+         "hi = row.max / 1.03", "hi = max_sets + max_sets * 0.03", "lo = min_sets - min_sets * 0.03",
+         "hi = weeklyMax + 0.03 * weeklyMax", "hi = MAX_SETS * 1.03",
+         "hi = max_sets * (1 + ACTIVATION_RANGE_TOLERANCE_PCT)",
+         "limite = maxSets * 1.03", "lo = weeklyMinSets * 0.97", "x = targetMin * 0.97",
+         'hi = row["max"] * 1.03', "lo = row['min'] * 0.97", 't.get("max") * 1.03',
+         'hi = row["max_sets"] * 1.03', 'hi = 1.03 * row["max"]', 'lo = targets["min"] * 0.97',
+         "lo = min_sets / 0.97", "hi = 1.03 * row.max",
+         # falso positivo conhecido e aceito: nome de nutrição com segmento `target`
+         "kcal = target_calories * 1.03"),
         ("calories * 1.03", "load_kg * 1.03", "effective_activation_range(lo, hi)",
-         "ACTIVATION_RANGE_TOLERANCE_PCT = 0.03", "max_sets * 1.1", "ratio * 0.97"),
+         "ACTIVATION_RANGE_TOLERANCE_PCT = 0.03", "max_sets * 1.1", "ratio * 0.97",
+         "minutes * 1.03", "metadata * 0.97", "maximize * 1.03", "total = minutes + minutes * 0.03",
+         "x = 1.03 * metadata", "row.minutes / 0.97", "rangeless * 1.03",
+         "maximizeSets * 1.03", "minutesTotal * 1.03", "MAXIMUM * 1.03",
+         'm = row["minutes"] * 1.03', 'm = d.get("metadata") * 0.97'),
     ),
     "rotacao_alternativas_fora_do_dono": (
         ("idx = (week - 1) % n_options", "return (semana - 1) % len_opcoes", "i = (rotation_week - 1) % options_count",

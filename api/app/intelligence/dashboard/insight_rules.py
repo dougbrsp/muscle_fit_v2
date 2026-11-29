@@ -370,6 +370,17 @@ def _fmt(value: Optional[float], digits: int = 1) -> str:
     return f"{value:.{digits}f}".replace(".", ",")
 
 
+def _wrap(text: str) -> str:
+    return f" ({text})" if text else ""
+
+
+def _accepted(configured: Optional[float], effective: Optional[float], prefix: str) -> str:
+    """Sufixo com o limite efetivo (calculado pelo dono) so quando difere do configurado."""
+    if effective is None or configured is None or effective == configured:
+        return ""
+    return f"{prefix} {_fmt(effective, 2)}"
+
+
 # ---------------------------------------------------------------------------
 # Regras v1 (§12)
 # ---------------------------------------------------------------------------
@@ -478,7 +489,8 @@ def rule_muscle_below_min_consecutive_weeks(ctx: InsightContext) -> list[dict[st
                 status=_BELOW_MIN,
                 severity=Severity.ATTENTION,
                 answer=(
-                    f"{name} ficou abaixo do mínimo de {_fmt(minimum)} séries/sem nas duas últimas semanas "
+                    f"{name} ficou abaixo do mínimo de {_fmt(minimum)}{_wrap(_accepted(minimum, effective_minimum, 'aceito a partir de'))} "
+                    f"séries/sem nas duas últimas semanas "
                     f"({_fmt(weekly_before)} → {_fmt(weekly_now)} séries/sem)."
                 ),
                 evidence=[
@@ -629,7 +641,7 @@ def rule_muscle_above_max_readiness_strained(ctx: InsightContext) -> list[dict[s
                 status=_ABOVE_MAX,
                 severity=Severity.ATTENTION,
                 answer=(
-                    f"{name} está em {_fmt(weekly)} séries/sem (máximo {_fmt(maximum)}) e o modelo de "
+                    f"{name} está em {_fmt(weekly)} séries/sem (máximo {_fmt(maximum)}{_accepted(maximum, effective_maximum, ', aceito até')}) e o modelo de "
                     f"prontidão o classifica como {readiness.get('readiness_status')}"
                     + (f" ({_fmt(recovery_pct, 0)}% recuperado)." if recovery_pct is not None else ".")
                 ),

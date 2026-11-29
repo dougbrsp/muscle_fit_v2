@@ -2558,6 +2558,7 @@ def _compute_slot_activation(
     muscle_group_names: dict[int, str],
     catalog: Any = None,
     projected_sets: Optional[dict[int, float]] = None,
+    include_raw: bool = False,
 ) -> list[dict[str, Any]]:
     """Ativação de um slot: itens 'exercise' via a mesma fórmula de
     VolumeService.get_muscle_activation_for_exercises (que por sua vez usa
@@ -2568,7 +2569,11 @@ def _compute_slot_activation(
 
     `projected_sets` (posição do item em `slot.items` -> séries): ponto médio
     do orçamento do item 'muscle_group' com meta (ver `_project_item_budgets`);
-    nesses itens `sets_count` é ignorado, como no motor v2."""
+    nesses itens `sets_count` é ignorado, como no motor v2.
+
+    `include_raw` (opt-in, padrão falso = saída de sempre): cada grupo ganha
+    `total_equivalent_raw`, o total SEM arredondar (o validador de Modelo soma
+    o bruto; ver `activation_projection`)."""
     if slot.slot_type == "descanso":
         return []
 
@@ -2582,6 +2587,7 @@ def _compute_slot_activation(
     ]
 
     rows_by_group: dict[str, dict[str, float]] = {}
+    raw_by_group: dict[str, float] = {}
     if exercise_items:
         volume_service = VolumeService()
         for row in volume_service.get_muscle_activation_for_exercises(exercise_items):
@@ -2590,6 +2596,7 @@ def _compute_slot_activation(
                 "secondary_equivalent": float(row.get("secondary_equivalent") or 0.0),
                 "stabilizer_equivalent": float(row.get("stabilizer_equivalent") or 0.0),
             }
+            raw_by_group[row["muscle_group"]] = _row_total_raw(row)
 
     for item_index, item in enumerate(slot.items):
         if item.item_kind != "muscle_group" or not item.muscle_group_id:
@@ -2601,9 +2608,11 @@ def _compute_slot_activation(
             group_name,
             {"primary_equivalent": 0.0, "secondary_equivalent": 0.0, "stabilizer_equivalent": 0.0},
         )
-        bucket["primary_equivalent"] += _muscle_item_sets(item, item_index, projected_sets) * 1.0
+        item_sets = _muscle_item_sets(item, item_index, projected_sets) * 1.0
+        bucket["primary_equivalent"] += item_sets
+        raw_by_group[group_name] = raw_by_group.get(group_name, 0.0) + item_sets
 
-    return [
+    result = [
         {
             "muscle_group": group_name,
             "primary_equivalent": round(values["primary_equivalent"], 2),
@@ -2615,6 +2624,21 @@ def _compute_slot_activation(
         }
         for group_name, values in sorted(rows_by_group.items())
     ]
+    if include_raw:
+        for group in result:
+            group["total_equivalent_raw"] = raw_by_group[group["muscle_group"]]
+    return result
+
+
+def _row_total_raw(row: dict[str, Any]) -> float:
+    """Total bruto de uma linha de `get_muscle_activation_for_exercises`:
+    ordem do fallback: 1) `total_equivalent_raw` se existir; 2) senão
+    `total_equivalent` (arredondado); 3) só então a soma dos três papéis
+    (primary, secondary e stabilizer; linhas de dublê sem nenhum total)."""
+    for key in ("total_equivalent_raw", "total_equivalent"):
+        if row.get(key) is not None:
+            return float(row[key])
+    return sum(float(row.get(k) or 0.0) for k in ("primary_equivalent", "secondary_equivalent", "stabilizer_equivalent"))
 
 
 def _muscle_item_sets(
@@ -2688,7 +2712,10 @@ def _activation_input(item: WorkoutPlanTemplateSlotItemIn, catalog: Any) -> dict
 
 
 def _compute_slot_activation_equipment_series(
-    slot: WorkoutPlanTemplateSlotIn, catalog: Any = None, muscle_group_names: Optional[dict[int, str]] = None
+    slot: WorkoutPlanTemplateSlotIn,
+    catalog: Any = None,
+    muscle_group_names: Optional[dict[int, str]] = None,
+    include_raw: bool = False,
 ) -> list[dict[str, Any]]:
     """Ativação de um slot no modo `volume_mode='equipment_series'`: delega
     100% do cálculo a `VolumeService.get_muscle_activation_for_exercises` — o
@@ -2705,7 +2732,10 @@ def _compute_slot_activation_equipment_series(
 
     M101b: o item de exercício livre (`domain/free_exercise_item.is_free_exercise_item`) entra como
     primário puro do grupo (séries planejadas x 1,0), como o item
-    'muscle_group' em `_compute_slot_activation`."""
+    'muscle_group' em `_compute_slot_activation`.
+
+    `include_raw` (opt-in): cada grupo ganha `total_equivalent_raw`, sem
+    arredondar (no item livre soma o valor antes do `round`)."""
     if slot.slot_type == "descanso":
         return []
 
@@ -2743,6 +2773,7 @@ def _compute_slot_activation_equipment_series(
             "secondary_equivalent": row["secondary_equivalent"],
             "stabilizer_equivalent": row["stabilizer_equivalent"],
             "total_equivalent": row["total_equivalent"],
+            **({"total_equivalent_raw": _row_total_raw(row)} if include_raw else {}),
         }
         for row in rows
     }
@@ -2755,10 +2786,13 @@ def _compute_slot_activation_equipment_series(
                 "secondary_equivalent": 0.0,
                 "stabilizer_equivalent": 0.0,
                 "total_equivalent": 0.0,
+                **({"total_equivalent_raw": 0.0} if include_raw else {}),
             },
         )
         entry["primary_equivalent"] = round(float(entry["primary_equivalent"] or 0.0) + value, 2)
         entry["total_equivalent"] = round(float(entry["total_equivalent"] or 0.0) + value, 2)
+        if include_raw:
+            entry["total_equivalent_raw"] += value
     return [by_group[name] for name in sorted(by_group)]
 
 
@@ -3040,6 +3074,13 @@ def _item_prior_fatigue(
     dependencies=[Depends(require_permission("modelos.treino", "editar", min_scope="alunos"))],
 )
 def preview_activation(payload: WorkoutPlanTemplatePreviewIn):
+    return build_activation_preview(payload)
+
+
+def build_activation_preview(payload: WorkoutPlanTemplatePreviewIn, include_raw: bool = False):
+    """Corpo de `preview_activation`, separado da rota para que `include_raw`
+    (opt-in; cada `days[].groups[]` ganha `total_equivalent_raw`) não vire
+    parâmetro de query público."""
     filled_cycle = _build_cycle(payload.slots)
     cycle_length = len(filled_cycle)
 
@@ -3094,12 +3135,14 @@ def preview_activation(payload: WorkoutPlanTemplatePreviewIn):
             # a tela de edição do template nunca pode quebrar por causa do
             # preview — cai para ativação zerada neste dia.
             try:
-                groups = _compute_slot_activation_equipment_series(slot, catalog, muscle_group_names)
+                groups = _compute_slot_activation_equipment_series(
+                    slot, catalog, muscle_group_names, include_raw=include_raw
+                )
             except Exception:  # noqa: BLE001 - preview nunca pode quebrar a tela de edição
                 groups = []
         else:
             groups = _compute_slot_activation(
-                slot, muscle_group_names, catalog, projected_by_slot.get(slot.sequence)
+                slot, muscle_group_names, catalog, projected_by_slot.get(slot.sequence), include_raw=include_raw
             )
 
         days.append(

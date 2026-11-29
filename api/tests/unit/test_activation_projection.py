@@ -291,11 +291,12 @@ def test_check_activation_modo_b_emite_o_payload_da_funcao_pura(monkeypatch):
     monkeypatch.setattr(training_types, "get_training_type_muscle_group_targets", lambda tt_id: dict(METAS))
     chamadas: dict[str, object] = {}
 
-    def fake_preview(payload):
+    def fake_preview(payload, include_raw=False):
         chamadas["preview"] = payload
+        chamadas["include_raw"] = include_raw
         return {"cycle_length": 9, "window_days": JANELA, "days": list(DIAS)}
 
-    monkeypatch.setattr(wpt, "preview_activation", fake_preview)
+    monkeypatch.setattr(wpt, "build_activation_preview", fake_preview)
     monkeypatch.setattr(wpt, "_load_muscle_group_names", lambda ids: {i: NOMES[i] for i in ids if i in NOMES})
 
     report = validation.ValidationReport()
@@ -304,6 +305,7 @@ def test_check_activation_modo_b_emite_o_payload_da_funcao_pura(monkeypatch):
     assert _bytes(report.to_dict()["warnings"]) == _bytes(WARNINGS_ANTIGOS)
     assert report.errors == [] and report.auto_fixes == []
     assert chamadas["preview"].volume_mode == "equipment_series"
+    assert chamadas["include_raw"] is True  # #355: o validador soma o bruto
 
 
 def test_check_activation_modo_a_usa_coverage_warnings(monkeypatch):
@@ -350,10 +352,10 @@ def test_falha_de_leitura_continua_virando_warning_unavailable(monkeypatch):
 
     monkeypatch.setattr(training_types, "get_training_type_muscle_group_targets", lambda tt_id: dict(METAS))
 
-    def estoura(payload):
+    def estoura(payload, include_raw=False):
         raise RuntimeError("banco fora")
 
-    monkeypatch.setattr(wpt, "preview_activation", estoura)
+    monkeypatch.setattr(wpt, "build_activation_preview", estoura)
     report = validation.ValidationReport()
     validation._check_activation(_template("equipment_series"), _pedido("equipment_series"), report)
     assert report.warnings == [{"code": "ACTIVATION_COVERAGE", "status": "UNAVAILABLE", "message": "banco fora"}]
@@ -368,3 +370,45 @@ def test_codigos_de_ativacao_continuam_importaveis_de_validation():
     assert validation.ACTIVATION_BELOW_MIN == ap.ACTIVATION_BELOW_MIN == "ACTIVATION_BELOW_MIN"
     assert validation.ACTIVATION_ABOVE_MAX == ap.ACTIVATION_ABOVE_MAX == "ACTIVATION_ABOVE_MAX"
     assert validation.ACTIVATION_COVERAGE == ap.ACTIVATION_COVERAGE == "ACTIVATION_COVERAGE"
+
+
+# ---------------------------------------------------------------------------
+# 5. #355: soma do valor bruto por parcela
+# ---------------------------------------------------------------------------
+
+
+def test_sum_projected_bruto_arredondado_e_mistura():
+    def dia(**g):
+        return {"groups": [{"muscle_group": "Peito", **g}]}
+
+    assert ap.sum_projected_by_group([dia(total_equivalent=1.0, total_equivalent_raw=1.004)] * 2) == {"Peito": 2.008}
+    assert ap.sum_projected_by_group([dia(total_equivalent=1.0)] * 2) == {"Peito": 2.0}
+    assert ap.sum_projected_by_group([dia(total_equivalent=1.0, total_equivalent_raw=None)]) == {"Peito": 1.0}
+    misto = ap.sum_projected_by_group([dia(total_equivalent=1.0, total_equivalent_raw=1.004), dia(total_equivalent=2.0)])
+    assert misto == {"Peito": 3.004}
+
+
+def test_projecao_na_borda_segue_o_bruto_e_exibe_arredondado():
+    # 7 parcelas arredondadas de 2,22 somam 15,54 (dentro de 16-20, min efetivo 15,52);
+    # as mesmas parcelas brutas de 2,2165 somam 15,5155 (abaixo do min efetivo; projected exibido 15,52).
+    def run(raw):
+        dias = tuple({"groups": [{"muscle_group": "Peito", "total_equivalent": 2.22, "total_equivalent_raw": raw}]} for _ in range(7))
+        return ap.project_activation(
+            ap.ActivationProjectionInputs(dias, 7, {1: {"min": 16, "max": 20}}, {1: "Peito"})
+        )[0]
+
+    arred = run(None)  # sem bruto: 7 x 2,22 = 15,54 (dentro da tolerancia, min efetivo 15,52)
+    bruto = run(2.2165)  # 15,5155 < 15,52
+    assert arred.status == "WITHIN_TARGET"
+    assert bruto.status == "BELOW_MIN" and bruto.projected == 15.52
+
+
+def test_faixa_efetiva_exibida_com_round_half_up(monkeypatch):
+    # Empates reais: round(72.645, 2) == 72.64 e round(1.005, 2) == 1.0 (round_half_up: 72.65 e 1.01).
+    monkeypatch.setattr(ap, "effective_activation_range", lambda raw_min, raw_max: (72.645, 1.005))
+    row = ap.project_activation(
+        ap.ActivationProjectionInputs(
+            ({"groups": [{"muscle_group": "Peito", "total_equivalent": 18}]},), 7, {1: {"min": 16, "max": 20}}, {1: "Peito"}
+        )
+    )[0]
+    assert (row.effective_minimum, row.effective_maximum) == (72.65, 1.01)

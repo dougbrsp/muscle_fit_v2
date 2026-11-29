@@ -380,6 +380,8 @@ def _collect_muscles(
                 "target_min": _metric_value(targets.get("min")),
                 "target": _metric_value(targets.get("target")),
                 "target_max": _metric_value(targets.get("max")),
+                "target_effective_min": _metric_value(targets.get("effective_min")),
+                "target_effective_max": _metric_value(targets.get("effective_max")),
                 "status": _value(item.get("status")),
             }
         )

@@ -981,10 +981,11 @@ def muscle_activation_breakdown(
 
 def _effective_range_out(min_sets: Optional[float], max_sets: Optional[float]) -> tuple[Optional[float], Optional[float]]:
     """Faixa efetiva (com tolerancia) do dono, arredondada so para a saida."""
+    from .intelligence.dashboard.coercion import round_half_up
     from .intelligence.volume_service import effective_activation_range
 
     low, high = effective_activation_range(min_sets, max_sets)
-    return (None if low is None else round(low, 2), None if high is None else round(high, 2))
+    return (None if low is None else round_half_up(low), None if high is None else round_half_up(high))
 
 
 def _build_muscle_status_items(user_id: int, days: int, training_type_id: Optional[int]) -> Dict[str, Any]:
@@ -1010,6 +1011,7 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
         DASHBOARD_FALLBACK_TARGET_SETS,
         VolumeService,
         classify_weekly_volume_status,
+        raw_or_rounded,
     )
     from .training_types import get_training_type_muscle_group_targets, resolve_active_training_type_for_user
 
@@ -1037,6 +1039,9 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
         actual_in_window = float(row.get("stimulus_equivalent_sets") or 0.0)
         # Sem `days` (0/None) o acumulado fica como esta - o fallback de antes.
         actual_weekly = calendar_weekly_rate(actual_in_window, days) if days else actual_in_window
+        # Classifica pelo bruto (#355); o payload exibe o arredondado.
+        raw_in_window = float(raw_or_rounded(row, "stimulus_equivalent_sets") or 0.0)
+        raw_weekly = calendar_weekly_rate(raw_in_window, days) if days else raw_in_window
         target = targets_by_group_id.get(group_id) if group_id is not None else None
 
         if target:
@@ -1048,7 +1053,7 @@ def _build_muscle_status_items(user_id: int, days: int, training_type_id: Option
             max_sets = DASHBOARD_FALLBACK_MAX_SETS
             target_source = "generic_fallback"
 
-        status = classify_weekly_volume_status(actual_weekly, min_sets, target_sets, max_sets)
+        status = classify_weekly_volume_status(raw_weekly, min_sets, target_sets, max_sets)
         eff_min, eff_max = _effective_range_out(min_sets, max_sets)
 
         items.append(

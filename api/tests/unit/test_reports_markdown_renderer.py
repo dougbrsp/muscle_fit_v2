@@ -316,6 +316,15 @@ def test_secao_1_tabela_por_grupo_e_subtotais():
     assert "Modelo “PPL 6x”" in md
 
 
+def test_secao_1_meta_mostra_faixa_aceita_so_com_efetivo():
+    data = full_report_data()
+    data["muscles"]["groups"][0].update(target_effective_min=7.76, target_effective_max=16.48)
+    md = render_markdown(data)
+    assert "| 8,0 / 12,0 / 16,0 (aceito 7,76–16,48) | Aproximando da meta |" in md
+    # Sem efetivo, a linha segue igual a de antes e o cabecalho nao muda.
+    assert "| 8,0 / 12,0 / 16,0 | Aproximando da meta |" in render_markdown(full_report_data())
+
+
 def test_secao_2_medias_e_baseline():
     md = render_markdown(full_report_data())
     assert "| Sono — duração | 7,25 h | 80 |" in md
