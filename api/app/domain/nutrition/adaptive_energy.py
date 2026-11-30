@@ -64,6 +64,10 @@ Regras (todas as constantes abaixo são nomeadas; nada é escrito na conta):
   é 0 com a flag `activity_pending`. Para a META do dia (`estimate_for_day`), hoje e o dia anterior não confirmado
   (até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`) usam o ajuste PROVISÓRIO: mesma fórmula, piso
   `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL`, com a atividade importada e o treino lançado só no app (#364).
+- adaptive-v4 (#385 L93): eventos conhecidos do plano (`detect_plan_events`: troca de estratégia e mudança de meta
+  >= `EVENT_TARGET_CHANGE_KCAL`) entram nas janelas de 28 e 42 dias como degrau na regressão do peso, com
+  `EVENT_TRANSITION_DAYS` dias de pesagem descartados (`weight_trend.assess_window`). Decisão do usuário: degrau por
+  evento conhecido, nunca por busca nos pesos. Sem eventos, o cálculo é o da v3.
 - Déficit e meta de consumo NÃO são calculados aqui (strategy.py/daily_target.py).
 
 Defaults de desenho, SEM fonte bibliográfica (a confirmar pelo usuário):
@@ -78,7 +82,7 @@ Módulo PURO: sem banco, sem FastAPI, sem I/O. Importa `DayState` de
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from enum import Enum
 from typing import Any, Final, Iterable, Mapping, Optional, Sequence
@@ -90,6 +94,7 @@ from .energy_density import DAYS_PER_WEEK, tissue_energy_density
 from .weight_trend import (
     MIN_HISTORY_DAYS,
     MIN_WEIGHINS_PER_WEEK,
+    SLOPE_SE_MIN_READINGS,
     TREND_WINDOW_DAYS,
     TrendPoint,
     TrendState,
@@ -99,7 +104,7 @@ from .weight_trend import (
     trend_step,
 )
 
-ALGORITHM_VERSION: Final[str] = "adaptive-v3"
+ALGORITHM_VERSION: Final[str] = "adaptive-v4"
 
 # Spec §10–§13. Janela principal: a do peso (`weight_trend.TREND_WINDOW_DAYS`, 28 dias desde a v3, #385).
 WINDOW_DAYS: Final[int] = TREND_WINDOW_DAYS
@@ -133,6 +138,17 @@ QUALITY_WINDOW_DIFF_KCAL_RAMP: Final[tuple[float, float]] = (400.0, 100.0)
 # não modela a variação individual (Hall 2008).
 COMPOSITION_FAT_MASS_FACTOR_RANGE: Final[tuple[float, float]] = (0.5, 2.0)
 # --- fim dos parâmetros da v3 ------------------------------------------------------------------------------------------
+
+# --- adaptive-v4 (#385 L93): eventos conhecidos do plano. Todos "desenho" (nenhum calibrado). ---------------------------
+# Decisão do usuário: o degrau de peso (água/glicogênio na troca de fase) é tratado por EVENTO conhecido, nunca por busca
+# nos pesos. Mudança de meta = |média da meta de kcal dos 7 dias a partir do dia − média dos 7 anteriores| >= 300.
+EVENT_TARGET_WINDOW_DAYS: Final[int] = 7
+EVENT_TARGET_CHANGE_KCAL: Final[float] = 300.0
+# Eventos a menos de 7 dias um do outro viram um só (o primeiro); a transição descarta 5 dias de pesagem do evento.
+EVENT_MIN_SPACING_DAYS: Final[int] = 7
+EVENT_TRANSITION_DAYS: Final[int] = 5
+EVENT_KIND_STRATEGY: Final[str] = "strategy_change"
+EVENT_KIND_TARGET: Final[str] = "target_change"
 
 # Spec §11 e §13.
 EXPENDITURE_ALPHA: Final[float] = 0.20
@@ -278,6 +294,9 @@ class DayInput:
     active_kcal: Optional[float] = None
     activity_confirmed: Optional[bool] = None
     manually_closed: bool = False  # "Fechei o dia" (migração 108): o dia fechado conta como completo
+    strategy: Optional[str] = None  # estratégia do plano no dia (eventos, v4); None = desconhecida
+    kcal_target: Optional[float] = None  # meta de kcal do dia (eventos, v4); None = desconhecida
+    plan_id: Optional[int] = None  # plano vigente no dia (eventos, v4); None = desconhecido
 
 
 @dataclass(frozen=True)
@@ -289,6 +308,9 @@ class WindowDay:
     bootstrap_kcal: Optional[float]
     weight: TrendPoint
     completeness_source: Optional[str] = None  # `COMPLETENESS_SOURCE_*`; None = dia não completo
+    strategy: Optional[str] = None
+    kcal_target: Optional[float] = None
+    plan_id: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -414,6 +436,10 @@ class AdaptiveEnergyState:
     observed_uncertainty_kcal: Optional[float] = None
     composition: Optional[CompositionSensitivity] = None
     mix_weight: float = 0.0
+    # v4: eventos do plano (dia, `EVENT_KIND_*`) detectados em `plan_lookback + window`; `plan_lookback` = os
+    # `EVENT_TARGET_WINDOW_DAYS` dias que já saíram do buffer (bloco "antes" da mudança de meta no começo do buffer).
+    plan_events: tuple[tuple[date, str], ...] = ()
+    plan_lookback: tuple[WindowDay, ...] = ()
 
     @property
     def selected_window(self) -> tuple[WindowDay, ...]:
@@ -458,6 +484,12 @@ class AdaptiveEnergyState:
             "composition_sensitivity": None if self.composition is None else self.composition.to_dict(kcal, frac),
             "estimate_age_days": self.estimate_age_days,
             "mix_weight": _pub_opt(self.mix_weight, frac),
+            # v4 (aditivo): eventos do plano e degrau de peso estimado em cada um (None = não estimado).
+            "plan_events": [{"date": d.isoformat(), "kind": k} for d, k in self.plan_events],
+            "event_steps_kg": [
+                {"date": d.isoformat(), "kg": _pub_opt(kg, WEIGHT_KG_PUBLIC_DECIMALS if public else None)}
+                for d, kg in zip(self.weight.event_days, self.weight.event_steps_kg)
+            ],
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -603,6 +635,68 @@ def _empty_input(day: date) -> DayInput:
     return DayInput(day=day, day_state=DayState.NO_RECORD)
 
 
+def detect_plan_events(days: Sequence[Any]) -> tuple[tuple[date, str], ...]:
+    """Eventos conhecidos do plano (v4, #385 L93) em dias CONSECUTIVOS com `.day`, `.strategy`, `.kcal_target` e `.plan_id`
+    (`DayInput` ou `WindowDay`). Devolve (dia, `EVENT_KIND_*`) em ordem.
+
+    - Troca de estratégia: o dia em que a estratégia difere da última conhecida (None não conta nem apaga a última).
+    - Mudança de meta: |média da meta dos `EVENT_TARGET_WINDOW_DAYS` dias a partir do dia − média dos anteriores| >=
+      `EVENT_TARGET_CHANGE_KCAL`, julgada só com os dois blocos completos (todos os dias com meta). Numa sequência de
+      dias acima do limiar, o evento fica no dia de maior |diferença| (o primeiro em empate). Só vale com troca do
+      PLANO vigente (`.plan_id` diferente do último conhecido) no bloco anterior ou no que começa no dia: no adaptativo a
+      meta gravada segue a própria estimativa, e a deriva dela não é evento (sem `plan_id`, nenhuma mudança de meta é).
+    - A troca de estratégia (data exata) descarta mudanças de meta a menos de `EVENT_MIN_SPACING_DAYS` dela (antes ou
+      depois); dos demais, eventos a menos de `EVENT_MIN_SPACING_DAYS` do anterior mantido fundem-se nele."""
+
+    def _trocas(valores: Sequence[Any]) -> list[int]:
+        """Índices em que o valor difere do último conhecido (None não conta nem apaga o último)."""
+        indices, ultimo = [], None
+        for k, v in enumerate(valores):
+            if v is not None:
+                if ultimo is not None and v != ultimo:
+                    indices.append(k)
+                ultimo = v
+        return indices
+
+    candidatos: list[tuple[date, str]] = [(days[k].day, EVENT_KIND_STRATEGY) for k in _trocas([d.strategy for d in days])]
+    trocas_plano = _trocas([d.plan_id for d in days])
+    n = EVENT_TARGET_WINDOW_DAYS
+    metas = [None if d.kcal_target is None else float(d.kcal_target) for d in days]
+    diferencas: list[Optional[float]] = [None] * len(days)
+    for i in range(n, len(days) - n + 1):
+        antes, depois = metas[i - n:i], metas[i:i + n]
+        if None not in antes and None not in depois:
+            diferencas[i] = sum(depois) / n - sum(antes) / n
+
+    def _acima(i: int) -> bool:
+        return diferencas[i] is not None and abs(diferencas[i]) >= EVENT_TARGET_CHANGE_KCAL
+
+    i = 0
+    while i < len(days):
+        if not _acima(i):
+            i += 1
+            continue
+        fim = i
+        while fim + 1 < len(days) and _acima(fim + 1):
+            fim += 1
+        ancora = max(range(i, fim + 1), key=lambda k: abs(diferencas[k]))  # max devolve o primeiro em empate
+        # Trecho que começa no primeiro índice avaliável está truncado à esquerda (o máximo real saiu da sequência).
+        if i > n and any(ancora - n <= k < ancora + n for k in trocas_plano):
+            candidatos.append((days[ancora].day, EVENT_KIND_TARGET))
+        i = fim + 1
+    estrategias = [dia for dia, tipo in candidatos if tipo == EVENT_KIND_STRATEGY]
+    candidatos = [
+        (dia, tipo) for dia, tipo in candidatos
+        if tipo == EVENT_KIND_STRATEGY or all(abs((dia - e).days) >= EVENT_MIN_SPACING_DAYS for e in estrategias)
+    ]
+    eventos: list[tuple[date, str]] = []
+    for dia, tipo in sorted(candidatos):
+        if eventos and (dia - eventos[-1][0]).days < EVENT_MIN_SPACING_DAYS:
+            continue
+        eventos.append((dia, tipo))
+    return tuple(eventos)
+
+
 def step(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEnergyState:
     """Avança o estado um dia. Dias pulados entre o anterior e `entry` viram MISSING."""
     if prev is not None:
@@ -660,11 +754,13 @@ def _complete_share(days: Sequence[WindowDay]) -> float:
 
 
 def _evaluate_window(
-    days: tuple[WindowDay, ...], history_days: int, tmb: Optional[float], densidade: Optional[float]
+    days: tuple[WindowDay, ...], history_days: int, tmb: Optional[float], densidade: Optional[float],
+    events: tuple[date, ...] = (),
 ) -> _WindowEval:
     """Peso, cobertura, motivos e gasto observado de uma janela. ALINHAMENTO: consumo e peso do mesmo período, a
-    partir do último degrau de patamar do peso (`WeightWindow.segment_start`), porque a inclinação também parte dele."""
-    peso = assess_window([w.weight for w in days], history_days)
+    partir do último degrau de patamar do peso (`WeightWindow.segment_start`), porque a inclinação também parte dele.
+    `events`: dias de evento do plano (v4), com degrau e transição de `EVENT_TRANSITION_DAYS` na regressão do peso."""
+    peso = assess_window([w.weight for w in days], history_days, events, EVENT_TRANSITION_DAYS)
     alinhado = days[peso.segment_start:]
     completos = [w for w in alinhado if w.status is DayStatus.COMPLETE]
     metade = len(alinhado) // 2
@@ -763,17 +859,26 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
             bootstrap += usada
 
     ingestao = non_negative_number(entry.intake_kcal) if status is DayStatus.COMPLETE else None
-    novo = WindowDay(entry.day, status, ingestao, ativas, bootstrap, ponto, origem_completude)
-    buffer = (tuple(janela_anterior) + (novo,))[-EXTENDED_WINDOW_DAYS:]
+    novo = WindowDay(
+        entry.day, status, ingestao, ativas, bootstrap, ponto, origem_completude, entry.strategy, entry.kcal_target,
+        entry.plan_id,
+    )
+    combinado = tuple(janela_anterior) + (novo,)
+    buffer = combinado[-EXTENDED_WINDOW_DAYS:]
     principal = buffer[-WINDOW_DAYS:]
+    # Eventos (v4): recalculados todo dia de `lookback + buffer` (sem acumular), logo `replay` == `step` a step.
+    lookback = ((prev.plan_lookback if prev else ()) + combinado[:-EXTENDED_WINDOW_DAYS])[-EVENT_TARGET_WINDOW_DAYS:]
+    # A meta do próprio dia depende desta estimativa: só a de dias ANTERIORES entra na detecção (sem realimentação).
+    eventos_plano = detect_plan_events(lookback + buffer[:-1] + (replace(novo, kcal_target=None),))
+    dias_evento = tuple(d for d, _ in eventos_plano)
 
     # Janela (v3): avalia a principal e, com buffer maior, a ampliada; escolhe pelo critério de `WINDOW_REASON_*`.
     historico = history_days_of(estado_peso, entry.day)
     densidade = tissue_energy_density(massa_gorda)
-    prim = _evaluate_window(principal, historico, tmb, densidade)
+    prim = _evaluate_window(principal, historico, tmb, densidade, dias_evento)
     escolhida, motivo_janela, ampla = prim, WINDOW_REASON_PRIMARY, None
     if len(buffer) > WINDOW_DAYS:
-        ampla = _evaluate_window(buffer, historico, tmb, densidade)
+        ampla = _evaluate_window(buffer, historico, tmb, densidade, dias_evento)
         # Consumo concentrado numa metade da ampla compara semanas de consumo com a inclinação do período inteiro:
         # sem cobertura mínima em CADA metade, a ampla não é candidata nem comparador de estabilidade (#385 L92).
         if ampla.coverage.worst_half_share < MIN_INTAKE_COVERAGE_SHARE:
@@ -865,6 +970,11 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
     # O peso da mistura persegue a qualidade (já com o teto da suspensão) a passo limitado; o primeiro dia parte de 0.
     peso_anterior = prev.mix_weight if prev else 0.0
     peso_mistura = _clamp(confianca, peso_anterior - MIX_WEIGHT_MAX_DAILY_STEP, peso_anterior + MIX_WEIGHT_MAX_DAILY_STEP)
+    # v4 (P3): logo depois de um degrau de patamar, a precisão da inclinação ainda não é medível (poucas pesagens no
+    # segmento novo); a qualidade cai a 0 por falta de dado, não por evidência ruim, então o peso da mistura fica parado.
+    pesagens_segmento = sum(1 for w in janela[peso.segment_start:] if w.weight.used)
+    if peso.segment_start > 0 and peso.slope_se_kg_per_day is None and pesagens_segmento < SLOPE_SE_MIN_READINGS:
+        peso_mistura = peso_anterior
     if adaptativo is None:
         base = media_bootstrap
     elif media_bootstrap is None:
@@ -913,6 +1023,8 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
         observed_uncertainty_kcal=incerteza,
         composition=composicao,
         mix_weight=peso_mistura,
+        plan_events=eventos_plano,
+        plan_lookback=lookback,
     )
 
 
@@ -1140,6 +1252,8 @@ def bootstrap_only_estimate(day: date, bmr_kcal: Any, history_unavailable: bool 
         "composition_sensitivity": None,
         "estimate_age_days": None,
         "mix_weight": 0.0,
+        "plan_events": [],
+        "event_steps_kg": [],
     }
     return _estimate_from(
         day, tmb * BOOTSTRAP_ACTIVITY_FACTOR, 0.0, 0.0, True, False, False, retrato, history_unavailable=history_unavailable

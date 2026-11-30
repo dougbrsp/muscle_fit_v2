@@ -399,6 +399,12 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     weight_trend_mod.FLAG_WEIGHT_HISTORY_BELOW_IDEAL: "Histórico de peso abaixo do ideal.",
     weight_trend_mod.FLAG_WEIGHINS_BELOW_MIN: "Poucas pesagens por semana.",
     weight_trend_mod.FLAG_WEIGHINS_BELOW_RECOMMENDED: "Pesagens abaixo do recomendado (cerca de 5 por semana).",
+    weight_trend_mod.FLAG_WEIGHT_EVENT_STEP: (
+        "Uma mudança no plano mexeu no peso (água e glicogênio): esse degrau ficou fora da tendência."
+    ),
+    weight_trend_mod.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE: (
+        "Houve mudança no plano, mas faltam pesagens antes ou depois dela para separar o degrau da tendência."
+    ),
 }
 
 # Modo da kcal do relógio (`activity_energy.CalorieMode`).

@@ -583,13 +583,13 @@ def test_to_dict_contrato_e_serializavel():
     novos = {
         "window_selection_reason", "intake_coverage", "quality_components", "quality_reasons", "quality_inputs",
         "weight_slope_se_kg_per_day", "max_weighin_gap_days", "observed_uncertainty_kcal", "composition_sensitivity",
-        "estimate_age_days", "mix_weight",
+        "estimate_age_days", "mix_weight", "plan_events", "event_steps_kg",
     }
     assert novos <= set(d) and len(d) == 20 + len(novos)
     publico = estado.to_public_dict()
     json.dumps(publico, allow_nan=False)
     assert novos <= set(publico)
-    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v3"
+    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v4"
     assert d["date"] == (D0 + timedelta(days=39)).isoformat()
     assert isinstance(d["data_quality_flags"], list)
 
@@ -789,3 +789,208 @@ def test_payload_antigo_preservado_e_hash_do_dia_sem_mix_weight():
     assert estimativa.snapshot_dict()["mix_weight"] == round(estado.mix_weight, ae.CONFIDENCE_PUBLIC_DECIMALS)
     inicial = ae.bootstrap_only_estimate(D0, BMR)
     assert inicial is not None and inicial.snapshot_dict()["mix_weight"] == 0.0
+
+
+# --- adaptive-v4 (#385 L93): eventos conhecidos do plano -----------------------
+
+
+def _com_plano(
+    entradas: list[ae.DayInput],
+    estrategia: Callable[[int], Optional[str]],
+    meta: Callable[[int], Optional[float]] = lambda i: 2400.0,
+) -> list[ae.DayInput]:
+    return [replace(e, strategy=estrategia(i), kcal_target=meta(i)) for i, e in enumerate(entradas)]
+
+
+def _metas(
+    valores: list[Optional[float]], estrategia: Optional[str] = "cut",
+    plano: Optional[Callable[[int, Optional[float]], Optional[int]]] = None,
+) -> list[ae.DayInput]:
+    """Por padrão cada meta distinta é um plano (a mudança de meta vem com troca de plano)."""
+    plano = plano or (lambda i, v: None if v is None else int(v))
+    return [
+        ae.DayInput(
+            day=D0 + timedelta(days=i), day_state=DayState.NO_RECORD, strategy=estrategia, kcal_target=v,
+            plan_id=plano(i, v),
+        )
+        for i, v in enumerate(valores)
+    ]
+
+
+def test_degrau_de_2kg_com_evento_recupera_o_gasto_real():
+    from app.domain.nutrition import weight_trend as wt
+
+    s, kg_dia = 25, -0.05
+    real = 2400.0 - kg_dia * tissue_energy_density(FAT)
+    entradas = _entradas(40, peso=lambda i: 80.0 + kg_dia * i + (2.0 if i >= s else 0.0))
+    com = _final(_com_plano(entradas, lambda i: "cut" if i < s else "maintenance"))
+    assert com.plan_events == ((D0 + timedelta(days=s), ae.EVENT_KIND_STRATEGY),)
+    assert wt.FLAG_WEIGHT_EVENT_STEP in com.flags and wt.FLAG_WEIGHT_LEVEL_SHIFT not in com.flags
+    assert com.weight.event_steps_kg[0] == pytest.approx(2.0, abs=1e-6)
+    assert com.observed_kcal == pytest.approx(real, rel=0.10)
+    d = com.to_public_dict()
+    assert d["plan_events"] == [{"date": (D0 + timedelta(days=s)).isoformat(), "kind": ae.EVENT_KIND_STRATEGY}]
+    assert d["event_steps_kg"] == [{"date": (D0 + timedelta(days=s)).isoformat(), "kg": 2.0}]
+    # Limitação conhecida (como na v3): o mesmo degrau sem evento entra como inclinação.
+    sem = _final(entradas)
+    assert sem.plan_events == () and wt.FLAG_WEIGHT_EVENT_STEP not in sem.flags
+    assert sem.observed_kcal is not None and abs(sem.observed_kcal - real) > 0.10 * real
+
+
+def test_cutting_para_manutencao_com_agua_na_transicao_sem_queda_brusca():
+    dens = tissue_energy_density(FAT)
+    s, real = 30, 2600.0
+    k = 600.0 / dens
+
+    def peso(i: int) -> float:
+        return 80.0 - k * min(i, s) + 1.5 * min(max(i - s + 1, 0), 5) / 5
+
+    base = [replace(e, intake_kcal=2000.0 if i < s else real) for i, e in enumerate(_entradas(s + 25, peso=peso))]
+    com = ae.replay(_com_plano(base, lambda i: "cut" if i < s else "maintenance", lambda i: 2000.0 if i < s else real))
+    sem = ae.replay(base)
+    depois_com = [e.observed_kcal for e in com[s:] if e.observed_kcal is not None]
+    depois_sem = [e.observed_kcal for e in sem[s:] if e.observed_kcal is not None]
+    assert depois_com and all(abs(o - real) <= 0.10 * real for o in depois_com)
+    assert min(depois_com) > min(depois_sem)
+    assert com[-1].plan_events == ((D0 + timedelta(days=s), ae.EVENT_KIND_STRATEGY),)
+
+
+def test_meta_muda_200_kcal_nao_e_evento():
+    assert ae.detect_plan_events(_metas([2000.0] * 20 + [2200.0] * 20)) == ()
+
+
+def test_duas_mudancas_a_3_dias_viram_um_evento():
+    eventos = ae.detect_plan_events(_metas([2000.0] * 20 + [2400.0] * 3 + [2800.0] * 20))
+    assert len(eventos) == 1 and eventos[0][1] == ae.EVENT_KIND_TARGET
+    dias = _metas([2000.0] * 40)
+    trocas = [replace(d, strategy="cut" if i < 20 else ("maintenance" if i < 23 else "bulk")) for i, d in enumerate(dias)]
+    assert ae.detect_plan_events(trocas) == ((D0 + timedelta(days=20), ae.EVENT_KIND_STRATEGY),)
+
+
+def test_mudanca_de_meta_ancora_no_dia_do_degrau_e_exige_blocos_completos():
+    assert ae.detect_plan_events(_metas([2000.0] * 20 + [2500.0] * 20)) == (
+        (D0 + timedelta(days=20), ae.EVENT_KIND_TARGET),
+    )
+    # Bloco "depois" incompleto (só 3 dias depois da mudança, ou meta faltando): ainda não é julgado.
+    assert ae.detect_plan_events(_metas([2000.0] * 20 + [2500.0] * 3)) == ()
+    assert ae.detect_plan_events(_metas([2000.0] * 20 + [2500.0] * 4 + [None] * 14)) == ()
+    # Propriedade do desenho: com 6 dias depois, o bloco que começa na véspera já passa do limiar (âncora provisória
+    # um dia antes); com os dois blocos do dia da mudança completos, a âncora vai para o dia certo.
+    assert ae.detect_plan_events(_metas([2000.0] * 20 + [2500.0] * 6)) == (
+        (D0 + timedelta(days=19), ae.EVENT_KIND_TARGET),
+    )
+    # Estratégia None não conta nem apaga a última conhecida.
+    dias = _metas([2000.0] * 30)
+    seq = [replace(d, strategy=("cut" if i < 10 else None if i < 20 else "cut")) for i, d in enumerate(dias)]
+    assert ae.detect_plan_events(seq) == ()
+
+
+def test_replay_igual_a_step_com_eventos():
+    entradas = _com_plano(
+        _entradas(40 + ae.EXTENDED_WINDOW_DAYS, peso=lambda i: 80.0 - 0.05 * i + (1.5 if i >= 40 else 0.0)),
+        lambda i: "cut" if i < 40 else "maintenance",
+        lambda i: 2000.0 if i < 40 else 2600.0,
+    )
+    estados = ae.replay(entradas)
+    atual = None
+    for e, esperado in zip(entradas, estados):
+        atual = ae.step(atual, e)
+        assert atual == esperado
+    # No último dia o evento é o primeiro dia do buffer: o bloco "antes" da meta vem do `plan_lookback`.
+    assert estados[-1].window[0].day == D0 + timedelta(days=40)
+    assert len(estados[-1].plan_lookback) == ae.EVENT_TARGET_WINDOW_DAYS
+    assert estados[-1].plan_events == ((D0 + timedelta(days=40), ae.EVENT_KIND_STRATEGY),)
+    sem_lookback = ae.detect_plan_events([replace(w, strategy=None) for w in estados[-1].window])
+    assert sem_lookback == ()
+
+
+def test_plano_constante_nao_muda_nada_frente_ao_replay_sem_plano():
+    entradas = _entradas(80, peso=lambda i: 80.0 - 0.04 * i, logado=lambda i: i % 5 != 0)
+    sem = ae.replay(entradas)
+    com = ae.replay(_com_plano(entradas, lambda i: "cut", lambda i: 2100.0))
+    for a, b in zip(sem, com):
+        assert b.plan_events == ()
+        assert a.to_dict() == b.to_dict() and a.weight == b.weight and a.to_public_dict() == b.to_public_dict()
+
+
+def test_mix_weight_parado_logo_depois_do_degrau_de_patamar():
+    from app.domain.nutrition import weight_trend as wt
+
+    estados = ae.replay(_entradas(80, peso=lambda i: 80.0 + (4.0 if i >= 70 else 0.0)))
+    parados = 0
+    for anterior, e in zip(estados, estados[1:]):
+        segmento = e.selected_window[e.weight.segment_start:]
+        if (
+            e.weight.segment_start > 0 and e.weight.slope_se_kg_per_day is None
+            and sum(1 for w in segmento if w.weight.used) < wt.SLOPE_SE_MIN_READINGS
+        ):
+            assert e.mix_weight == anterior.mix_weight
+            parados += 1
+    assert parados > 0 and estados[-1].weight.segment_start > 0
+
+
+def test_meta_do_proprio_dia_nao_entra_na_deteccao_de_eventos():
+    # A meta de hoje depende da estimativa: alterar só ela não muda os eventos nem o estado do dia (sem realimentação).
+    entradas = _com_plano(_entradas(31), lambda i: "cut", lambda i: 2000.0)
+    # Troca de plano no próprio dia: a mudança de meta seria aceita se a meta de hoje entrasse na detecção.
+    entradas = [replace(e, plan_id=1 if i < len(entradas) - 1 else 2) for i, e in enumerate(entradas)]
+    anteriores = ae.replay(entradas[:-1])[-1]
+    base = ae.step(anteriores, entradas[-1])
+    alterado = ae.step(anteriores, replace(entradas[-1], kcal_target=2000.0 + 10 * ae.EVENT_TARGET_CHANGE_KCAL))
+    assert base.plan_events == alterado.plan_events == ()
+    assert base.to_dict() == alterado.to_dict()
+    # O teste discrimina: com a meta do dia na detecção, ela sozinha geraria um evento de meta.
+    assert ae.detect_plan_events(list(alterado.plan_lookback) + list(alterado.window)) != ()
+
+
+def test_troca_de_estrategia_prevalece_sobre_meta_proxima_em_todos_os_dias():
+    # Estratégia, meta (+500) e plano trocam no dia s; a âncora provisória da meta anda até s, mas o evento não muda.
+    s = 20
+    valores = [2000.0] * s + [2500.0] * 10
+    dias = [replace(d, strategy="cut" if i < s else "maintenance") for i, d in enumerate(_metas(valores))]
+    for fim in range(s + 4, s + 10):
+        assert ae.detect_plan_events(dias[:fim + 1]) == ((D0 + timedelta(days=s), ae.EVENT_KIND_STRATEGY),)
+    # Discrimina: sem a troca de estratégia, a meta sozinha ancora antes de s nos primeiros dias.
+    so_meta = ae.detect_plan_events(_metas(valores)[:s + 5])
+    assert so_meta and so_meta[0][0] < D0 + timedelta(days=s)
+    # Meta a 7+ dias da troca de estratégia continua valendo.
+    longe = [replace(d, strategy="cut" if i < 10 else "maintenance") for i, d in enumerate(_metas(valores + [2500.0] * 4))]
+    assert ae.detect_plan_events(longe) == (
+        (D0 + timedelta(days=10), ae.EVENT_KIND_STRATEGY), (D0 + timedelta(days=s), ae.EVENT_KIND_TARGET),
+    )
+
+
+def test_mudanca_de_meta_so_vale_com_troca_de_plano():
+    valores = [2000.0] * 20 + [2500.0] * 20
+    assert ae.detect_plan_events(_metas(valores, plano=lambda i, v: 7)) == ()
+    assert ae.detect_plan_events(_metas(valores, plano=lambda i, v: None)) == ()
+    assert ae.detect_plan_events(_metas(valores, plano=lambda i, v: 7 if i < 20 else 8)) == (
+        (D0 + timedelta(days=20), ae.EVENT_KIND_TARGET),
+    )
+    # Troca de plano fora dos dois blocos da âncora não sustenta a mudança de meta.
+    assert ae.detect_plan_events(_metas(valores, plano=lambda i, v: 7 if i < 30 else 8)) == ()
+
+
+def test_plano_limites_da_condicao_de_troca():
+    valores = [2000.0] * 20 + [2500.0] * 20
+    esperado = ((D0 + timedelta(days=20), ae.EVENT_KIND_TARGET),)
+    # Troca em âncora-7 conta; em âncora+7 não conta.
+    assert ae.detect_plan_events(_metas(valores, plano=lambda i, v: 7 if i < 13 else 8)) == esperado
+    assert ae.detect_plan_events(_metas(valores, plano=lambda i, v: 7 if i < 27 else 8)) == ()
+    # None intercalado entre dois planos iguais não é troca.
+    assert ae.detect_plan_events(_metas(valores, plano=lambda i, v: None if 15 <= i < 25 else 7)) == ()
+
+
+def test_duas_trocas_de_estrategia_a_menos_de_7_dias_mantem_a_primeira():
+    dias = _metas([2000.0] * 40)
+    trocas = [replace(d, strategy="cut" if i < 20 else ("maintenance" if i < 25 else "bulk")) for i, d in enumerate(dias)]
+    assert ae.detect_plan_events(trocas) == ((D0 + timedelta(days=20), ae.EVENT_KIND_STRATEGY),)
+
+
+def test_degrau_de_meta_truncado_na_borda_esquerda_nao_vira_evento():
+    # Degrau no índice 5: o máximo real (índice 5) saiu da sequência; o trecho visível começa no 1º índice avaliável.
+    assert ae.detect_plan_events(_metas([2000.0] * 5 + [2500.0] * 15)) == ()
+    # O mesmo degrau inteiro visível vira evento.
+    assert ae.detect_plan_events(_metas([2000.0] * 10 + [2500.0] * 15)) == (
+        (D0 + timedelta(days=10), ae.EVENT_KIND_TARGET),
+    )

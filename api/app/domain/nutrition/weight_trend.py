@@ -30,7 +30,11 @@ Regras:
   (`WeightWindow.slope_se_kg_per_day`) que a qualidade e a incerteza em kcal usam. Depois de uma mudança de patamar
   a regressão parte do degrau (não o mede como inclinação); com poucos dias depois dele, fica indisponível.
   Limitação conhecida: degrau persistente ABAIXO de `OUTLIER_DEVIATION_KG` (água/glicogênio após troca de fase) não
-  corta o segmento e entra como inclinação; o tratamento é por evento conhecido (#385 L93), não por detecção.
+  corta o segmento e entra como inclinação, salvo quando há evento conhecido do plano.
+- Degrau por EVENTO conhecido (`adaptive-v4`, #385 L93; decisão do usuário: nunca por busca nos pesos): com dias de
+  evento (`adaptive_energy.detect_plan_events`), a regressão vira `y ~ a + b·t + Σδ_k·1[t ≥ e_k]` e as pesagens dos
+  `transition_days` dias a partir de cada evento saem; o erro-padrão é o do coeficiente `b` (SSR/(n − p)·inv(X'X)).
+  Sem eventos, o caminho da `adaptive-v3` sem nenhuma mudança.
 - A EMA continua para EXIBIÇÃO (peso de tendência) e para a regra do outlier. Atraso: numa rampa, a EMA fica
   (1 − α)/α dias atrás do peso real (≈ 9,6 dias com meia-vida de 7), por isso a inclinação não sai dela.
 - Suficiência: histórico mínimo `MIN_HISTORY_DAYS`, ideal
@@ -52,7 +56,7 @@ from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Final, Iterable, Optional, Sequence
 
-from .adaptive_tdee import WeightTrend, weight_trend
+from .adaptive_tdee import LIMIT_TOO_FEW_WEIGHTS, WeightTrend, weight_trend
 from .anthropometrics import positive_number
 from .energy_density import DAYS_PER_WEEK
 
@@ -73,6 +77,9 @@ OUTLIER_ACCEPT_STREAK: Final[int] = 3
 MIN_WEIGHINS_PER_WEEK: Final[float] = 2.0
 # Desenho (#385 L92): com poucas pesagens o SSR/(n − 2) é instável demais para medir a precisão da inclinação.
 SLOPE_SE_MIN_READINGS: Final[int] = 5
+# Desenho (#385 L93a): o δ de um evento só é estimado com pelo menos isto de pesagens usadas de cada lado (antes do
+# evento e depois da transição) no segmento, e entre eventos consecutivos mantidos; δ instável com poucas pesagens.
+EVENT_MIN_READINGS_EACH_SIDE: Final[int] = 3
 
 FLAG_WEIGHT_MISSING = "weight_missing"
 FLAG_WEIGHT_INVALID_READINGS = "weight_invalid_readings_ignored"
@@ -82,6 +89,11 @@ FLAG_WEIGHT_HISTORY_SHORT = "weight_history_short"
 FLAG_WEIGHT_HISTORY_BELOW_IDEAL = "weight_history_below_ideal"
 FLAG_WEIGHINS_BELOW_MIN = "weighins_below_min"
 FLAG_WEIGHINS_BELOW_RECOMMENDED = "weighins_below_recommended"
+# Degrau de peso por EVENTO conhecido do plano (#385 L93; os eventos vêm de `adaptive_energy.detect_plan_events`).
+FLAG_WEIGHT_EVENT_STEP = "weight_event_step"
+FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE = "weight_event_step_unestimable"
+# Pivô mínimo da eliminação de Gauss-Jordan (abaixo disso o sistema é tratado como singular).
+_PIVOT_TOLERANCE: Final[float] = 1e-9
 
 
 @dataclass(frozen=True)
@@ -170,7 +182,9 @@ class WeightWindow:
     `slope_se_kg_per_day`: erro-padrão da inclinação pelo OLS (None com menos de `SLOPE_SE_MIN_READINGS` pesagens usadas no segmento).
     `max_gap_days`: maior sequência de dias seguidos da janela sem pesagem usada (pesagem diária = 0), sem contar os
     dias anteriores à primeira pesagem do histórico.
-    `segment_start`: índice do primeiro dia da janela que a regressão usa (0 ou o último `level_shift`)."""
+    `segment_start`: índice do primeiro dia da janela que a regressão usa (0 ou o último `level_shift`).
+    `event_days`: eventos do plano que tocam a janela (o dia ou a transição); `event_steps_kg`: degrau estimado de cada
+    um, na mesma ordem (None = não estimado: antes da primeira pesagem do segmento ou sem pesagens dos dois lados)."""
 
     slope: WeightTrend
     weighin_days: int
@@ -181,6 +195,8 @@ class WeightWindow:
     slope_se_kg_per_day: Optional[float] = None
     max_gap_days: int = 0
     segment_start: int = 0
+    event_days: tuple[date, ...] = ()
+    event_steps_kg: tuple[Optional[float], ...] = ()
 
     @property
     def slope_kg_per_day(self) -> Optional[float]:
@@ -226,18 +242,136 @@ def _max_gap_days(points: Sequence[TrendPoint]) -> int:
     return maior
 
 
-def assess_window(points: Sequence[TrendPoint], history_days: int) -> WeightWindow:
-    """Regressão das pesagens usadas + suficiência. `points` = um ponto por dia da janela,
-    em ordem; `history_days` = dias corridos desde a primeira pesagem."""
-    # Corte de segmento: a regressão parte do último `level_shift`, para não medir o salto como inclinação. Com poucos
-    # dias depois dele, fica indisponível.
-    inicio = max((i for i, p in enumerate(points) if p.level_shift), default=0)
-    segmento = [p.measured_kg if p.used else None for p in points[inicio:]]
+def _ols_fit(segmento: Sequence[Optional[float]]) -> tuple[WeightTrend, Optional[float]]:
+    """Caminho sem degrau por evento (o da `adaptive-v3`, intocado): OLS das pesagens + erro-padrão fechado."""
     inclinacao = weight_trend(segmento)
     erro_padrao: Optional[float] = None
     if inclinacao.slope_kg_per_day is not None:
         pontos = [(float(i), kg) for i, kg in enumerate(segmento) if kg is not None]
         erro_padrao = _slope_standard_error(pontos, inclinacao.slope_kg_per_day)
+    return inclinacao, erro_padrao
+
+
+def _solve_least_squares(
+    linhas: Sequence[Sequence[float]], ys: Sequence[float]
+) -> Optional[tuple[list[float], list[list[float]]]]:
+    """(β, inv(X'X)) das equações normais por Gauss-Jordan com pivô parcial; None se X'X é singular."""
+    p = len(linhas[0])
+    xtx = [[sum(r[i] * r[j] for r in linhas) for j in range(p)] for i in range(p)]
+    xty = [sum(r[i] * y for r, y in zip(linhas, ys)) for i in range(p)]
+    escala = max(abs(xtx[i][i]) for i in range(p)) or 1.0
+    aum = [xtx[i] + [1.0 if i == j else 0.0 for j in range(p)] + [xty[i]] for i in range(p)]
+    for c in range(p):
+        piv = max(range(c, p), key=lambda r: abs(aum[r][c]))
+        if abs(aum[piv][c]) < _PIVOT_TOLERANCE * escala:
+            return None
+        aum[c], aum[piv] = aum[piv], aum[c]
+        aum[c] = [v / aum[c][c] for v in aum[c]]
+        for r in range(p):
+            if r != c and aum[r][c] != 0.0:
+                fator = aum[r][c]
+                aum[r] = [a - fator * b for a, b in zip(aum[r], aum[c])]
+    return [aum[i][-1] for i in range(p)], [aum[i][p:2 * p] for i in range(p)]
+
+
+def _event_fit(
+    points: Sequence[TrendPoint], inicio: int, segmento: Sequence[Optional[float]], events: Iterable[date],
+    transition_days: int,
+) -> tuple[WeightTrend, Optional[float], tuple[date, ...], tuple[Optional[float], ...], tuple[str, ...]]:
+    """OLS `y ~ a + b·t + Σδ_k·1[t ≥ e_k]` com as pesagens dos `transition_days` dias a partir de cada evento fora.
+    Evento antes da primeira pesagem do segmento só exclui a transição; evento com menos de
+    `EVENT_MIN_READINGS_EACH_SIDE` pesagens usadas depois dele, ou antes dele desde o evento anterior MANTIDO (após a
+    transição deste), não ganha δ e leva `FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE` (a transição continua excluída e a
+    inclinação segue). Se a falta é de pesagens DEPOIS do evento, todas as pesagens com t ≥ evento também saem (as
+    poucas já no novo patamar, sem δ, enviesariam a inclinação); se é ANTES, só a flag."""
+    primeiro, ultimo = points[0].day, points[-1].day
+    relevantes = tuple(sorted({e for e in events if e <= ultimo and e + timedelta(days=transition_days) > primeiro}))
+    if not relevantes:
+        return (*_ols_fit(segmento), (), (), ())
+    dia0 = points[inicio].day
+    indices = [(e - dia0).days for e in relevantes]
+    filtrado = [
+        None if kg is None or any(0 <= i - e < transition_days for e in indices) else kg for i, kg in enumerate(segmento)
+    ]
+    pontos = [(float(i), kg) for i, kg in enumerate(filtrado) if kg is not None]
+    primeira = next((i for i, kg in enumerate(segmento) if kg is not None), None)
+    degraus: list[Optional[float]] = [None] * len(relevantes)
+    flags: list[str] = []
+    limite = len(segmento) + 1_000_000  # t a partir do qual as pesagens foram cortadas (nenhum, no início)
+    while True:
+        colunas: list[tuple[int, tuple[float, ...]]] = []
+        flags = []
+        corte: Optional[int] = None
+        anterior: Optional[int] = None  # índice do último evento mantido (as pesagens da transição dele já saíram)
+        for k, e in enumerate(indices):
+            if primeira is None or e <= primeira:
+                continue
+            if e >= limite:  # o corte anterior o deixou sem pesagens depois: sem δ
+                flags.append(FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE)
+                continue
+            coluna = tuple(1.0 if t >= e else 0.0 for t, _ in pontos)
+            antes = sum(1 for t, _ in pontos if t < e and (anterior is None or t >= anterior))
+            if min(sum(coluna), antes) < EVENT_MIN_READINGS_EACH_SIDE:
+                flags.append(FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE)
+                if sum(coluna) < EVENT_MIN_READINGS_EACH_SIDE:
+                    corte = e
+                    break
+                continue
+            colunas.append((k, coluna))
+            anterior = e
+        if corte is None:
+            break
+        # Poucas pesagens depois: as já no novo patamar, sem δ, entortariam a inclinação (fim da janela, alta alavancagem).
+        limite = corte
+        pontos = [(t, kg) for t, kg in pontos if t < corte]
+        filtrado = [None if i >= corte else kg for i, kg in enumerate(filtrado)]
+    base = weight_trend(filtrado)
+    if base.slope_kg_per_day is None:
+        return base, None, relevantes, tuple(degraus), tuple(flags)
+    if not colunas:
+        return base, _slope_standard_error(pontos, base.slope_kg_per_day), relevantes, tuple(degraus), tuple(flags)
+    linhas = [[1.0, t, *(c[j] for _, c in colunas)] for j, (t, _) in enumerate(pontos)]
+    ys = [kg for _, kg in pontos]
+    n, p = len(linhas), 2 + len(colunas)
+    solucao = _solve_least_squares(linhas, ys) if n >= p else None
+    if solucao is None:
+        return (
+            WeightTrend(None, base.readings, base.span_days, (LIMIT_TOO_FEW_WEIGHTS,)), None, relevantes,
+            tuple(degraus), tuple(flags),
+        )
+    beta, inversa = solucao
+    for (k, _), delta in zip(colunas, beta[2:]):
+        degraus[k] = delta
+    erro_padrao: Optional[float] = None
+    if n >= SLOPE_SE_MIN_READINGS and n - p >= 1:
+        ssr = sum((y - sum(b * x for b, x in zip(beta, linha))) ** 2 for linha, y in zip(linhas, ys))
+        erro_padrao = max(ssr / (n - p) * inversa[1][1], 0.0) ** 0.5
+    flags.append(FLAG_WEIGHT_EVENT_STEP)
+    return replace(base, slope_kg_per_day=beta[1]), erro_padrao, relevantes, tuple(degraus), tuple(flags)
+
+
+def assess_window(
+    points: Sequence[TrendPoint], history_days: int, events: Iterable[date] = (), transition_days: int = 0
+) -> WeightWindow:
+    """Regressão das pesagens usadas + suficiência. `points` = um ponto por dia da janela,
+    em ordem; `history_days` = dias corridos desde a primeira pesagem. `events` = dias de evento conhecido do plano
+    (#385 L93): a regressão ganha um degrau por evento e descarta as pesagens dos `transition_days` dias a partir dele.
+    Sem eventos, o caminho da `adaptive-v3` exato. A suficiência (pesagens por semana, maior lacuna) conta as pesagens
+    reais, inclusive as da transição: a transição não é falta de pesagem."""
+    # Corte de segmento: a regressão parte do último `level_shift`, para não medir o salto como inclinação. Com poucos
+    # dias depois dele, fica indisponível.
+    inicio = max((i for i, p in enumerate(points) if p.level_shift), default=0)
+    segmento = [p.measured_kg if p.used else None for p in points[inicio:]]
+    eventos: tuple[date, ...] = ()
+    degraus: tuple[Optional[float], ...] = ()
+    flags_evento: tuple[str, ...] = ()
+    eventos_lista = tuple(events)
+    if eventos_lista and points:
+        inclinacao, erro_padrao, eventos, degraus, flags_evento = _event_fit(
+            points, inicio, segmento, eventos_lista, transition_days
+        )
+    else:
+        inclinacao, erro_padrao = _ols_fit(segmento)
     dias_pesados = sum(1 for p in points if p.used)
     por_semana = dias_pesados / (len(points) / DAYS_PER_WEEK) if points else 0.0
     flags: list[str] = []
@@ -258,12 +392,13 @@ def assess_window(points: Sequence[TrendPoint], history_days: int) -> WeightWind
         flags.append(FLAG_WEIGHT_LEVEL_SHIFT)
     if any(p.invalid_readings for p in points):
         flags.append(FLAG_WEIGHT_INVALID_READINGS)
+    flags.extend(flags_evento)
     suficiente = (
         inclinacao.slope_kg_per_day is not None and history_days >= MIN_HISTORY_DAYS and por_semana >= MIN_WEIGHINS_PER_WEEK
     )
     return WeightWindow(
-        inclinacao, dias_pesados, por_semana, max(history_days, 0), tuple(flags), suficiente,
-        erro_padrao, _max_gap_days(points), inicio,
+        inclinacao, dias_pesados, por_semana, max(history_days, 0), tuple(dict.fromkeys(flags)), suficiente,
+        erro_padrao, _max_gap_days(points), inicio, eventos, degraus,
     )
 
 
