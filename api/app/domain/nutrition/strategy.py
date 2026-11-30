@@ -74,6 +74,9 @@ DEFAULT_MACRO_PRIORITY: Final[MacroPriority] = MacroPriority.BALANCED
 # --- Cutting (Helms 2014; Garthe 2011) ---------------------------------------
 CUT_WEEKLY_RATE_SHARE_RANGE: Final[tuple[float, float]] = (0.005, 0.010)  # % do PC por semana
 CUT_WEEKLY_RATE_SHARE_DEFAULT: Final[float] = 0.007
+# Faixa de ACOMPANHAMENTO da perda no cutting em modo percentual (#385 §6, desenho: 0,25–0,5 % do peso por semana). Não é
+# parâmetro energético (o percentual é): só julga o ritmo real na revisão semanal do plano adaptativo (`weekly_checkin`).
+CUT_TRACKING_WEEKLY_RATE_SHARE_RANGE: Final[tuple[float, float]] = (0.0025, 0.005)
 CUT_MAX_DEFICIT_SHARE: Final[float] = 0.25  # do TDEE
 CUT_MIN_INTAKE_BMR_MULTIPLE: Final[float] = 1.0
 # Proteína no corte: g/kg de PESO CORPORAL TOTAL (decisão do usuário, 2026-11-08; antes era g/kg de massa livre de gordura,

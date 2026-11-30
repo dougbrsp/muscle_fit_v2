@@ -56,7 +56,7 @@ function weekRows(summary: Partial<CheckinSummary>, goal: Checkin['goal']): Row[
       label: 'Peso',
       week: `${NUMBER(summary.weight_week_mean_kg)} kg (média da semana)`,
       reference: `esperado: ${signed(summary.expected_weekly_change_kg, 'kg/sem')}`,
-      note: `tendência: ${signed(summary.weight_weekly_change_kg, 'kg/sem')}`,
+      note: `ritmo real: ${signed(summary.weight_weekly_change_kg, 'kg/sem')}`,
     },
     {
       label: '% de gordura (bioimpedância)',

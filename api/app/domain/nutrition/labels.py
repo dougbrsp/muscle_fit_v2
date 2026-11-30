@@ -1228,8 +1228,21 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     wc_mod.REASON_GOAL_WEIGHT_REACHED: "O peso-alvo do plano foi atingido: revise o plano.",
     wc_mod.REASON_GOAL_BODY_FAT_REACHED: "O % de gordura de parada foi atingido: revise o plano.",
     wc_mod.REASON_ADAPTIVE_INFORMATIVE: (
-        "No modo adaptativo o gasto já se corrige com os seus registros: este check-in é só informativo e não propõe mudança de meta."
+        "Sem a estimativa do gasto adaptativo para esta semana: o check-in é só informativo e não propõe mudança de meta."
     ),
+    wc_mod.REASON_ADAPTIVE_LOW_QUALITY: (
+        "O ritmo saiu da faixa, mas a qualidade da estimativa do gasto ainda é baixa: sem mudança de meta por enquanto."
+    ),
+    wc_mod.REASON_ADAPTIVE_PHASE_WEEK: (
+        "O ritmo saiu da faixa numa semana com refeed ou diet break: a variação de peso pode ser água; sem mudança de meta."
+    ),
+    wc_mod.REASON_ADAPTIVE_PLAN_EVENT_WEEK: (
+        "O ritmo saiu da faixa numa semana em que o plano mudou: espere uma semana inteira no plano novo antes de ajustar."
+    ),
+    wc_mod.REASON_ADAPTIVE_AWAITING_CONFIRMATION: (
+        "O ritmo saiu da faixa nesta semana: se continuar assim na próxima, o check-in propõe um pequeno ajuste."
+    ),
+    wc_mod.MISSING_ADAPTIVE_RATE: "A estimativa do gasto ainda não tem a tendência do peso desta semana.",
     wc_mod.REASON_CALORIE_BALANCE_NO_PROPOSAL: (
         "No ajuste calórico percentual o check-in não propõe mudança automática: ajuste o percentual no plano, se quiser."
     ),
@@ -1394,6 +1407,7 @@ _FIELD_LABELS: Final[Mapping[str, str]] = {
     **labels_by_code(BODY_FAT_METHOD_LABELS),
     **RDC429_FIELD_LABELS,
     diary_mod.QUICK_ENTRY_WEIGHT_FIELD: "Peso (g)",
+    wc_mod.CHANGE_BALANCE_SHARE: "Ajuste calórico percentual",
 }
 
 

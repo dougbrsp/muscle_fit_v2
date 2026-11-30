@@ -46,13 +46,14 @@ Módulo PURO: sem banco, sem FastAPI, sem I/O.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from enum import Enum
 from typing import Any, Final, Optional, Sequence
 
 from . import bmr as bmr_mod
 from . import energy_expenditure as ee
+from .adaptive_energy import CONFIDENCE_MEDIUM_FROM, AdaptiveEnergyState, DayEnergyEstimate, estimate_for_day
 from .adaptive_tdee import MIN_WEIGHT_SPAN_DAYS, PREFERRED_WINDOW_DAYS, AdaptiveTdee, observed_tdee, weight_trend
 from .anthropometrics import Subject, positive_number
 from .body_composition import fat_mass_kg, resolved_fat_mass_kg
@@ -60,8 +61,10 @@ from .daily_target import compute_daily_target, rest_day_context
 from .energy_density import DAYS_PER_WEEK, daily_kcal_for_weekly_rate, weekly_kg_for_daily_kcal
 from .macros import KCAL_PER_G_CARB, KCAL_PER_G_FAT, Macros, MacroTargets, kcal_from_macros
 from .manual_targets import KCAL_BLOCK_MAX, KCAL_BLOCK_MIN, RangeStatus
-from .phases import PROJECTION_WEIGHT_TOLERANCE_KG, resolve_stop_body_fat, should_stop
+from .phases import DAY_PHASE_KINDS, PROJECTION_WEIGHT_TOLERANCE_KG, resolve_stop_body_fat, should_stop
 from .plan import (
+    CALORIE_BALANCE_KEY,
+    CALORIE_BALANCE_SHARE_KEY,
     MANUAL_TRAINING_MODE_KEY,
     ManualMacros,
     PlanSettings,
@@ -74,12 +77,16 @@ from .plan import (
 from .strategy import (
     CUT_MAX_DEFICIT_SHARE,
     CUT_MIN_INTAKE_BMR_MULTIPLE,
+    CUT_TRACKING_WEEKLY_RATE_SHARE_RANGE,
     CUT_WEEKLY_RATE_SHARE_RANGE,
     MAINT_KCAL_ADJUST_RANGE,
     MAINT_TOLERANCE_SHARE,
     Strategy,
+    balance_share_max_for,
     kcal_target,
     surplus_range_for,
+    weekly_rate_share_for,
+    weekly_rate_share_range_for,
 )
 from .weekly_budget import MIN_LOGGED_DAYS_FOR_WEEK, week_days, weekly_adherence
 
@@ -107,6 +114,13 @@ LEAN_LOSS_LIMIT_SHARE_PER_WEEK: Final[float] = 0.0025  # da massa magra por sema
 BULK_FAT_SHARE_OF_GAIN_LIMIT: Final[float] = 0.5  # parte do ganho de peso que é gordura (bulking)
 BULK_FAT_GAIN_NOISE_FLOOR_KG_PER_WEEK: Final[float] = 0.1  # abaixo disso o ganho de gordura é ruído de bioimpedância
 RATE_DECIMALS: Final[int] = 4  # `nutrition_plans.weekly_rate_share`/`surplus_share` são DECIMAL(6,4)
+
+# --- Revisão do plano adaptativo (#385 L93d, §6; DEFAULTS DE DESENHO) -----------------------------------------------
+# O estimador já corrige o GASTO sozinho; a revisão só mexe no parâmetro do balanço (ritmo, superávit, percentual ou ajuste
+# da manutenção) quando o ritmo REAL (inclinação do peso do estimador) fica fora da faixa do objetivo por 2 semanas seguidas
+# na mesma direção, com qualidade do estimador ao menos média e sem fase (refeed/diet break) nem evento de plano na semana.
+# Uma semana fora da faixa só informa ("aguarda confirmação"); a semana que propõe zera a contagem (uma proposta por vez).
+ADAPTIVE_REVIEW_MIN_QUALITY: Final[float] = CONFIDENCE_MEDIUM_FROM  # o nível "médio" da qualidade do `adaptive_energy`
 
 # --- Ciclo de vida da proposta (D7, D8) -----------------------------------------------------------------------------
 PROPOSAL_VALIDITY_DAYS: Final[int] = 3  # D7: sem resposta em 3 dias a proposta expira e as metas atuais seguem
@@ -148,15 +162,21 @@ REASON_AT_STRATEGY_LIMIT = "checkin_at_strategy_limit"
 REASON_BLOCKED_BY_CYCLE = "checkin_blocked_by_cycle_floor"
 REASON_BLOCKED_BY_MANUAL = "checkin_blocked_by_manual_check"
 REASON_PROPOSAL_INVALID = "checkin_proposal_invalid"
-REASON_CALORIE_BALANCE_NO_PROPOSAL = "calorie_balance_no_auto_proposal"
+REASON_CALORIE_BALANCE_NO_PROPOSAL = "calorie_balance_no_auto_proposal"  # legado: linhas gravadas antes da L93d
 REASON_BIA_SHORT_TREND = "checkin_bia_short_trend"
 REASON_LEAN_LOSS = "checkin_lean_loss"
 REASON_FAT_GAIN = "checkin_fat_gain"
 REASON_BIA_HOLD = "checkin_bia_hold"
 REASON_GOAL_WEIGHT_REACHED = "checkin_goal_weight_reached"
 REASON_GOAL_BODY_FAT_REACHED = "checkin_goal_body_fat_reached"
-# Plano `adaptive_balance`: o gasto já se corrige com a alimentação e o peso de tendência, então o check-in só informa.
+# Plano `adaptive_balance` SEM estado do estimador para a semana (leitura falhou ou sem dados): o check-in só informa.
 REASON_ADAPTIVE_INFORMATIVE = "checkin_adaptive_informative"
+# Revisão do plano adaptativo (#385 L93d): por que a semana fora da faixa não propôs.
+REASON_ADAPTIVE_LOW_QUALITY = "checkin_adaptive_low_quality"
+REASON_ADAPTIVE_PHASE_WEEK = "checkin_adaptive_phase_week"  # refeed/diet break (ou washout) na semana
+REASON_ADAPTIVE_PLAN_EVENT_WEEK = "checkin_adaptive_plan_event_week"  # troca de estratégia ou de meta na semana
+REASON_ADAPTIVE_AWAITING_CONFIRMATION = "checkin_adaptive_awaiting_confirmation"  # 1ª semana fora da faixa
+MISSING_ADAPTIVE_RATE = "checkin_adaptive_rate_missing"  # o estimador não tem inclinação do peso na semana
 
 # Por que não há check-in a mostrar (a tela explica em vez de esconder).
 NONE_NO_PLAN = "checkin_no_plan"
@@ -172,6 +192,7 @@ CHANGE_WEEKLY_RATE_SHARE = "weekly_rate_share"
 CHANGE_SURPLUS_SHARE = "surplus_share"
 CHANGE_MANUAL_TARGETS = "manual_targets"
 CHANGE_MAINTENANCE_KCAL_ADJUST = "maintenance_kcal_adjust"
+CHANGE_BALANCE_SHARE = "balance_share"  # modo percentual (#372): a fração do gasto (`calorie_balance.share`)
 
 # O que as metas "antes e depois" da proposta representam.
 SCOPE_REST_DAY = "rest_day"  # um dia sem treino (sem ciclo de dias)
@@ -199,6 +220,46 @@ class CheckinDay:
 
 
 @dataclass(frozen=True)
+class AdaptiveWeek:
+    """O que a revisão do plano adaptativo usa do estimador no domingo da semana (`adaptive_week`)."""
+
+    weekly_rate_kg: Optional[float]  # inclinação do peso de tendência × 7 (None = sem inclinação)
+    quality: float  # `AdaptiveEnergyState.confidence` (qualidade 0–1)
+    phase_in_week: bool = False  # algum dia da semana é de fase (refeed/diet break) ou washout
+    plan_event_in_week: bool = False  # evento de plano (troca de estratégia ou de meta) dentro da semana
+    # Gasto do estimador para um dia SEM treino (a base do estado do domingo, sem ajuste de atividade): é com ele que a
+    # meta publicada é calculada, então as metas antes/depois e o `delta_kcal` da proposta usam o mesmo gasto.
+    energy_estimate: Optional[DayEnergyEstimate] = None
+
+
+@dataclass(frozen=True)
+class PreviousCheckin:
+    """O check-in da semana ANTERIOR, como gravado (veredito e motivos): confirma o desvio de 2 semanas seguidas."""
+
+    verdict: Optional[str]
+    reasons: tuple[str, ...] = ()
+
+
+def adaptive_week(state: Optional[AdaptiveEnergyState], week_start: date) -> Optional[AdaptiveWeek]:
+    """Resumo do estado do estimador no domingo da semana: inclinação, qualidade e se a semana tem dia de fase (ou
+    washout) ou evento de plano. Só os dias DA SEMANA contam (a janela do estimador é maior)."""
+    if state is None:
+        return None
+    fim = week_end(week_start)
+    inclinacao = state.weight.slope_kg_per_day
+    return AdaptiveWeek(
+        weekly_rate_kg=None if inclinacao is None else inclinacao * DAYS_PER_WEEK,
+        quality=float(state.confidence),
+        phase_in_week=any(
+            week_start <= w.day <= fim and (w.phase_kind in DAY_PHASE_KINDS or w.phase_excluded) for w in state.window
+        ),
+        plan_event_in_week=any(week_start <= dia <= fim for dia, _ in state.plan_events),
+        # dia "aberto" do próprio estado: a base, sem o ajuste pela atividade (dia de descanso)
+        energy_estimate=estimate_for_day([state], state.day, state.day),
+    )
+
+
+@dataclass(frozen=True)
 class CheckinInputs:
     """`days` = exatamente `BODY_WINDOW_DAYS` dias seguidos terminando no domingo da semana avaliada (os 7 últimos
     são a semana). `reference_day` = o dia em que as metas novas passam a valer (o dia do check-in)."""
@@ -210,6 +271,8 @@ class CheckinInputs:
     scale_bmr_kcal: Optional[float] = None
     ffm_age_days: Optional[int] = None
     plan_id: Optional[int] = None  # plano VIGENTE (o que a proposta muda); None = não filtra os dias por plano
+    adaptive: Optional[AdaptiveWeek] = None  # plano adaptativo: o estimador na semana (None = só informa, como antes)
+    previous: Optional[PreviousCheckin] = None  # o check-in da semana anterior (None = não há)
 
     @property
     def plan_days(self) -> tuple[CheckinDay, ...]:
@@ -457,6 +520,12 @@ def apply_changes(settings: PlanSettings, changes: dict[str, Any]) -> PlanValida
     JÁ publicado pode estar fora de uma faixa que mudou depois (o orquestrador só avisa): esses códigos pré-existentes
     não bloqueiam a proposta; só os que a mudança introduz."""
     base = _builder_args(settings)
+    if CHANGE_BALANCE_SHARE in changes:  # a fração mora no JSON `calorie_balance` (com a gordura em g/kg)
+        changes = dict(changes)
+        fracao = changes.pop(CHANGE_BALANCE_SHARE)
+        json_manual = dict(base["manual_targets"] or {})
+        json_manual[CALORIE_BALANCE_KEY] = {**(json_manual.get(CALORIE_BALANCE_KEY) or {}), CALORIE_BALANCE_SHARE_KEY: fracao}
+        changes["manual_targets"] = json_manual
     existentes = set(build_plan_settings(**base).errors)
     validacao = build_plan_settings(**{**base, **changes})
     novos = tuple(codigo for codigo in validacao.errors if codigo not in existentes)
@@ -468,9 +537,20 @@ def _base_tdee_kcal(settings: PlanSettings, subject: Subject, bmr_kcal: Optional
     return ee.rest_tdee(bmr_kcal, subject.activity_level, settings.tdee_mode, settings.activity_level).kcal
 
 
+def _adaptive_estimate(settings: PlanSettings, inputs: CheckinInputs) -> Optional[DayEnergyEstimate]:
+    """Plano adaptativo com estado do estimador: o gasto do dia sem treino que a meta publicada usa (None = sem estado)."""
+    if not settings.is_adaptive or inputs.adaptive is None:
+        return None
+    return inputs.adaptive.energy_estimate
+
+
 def _macros_of_day(settings: PlanSettings, inputs: CheckinInputs, day: date) -> DayMacros:
+    contexto = rest_day_context(settings.tdee_mode, day)
+    estimativa = _adaptive_estimate(settings, inputs)
+    if estimativa is not None:  # sem ela o adaptativo cairia na estimativa inicial (TMB × fator), longe da meta real
+        contexto = replace(contexto, energy_estimate=replace(estimativa, day=day))
     meta = compute_daily_target(
-        inputs.subject, settings.plan_params(inputs.ffm_age_days), rest_day_context(settings.tdee_mode, day), scale_bmr=inputs.scale_bmr_kcal
+        inputs.subject, settings.plan_params(inputs.ffm_age_days), contexto, scale_bmr=inputs.scale_bmr_kcal
     ).macros
     return DayMacros(kcal=meta.kcal, protein_g=meta.protein_g, carb_g=meta.carb_g, fat_g=meta.fat_g)
 
@@ -577,12 +657,42 @@ def _manual_changes(
     return _Applied({CHANGE_MANUAL_TARGETS: novas}, settings, nova_kcal - atual), ()
 
 
+def _balance_share_changes(
+    inputs: CheckinInputs, delta: float, gasto: float, bmr_kcal: Optional[float]
+) -> tuple[Optional[_Applied], tuple[str, ...]]:
+    """Modo percentual (#372): o ajuste de kcal vira a fração do gasto (`delta / gasto`), acima de 0 e até o teto da
+    estratégia (`balance_share_max_for`); no cutting, nunca abaixo do piso de energia (`_kcal_floor`). Só limita no
+    sentido do movimento (quem já está fora por escolha própria não é puxado de volta)."""
+    settings = inputs.settings
+    direcao = -1.0 if settings.strategy == Strategy.CUTTING else 1.0
+    atual = float(settings.calorie_balance.share)  # type: ignore[union-attr]
+    teto = float(balance_share_max_for(settings.strategy) or 0.0)
+    if settings.strategy == Strategy.CUTTING:
+        teto = min(teto, max(1.0 - _kcal_floor(settings.strategy, bmr_kcal, gasto) / gasto, 0.0))
+    novo = atual + direcao * delta / gasto
+    if novo > atual:
+        novo = min(novo, max(teto, atual))
+    novo = _round_rate(novo)
+    efetivo = direcao * (novo - atual) * gasto
+    if novo <= 0.0 or abs(efetivo) < MIN_KCAL_STEP:
+        return None, (REASON_AT_STRATEGY_LIMIT,)
+    mudanca = {CHANGE_BALANCE_SHARE: novo}
+    validacao = apply_changes(settings, mudanca)
+    if not validacao.ok:
+        return None, (REASON_PROPOSAL_INVALID,)
+    return _Applied(mudanca, validacao.settings, efetivo), ()  # type: ignore[arg-type]
+
+
 def _parametric_changes(
-    inputs: CheckinInputs, delta: float, tdee_base: float, bmr_kcal: Optional[float], fat_mass: Optional[float]
+    inputs: CheckinInputs, delta: float, tdee_base: float, bmr_kcal: Optional[float], fat_mass: Optional[float],
+    mean_tdee_kcal: Optional[float] = None,
 ) -> tuple[Optional[_Applied], tuple[str, ...]]:
     """Sem gramas manuais: o ajuste de kcal vira o parâmetro do plano que gera a meta (ritmo do cutting, superávit do
-    bulking ou ajuste da manutenção), dentro da faixa da estratégia."""
+    bulking, fração do modo percentual ou ajuste da manutenção), dentro da faixa da estratégia. No percentual a fração
+    multiplica o gasto do dia: a conversão usa o gasto médio da semana (o adaptativo, no plano adaptativo)."""
     settings = inputs.settings
+    if settings.calorie_balance is not None:
+        return _balance_share_changes(inputs, delta, positive_number(mean_tdee_kcal) or tdee_base, bmr_kcal)
     peso = positive_number(inputs.subject.weight_kg)
     antes = kcal_target(settings.strategy_params(), tdee_base, bmr_kcal, peso, fat_mass)
     if antes.kcal is None:
@@ -626,6 +736,11 @@ def _propose(
     settings, subject = inputs.settings, inputs.subject
     bmr_kcal = positive_number(bmr_mod.bmr(subject, settings.bmr_formula, inputs.ffm_age_days).kcal)
     tdee_base = _base_tdee_kcal(settings, subject, bmr_kcal)
+    if settings.is_adaptive:  # o gasto do plano adaptativo é o do estimador (gravado nas metas), não a estimativa inicial
+        estimativa = _adaptive_estimate(settings, inputs)
+        gasto = None if estimativa is None else positive_number(estimativa.estimated_kcal)
+        tdee_base = gasto or positive_number(mean_tdee_kcal) or tdee_base
+        mean_tdee_kcal = tdee_base  # o percentual converte o passo no MESMO gasto das metas antes/depois
     fat_mass = resolved_fat_mass_kg(subject)
     if tdee_base is None:
         return None, (REASON_PROPOSAL_INVALID,)
@@ -633,7 +748,7 @@ def _propose(
         tdee_ref = tdee_base if settings.manual_adds_training else (positive_number(mean_tdee_kcal) or tdee_base)
         aplicado, motivos = _manual_changes(inputs, delta, tdee_ref, bmr_kcal, fat_mass)
     else:
-        aplicado, motivos = _parametric_changes(inputs, delta, tdee_base, bmr_kcal, fat_mass)
+        aplicado, motivos = _parametric_changes(inputs, delta, tdee_base, bmr_kcal, fat_mass, mean_tdee_kcal)
     if aplicado is None:
         return None, motivos
     novo = aplicado.settings
@@ -792,6 +907,11 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
         return CheckinResult(CheckinVerdict.GOAL_REACHED, resumo, reasons=atingido)
 
     faltas = _missing(inputs, resumo, peso, massa_gorda)
+    if inputs.settings.is_adaptive and inputs.adaptive is not None:
+        if faltas:
+            return CheckinResult(CheckinVerdict.INCONCLUSIVE, resumo, missing=faltas)
+        peso_ref = positive_number(peso.mean) or positive_number(inputs.subject.weight_kg)
+        return _adaptive_review(inputs, resumo, peso_ref, massa_gorda, _bia_reason(inputs.settings.strategy, magra, gorda, peso_longo))
     if faltas or resumo.expected_weekly_change_kg is None or peso.weekly_change is None:
         return CheckinResult(CheckinVerdict.INCONCLUSIVE, resumo, missing=faltas or (MISSING_SUBJECT,))
 
@@ -828,39 +948,24 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
         correcao = daily_kcal_for_weekly_rate(real - esperado, massa_gorda)
         ajuste = 0.0 if veredito == CheckinVerdict.ON_TRACK or correcao is None else -CORRECTION_FRACTION * correcao
 
-        # D10: a bioimpedância só corrige com tendência de 2+ semanas; uma semana isolada é ignorada.
-        if estrategia == Strategy.CUTTING:
-            massa_magra = float(magra.mean or 0.0)
-            if magra.valid_for_bia and (magra.weekly_change or 0.0) <= -LEAN_LOSS_LIMIT_SHARE_PER_WEEK * massa_magra:
-                motivos.append(REASON_LEAN_LOSS)
-                corrige = True
-        elif gorda.valid_for_bia and peso_longo.valid_for_bia:
-            if fat_gain_exceeds_limit(float(gorda.weekly_change or 0.0), float(peso_longo.weekly_change or 0.0)):
-                motivos.append(REASON_FAT_GAIN)
-                corrige = True
+        bia = _bia_reason(estrategia, magra, gorda, peso_longo)
+        if bia is not None:
+            motivos.append(bia)
+            corrige = True
         if not corrige and (magra.readings or gorda.readings) and not (magra.valid_for_bia or gorda.valid_for_bia):
             motivos.append(REASON_BIA_SHORT_TREND)
 
     if inputs.settings.is_adaptive:
-        # Sem dois corretores: o gasto adaptativo governa a meta; o veredito e a semana seguem informativos, sem proposta.
+        # Sem o estado do estimador (`inputs.adaptive`) não há ritmo real confiável: só informa, sem proposta.
         motivos.append(REASON_ADAPTIVE_INFORMATIVE)
         return CheckinResult(veredito, resumo, reasons=tuple(dict.fromkeys(motivos)))
-    if inputs.settings.calorie_balance is not None:
-        # #372: o percentual define a meta (ritmo/superávit seriam recusados por `calorie_balance_replaces_field`); sem
-        # proposta automática do percentual nesta entrega.
-        motivos.append(REASON_CALORIE_BALANCE_NO_PROPOSAL)
-        return CheckinResult(veredito, resumo, reasons=tuple(dict.fromkeys(motivos)))
+    # Modo percentual (#372, L93d): a proposta muda a fração (`CHANGE_BALANCE_SHARE`) pelo mesmo caminho abaixo.
 
     teto_passo = MAX_KCAL_STEP_SHARE * float(resumo.mean_tdee_kcal or 0.0)
     if corrige:
-        passo_bia = BIA_CORRECTION_FRACTION * teto_passo
+        ajuste = _bia_adjust(estrategia, veredito, ajuste, teto_passo)
         if veredito == CheckinVerdict.SLOW:
-            ajuste = 0.0  # lento + perda de massa magra (ou ganho de gordura): não corta nem sobe, só segura
             motivos.append(REASON_BIA_HOLD)
-        elif estrategia == Strategy.CUTTING:
-            ajuste = max(ajuste, passo_bia)  # menos déficit
-        else:
-            ajuste = min(ajuste, -passo_bia)  # menos superávit
 
     # D9: baixa aderência não vira corte. Só ajusta com a aderência calórica válida e dentro da tolerância. Única exceção
     # (com motivo): a correção da bioimpedância que ALIVIA o déficit/superávit quando o desvio da ingestão é justamente
@@ -888,6 +993,121 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
     proposta, bloqueios = _propose(inputs, ajuste, resumo.mean_tdee_kcal)
     motivos.extend(bloqueios)
     return CheckinResult(veredito, resumo, reasons=tuple(dict.fromkeys(motivos)), proposal=proposta)
+
+
+def _bia_reason(strategy: Strategy, lean: BodyTrend, fat: BodyTrend, weight_long: BodyTrend) -> Optional[str]:
+    """D10: a bioimpedância só corrige com tendência de 2+ semanas (uma semana isolada é ignorada). Cutting: perda de
+    massa magra ≥ `LEAN_LOSS_LIMIT_SHARE_PER_WEEK`; bulking: ganho de gordura acima do limite. None = nada a corrigir."""
+    if strategy == Strategy.CUTTING:
+        if lean.valid_for_bia and (lean.weekly_change or 0.0) <= -LEAN_LOSS_LIMIT_SHARE_PER_WEEK * float(lean.mean or 0.0):
+            return REASON_LEAN_LOSS
+    elif strategy == Strategy.BULKING and fat.valid_for_bia and weight_long.valid_for_bia:
+        if fat_gain_exceeds_limit(float(fat.weekly_change or 0.0), float(weight_long.weekly_change or 0.0)):
+            return REASON_FAT_GAIN
+    return None
+
+
+def _bia_adjust(strategy: Strategy, verdict: CheckinVerdict, adjust: float, max_step: float) -> float:
+    """Com correção da bioimpedância o ajuste nunca aumenta o déficit/superávit: lento só segura (0); senão alivia ao
+    menos `BIA_CORRECTION_FRACTION` do passo máximo."""
+    if verdict == CheckinVerdict.SLOW:
+        return 0.0
+    passo_bia = BIA_CORRECTION_FRACTION * max_step
+    return max(adjust, passo_bia) if strategy == Strategy.CUTTING else min(adjust, -passo_bia)
+
+
+def _adaptive_target(settings: PlanSettings, weight_kg: float, noise_kg: float) -> tuple[float, float]:
+    """Centro e meia-largura (kg/semana, em módulo, no sentido do objetivo) da faixa que julga o ritmo REAL do plano
+    adaptativo: o ritmo configurado ± `ON_TRACK_TOLERANCE_SHARE` (cutting por ritmo); a faixa de acompanhamento
+    `CUT_TRACKING_WEEKLY_RATE_SHARE_RANGE` (cutting percentual); a faixa de ganho do bulking por nível. Nunca mais
+    estreita que o ruído de balança."""
+    if settings.strategy == Strategy.CUTTING and settings.calorie_balance is None:
+        ritmo = float(weekly_rate_share_for(settings.strategy_params()) or 0.0) * weight_kg
+        return ritmo, max(ON_TRACK_TOLERANCE_SHARE * ritmo, noise_kg)
+    if settings.strategy == Strategy.CUTTING:
+        faixa = CUT_TRACKING_WEEKLY_RATE_SHARE_RANGE
+    else:
+        faixa = weekly_rate_share_range_for(settings.strategy, settings.advanced) or (0.0, 0.0)
+    return (faixa[0] + faixa[1]) / 2.0 * weight_kg, max((faixa[1] - faixa[0]) / 2.0 * weight_kg, noise_kg)
+
+
+def _adaptive_review(
+    inputs: CheckinInputs, resumo: WeekSummary, weight_kg: Optional[float], fat_mass: Optional[float], bia: Optional[str]
+) -> CheckinResult:
+    """Revisão do plano adaptativo (#385 L93d): o ritmo real é a inclinação do estimador (não a meta menos o gasto
+    gravado, que no adaptativo é a própria estimativa); fora da faixa do objetivo, propõe UM passo do parâmetro do
+    balanço só depois das travas (qualidade, fase, evento, aderência, 2 semanas seguidas na mesma direção). Com a
+    bioimpedância acusando perda de massa magra (cutting) ou ganho de gordura (bulking), `bia`, vale a regra do caminho
+    comum (`_bia_adjust`): lento só segura; senão alivia, sem esperar a 2ª semana (a tendência da BIA já tem 2+)."""
+    semana: AdaptiveWeek = inputs.adaptive  # type: ignore[assignment]
+    settings = inputs.settings
+    if semana.weekly_rate_kg is None or weight_kg is None:
+        return CheckinResult(CheckinVerdict.INCONCLUSIVE, resumo, missing=(MISSING_ADAPTIVE_RATE,))
+    real = float(semana.weekly_rate_kg)
+    ruido = RATE_NOISE_FLOOR_SHARE * weight_kg
+    if settings.strategy == Strategy.MAINTENANCE:
+        direcao, centro = 1.0, 0.0
+        folga = max(float(resumo.maintenance_band_kg or 0.0), ruido)
+        if real > folga:
+            veredito = CheckinVerdict.ABOVE_BAND
+        elif real < -folga:
+            veredito = CheckinVerdict.BELOW_BAND
+        else:
+            veredito = CheckinVerdict.ON_TRACK
+    else:
+        direcao = -1.0 if settings.strategy == Strategy.CUTTING else 1.0
+        centro, folga = _adaptive_target(settings, weight_kg, ruido)
+        avanco = direcao * real
+        if avanco < centro - folga:
+            veredito = CheckinVerdict.SLOW
+        elif avanco > centro + folga:
+            veredito = CheckinVerdict.FAST
+        else:
+            veredito = CheckinVerdict.ON_TRACK
+    resumo = replace(
+        resumo, weight_weekly_change_kg=real, weight_weekly_change_share=real / weight_kg,
+        expected_weekly_change_kg=direcao * centro,
+    )
+    if veredito == CheckinVerdict.ON_TRACK and bia is None:
+        return CheckinResult(veredito, resumo)
+    motivos_bia: tuple[str, ...] = () if bia is None else (bia,)
+    if bia is not None and veredito == CheckinVerdict.SLOW:
+        return CheckinResult(veredito, resumo, reasons=(bia, REASON_BIA_HOLD))
+    motivo: Optional[str] = None
+    if semana.quality < ADAPTIVE_REVIEW_MIN_QUALITY:
+        motivo = REASON_ADAPTIVE_LOW_QUALITY
+    elif semana.phase_in_week:
+        motivo = REASON_ADAPTIVE_PHASE_WEEK
+    elif semana.plan_event_in_week:
+        motivo = REASON_ADAPTIVE_PLAN_EVENT_WEEK
+    elif not (resumo.adherence_valid and resumo.kcal_within_tolerance is True):
+        motivo = REASON_ADHERENCE_OFF  # D9: baixa aderência não vira corte
+    elif bia is None:
+        anterior = inputs.previous
+        # A semana anterior só conta se ELA ficou "aguardando confirmação" na mesma direção: a semana que propõe (e as
+        # travadas) não carregam esse motivo, então a contagem recomeça e o mesmo desvio nunca gera duas propostas seguidas.
+        confirmada = (
+            anterior is not None
+            and anterior.verdict == veredito.value
+            and REASON_ADAPTIVE_AWAITING_CONFIRMATION in anterior.reasons
+        )
+        if not confirmada:
+            motivo = REASON_ADAPTIVE_AWAITING_CONFIRMATION
+    if motivo is not None:
+        return CheckinResult(veredito, resumo, reasons=(*motivos_bia, motivo))
+    # UM passo no sentido da correção, entre `MIN_KCAL_STEP` e `MAX_KCAL_STEP_SHARE` do gasto (abaixo do limiar de evento).
+    teto_passo = max(MAX_KCAL_STEP_SHARE * float(resumo.mean_tdee_kcal or 0.0), MIN_KCAL_STEP)
+    ajuste = 0.0
+    if veredito != CheckinVerdict.ON_TRACK:
+        correcao = daily_kcal_for_weekly_rate(real - direcao * centro, fat_mass)
+        if correcao is None:
+            return CheckinResult(veredito, resumo, reasons=(*motivos_bia, REASON_PROPOSAL_INVALID))
+        passo = min(max(CORRECTION_FRACTION * abs(correcao), MIN_KCAL_STEP), teto_passo)
+        ajuste = -passo if correcao > 0 else passo
+    if bia is not None:
+        ajuste = max(-teto_passo, min(teto_passo, _bia_adjust(settings.strategy, veredito, ajuste, teto_passo)))
+    proposta, bloqueios = _propose(inputs, ajuste, resumo.mean_tdee_kcal)
+    return CheckinResult(veredito, resumo, reasons=(*motivos_bia, *bloqueios), proposal=proposta)
 
 
 def fat_gain_exceeds_limit(fat_gain_kg_week: float, weight_gain_kg_week: float) -> bool:
@@ -922,9 +1142,19 @@ def closed_week_start(due: date) -> date:
     return due - timedelta(days=due.weekday() + DAYS_PER_WEEK)
 
 
+def previous_week_start(week_start: date) -> date:
+    """Segunda-feira da semana imediatamente anterior a `week_start`."""
+    return week_start - timedelta(days=DAYS_PER_WEEK)
+
+
+def week_end(week_start: date) -> date:
+    """Domingo da semana que começa em `week_start`."""
+    return week_start + timedelta(days=DAYS_PER_WEEK - 1)
+
+
 def window_dates(week_start: date) -> tuple[date, ...]:
     """Os `BODY_WINDOW_DAYS` dias que terminam no domingo da semana avaliada."""
-    fim = week_start + timedelta(days=DAYS_PER_WEEK - 1)
+    fim = week_end(week_start)
     return tuple(fim - timedelta(days=BODY_WINDOW_DAYS - 1 - i) for i in range(BODY_WINDOW_DAYS))
 
 
@@ -967,7 +1197,11 @@ __all__ = [
     "proposal_expires_at",
     "should_reuse_latest",
     "BODY_WINDOW_DAYS",
+    "CHANGE_BALANCE_SHARE",
     "CHANGE_MAINTENANCE_KCAL_ADJUST",
+    "AdaptiveWeek",
+    "PreviousCheckin",
+    "adaptive_week",
     "CHANGE_MANUAL_TARGETS",
     "CHANGE_SURPLUS_SHARE",
     "CHANGE_WEEKLY_RATE_SHARE",
