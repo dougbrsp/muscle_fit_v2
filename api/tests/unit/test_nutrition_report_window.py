@@ -154,6 +154,7 @@ def _linha_meta(dia, basis='"auto_synced"'):
         "training_kcal_nature": None, "limitations_json": "[]", "inputs_hash": "h", "engine_version": "v",
         "computed_at": datetime(2026, 11, 1), "extra_activity_json": None, "tdee_basis_json": basis, "energy_json": None,
         "carb_cycle_policy_json": None, "nutrition_priority_json": None,
+        "planned_training_kcal_json": None,  # (#385 L95a: meta sem treino previsto)
     }
 
 
