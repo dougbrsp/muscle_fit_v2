@@ -199,6 +199,7 @@ def checkin_public(row: dict[str, Any], today: date, *, detail: bool = True) -> 
         publico["days"] = entradas.get("days")
         publico["strategy"] = entradas.get("strategy")
         publico["goal"] = entradas.get("goal")
+        publico["estimator"] = entradas.get("estimator")  # None em check-in sem plano adaptativo ou anterior ao L96a
     else:
         publico["summary"] = {
             chave: (entradas.get("summary") or {}).get(chave)
@@ -360,6 +361,12 @@ def _insert_checkin(
         "summary": resultado.summary.to_dict(),
         "days": _frozen_days(inputs),
         "goal": {"goal_weight_kg": settings.goal_weight_kg, "goal_body_fat_percent": settings.goal_body_fat_percent},
+        # o estimador do domingo, explicado pelo dono (só exibição; a decisão acima não o lê)
+        "estimator": (
+            nutrition_labels.adaptive_explanation(inputs.adaptive.state)
+            if inputs.adaptive is not None and inputs.adaptive.state is not None
+            else None
+        ),
     }
     guardado = {"verdict": resultado.verdict.value, "missing": list(resultado.missing), "reasons": list(resultado.reasons)}
     alvo = None

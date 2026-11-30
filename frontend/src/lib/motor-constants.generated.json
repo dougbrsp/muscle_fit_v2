@@ -1240,6 +1240,22 @@
       },
       "provisional_text": {
         "title": "Atividade computada até agora"
+      },
+      "quality_component": {
+        "quality_intake_coverage": "Dias com registro alimentar completo no período.",
+        "quality_weighin_frequency": "Pesagens por semana.",
+        "quality_weighin_gap": "Maior intervalo sem pesagem.",
+        "quality_slope_precision": "Precisão da tendência do peso.",
+        "quality_window_stability": "Concordância entre a janela padrão e a ampliada."
+      },
+      "window_selection_reason": {
+        "window_primary": "Janela padrão de 28 dias.",
+        "window_extended_low_sampling": "Janela ampliada para 42 dias: faltaram registros ou pesagens nos últimos 28.",
+        "window_extended_imprecise_slope": "Janela ampliada para 42 dias: a tendência do peso estava imprecisa no período menor."
+      },
+      "plan_event_kind": {
+        "strategy_change": "Troca de estratégia",
+        "target_change": "Mudança da meta"
       }
     },
     "adaptive_codes": {

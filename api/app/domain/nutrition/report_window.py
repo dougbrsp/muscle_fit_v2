@@ -28,8 +28,6 @@ from typing import Any, Final, Mapping, Optional, Sequence
 from . import labels as nutrition_labels
 from .adaptive_energy import (
     COMPLETENESS_SOURCE_MANUAL_CLOSE,
-    REPORT_BASIS_ADAPTIVE,
-    REPORT_BASIS_BOOTSTRAP,
     AdaptiveEnergyState,
     DayStatus,
     confidence_level,
@@ -138,13 +136,14 @@ def adaptive_report_summary(days: Sequence[date], states: Sequence[AdaptiveEnerg
     ultimo = do_relatorio[-1]
     ultimos_dias = [e.window[-1] for e in do_relatorio if e.window]
     confianca_media = sum(e.confidence for e in do_relatorio) / len(do_relatorio)
-    base_source = REPORT_BASIS_ADAPTIVE if ultimo.adaptive_kcal is not None else REPORT_BASIS_BOOTSTRAP
     publico = ultimo.to_public_dict()
+    explicacao = nutrition_labels.adaptive_explanation(ultimo)
     return {
         "as_of": ultimo.day,
-        "base_kcal": publico["base_tdee"],
-        "base_source": base_source,
-        "base_source_label": nutrition_labels.REPORT_ADAPTIVE_BASIS_LABELS[base_source],
+        "base_kcal": explicacao["base_kcal"],
+        "base_source": explicacao["base_source"],
+        "base_source_label": explicacao["base_source_label"],
+        "explanation": explicacao,
         "adaptive_kcal": publico["adaptive_tdee"],
         "confidence": publico["confidence"],
         "confidence_level": publico["confidence_level"],
