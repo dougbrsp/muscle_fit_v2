@@ -77,6 +77,14 @@ async function montar() {
   });
 }
 const botao = (texto: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === texto)!;
+// Espera fora do polling dentro de act: cada tick descarrega as atualizações em um act curto.
+async function esperar(cond: () => boolean, ms = 3000) {
+  for (let t = 0; t < ms && !cond(); t += 20) {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  }
+}
 
 describe('PhasePeriodsCard', () => {
   it('lista ativos e encerrados do aluno-alvo', async () => {
@@ -99,6 +107,7 @@ describe('PhasePeriodsCard', () => {
     await act(async () => opcao.click());
     await act(async () => botao('Adicionar período').click());
     expect(createPhasePeriod).toHaveBeenCalledWith(expect.objectContaining({ user_id: 7 }));
+    await esperar(() => !!host.querySelector('[role="alert"]')?.textContent?.includes('Já existe um período nessas datas.'));
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Já existe um período nessas datas.');
   });
 
@@ -106,7 +115,10 @@ describe('PhasePeriodsCard', () => {
     await montar();
     await act(async () => botao('Encerrar').click());
     expect(cancelPhasePeriod).not.toHaveBeenCalled();
+    await esperar(() => !!botao('Encerrar período'));
+    expect(botao('Encerrar período'), 'modal de confirmação não abriu').toBeTruthy();
     await act(async () => botao('Encerrar período').click());
+    await esperar(() => vi.mocked(cancelPhasePeriod).mock.calls.length > 0);
     expect(cancelPhasePeriod).toHaveBeenCalledWith(1);
   });
 });
