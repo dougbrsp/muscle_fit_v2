@@ -340,6 +340,21 @@ def test_janela_de_publicacao_cobre_toda_meta_ja_materializada():
     assert dt.publication_window(SABADO, SABADO - timedelta(days=3)).date_to == DOMINGO
 
 
+def test_janela_do_periodo_de_fase_cobre_so_os_dias_do_periodo():
+    primeiro = dt.first_recomputable_day(SABADO)
+    # período todo congelado: nada a regravar
+    assert dt.phase_period_target_window(primeiro - timedelta(days=5), primeiro - timedelta(days=1), SABADO) is None
+    # período cruzando o primeiro dia recalculável: começa nele, termina no fim do período
+    cruzando = dt.phase_period_target_window(primeiro - timedelta(days=3), SABADO + timedelta(days=2), SABADO)
+    assert (cruzando.date_from, cruzando.date_to) == (primeiro, SABADO + timedelta(days=2))
+    # futuro: exatamente o período; create_until antes do início (só atualiza, não cria)
+    inicio, fim = SABADO + timedelta(days=4), SABADO + timedelta(days=6)
+    futuro = dt.phase_period_target_window(inicio, fim, SABADO)
+    assert (futuro.date_from, futuro.date_to) == (inicio, fim)
+    assert futuro.create_until < futuro.date_from
+    assert cruzando.create_until < cruzando.date_from
+
+
 @pytest.mark.parametrize(
     ("de", "ate", "erro"),
     [

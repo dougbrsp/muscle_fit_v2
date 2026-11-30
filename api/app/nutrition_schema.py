@@ -70,6 +70,8 @@ PLAN_ENERGY_MISSING_MESSAGE = (
 # Coluna da política do ciclo de carbo em `nutrition_plans` (123, #248): ADITIVA e tolerada. A política vive só nesta coluna
 # (o JSON não a guarda); sem ela (banco sem a 123) vale a política padrão; nenhuma rota responde 503 por isso.
 PLAN_POLICY_COLUMN = "carb_cycle_policy"
+# Dias de refeed do plano (migração 128, #385 L93c2).
+PLAN_REFEED_COLUMN = "refeed_weekdays"
 PLAN_POLICY_MIGRATION = "123"
 
 MEALS_TABLE = "meals"
@@ -209,6 +211,11 @@ def has_plan_energy_columns(cursor: Any) -> bool:
 def has_plan_policy_column(cursor: Any) -> bool:
     """A coluna da política do ciclo (123) existe NESTE schema? Sem DDL; cache só do positivo."""
     return _has_column(cursor, PLANS_TABLE, PLAN_POLICY_COLUMN)
+
+
+def has_plan_refeed_column(cursor: Any) -> bool:
+    """A coluna dos dias de refeed (128) existe NESTE schema? Sem DDL; cache só do positivo."""
+    return _has_column(cursor, PLANS_TABLE, PLAN_REFEED_COLUMN)
 
 
 def plan_energy_columns_missing_error() -> HTTPException:
@@ -415,6 +422,9 @@ def reset_nutrition_tables_cache() -> None:
     """Esquece a detecção (só para testes que desfazem as migrações)."""
     _present.clear()
     _present_columns.clear()
+    from .nutrition_phase_periods import reset_table_cache  # local: aquele módulo importa este no topo
+
+    reset_table_cache()
 
 
 __all__ = [

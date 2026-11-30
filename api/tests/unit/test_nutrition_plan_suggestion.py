@@ -386,3 +386,42 @@ def test_contexto_diz_se_a_massa_gorda_e_conhecida():
 
     assert _contexto(_sujeito(gordura=20.0))["profile"]["fat_mass_known"] is True
     assert _contexto(_sujeito())["profile"]["fat_mass_known"] is False
+
+
+def test_sugestao_nao_toca_o_padrao_de_fases():
+    """A IA só devolve `SUGGESTION_FIELDS`; a tela aplica só eles, então o padrão de fases do formulário fica (#385 L93c2)."""
+    assert not {"break_protocol", "refeed_weekdays"} & set(ps.SUGGESTION_FIELDS)
+
+
+def test_sugestao_julga_o_plano_sem_a_fase_do_dia(monkeypatch):
+    """#385 L93c2: a checagem do perfil e o contexto da IA calculam o dia comum (entradas sem `phase_inputs`)."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from app import nutrition_plan_suggestion as rota, nutrition_plan_suggestion_ai as ai
+    from app.domain.nutrition.phases import PhaseInputs
+    from app.domain.nutrition.subject import SubjectSeries
+    from app.nutrition_targets_service import UserInputs
+
+    serie = SubjectSeries(sex="male", birth_date=date(1996, 1, 1), height_cm=178.0, activity_level=None, weight=(Reading(80.0, HOJE),))
+    entradas = UserInputs(series=serie, phase_inputs=PhaseInputs())
+    vistos = []
+
+    class _Parar(Exception):
+        pass
+
+    def espiao(e, *a, **k):
+        vistos.append(e.phase_inputs)
+        raise _Parar
+
+    conn = SimpleNamespace(cursor=lambda: nullcontext(None))
+    for mod in (rota, ai):
+        monkeypatch.setattr(mod, "user_today_for", lambda c, a: HOJE)
+        monkeypatch.setattr(mod, "load_user_inputs", lambda *a, **k: entradas)
+        monkeypatch.setattr(mod, "compute_day", espiao)
+    monkeypatch.setattr(ai, "connect_or_503", lambda f: nullcontext(conn))
+    with pytest.raises(_Parar):
+        rota._incomplete_subject(conn, None, 1, {})
+    with pytest.raises(_Parar):
+        ai.load_context(1, {})
+    assert vistos == [None, None]

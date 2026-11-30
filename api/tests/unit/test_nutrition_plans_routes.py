@@ -450,3 +450,227 @@ def test_plano_automatico_com_nivel_no_perfil_salva_com_a_rotina(admin, db):
     resposta = admin.post("/nutrition/plans", json={"user_id": ALUNO, "strategy": "maintenance", "tdee_mode": "auto_intervals", "activity_level": "light"})
     assert resposta.status_code == 201, resposta.text
     assert resposta.json()["tdee_mode"] == "auto_intervals" and resposta.json()["activity_level"] == "light"
+
+
+# ---------------------------------------------------------------------------
+# #385 L93c2: padrão de fases do plano (protocolo de diet break + dias de refeed)
+# ---------------------------------------------------------------------------
+
+PADRAO = {"strategy": "cutting", "break_protocol": "matador", "refeed_weekdays": [6, 5]}
+
+
+def _com_gordura(db):
+    """O cutting publica só com massa gorda estimada (o motor converte a variação do peso em energia)."""
+    db.add_weight(ALUNO, HOJE - timedelta(days=1), 80, body_fat_percent=Decimal("18.0"), fat_free_mass_kg=Decimal("65.6"))
+
+
+def test_padrao_de_fases_round_trip_criar_editar_publicar(admin, db):
+    _com_gordura(db)
+    plano = _novo_rascunho(admin, **PADRAO)
+    assert plano["break_protocol"] == "matador" and plano["refeed_weekdays"] == [5, 6]
+    linha = db.plans[plano["id"]]
+    assert linha["diet_break_pattern"] == "matador" and linha["refeed_weekdays"] == "5,6"
+    # Edição com os campos OMITIDOS herda o gravado; explícito troca; null volta ao padrão.
+    editado = admin.put(f"/nutrition/plans/{plano['id']}", json={"strategy": "cutting"})
+    assert editado.status_code == 200, editado.text
+    assert editado.json()["break_protocol"] == "matador" and editado.json()["refeed_weekdays"] == [5, 6]
+    editado = admin.put(f"/nutrition/plans/{plano['id']}", json={"strategy": "cutting", "refeed_weekdays": [0]})
+    assert editado.json()["refeed_weekdays"] == [0] and editado.json()["break_protocol"] == "matador"
+    assert db.plans[plano["id"]]["refeed_weekdays"] == "0"
+    publicado = _publicar(admin, plano["id"], None)
+    assert publicado.status_code == 200, publicado.text
+    settings = svc.load_published_plans(db.conn().cursor(), ALUNO).settings[plano["id"]]
+    assert settings.break_protocol.value == "matador" and settings.refeed_weekdays == (0,)
+    assert settings.phase_pattern().refeed_weekdays == (0,)
+    editado = admin.put(f"/nutrition/plans/{_novo_rascunho(admin, **PADRAO)['id']}", json={"strategy": "cutting", "break_protocol": None, "refeed_weekdays": None})
+    assert editado.json()["break_protocol"] == "none" and editado.json()["refeed_weekdays"] == []
+
+
+def test_padrao_herdado_ao_trocar_para_bulking_e_descartado_sem_400(admin, db):
+    plano = _novo_rascunho(admin, **PADRAO)
+    editado = admin.put(f"/nutrition/plans/{plano['id']}", json={"strategy": "bulking"})
+    assert editado.status_code == 200, editado.text
+    assert editado.json()["break_protocol"] == "none" and editado.json()["refeed_weekdays"] == []
+    assert db.plans[plano["id"]]["diet_break_pattern"] is None and db.plans[plano["id"]]["refeed_weekdays"] is None
+
+
+@pytest.mark.parametrize(
+    ("dias", "codigo"),
+    [([7], "refeed_weekday_invalid"), (["x"], "refeed_weekday_invalid"), ([True], "refeed_weekday_invalid"),
+     ([5, 5], "refeed_weekday_repeated"), ([1, 2, 3], "refeed_weekdays_too_many")],
+)
+def test_dias_de_refeed_invalidos_400_com_rotulo(admin, db, dias, codigo):
+    resposta = admin.post("/nutrition/plans", json={"user_id": ALUNO, "strategy": "cutting", "refeed_weekdays": dias})
+    assert resposta.status_code == 400, resposta.text
+    itens = resposta.json()["detail"]["errors"]
+    assert [i["code"] for i in itens] == [f"{codigo}:refeed_weekdays"] and itens[0]["label"] != itens[0]["code"]
+
+
+def test_protocolo_desconhecido_400(admin, db):
+    resposta = admin.post("/nutrition/plans", json={"user_id": ALUNO, "strategy": "cutting", "break_protocol": "xyz"})
+    assert resposta.status_code == 400 and resposta.json()["detail"]["errors"][0]["code"] == "invalid_code:break_protocol"
+
+
+def test_sem_a_coluna_128_le_e_grava_sem_refeed(admin, db):
+    _com_gordura(db)
+    from app.nutrition_schema import reset_nutrition_tables_cache
+
+    plano = _novo_rascunho(admin, **PADRAO)
+    db.plans[plano["id"]].pop("refeed_weekdays")
+    db.plan_refeed_column = False
+    reset_nutrition_tables_cache()  # cache só do positivo é global
+    lista = admin.get(f"/nutrition/plans?user_id={ALUNO}")
+    assert lista.status_code == 200, lista.text
+    lido = next(i for i in lista.json()["items"] if i["id"] == plano["id"])
+    assert lido["break_protocol"] == "matador" and lido["refeed_weekdays"] == []  # protocolo é da 078: continua
+    novo = _novo_rascunho(admin, **PADRAO)
+    assert "refeed_weekdays" not in db.plans[novo["id"]] or db.plans[novo["id"]]["refeed_weekdays"] is None
+    assert db.plans[novo["id"]]["diet_break_pattern"] == "matador"
+    assert admin.put(f"/nutrition/plans/{plano['id']}", json={"strategy": "cutting"}).status_code == 200
+    assert _publicar(admin, plano["id"], None).status_code == 200
+    assert svc.load_published_plans(db.conn().cursor(), ALUNO).settings[plano["id"]].break_protocol.value == "matador"
+
+
+# ---------------------------------------------------------------------------
+# #385 L93c2: a fase do dia nos chamadores (prévia, publicação e materialização veem o MESMO PhaseInputs)
+# ---------------------------------------------------------------------------
+
+SABADO = 5  # HOJE (17/10/2026) é sábado: `date.weekday()`
+
+
+def _fases_por_dia(resposta_publicacao) -> dict[str, object]:
+    return {alvo["local_date"]: alvo["phase_kind"] for alvo in resposta_publicacao.json()["targets"]}
+
+
+def test_padrao_do_rascunho_vale_na_previa_e_na_publicacao_no_mesmo_dia_do_vigente(admin, db):
+    """Vigente de cutting SEM padrão publicado hoje mais cedo; o rascunho com refeed no sábado (hoje) vence a partir de
+    hoje na prévia, na prévia gravada e nas metas materializadas (a mesma fase do dono)."""
+    from app.domain.nutrition.phases import PhaseKind
+
+    _com_gordura(db)
+    vigente = db.add_plan(ALUNO, status="published", strategy="cutting", effective_from=HOJE,
+                          published_at=db.now - timedelta(hours=1))
+    rascunho = _novo_rascunho(admin, strategy="cutting", refeed_weekdays=[SABADO])
+    previa = admin.post(f"/nutrition/plans/{rascunho['id']}/preview")
+    assert previa.status_code == 200, previa.text
+    assert previa.json()["target"]["phase_kind"] == PhaseKind.REFEED.value
+    publicado = _publicar(admin, rascunho["id"], vigente)
+    assert publicado.status_code == 200, publicado.text
+    fases = _fases_por_dia(publicado)
+    assert fases[HOJE.isoformat()] == PhaseKind.REFEED.value
+    assert db.targets[(ALUNO, HOJE)]["phase_kind"] == PhaseKind.REFEED.value
+    assert all(fase is None for dia, fase in fases.items() if dia != HOJE.isoformat())
+    # Refeed vai à manutenção: a meta de hoje fica acima da dos dias comuns de cutting.
+    kcal = {dia: float(linha["kcal_target"]) for (aluno, dia), linha in db.targets.items() if aluno == ALUNO}
+    assert len(kcal) > 1 and all(kcal[HOJE] > v for dia, v in kcal.items() if dia != HOJE)
+
+
+def test_vigente_com_diet_break_e_periodo_de_refeed_materializa_a_fase_do_dono(admin, db):
+    """Cutting publicado com padrão de diet break e um período de refeed: cada meta materializada traz a fase do dono
+    (`phases.phase_kind_for` sobre `load_phase_inputs`), com diet break e refeed presentes na semana."""
+    from app.domain.nutrition import phases
+    from app.domain.nutrition.daily_target import week_window
+    from app.domain.nutrition.strategy import Strategy
+
+    _com_gordura(db)
+    janela = week_window(HOJE)
+    padrao = phases.PhasePattern(Strategy.CUTTING, phases.BreakProtocol("matador"), ())
+    # Âncora do dono que põe HOJE num diet break do protocolo (o cenário, não a regra).
+    ancora = next(
+        HOJE - timedelta(weeks=n) for n in range(1, 30)
+        if phases.phase_kind_for_day(HOJE, padrao, HOJE - timedelta(weeks=n), ()) == phases.PhaseKind.DIET_BREAK
+        and phases.phase_kind_for_day(HOJE - timedelta(days=1), padrao, HOJE - timedelta(weeks=n), ()) is None
+    )
+    db.add_plan(ALUNO, status="published", strategy="cutting", effective_from=ancora,
+                published_at=db.now - timedelta(days=200), diet_break_pattern="matador")
+    db.phase_periods.append({"id": 1, "user_id": ALUNO, "kind": "refeed", "starts_on": HOJE - timedelta(days=1),
+                             "ends_on": HOJE - timedelta(days=1), "created_at": db.now, "cancelled_at": None})
+    linhas = svc.ensure_daily_targets(db.conn(), ALUNO, janela, today=HOJE)
+    entradas = svc.load_phase_inputs(db.conn().cursor(), ALUNO)
+    fases = {date.fromisoformat(str(linha["local_date"])): linha["phase_kind"] for linha in linhas}
+    # Só os dias não congelados são materializados (ontem em diante); cada um traz a fase do dono.
+    esperado = {
+        dia: (None if (f := phases.phase_kind_for(dia, entradas)) is None else f.value) for dia in janela.days() if dia in fases
+    }
+    assert fases == esperado
+    assert fases[HOJE - timedelta(days=1)] == "refeed" and fases[HOJE] == "diet_break"
+
+
+def _espiao_do_balanco(monkeypatch) -> list:
+    """Fase do dia de cada meta que `calorie_balance_checks` recebe (as checagens julgam o plano SEM a fase)."""
+    vistos: list = []
+    real = plans_mod.calorie_balance_checks
+
+    def espiao(settings, sujeito, target, **kw):
+        vistos.append(target.phase_kind)
+        return real(settings, sujeito, target, **kw)
+
+    monkeypatch.setattr(plans_mod, "calorie_balance_checks", espiao)
+    return vistos
+
+
+def test_previa_do_formulario_nao_salvo_usa_o_padrao_digitado_e_checa_sem_fase(admin, db, monkeypatch):
+    """`POST /plan-preview`: o padrão digitado vale a partir de hoje (rascunho com id sentinela), e a checagem do balanço
+    julga o dia comum, não o refeed."""
+    from app.domain.nutrition.phases import PhaseKind
+
+    _com_gordura(db)
+    db.add_plan(ALUNO, status="published", strategy="cutting", effective_from=HOJE, published_at=db.now - timedelta(hours=1))
+    vistos = _espiao_do_balanco(monkeypatch)
+    previa = admin.post("/nutrition/plan-preview", json={"user_id": ALUNO, "strategy": "cutting", "refeed_weekdays": [SABADO]})
+    assert previa.status_code == 200, previa.text
+    assert previa.json()["target"]["phase_kind"] == PhaseKind.REFEED.value
+    assert vistos == [None]
+    sem_padrao = admin.post("/nutrition/plan-preview", json={"user_id": ALUNO, "strategy": "cutting"})
+    assert sem_padrao.json()["target"]["phase_kind"] is None
+    assert plans_mod.UNSAVED_DRAFT_PLAN_ID < 1  # nunca colide com id real (AUTO_INCREMENT)
+
+
+def test_publicacao_e_plan_checks_julgam_o_plano_sem_a_fase_do_dia(admin, db, monkeypatch):
+    from dataclasses import replace
+
+    from fastapi import HTTPException
+
+    from app.domain.nutrition.carb_cycling import DayKind
+    from app.domain.nutrition.phases import PhaseKind
+
+    _com_gordura(db)
+    vigente = db.add_plan(ALUNO, status="published", strategy="cutting", effective_from=HOJE,
+                          published_at=db.now - timedelta(hours=1))
+    rascunho = _novo_rascunho(admin, strategy="cutting", refeed_weekdays=[SABADO])
+    # `_plan_checks` com ciclo (não sai cedo): a meta que ele julga vem de entradas SEM a fase.
+    vistos_dia: list = []
+    real_compute = plans_mod.compute_day
+
+    def espiao_dia(entradas, *a, **k):
+        vistos_dia.append(entradas.phase_inputs)
+        return real_compute(entradas, *a, **k)
+
+    monkeypatch.setattr(plans_mod, "compute_day", espiao_dia)
+    tipos = list(DayKind)
+    ciclo = replace(svc.settings_from_row(db.plans[rascunho["id"]]), cycle_kinds=tuple(tipos[i % len(tipos)] for i in range(7)))
+    try:
+        plans_mod._plan_checks(db.conn(), ALUNO, ciclo, HOJE)
+    except HTTPException:
+        pass  # bloqueio do piso do ciclo não importa aqui: só a fase da meta julgada
+    assert vistos_dia == [None]
+    monkeypatch.setattr(plans_mod, "compute_day", real_compute)
+    vistos = _espiao_do_balanco(monkeypatch)
+    publicado = _publicar(admin, rascunho["id"], vigente)
+    assert publicado.status_code == 200, publicado.text
+    assert _fases_por_dia(publicado)[HOJE.isoformat()] == PhaseKind.REFEED.value  # a meta materializada tem a fase
+    assert vistos and set(vistos) == {None}  # publicação e prévia gravada checam o dia comum
+
+
+def test_sem_padrao_nem_periodos_nenhuma_fase_e_mesmo_hash(admin, db):
+    """Não regressão: cutting sem padrão nem períodos publica sem fase, e o hash da meta não muda com a L93c2."""
+    _com_gordura(db)
+    rascunho = _novo_rascunho(admin, strategy="cutting")
+    publicado = _publicar(admin, rascunho["id"], None)
+    assert publicado.status_code == 200, publicado.text
+    assert all(fase is None for fase in _fases_por_dia(publicado).values())
+    antes = {k: v["inputs_hash"] for k, v in db.targets.items() if "inputs_hash" in v}
+    from app.domain.nutrition.daily_target import week_window
+
+    svc.ensure_daily_targets(db.conn(), ALUNO, week_window(HOJE), today=HOJE)
+    assert {k: v["inputs_hash"] for k, v in db.targets.items() if "inputs_hash" in v} == antes

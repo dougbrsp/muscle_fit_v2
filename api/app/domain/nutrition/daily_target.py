@@ -618,6 +618,16 @@ class TargetWindow:
         }
 
 
+def phase_period_target_window(starts_on: date, ends_on: date, today: date) -> Optional[TargetWindow]:
+    """Metas a regravar ao criar/cancelar um período de fase (#385 L93c2): só os dias do PRÓPRIO período, de
+    max(início, `first_recomputable_day`) até o fim; nenhum dia novo é criado (`create_until` antes do início). O
+    assentamento após o período só muda as pesagens do estimador, não a meta. Período todo congelado: None."""
+    inicio = max(starts_on, first_recomputable_day(today))
+    if ends_on < inicio:
+        return None
+    return TargetWindow(inicio, ends_on, inicio - timedelta(days=1))
+
+
 @dataclass(frozen=True)
 class WindowResult:
     """Janela pedida ou o código do erro (nunca os dois)."""

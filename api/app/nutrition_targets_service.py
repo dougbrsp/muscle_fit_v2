@@ -38,8 +38,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from dataclasses import dataclass, field
-from datetime import date, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Iterable, Optional, Sequence
 
@@ -83,6 +83,7 @@ from .domain.nutrition.plan import (
     plan_in_force,
     training_kcal_of_day,
 )
+from .domain.nutrition.strategy import Strategy
 from .domain.nutrition.subject import NAVY_SITE_FIELDS, Reading, ResolvedSubject, SubjectSeries, resolve_subject
 from .intelligence.dashboard.time_windows import user_today_for
 from .intervals_activity_kind import classify
@@ -95,7 +96,8 @@ from .nutrition_energy_service import (
     energy_key,
     load_history,
 )
-from .nutrition_schema import has_plan_energy_columns, has_plan_policy_column
+from .nutrition_phase_periods import load_phase_periods
+from .nutrition_schema import has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
 
 logger = logging.getLogger(__name__)
 
@@ -107,10 +109,13 @@ PUBLISHED = "published"
 PLAN_SETTINGS_COLUMNS = (
     "strategy, advanced, bmr_formula, activity_level, training_kcal_mode, goal_body_fat_percent, goal_weight_kg, "
     "weekly_rate_share, surplus_share, protein_g_per_kg, fat_kcal_share, carb_min_g_per_kg, meals_per_day, "
-    "macro_priority, manual_targets_json, carb_cycling_json, maintenance_kcal_adjust, energy_params_json, carb_cycle_policy"
+    "macro_priority, manual_targets_json, carb_cycling_json, maintenance_kcal_adjust, diet_break_pattern, "
+    "energy_params_json, carb_cycle_policy, refeed_weekdays"
 )
-# Sem a migração 123 a coluna da política não existe: a leitura usa a lista SEM ela (política padrão).
-PLAN_SETTINGS_COLUMNS_WITHOUT_POLICY = PLAN_SETTINGS_COLUMNS.replace(", carb_cycle_policy", "")
+# Sem a migração 128 a coluna dos dias de refeed não existe: a leitura usa a lista SEM ela (sem refeed por padrão).
+PLAN_SETTINGS_COLUMNS_WITHOUT_REFEED = PLAN_SETTINGS_COLUMNS.replace(", refeed_weekdays", "")
+# Sem a migração 123 a coluna da política não existe (nem a da 128, posterior): a leitura usa a lista SEM elas.
+PLAN_SETTINGS_COLUMNS_WITHOUT_POLICY = PLAN_SETTINGS_COLUMNS_WITHOUT_REFEED.replace(", carb_cycle_policy", "")
 # Sem a migração 106 a coluna `energy_params_json` não existe: a leitura dos planos publicados usa a lista SEM ela (planos
 # legados seguem funcionando como antes); as rotas de PLANO é que respondem 503 `nutrition_plan_migration_pending`.
 PLAN_SETTINGS_COLUMNS_WITHOUT_ENERGY = PLAN_SETTINGS_COLUMNS_WITHOUT_POLICY.replace(", energy_params_json", "")
@@ -120,6 +125,11 @@ PLAN_SETTINGS_COLUMNS_WITHOUT_ENERGY = PLAN_SETTINGS_COLUMNS_WITHOUT_POLICY.repl
 # seguinte até este cálculo terminar.
 _PUBLISHED_PLANS_SQL = (
     f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS} FROM {PLANS_TABLE} "
+    "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
+)
+
+_PUBLISHED_PLANS_WITHOUT_REFEED_SQL = (
+    f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS_WITHOUT_REFEED} FROM {PLANS_TABLE} "
     "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
 )
 
@@ -302,6 +312,9 @@ def settings_from_row(row: dict[str, Any]) -> PlanSettings:
         maintenance_kcal_adjust=int(row["maintenance_kcal_adjust"]) if row.get("maintenance_kcal_adjust") else None,
         energy_params=_json_value(row.get("energy_params_json")),
         cycle_policy=politica_ciclo,
+        # #385 L93c2: padrão de fases; coluna ausente (sem a 128) = sem refeed. Valor inválido gravado = padrão (só avisa).
+        break_protocol=row.get("diet_break_pattern"),
+        refeed_weekdays=row.get("refeed_weekdays"),
     )
     if validacao.settings is None:  # pragma: no cover - estratégia gravada sempre veio do motor
         raise ValueError(f"plano {row.get('id')} com estratégia desconhecida: {row.get('strategy')!r}")
@@ -328,13 +341,22 @@ class PublishedPlans:
         ref = plan_in_force(self.refs, day)
         return None if ref is None else (ref.plan_id, self.settings[ref.plan_id])
 
+    def with_draft(self, plan_id: int, settings: PlanSettings, effective_from: date) -> "PublishedPlans":
+        """Estes planos mais o rascunho como se publicado agora em `effective_from` (#385 L93c2: prévia e publicação veem o
+        padrão de fases do rascunho a partir daí). `published_at` máximo: vence o publicado no mesmo dia, como a publicação."""
+        ref = PublishedPlanRef(int(plan_id), effective_from, datetime.max)
+        return PublishedPlans((*self.refs, ref), {**self.settings, int(plan_id): settings})
+
 
 def load_published_plans(cur: Any, user_id: int) -> PublishedPlans:
     # `has_plan_energy_columns` tem cache SÓ do positivo: depois da 106 não custa SELECT; antes dela checa a cada leitura.
     if not has_plan_energy_columns(cur):
         sql = _PUBLISHED_PLANS_WITHOUT_ENERGY_SQL
     else:  # sem a 123 a política é a padrão; mesma regra de cache só do positivo
-        sql = _PUBLISHED_PLANS_SQL if has_plan_policy_column(cur) else _PUBLISHED_PLANS_WITHOUT_POLICY_SQL
+        if has_plan_refeed_column(cur):
+            sql = _PUBLISHED_PLANS_SQL
+        else:
+            sql = _PUBLISHED_PLANS_WITHOUT_REFEED_SQL if has_plan_policy_column(cur) else _PUBLISHED_PLANS_WITHOUT_POLICY_SQL
     cur.execute(sql, (int(user_id), PUBLISHED))
     refs: list[PublishedPlanRef] = []
     settings: dict[int, PlanSettings] = {}
@@ -374,6 +396,9 @@ class UserInputs:
     # Modos cuja leitura do histórico FALHOU nesta carga (sem entrada em `energy`): a meta do dia desse modo não pode ser
     # regravada com a estimativa inicial por causa de uma falha transitória (`ensure_daily_targets`).
     energy_failed: frozenset[tuple[str, str]] = frozenset()
+    # Entradas da fase do dia (#385 L93c2): o MESMO objeto vai à meta (`compute_day`) e ao histórico (`load_history`).
+    # None = sem fase (nenhum plano em jogo de cutting ou adaptativo: os demais não pagam as consultas novas).
+    phase_inputs: Optional[phases_mod.PhaseInputs] = None
 
     def covers(self, plans: Iterable[PlanSettings]) -> bool:
         """As entradas têm o histórico (ou a falha registrada) de TODO modo adaptativo dos `plans`?"""
@@ -392,11 +417,26 @@ def _series(rows: Iterable[dict[str, Any]], column: str) -> tuple[Reading, ...]:
     )
 
 
+def needs_phase_inputs(plans: Iterable[PlanSettings]) -> bool:
+    """A fase do dia só muda o cutting (resolvedor) e o estimador (adaptativo); os demais planos não pagam as consultas."""
+    return any(p.is_adaptive or p.strategy == Strategy.CUTTING for p in plans)
+
+
+def load_phase_inputs(cur: Any, user_id: int, published: Optional[PublishedPlans] = None) -> phases_mod.PhaseInputs:
+    """Entradas da fase do dia do usuário: planos publicados (reusa `published` se o chamador já os leu) com o padrão de
+    cada um e os períodos com data (`load_phase_periods`). Quem decide a fase é o dono (`phases.phase_kind_for`)."""
+    planos = published if published is not None else load_published_plans(cur, user_id)
+    return phases_mod.PhaseInputs(
+        planos.refs, {pid: s.phase_pattern() for pid, s in planos.settings.items()}, load_phase_periods(cur, user_id)
+    )
+
+
 def load_user_inputs(
-    cur: Any, user_id: int, date_from: date, date_to: date, today: date, plans: Iterable[PlanSettings] = ()
+    cur: Any, user_id: int, date_from: date, date_to: date, today: date, plans: Iterable[PlanSettings] = (),
+    published: Optional[PublishedPlans] = None,
 ) -> UserInputs:
     """Perfil e séries cruas até `date_to` e as sessões concluídas de
-    `[date_from, min(date_to, hoje)]`."""
+    `[date_from, min(date_to, hoje)]`. `published` = planos publicados já lidos pelo chamador (poupa 1 SELECT)."""
     uid = int(user_id)
     cur.execute(_PROFILE_SQL, (uid,))
     perfil = _decimal_free(cur.fetchone() or {})
@@ -480,6 +520,7 @@ def load_user_inputs(
             cur.execute(INTERVALS_SYNC_AGE_SQL, (uid,))
             idade = (cur.fetchone() or {}).get("minutes_since_sync")
         em_dia = intervals_in_sync(conectado, idade)
+    fases = load_phase_inputs(cur, uid, published) if needs_phase_inputs(planos) else None
     return UserInputs(
         series=series,
         sessions=sessoes,
@@ -487,11 +528,15 @@ def load_user_inputs(
         intervals_in_sync=em_dia,
         intervals_loaded=com_intervals,
         extras_loaded=com_extras,
-        **_load_energy(cur, uid, today, series, planos),
+        phase_inputs=fases,
+        **_load_energy(cur, uid, today, series, planos, fases),
     )
 
 
-def _load_energy(cur: Any, user_id: int, today: date, series: SubjectSeries, plans: Iterable[PlanSettings]) -> dict[str, Any]:
+def _load_energy(
+    cur: Any, user_id: int, today: date, series: SubjectSeries, plans: Iterable[PlanSettings],
+    phase_inputs: Optional[phases_mod.PhaseInputs] = None,
+) -> dict[str, Any]:
     """Histórico do gasto adaptativo, UMA vez por (`watch_calorie_mode`, fórmula da TMB) dos planos adaptativos em jogo (gate como
     `is_auto_intervals`: sem plano adaptativo, nenhuma consulta). Devolve `energy` (modo -> histórico) e `energy_failed`
     (modos cuja leitura ou `replay` falhou: NÃO derrubam o cálculo; o log traz só o tipo da exceção). Dia de plano de um modo
@@ -501,7 +546,9 @@ def _load_energy(cur: Any, user_id: int, today: date, series: SubjectSeries, pla
     falhas: set[tuple[str, str]] = set()
     for chave in chaves:
         try:
-            historicos[chave] = load_history(cur, user_id, today, series, chave[0], bmr_formula=chave[1])
+            historicos[chave] = load_history(
+                cur, user_id, today, series, chave[0], bmr_formula=chave[1], phase_inputs=phase_inputs
+            )
         except Exception as erro:  # noqa: BLE001 - isolamento deliberado: a meta nunca devolve 500 por causa do histórico
             logger.warning("nutrition.adaptive_history_failed error=%s", type(erro).__name__)
             falhas.add(chave)
@@ -522,14 +569,17 @@ class DayComputation:
     settings: PlanSettings
 
 
+def without_day_phase(inputs: UserInputs) -> UserInputs:
+    """As mesmas entradas SEM a fase do dia (#385 L93c2): checagens de plano e sugestões julgam os PARÂMETROS do plano no
+    dia comum da estratégia, não o refeed/diet break de hoje. O histórico do estimador segue com a fase (é o passado real)."""
+    return replace(inputs, phase_inputs=None)
+
+
 def compute_day(
     inputs: UserInputs, settings: PlanSettings, day: date, today: date,
-    phase_pattern: Optional[phases_mod.PhasePattern] = None, phase_anchor: Optional[date] = None,
-    phase_periods: Sequence[phases_mod.PhasePeriod] = (),
 ) -> DayComputation:
-    """Meta de UM dia pelo motor (sem gravar). `phase_*` (#385 L93c1): padrão do plano, âncora e períodos com data de
-    refeed/diet break; a fase do dia é do dono `phases.phase_kind_for_day` (vazios = dia comum, como antes). A L93c2
-    lê padrão e períodos do banco; hoje nenhum chamador os passa."""
+    """Meta de UM dia pelo motor (sem gravar). A fase do dia (#385 L93c2) é do dono `phases.phase_kind_for` sobre
+    `inputs.phase_inputs`, o MESMO objeto do histórico (None = dia comum, como antes)."""
     sujeito = resolve_subject(inputs.series.readings_on(day), day, settings.subject_activity_level)
     # Só o plano automático leva os extras e o estado da sincronização ao contexto (os modos clássicos ficam como
     # sempre, hash inclusive). Sem sincronização os extras não valem e nem entram no contexto.
@@ -552,7 +602,7 @@ def compute_day(
         day, today, inputs.sessions.get(day, ()), extras,
         intervals_in_sync=inputs.intervals_in_sync if automatico else None, energy_estimate=estimativa,
         energy_history_unavailable=historico_indisponivel,
-        phase_kind=phases_mod.phase_kind_for_day(day, phase_pattern, phase_anchor, phase_periods),
+        phase_kind=phases_mod.phase_kind_for(day, inputs.phase_inputs),
     )
     meta = compute_daily_target(
         sujeito.subject, settings.plan_params(sujeito.ffm_age_days), contexto, scale_bmr=sujeito.scale_bmr_kcal
@@ -830,8 +880,9 @@ def ensure_daily_targets(
                 or (any(p.is_auto_intervals for p in planos_dos_dias) and not entradas.intervals_loaded)
                 or (any(p.sums_extra_activities for p in planos_dos_dias) and not entradas.extras_loaded)
                 or not entradas.covers(planos_dos_dias)
+                or (needs_phase_inputs(planos_dos_dias) and entradas.phase_inputs is None)
             ):
-                entradas = load_user_inputs(cur, user_id, dias[0][0], dias[-1][0], hoje, planos_dos_dias)
+                entradas = load_user_inputs(cur, user_id, dias[0][0], dias[-1][0], hoje, planos_dos_dias, planos)
             for dia, plano_id, settings in dias:
                 if _history_failed_and_stored(entradas, settings, plano_id, existentes.get(dia)):
                     continue  # falha transitória do histórico: mantém a meta gravada (a estimativa inicial a degradaria)
@@ -861,7 +912,7 @@ def _backfill_frozen_days(cur: Any, user_id: int, days: Sequence[date], today: d
     dias = [(dia, *em_vigor) for dia in sorted(days) if (em_vigor := planos.for_day(dia)) is not None]
     if not dias:
         return 0
-    entradas = load_user_inputs(cur, user_id, dias[0][0], dias[-1][0], today, [settings for _, _, settings in dias])
+    entradas = load_user_inputs(cur, user_id, dias[0][0], dias[-1][0], today, [settings for _, _, settings in dias], planos)
     lote = []
     for dia, plano_id, settings in dias:
         if _history_failed(entradas, settings):

@@ -31,7 +31,7 @@ Módulo PURO: sem banco, sem FastAPI, sem I/O.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from enum import Enum
 from typing import Any, Final, Mapping, Optional, Sequence
@@ -224,6 +224,45 @@ def refeed_dates(blocks: Sequence[PhaseBlock], weekdays: Sequence[int]) -> tuple
 DAY_PHASE_KINDS: Final[frozenset[PhaseKind]] = frozenset({PhaseKind.REFEED, PhaseKind.DIET_BREAK})
 
 
+# Teto de dias de refeed por semana no padrão do plano (#385 L93c2; default de desenho = o típico do protocolo).
+MAX_REFEED_WEEKDAYS: Final[int] = REFEED_DAYS_PER_WEEK_DEFAULT
+# Separador da coluna `nutrition_plans.refeed_weekdays` (128), ex.: "5,6".
+REFEED_WEEKDAYS_SEPARATOR: Final[str] = ","
+ERR_REFEED_WEEKDAY_INVALID = "refeed_weekday_invalid"
+ERR_REFEED_WEEKDAY_REPEATED = "refeed_weekday_repeated"
+ERR_REFEED_WEEKDAYS_TOO_MANY = "refeed_weekdays_too_many"
+
+
+def parse_refeed_weekdays(raw: Any) -> tuple[tuple[int, ...], Optional[str]]:
+    """Dias de refeed do payload (lista) ou da coluna (texto "5,6"): `None`/vazio = nenhum. Devolve os dias ORDENADOS
+    (mesmo texto e mesmo hash para "6,5" e "5,6") e o código de erro (dia fora de 0..6 ou não inteiro, repetido,
+    mais de `MAX_REFEED_WEEKDAYS`); com erro, os dias voltam vazios."""
+    if raw is None:
+        return (), None
+    if isinstance(raw, str):
+        partes: Sequence[Any] = [p.strip() for p in raw.split(REFEED_WEEKDAYS_SEPARATOR) if p.strip()]
+        try:
+            itens: list[Any] = [int(p) for p in partes]
+        except ValueError:
+            return (), ERR_REFEED_WEEKDAY_INVALID
+    elif isinstance(raw, (list, tuple)):
+        itens = list(raw)
+    else:
+        return (), ERR_REFEED_WEEKDAY_INVALID
+    if any(isinstance(d, bool) or not isinstance(d, int) or not 0 <= d < DAYS_PER_WEEK for d in itens):
+        return (), ERR_REFEED_WEEKDAY_INVALID
+    if len(set(itens)) != len(itens):
+        return (), ERR_REFEED_WEEKDAY_REPEATED
+    if len(itens) > MAX_REFEED_WEEKDAYS:
+        return (), ERR_REFEED_WEEKDAYS_TOO_MANY
+    return tuple(sorted(itens)), None
+
+
+def format_refeed_weekdays(weekdays: Sequence[int]) -> Optional[str]:
+    """Texto gravado na coluna `refeed_weekdays` (NULL sem dias)."""
+    return REFEED_WEEKDAYS_SEPARATOR.join(str(d) for d in weekdays) or None
+
+
 @dataclass(frozen=True)
 class PhasePattern:
     """Padrão do plano: protocolo de diet break (só alterna no cutting, `propose_calendar`) e dias da semana de refeed
@@ -243,6 +282,46 @@ class PhasePeriod:
     end: date
 
 
+# Duração máxima (dias, inclusivos) de um período com data (#385 L93c2; defaults de desenho: refeed curto, diet break
+# de até 4 semanas).
+MAX_REFEED_PERIOD_DAYS: Final[int] = 3
+MAX_DIET_BREAK_PERIOD_DAYS: Final[int] = 28
+MAX_PERIOD_DAYS: Final[Mapping[PhaseKind, int]] = {
+    PhaseKind.REFEED: MAX_REFEED_PERIOD_DAYS,
+    PhaseKind.DIET_BREAK: MAX_DIET_BREAK_PERIOD_DAYS,
+}
+ERR_PHASE_PERIOD_KIND_INVALID = "phase_period_kind_invalid"
+ERR_PHASE_PERIOD_END_BEFORE_START = "phase_period_end_before_start"
+ERR_REFEED_PERIOD_TOO_LONG = "refeed_period_too_long"
+ERR_DIET_BREAK_PERIOD_TOO_LONG = "diet_break_period_too_long"
+ERR_PHASE_PERIOD_OVERLAP = "phase_period_overlap"
+_ERR_TOO_LONG: Final[Mapping[PhaseKind, str]] = {
+    PhaseKind.REFEED: ERR_REFEED_PERIOD_TOO_LONG,
+    PhaseKind.DIET_BREAK: ERR_DIET_BREAK_PERIOD_TOO_LONG,
+}
+
+
+def validate_phase_period(kind: Any, starts_on: date, ends_on: date) -> tuple[Optional[PhasePeriod], Optional[str]]:
+    """Período com data pedido: tipo em `DAY_PHASE_KINDS`, fim >= início e duração (inclusiva) até `MAX_PERIOD_DAYS`
+    do tipo. Devolve o período ou o código de erro (rótulo em `labels.LIMITATION_LABELS`)."""
+    try:
+        fase = PhaseKind(kind)
+    except ValueError:
+        return None, ERR_PHASE_PERIOD_KIND_INVALID
+    if fase not in DAY_PHASE_KINDS:
+        return None, ERR_PHASE_PERIOD_KIND_INVALID
+    if ends_on < starts_on:
+        return None, ERR_PHASE_PERIOD_END_BEFORE_START
+    if (ends_on - starts_on).days + 1 > MAX_PERIOD_DAYS[fase]:
+        return None, _ERR_TOO_LONG[fase]
+    return PhasePeriod(fase, starts_on, ends_on), None
+
+
+def periods_overlap(a: PhasePeriod, b: PhasePeriod) -> bool:
+    """Dois períodos (datas inclusivas) dividem ao menos um dia, qualquer que seja o tipo."""
+    return a.start <= b.end and b.start <= a.end
+
+
 def phase_kind_for_day(
     day: date,
     pattern: Optional[PhasePattern] = None,
@@ -254,7 +333,7 @@ def phase_kind_for_day(
 
     - Período com data que contém o dia vence o padrão (o primeiro da sequência, se houver sobreposição).
     - Padrão: calendário de `propose_calendar` a partir de `anchor` (início da sequência de planos publicados com a
-      mesma estratégia; republicar o plano NÃO reinicia o protocolo). Bloco de DIET_BREAK -> DIET_BREAK; dia de refeed
+      mesma estratégia e o mesmo protocolo; republicar o plano NÃO reinicia o protocolo). Bloco de DIET_BREAK -> DIET_BREAK; dia de refeed
       dentro de bloco de CUTTING -> REFEED. Dia antes da âncora ou sem âncora -> None.
     - Dia de cutting comum devolve None (a estratégia do plano já o define; o contexto do dia não muda)."""
     for periodo in periods:
@@ -271,6 +350,57 @@ def phase_kind_for_day(
     if day in refeed_dates((bloco,), pattern.refeed_weekdays):
         return PhaseKind.REFEED
     return None
+
+
+@dataclass(frozen=True)
+class PhaseInputs:
+    """Entradas da fase do dia de UM usuário (#385 L93c2): os planos publicados (`plan.PublishedPlanRef`), o padrão de
+    cada um por `plan_id` e os períodos com data. O MESMO objeto vai à meta e ao estimador (nunca divergem)."""
+
+    plans: tuple[Any, ...] = ()
+    patterns: Mapping[int, PhasePattern] = field(default_factory=dict)
+    periods: tuple[PhasePeriod, ...] = ()
+
+
+def _sequence_key(patterns: Mapping[int, PhasePattern], plan_id: int) -> Optional[tuple[Strategy, BreakProtocol]]:
+    padrao = patterns.get(plan_id)
+    return None if padrao is None else (padrao.strategy, padrao.protocol)
+
+
+def strategy_anchor(refs: Sequence[Any], patterns: Mapping[int, PhasePattern], day: date) -> Optional[date]:
+    """Início da sequência contínua de planos com a mesma estratégia E o mesmo protocolo (`PhasePattern.protocol`) do
+    plano vigente em `day` (vigência pelo dono `plan.plan_in_force`): republicar ou aceitar check-in com o mesmo padrão
+    NÃO reinicia o protocolo; padrão novo ou trocado reinicia na `effective_from` desse plano. Sem plano vigente: None.
+    Só conta quem de fato vigorou (o substituído no mesmo `effective_from` não quebra a sequência)."""
+    from .plan import plan_in_force  # local: plan.py importa este módulo no topo (ciclo)
+
+    vigente = plan_in_force(refs, day)
+    if vigente is None:
+        return None
+    chave = _sequence_key(patterns, vigente.plan_id)
+    ancora = vigente.effective_from
+    inicios = sorted({r.effective_from for r in refs if r.effective_from < ancora}, reverse=True)
+    for inicio in inicios:
+        anterior = plan_in_force(refs, inicio)
+        if anterior is None or _sequence_key(patterns, anterior.plan_id) != chave:
+            break
+        ancora = inicio
+    return ancora
+
+
+def phase_kind_for(day: date, inputs: Optional[PhaseInputs]) -> Optional[PhaseKind]:
+    """Fase do dia pelas entradas do usuário: padrão do plano VIGENTE no dia, âncora `strategy_anchor` e períodos,
+    resolvidos por `phase_kind_for_day`. `inputs` None = sem fase (dia comum)."""
+    if inputs is None:
+        return None
+    from .plan import plan_in_force  # local: ciclo com plan.py
+
+    ref = plan_in_force(inputs.plans, day)
+    padrao = None if ref is None else inputs.patterns.get(ref.plan_id)
+    ancora = None
+    if padrao is not None:
+        ancora = strategy_anchor(inputs.plans, inputs.patterns, day)
+    return phase_kind_for_day(day, padrao, ancora, inputs.periods)
 
 
 def stop_body_fat_default(strategy: Strategy, sex: Optional[Sex]) -> Optional[float]:

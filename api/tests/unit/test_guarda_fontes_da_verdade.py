@@ -1144,6 +1144,19 @@ PADROES: tuple[Padrao, ...] = (
         escopo=ESCOPO_NUTRICAO,
     ),
     Padrao(
+        chave="teto_periodo_fase",
+        regra="teto de dias de refeed ou de duração de período com data escrito à mão "
+        "(`MAX_REFEED_WEEKDAYS`/`MAX_REFEED_PERIOD_DAYS`/`MAX_DIET_BREAK_PERIOD_DAYS`/`MAX_PERIOD_DAYS` = <número>)",
+        # #385 L93c2: os tetos são do dono `phases.py`; rótulos, rotas e telas leem `phases.MAX_*` ou `constants.max_days`.
+        regex=re.compile(
+            r"(?i)\bmax_?(?:refeed_?weekdays|refeed_?period_?days|diet_?break_?period_?days|period_?days)\b"
+            r"\s*(?:(?::[^=\n]+)?=|:)\s*\d"
+        ),
+        donos=("api/app/domain/nutrition/phases.py",),
+        inventario="NUT-L93c2",
+        escopo=ESCOPO_NUTRICAO,
+    ),
+    Padrao(
         chave="rotulo_estrategia",
         regra='rótulo pt-BR de estratégia/fase/dia de nutrição escrito à mão ("Bulking", "Cutting", "Manutenção", "Dia alto/baixo em carbo", "Pausa de dieta")',
         # Só o rótulo inteiro entre aspas; "Cutting (definição)" não casa. O FE
@@ -2825,6 +2838,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "faixa_proteina": {},  # HYP-031/032 (RAG geral) conferidos: sem g/kg
     "ffmi_normalizado": {},
     "pausa_dieta": {},
+    "teto_periodo_fase": {},
     # 2026-10-17 (§50): nasce vazia. As 4 cópias do FE (fallbacks e o título do
     # bloco da aba admin) passaram a ler `UNCLASSIFIED_VOLUME_CLASS_LABEL`
     # (`volume-counting-mode.ts`, do JSON gerado) e o relatório importa do dono.
@@ -3726,6 +3740,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "3 semanas on e 1 semana off", "MATADOR_ON_WEEKS = 2", "icecap_off_weeks = 1"),
         ("propose_calendar(Strategy.CUTTING, inicio, 12, BreakProtocol.MATADOR)", "a cada 3 semanas",
          "3 + 10", "13:15", "ph.MATADOR_ON_WEEKS"),
+    ),
+    "teto_periodo_fase": (
+        ("MAX_REFEED_PERIOD_DAYS = 3", "MAX_DIET_BREAK_PERIOD_DAYS: Final[int] = 28", "MAX_REFEED_WEEKDAYS = 2",
+         "const MAX_PERIOD_DAYS = 28", "maxRefeedPeriodDays: 3"),
+        ("phases.MAX_PERIOD_DAYS[kind]", "MAX_REFEED_WEEKDAYS: Final[int] = REFEED_DAYS_PER_WEEK_DEFAULT",
+         "dias > phases.MAX_DIET_BREAK_PERIOD_DAYS", "constants.max_days.refeed", "MAX_DAYS = 3"),
     ),
     "rotulo_estrategia": (
         ("label: 'Cutting'", 'STRATEGY = "Manutenção"', "`Dia alto em carbo`", "'Pausa de dieta'", '"Bulking"',
