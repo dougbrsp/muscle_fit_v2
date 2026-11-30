@@ -49,6 +49,7 @@ from .domain.nutrition import bmr as bmr_mod
 from .domain.nutrition import dashboard as dash
 from .domain.nutrition import energy_expenditure as ee_mod
 from .domain.nutrition import labels as nutrition_labels
+from .domain.nutrition import phases as phases_mod
 from .domain.nutrition.activity_energy import RawActivity
 from .domain.nutrition.adaptive_energy import DayInput
 from .domain.nutrition.body_composition import resolved_fat_mass_kg
@@ -376,9 +377,12 @@ class EnergyHistory:
 def compute_history(
     rows: ShadowRows, series: SubjectSeries, today: date, timezone_name: str,
     calorie_mode: str = DEFAULT_CALORIE_MODE, bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE,
+    phase_pattern: Optional[phases_mod.PhasePattern] = None, phase_anchor: Optional[date] = None,
+    phase_periods: Sequence[phases_mod.PhasePeriod] = (),
 ) -> EnergyHistory:
     """Roda o estimador sobre o horizonte (`REPLAY_HISTORY_DAYS` dias terminando hoje). `bmr_formula` é a TMB do plano em
-    jogo (`plan.history_bmr_formula`) quando o dia não tem TMB gravada: a mesma da estimativa inicial."""
+    jogo (`plan.history_bmr_formula`) quando o dia não tem TMB gravada: a mesma da estimativa inicial. `phase_*` (#385
+    L93c1): a fase de cada dia vem do dono `phases.phase_kind_for_day` (vazios = sem fase; a L93c2 lê do banco)."""
     formula = BmrFormula(bmr_formula)
     dias = horizon_days(today)
     totais = [
@@ -429,6 +433,7 @@ def compute_history(
                 strategy=None if plano is None else rows.plan_strategies.get(plano.plan_id),
                 kcal_target=rows.target_kcal.get(dia),
                 plan_id=None if plano is None else plano.plan_id,
+                phase_kind=phases_mod.phase_kind_for_day(dia, phase_pattern, phase_anchor, phase_periods),
             )
         )
     estados = adaptive_mod.replay(entradas)

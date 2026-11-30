@@ -1160,6 +1160,7 @@
         "adaptive_unavailable": "Gasto adaptativo ainda indisponível; usando a estimativa inicial.",
         "activity_adjustment_clamped": "Ajuste diário pelas atividades limitado à faixa permitida.",
         "adaptive_update_clamped": "Atualização do gasto limitada ao passo máximo permitido.",
+        "phase_days_excluded": "Pesagens de dias de refeed ou pausa de dieta, e dos dias logo depois, ficaram fora do cálculo do gasto.",
         "history_unavailable": "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
         "day_in_progress": "Dia em andamento: o ajuste pela atividade ainda pode mudar até o dia fechar e sincronizar.",
         "weight_missing": "Sem pesagem no período.",

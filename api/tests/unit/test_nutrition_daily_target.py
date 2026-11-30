@@ -416,3 +416,61 @@ def test_meta_retroativa_marcada_nas_limitacoes_e_nas_entradas():
     assert dt.was_backfilled(marcadas) is True and dt.was_backfilled(meta.limitations) is False
     assert dt.was_backfilled(None) is False
     assert dt.backfill_marker(SABADO) == {"kind": dt.BACKFILL_KIND, "computed_on": "2026-10-17"}
+
+
+# ---------------------------------------------------------------------------
+# #385 L93c1: fase do dia (refeed / diet break) leva o dia à manutenção
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fase", [PhaseKind.DIET_BREAK, PhaseKind.REFEED])
+def test_dia_de_fase_no_cutting_vai_para_manutencao(fase):
+    manutencao = compute_daily_target(COM_MLG, _plano(S.MAINTENANCE), _dia())
+    cutting = compute_daily_target(COM_MLG, _plano(S.CUTTING), _dia())
+    contexto = dt.day_context_for(SEGUNDA, SEGUNDA + timedelta(days=3), [], phase_kind=fase)
+    meta = compute_daily_target(COM_MLG, _plano(S.CUTTING), contexto)
+    assert contexto.phase_kind == fase and meta.phase_kind == fase
+    assert meta.macros.kcal == pytest.approx(manutencao.macros.kcal)
+    assert meta.macros.kcal > cutting.macros.kcal
+
+
+def test_fase_chega_ao_contexto_em_todos_os_ramos():
+    hoje = SEGUNDA
+    for dia, sessoes in ((hoje + timedelta(days=1), []), (hoje, []), (hoje, [dt.SessionFacts(calories_kcal=300)])):
+        assert dt.day_context_for(dia, hoje, sessoes, phase_kind=PhaseKind.REFEED).phase_kind == PhaseKind.REFEED
+
+
+def test_sem_fase_o_contexto_e_o_hash_nao_mudam():
+    hoje = SEGUNDA
+    for dia, sessoes in ((hoje + timedelta(days=1), []), (hoje, []), (hoje, [dt.SessionFacts(calories_kcal=300)])):
+        assert dt.day_context_for(dia, hoje, sessoes).to_dict() == dt.day_context_for(dia, hoje, sessoes, phase_kind=None).to_dict()
+
+
+def test_refeed_com_ciclo_de_carbo_e_so_dia_em_manutencao():
+    """Refeed com ciclo de carbo ligado: o dia vai para a manutenção (`params.as_maintenance()`, como qualquer fase de
+    `MAINTENANCE_KCAL_PHASES`) e o ciclo segue sobre essa base; nenhuma regra de carbo própria do refeed nasce aqui
+    (refeed e diet break dão a mesma meta)."""
+    plano = _plano(S.CUTTING, carb_cycling_enabled=True)
+
+    def _meta(fase):
+        return compute_daily_target(COM_MLG, plano, DayContext(day=SEGUNDA, week_training_days=SEMANA, phase_kind=fase))
+
+    refeed, pausa, cutting = _meta(PhaseKind.REFEED), _meta(PhaseKind.DIET_BREAK), _meta(None)
+    assert refeed.phase_kind == PhaseKind.REFEED and refeed.day_kind == cutting.day_kind
+    assert refeed.macros.kcal == pytest.approx(pausa.macros.kcal)
+    assert refeed.macros.carb_g == pytest.approx(pausa.macros.carb_g)
+    assert refeed.macros.kcal > cutting.macros.kcal
+
+
+def test_alvo_sem_fase_igual_com_ou_sem_o_parametro_novo():
+    """Ponta a ponta: contexto sem fase (parâmetro omitido vs None) gera o mesmo alvo e o mesmo hash."""
+    import hashlib
+
+    hoje = SEGUNDA
+    for estrategia in (S.CUTTING, S.MAINTENANCE):
+        antes = compute_daily_target(COM_MLG, _plano(estrategia), dt.day_context_for(hoje, hoje, []))
+        com_none = compute_daily_target(COM_MLG, _plano(estrategia), dt.day_context_for(hoje, hoje, [], phase_kind=None))
+        assert antes.to_dict() == com_none.to_dict()
+        digest = lambda m: hashlib.sha256(json.dumps(m.to_dict(), sort_keys=True, default=str).encode()).hexdigest()
+        assert digest(antes) == digest(com_none)
+        assert antes.phase_kind is None

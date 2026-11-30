@@ -387,6 +387,9 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.FLAG_ADAPTIVE_UNAVAILABLE: "Gasto adaptativo ainda indisponível; usando a estimativa inicial.",
     adaptive_energy_mod.FLAG_ADJUSTMENT_CLAMPED: "Ajuste diário pelas atividades limitado à faixa permitida.",
     adaptive_energy_mod.FLAG_UPDATE_CLAMPED: "Atualização do gasto limitada ao passo máximo permitido.",
+    adaptive_energy_mod.FLAG_PHASE_DAYS_EXCLUDED: (
+        "Pesagens de dias de refeed ou pausa de dieta, e dos dias logo depois, ficaram fora do cálculo do gasto."
+    ),
     adaptive_energy_mod.FLAG_HISTORY_UNAVAILABLE: "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
     adaptive_energy_mod.FLAG_DAY_IN_PROGRESS: (
         "Dia em andamento: o ajuste pela atividade ainda pode mudar até o dia fechar e sincronizar."

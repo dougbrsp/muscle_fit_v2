@@ -68,6 +68,12 @@ Regras (todas as constantes abaixo são nomeadas; nada é escrito na conta):
   >= `EVENT_TARGET_CHANGE_KCAL`) entram nas janelas de 28 e 42 dias como degrau na regressão do peso, com
   `EVENT_TRANSITION_DAYS` dias de pesagem descartados (`weight_trend.assess_window`). Decisão do usuário: degrau por
   evento conhecido, nunca por busca nos pesos. Sem eventos, o cálculo é o da v3.
+- adaptive-v5 (#385 L93c1): dia com fase REFEED/DIET_BREAK (`DayInput.phase_kind`, resolvida pelo dono
+  `phases.phase_kind_for_day`) e o assentamento seguinte (`PHASE_WASHOUT_DAYS`: refeed 1 dia, diet break 3) têm a
+  PESAGEM excluída da regressão do peso (`phase_excluded`; sem degrau, sem evento). O CONSUMO desses dias ENTRA na
+  média e na cobertura: a inclinação do peso já contém a energia deles, e tirar só o consumo enviesaria o gasto.
+  A suficiência do peso (pesagens por semana, maior lacuna) conta as pesagens reais, como na transição da v4. Medição do
+  Tech Lead (DEV): tratar a fase como evento com degrau secava a regressão. Sem fase, o cálculo é o da v4.
 - Déficit e meta de consumo NÃO são calculados aqui (strategy.py/daily_target.py).
 
 Defaults de desenho, SEM fonte bibliográfica (a confirmar pelo usuário):
@@ -91,7 +97,11 @@ from .activity_energy import ROUNDING_DIGITS_PUBLIC
 from .anthropometrics import NON_EXERCISE_ACTIVITY_FACTORS, ActivityLevel, non_negative_number, positive_number
 from .dashboard import DayState
 from .energy_density import DAYS_PER_WEEK, tissue_energy_density
+from .phases import DAY_PHASE_KINDS, PhaseKind
 from .weight_trend import (
+    FLAG_WEIGHINS_BELOW_MIN,
+    FLAG_WEIGHINS_BELOW_RECOMMENDED,
+    FLAG_WEIGHT_LEVEL_SHIFT,
     MIN_HISTORY_DAYS,
     MIN_WEIGHINS_PER_WEEK,
     SLOPE_SE_MIN_READINGS,
@@ -104,7 +114,7 @@ from .weight_trend import (
     trend_step,
 )
 
-ALGORITHM_VERSION: Final[str] = "adaptive-v4"
+ALGORITHM_VERSION: Final[str] = "adaptive-v5"
 
 # Spec §10–§13. Janela principal: a do peso (`weight_trend.TREND_WINDOW_DAYS`, 28 dias desde a v3, #385).
 WINDOW_DAYS: Final[int] = TREND_WINDOW_DAYS
@@ -149,6 +159,15 @@ EVENT_MIN_SPACING_DAYS: Final[int] = 7
 EVENT_TRANSITION_DAYS: Final[int] = 5
 EVENT_KIND_STRATEGY: Final[str] = "strategy_change"
 EVENT_KIND_TARGET: Final[str] = "target_change"
+
+# --- adaptive-v5 (#385 L93c1): dias de refeed/diet break fora do cálculo. "Desenho" (não calibrado): assentamento por
+# tipo; a água/glicogênio de um refeed normaliza em ~1 dia, a de um diet break leva mais.
+PHASE_WASHOUT_DAYS_REFEED: Final[int] = 1
+PHASE_WASHOUT_DAYS_DIET_BREAK: Final[int] = 3
+PHASE_WASHOUT_DAYS: Final[dict[PhaseKind, int]] = {
+    PhaseKind.REFEED: PHASE_WASHOUT_DAYS_REFEED,
+    PhaseKind.DIET_BREAK: PHASE_WASHOUT_DAYS_DIET_BREAK,
+}
 
 # Spec §11 e §13.
 EXPENDITURE_ALPHA: Final[float] = 0.20
@@ -206,6 +225,7 @@ FLAG_UPDATE_SUSPENDED = "update_suspended"
 FLAG_ADAPTIVE_UNAVAILABLE = "adaptive_unavailable"
 FLAG_ADJUSTMENT_CLAMPED = "activity_adjustment_clamped"
 FLAG_UPDATE_CLAMPED = "adaptive_update_clamped"
+FLAG_PHASE_DAYS_EXCLUDED = "phase_days_excluded"
 
 # Por que a janela escolhida (v3; rótulos em `labels.WINDOW_SELECTION_REASON_LABELS`).
 WINDOW_REASON_PRIMARY = "window_primary"
@@ -297,6 +317,7 @@ class DayInput:
     strategy: Optional[str] = None  # estratégia do plano no dia (eventos, v4); None = desconhecida
     kcal_target: Optional[float] = None  # meta de kcal do dia (eventos, v4); None = desconhecida
     plan_id: Optional[int] = None  # plano vigente no dia (eventos, v4); None = desconhecido
+    phase_kind: Optional[PhaseKind] = None  # fase do dia (`phases.phase_kind_for_day`, v5); None = dia comum
 
 
 @dataclass(frozen=True)
@@ -311,6 +332,8 @@ class WindowDay:
     strategy: Optional[str] = None
     kcal_target: Optional[float] = None
     plan_id: Optional[int] = None
+    phase_kind: Optional[PhaseKind] = None
+    phase_excluded: bool = False  # v5: PESAGEM de dia de fase ou de washout, fora da regressão (o consumo entra)
 
 
 @dataclass(frozen=True)
@@ -490,6 +513,8 @@ class AdaptiveEnergyState:
                 {"date": d.isoformat(), "kg": _pub_opt(kg, WEIGHT_KG_PUBLIC_DECIMALS if public else None)}
                 for d, kg in zip(self.weight.event_days, self.weight.event_steps_kg)
             ],
+            # v5 (aditivo): dias da janela escolhida fora do cálculo por fase (refeed/diet break + washout).
+            "phase_excluded_days": [w.day.isoformat() for w in self.selected_window if w.phase_excluded],
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -753,6 +778,32 @@ def _complete_share(days: Sequence[WindowDay]) -> float:
     return sum(1 for w in days if w.status is DayStatus.COMPLETE) / len(days) if days else 0.0
 
 
+def _assess_weight(days: Sequence[WindowDay], history_days: int, events: tuple[date, ...]) -> WeightWindow:
+    """Peso da janela. Sem dia de fase: `assess_window` direto (caminho da v4). Com dia de fase (v5): a regressão
+    (inclinação, EP, segmento, degraus de evento) usa as pesagens sem os dias de fase/washout (nem o `level_shift`
+    deles); frequência, maior lacuna e as flags de contagem vêm das pesagens reais."""
+    pontos = [w.weight for w in days]
+    real = assess_window(pontos, history_days, events, EVENT_TRANSITION_DAYS)
+    if not any(w.phase_excluded for w in days):
+        return real
+    mascarados = [
+        replace(p, measured_kg=None, level_shift=False) if w.phase_excluded else p for p, w in zip(pontos, days)
+    ]
+    reg = assess_window(mascarados, history_days, events, EVENT_TRANSITION_DAYS)
+    contagem = (FLAG_WEIGHINS_BELOW_MIN, FLAG_WEIGHINS_BELOW_RECOMMENDED)
+    flags = [f for f in real.flags if f != FLAG_WEIGHT_LEVEL_SHIFT] + [f for f in reg.flags if f not in contagem]
+    return replace(
+        reg,
+        weighin_days=real.weighin_days,
+        weighins_per_week=real.weighins_per_week,
+        max_gap_days=real.max_gap_days,
+        flags=tuple(dict.fromkeys(flags)),
+        sufficient=reg.slope.slope_kg_per_day is not None
+        and real.history_days >= MIN_HISTORY_DAYS
+        and real.weighins_per_week >= MIN_WEIGHINS_PER_WEEK,
+    )
+
+
 def _evaluate_window(
     days: tuple[WindowDay, ...], history_days: int, tmb: Optional[float], densidade: Optional[float],
     events: tuple[date, ...] = (),
@@ -760,7 +811,8 @@ def _evaluate_window(
     """Peso, cobertura, motivos e gasto observado de uma janela. ALINHAMENTO: consumo e peso do mesmo período, a
     partir do último degrau de patamar do peso (`WeightWindow.segment_start`), porque a inclinação também parte dele.
     `events`: dias de evento do plano (v4), com degrau e transição de `EVENT_TRANSITION_DAYS` na regressão do peso."""
-    peso = assess_window([w.weight for w in days], history_days, events, EVENT_TRANSITION_DAYS)
+    peso = _assess_weight(days, history_days, events)
+    # v5: só as PESAGENS dos dias de fase/washout saem (`_assess_weight`); o consumo entra, pois a inclinação já tem a energia deles.
     alinhado = days[peso.segment_start:]
     completos = [w for w in alinhado if w.status is DayStatus.COMPLETE]
     metade = len(alinhado) // 2
@@ -859,9 +911,13 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
             bootstrap += usada
 
     ingestao = non_negative_number(entry.intake_kcal) if status is DayStatus.COMPLETE else None
+    # v5: fora do cálculo no dia de fase e no assentamento do tipo (o buffer tem os dias anteriores).
+    excluido = entry.phase_kind in DAY_PHASE_KINDS or any(
+        w.phase_kind is kind for kind, dias in PHASE_WASHOUT_DAYS.items() for w in janela_anterior[-dias:]
+    )
     novo = WindowDay(
         entry.day, status, ingestao, ativas, bootstrap, ponto, origem_completude, entry.strategy, entry.kcal_target,
-        entry.plan_id,
+        entry.plan_id, entry.phase_kind, excluido,
     )
     combinado = tuple(janela_anterior) + (novo,)
     buffer = combinado[-EXTENDED_WINDOW_DAYS:]
@@ -895,6 +951,8 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
     dias_validos = escolhida.coverage.complete
     if any(w.status is DayStatus.PARTIAL for w in janela):
         flags.append(FLAG_PARTIAL_DAYS_EXCLUDED)
+    if any(w.phase_excluded for w in janela):
+        flags.append(FLAG_PHASE_DAYS_EXCLUDED)
     flags.extend(peso.flags)
     motivos = list(escolhida.reasons)
     observado = escolhida.observed
@@ -972,7 +1030,7 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
     peso_mistura = _clamp(confianca, peso_anterior - MIX_WEIGHT_MAX_DAILY_STEP, peso_anterior + MIX_WEIGHT_MAX_DAILY_STEP)
     # v4 (P3): logo depois de um degrau de patamar, a precisão da inclinação ainda não é medível (poucas pesagens no
     # segmento novo); a qualidade cai a 0 por falta de dado, não por evidência ruim, então o peso da mistura fica parado.
-    pesagens_segmento = sum(1 for w in janela[peso.segment_start:] if w.weight.used)
+    pesagens_segmento = sum(1 for w in janela[peso.segment_start:] if w.weight.used and not w.phase_excluded)
     if peso.segment_start > 0 and peso.slope_se_kg_per_day is None and pesagens_segmento < SLOPE_SE_MIN_READINGS:
         peso_mistura = peso_anterior
     if adaptativo is None:

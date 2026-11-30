@@ -26,6 +26,7 @@ def test_constantes_das_fontes():
     assert ph.BULK_STOP_BODY_FAT_PERCENT == {Sex.MALE: 15.0, Sex.FEMALE: 25.0}
     assert ph.CUT_STOP_BODY_FAT_PERCENT == {Sex.MALE: 10.0, Sex.FEMALE: 18.0}
     assert ph.MAINTENANCE_KCAL_PHASES == {K.MAINTENANCE, K.DIET_BREAK, K.REFEED}
+    assert ph.DAY_PHASE_KINDS <= ph.MAINTENANCE_KCAL_PHASES
 
 
 @pytest.mark.parametrize(
@@ -128,3 +129,67 @@ def test_stop_body_fat_default(estrategia, sexo, esperado):
 )
 def test_should_stop(estrategia, gordura, limite, esperado):
     assert ph.should_stop(estrategia, gordura, limite) is esperado
+
+
+# ---------------------------------------------------------------------------
+# #385 L93c1: fase do dia (refeed / diet break) por padrão do plano e períodos com data
+# ---------------------------------------------------------------------------
+
+ANCORA = date(2026, 10, 12)  # segunda
+
+
+def test_fase_do_dia_sem_padrao_nem_periodos_e_none():
+    assert ph.phase_kind_for_day(ANCORA) is None
+    assert ph.phase_kind_for_day(ANCORA, ph.PhasePattern(Strategy.CUTTING), None) is None  # sem âncora
+    assert ph.phase_kind_for_day(ANCORA, ph.PhasePattern(Strategy.CUTTING), ANCORA) is None  # padrão vazio
+
+
+@pytest.mark.parametrize(
+    "protocolo,on,off",
+    [(ph.BreakProtocol.MATADOR, ph.MATADOR_ON_WEEKS, ph.MATADOR_OFF_WEEKS),
+     (ph.BreakProtocol.ICECAP, ph.ICECAP_ON_WEEKS, ph.ICECAP_OFF_WEEKS)],
+)
+def test_fase_do_dia_segue_o_protocolo_do_padrao(protocolo, on, off):
+    padrao = ph.PhasePattern(Strategy.CUTTING, protocolo)
+    ciclo = (on + off) * 7
+    for d in range(3 * ciclo):
+        esperado = ph.PhaseKind.DIET_BREAK if d % ciclo >= on * 7 else None
+        assert ph.phase_kind_for_day(ANCORA + timedelta(days=d), padrao, ANCORA) == esperado, d
+    assert ph.phase_kind_for_day(ANCORA - timedelta(days=1), padrao, ANCORA) is None  # antes da âncora
+
+
+def test_protocolo_so_alterna_no_cutting():
+    padrao = ph.PhasePattern(Strategy.BULKING, ph.BreakProtocol.MATADOR, refeed_weekdays=(5,))
+    assert all(ph.phase_kind_for_day(ANCORA + timedelta(days=d), padrao, ANCORA) is None for d in range(60))
+
+
+def test_refeed_pelo_dia_da_semana_so_nos_blocos_de_cutting():
+    padrao = ph.PhasePattern(Strategy.CUTTING, ph.BreakProtocol.MATADOR, refeed_weekdays=(5, 6))
+    fases = {d: ph.phase_kind_for_day(ANCORA + timedelta(days=d), padrao, ANCORA) for d in range(28)}
+    assert [d for d, f in fases.items() if f == ph.PhaseKind.REFEED] == [5, 6, 12, 13]  # sáb/dom das 2 semanas on
+    assert all(fases[d] == ph.PhaseKind.DIET_BREAK for d in range(14, 28))  # no break o refeed não se aplica
+
+
+def test_periodo_com_data_vence_o_padrao():
+    padrao = ph.PhasePattern(Strategy.CUTTING, ph.BreakProtocol.MATADOR, refeed_weekdays=(5,))
+    periodos = (
+        ph.PhasePeriod(ph.PhaseKind.REFEED, ANCORA + timedelta(days=15), ANCORA + timedelta(days=15)),
+        ph.PhasePeriod(ph.PhaseKind.DIET_BREAK, ANCORA + timedelta(days=5), ANCORA + timedelta(days=8)),
+        ph.PhasePeriod(ph.PhaseKind.CUTTING, ANCORA, ANCORA + timedelta(days=40)),  # tipo que não é fase do dia: ignorado
+    )
+    fase = lambda d: ph.phase_kind_for_day(ANCORA + timedelta(days=d), padrao, ANCORA, periodos)  # noqa: E731
+    assert fase(15) == ph.PhaseKind.REFEED  # padrão diria DIET_BREAK
+    assert [fase(d) for d in (5, 6, 7, 8)] == [ph.PhaseKind.DIET_BREAK] * 4  # inclusivo; padrão diria REFEED/None
+    assert fase(9) is None
+    # Só períodos (sem padrão) também valem.
+    assert ph.phase_kind_for_day(ANCORA + timedelta(days=15), None, None, periodos) == ph.PhaseKind.REFEED
+
+
+def test_ancora_da_sequencia_nao_reinicia_com_republicacao():
+    """A âncora é o início da sequência com a mesma estratégia: o protocolo do dia depende só dela."""
+    padrao = ph.PhasePattern(Strategy.CUTTING, ph.BreakProtocol.ICECAP)
+    dia = ANCORA + timedelta(days=23)  # 4ª semana: pausa no ICECAP a partir da âncora
+    assert ph.phase_kind_for_day(dia, padrao, ANCORA) == ph.PhaseKind.DIET_BREAK
+    # Se a republicação (effective_from) virasse âncora, o dia cairia na 1ª semana de déficit: o serviço passa a âncora
+    # da sequência, e o resultado não muda com o dia em que se consulta.
+    assert ph.phase_kind_for_day(dia, padrao, ANCORA + timedelta(days=20)) is None

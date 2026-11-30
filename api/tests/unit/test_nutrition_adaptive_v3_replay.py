@@ -18,6 +18,7 @@ import pytest
 
 from app.domain.nutrition import adaptive_energy as v3
 from app.domain.nutrition.dashboard import DayState
+from app.domain.nutrition.phases import PhaseKind, PhasePeriod, phase_kind_for_day
 
 _PKG = "app.domain.nutrition"
 _REPO = Path(__file__).resolve().parents[3]
@@ -34,7 +35,7 @@ _COMMIT_V2 = "2f4f261330701f7a00a078735c2abd66cfb3bd13"  # ultimo commit com ada
 # O CI faz checkout raso (sem esse commit): a v2 vai como fixture dourada; o git so regenera sob a flag.
 # Regenerar: MUSCLEFIT_REGENERAR_V2=1 pytest -s tests/unit/test_nutrition_adaptive_v3_replay.py -k regenerar
 _REGENERAR = bool(os.environ.get("MUSCLEFIT_REGENERAR_V2"))
-_SEM_V2 = {"6b com evento", "9 cutting->manutencao"}
+_SEM_V2 = {"6b com evento", "9 cutting->manutencao"}  # + cenarios de fase (v5), ver _CENARIOS_FASE
 _V2_DOURADO: dict[str, dict[str, float | None]] = {
     "1 perda estavel": {"obs": 2505.174, "base": 2507.693, "conf": 1.0, "janela": 21.0},
     "2 manutencao ruido": {"obs": 2571.35, "base": 2579.683, "conf": 1.0, "janela": 21.0},
@@ -84,15 +85,21 @@ def v2(tmp_path_factory):
 
 
 def _serie(slope_kg_dia: float, *, ruido: float = 0.3, sem_peso=(), sem_consumo=(), parcial_share: float = 0.0,
-           outlier_dia=None, degrau=None, seed: int = 7, evento=None, troca_manutencao=False, agua=None):
+           outlier_dia=None, degrau=None, seed: int = 7, evento=None, troca_manutencao=False, agua=None,
+           fases=(), agua_fase=()):
     """Especificação neutra de módulo: (dia, consumo, pesos, parcial, plano). `evento=(dia, meta_antes, meta_depois)`
     marca troca de estratégia/meta no plano; `troca_manutencao` zera a inclinação e sobe o consumo a partir dele;
     `agua=(dia, kg)` soma água transitória nos EVENT_TRANSITION_DAYS dias seguintes."""
     rng = random.Random(seed)
     linhas = []
+    em_fase = lambda i: any(p.start <= D0 + timedelta(days=i) <= p.end for p in fases)  # noqa: E731
     for i in range(DIAS):
         manut = troca_manutencao and i >= evento[0]
-        peso = PESO0 + slope_kg_dia * (min(i, evento[0]) if troca_manutencao else i) + rng.gauss(0, ruido)
+        # `fases`: dias de refeed/diet break nao acumulam deficit (consumo ~ manutencao, +300 no refeed);
+        # `agua_fase=[(dia, kg)]`: agua que decai linearmente em 3 dias.
+        ativos = sum(1 for j in range(i) if not em_fase(j))
+        peso = PESO0 + slope_kg_dia * (min(i, evento[0]) if troca_manutencao else ativos) + rng.gauss(0, ruido)
+        peso += sum(kg * max(0.0, 1 - (i - d) / 3) for d, kg in agua_fase if i >= d)
         if agua and agua[0] <= i < agua[0] + v3.EVENT_TRANSITION_DAYS:
             peso += agua[1]
         if degrau and i >= degrau[0]:
@@ -100,6 +107,8 @@ def _serie(slope_kg_dia: float, *, ruido: float = 0.3, sem_peso=(), sem_consumo=
         if i == outlier_dia:
             peso += 4.0
         consumo = GASTO_REAL + (0.0 if manut else slope_kg_dia * KCAL_POR_KG)
+        if em_fase(i):
+            consumo = GASTO_REAL + (300.0 if any(p.kind is PhaseKind.REFEED and p.start <= D0 + timedelta(days=i) <= p.end for p in fases) else 0.0)
         parcial = rng.random() < parcial_share
         plano = None if evento is None else (("cutting", evento[1]) if i < evento[0] else ("outro", evento[2]))
         linhas.append((D0 + timedelta(days=i), None if i in sem_consumo else consumo * (0.5 if parcial else 1.0),
@@ -107,11 +116,12 @@ def _serie(slope_kg_dia: float, *, ruido: float = 0.3, sem_peso=(), sem_consumo=
     return linhas
 
 
-def _executar(mod, linhas):
+def _executar(mod, linhas, periodos=()):
     entradas = [
         mod.DayInput(day=d, day_state=DayState.NO_RECORD if c is None else DayState.INCOMPLETE if parcial else DayState.LOGGED,
                      intake_kcal=c,
                      bmr_kcal=TMB, weights_kg=p, fat_mass_kg=MASSA_GORDA,
+                     **({"phase_kind": phase_kind_for_day(d, periods=periodos)} if periodos else {}),
                      **({"strategy": plano[0], "kcal_target": plano[1]} if plano else {}))
         for d, c, p, parcial, plano in linhas
     ]
@@ -153,6 +163,24 @@ _CENARIOS = {
 }
 
 
+def _periodos(kind, dias):
+    return tuple(PhasePeriod(kind, D0 + timedelta(days=i), D0 + timedelta(days=i)) for i in dias)
+
+
+def _bloco(kind, ini, fim):
+    return (PhasePeriod(kind, D0 + timedelta(days=ini), D0 + timedelta(days=fim)),)
+
+
+# L93c1 (adaptive-v5): fases marcadas por `phase_kind_for_day` (periodos com data). nome -> (fases, agua [(dia, kg)])
+_REFEED = _periodos(PhaseKind.REFEED, [i for i in range(14, DIAS) if i % 7 in (4, 5)])
+_CENARIOS_FASE = {
+    "10a refeed semanal 2d": (_REFEED, [(i + 1, 0.8) for i in range(14, DIAS) if i % 7 == 5]),
+    "10b diet break 7d": (_bloco(PhaseKind.DIET_BREAK, 49, 55), [(49, 1.0)]),
+    "10c diet break 14d": (_bloco(PhaseKind.DIET_BREAK, 42, 55), [(42, 1.0)]),
+}
+_SEM_V2 |= {n for k in _CENARIOS_FASE for n in (k, k + " (sem marcar)")}
+
+
 @pytest.fixture(scope="module")
 def resultados(v2):
     res = {}
@@ -165,6 +193,11 @@ def resultados(v2):
             r2 = _resumo(_executar(v2, linhas)) if v2 else _V2_DOURADO.get(nome)
         assert r2 is not None, f"sem v2 dourada para {nome!r}: regenerar com MUSCLEFIT_REGENERAR_V2=1"
         res[nome] = (r2, _resumo(est3), est3)
+    for nome, (fases, agua) in _CENARIOS_FASE.items():
+        linhas = _serie(_PERDA, fases=fases, agua_fase=agua)
+        for rotulo, periodos in ((nome, fases), (nome + " (sem marcar)", ())):
+            est = _executar(v3, linhas, periodos)
+            res[rotulo] = (dict.fromkeys(("obs", "base", "conf", "janela")), _resumo(est), est)
     return res
 
 
@@ -190,10 +223,10 @@ def test_tabela_v2_vs_v3(resultados, capsys):
         print(f"\n(gasto verdadeiro sintetico = {GASTO_REAL:.0f} kcal; media dos ultimos {AVALIADOS} dias)")
         print(f"{'cenario':24}|{'ver':>3}|{'observado':>10}|{'base':>7}|{'conf/qual':>9}|{'janela':>7}|{'incert.':>8}|{'mix':>5}")
         for nome, (a, b, _) in resultados.items():
-            for ver, r in (("v2", a), ("v3", b)):
+            for ver, r in (("v2", a), ("v5", b)):
                 print(f"{nome:24}|{ver:>3}|{_f(r['obs']):>10}|{_f(r['base']):>7}|{_f(r['conf'], 2):>9}|"
                       f"{_f(r['janela'], 1):>7}|{_f(r.get('inc')):>8}|{_f(r.get('mix'), 2):>5}")
-    assert len(resultados) == len(_CENARIOS)
+    assert len(resultados) == len(_CENARIOS) + 2 * len(_CENARIOS_FASE)
 
 
 def test_qualidade_cai_com_dado_pior(resultados):
@@ -218,7 +251,7 @@ def test_observado_v3_perto_do_gasto_real(resultados):
 def test_v3_registra_janela_e_motivo(resultados):
     for n, (_, _, estados) in resultados.items():
         ult = estados[-1]
-        assert ult.algorithm_version == "adaptive-v4", n
+        assert ult.algorithm_version == "adaptive-v5", n
         assert ult.window_days > 0, n
         assert ult.window_selection_reason, n
         assert ult.to_dict()["window_selection_reason"] == ult.window_selection_reason, n
@@ -289,3 +322,20 @@ def test_troca_cutting_manutencao_trata_a_transicao(resultados):
     bases = [e.base_kcal for e in est]
     assert all(b is not None for b in bases)
     assert max(abs(b - a) for a, b in zip(bases, bases[1:])) <= 75.0
+
+
+@pytest.mark.parametrize("nome", list(_CENARIOS_FASE))
+def test_fase_marcada_recupera_o_gasto_real(resultados, nome):
+    _, r, est = resultados[nome]
+    assert r["obs"] == pytest.approx(GASTO_REAL, rel=0.10), nome
+    bases = [e.base_kcal for e in est]
+    assert all(b is not None for b in bases), nome
+    assert max(abs(b - a) for a, b in zip(bases, bases[1:])) <= 75.0, nome
+    assert est[-1].to_dict()["phase_excluded_days"], nome
+
+
+@pytest.mark.parametrize("nome", list(_CENARIOS_FASE))
+def test_fase_marcada_nao_pior_que_sem_marcar(resultados, nome):
+    marcado = resultados[nome][1]["obs"]
+    sem = resultados[nome + " (sem marcar)"][1]["obs"]
+    assert abs(marcado - GASTO_REAL) <= abs(sem - GASTO_REAL), nome

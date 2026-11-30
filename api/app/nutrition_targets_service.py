@@ -45,6 +45,7 @@ from typing import Any, Iterable, Optional, Sequence
 
 from .body_measurements_schema import has_body_measurements_table
 from .domain.nutrition import ENGINE_VERSION, compute_daily_target
+from .domain.nutrition import phases as phases_mod
 from .domain.session_status import SESSION_STATUS_DONE
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition.activity_energy import ActivityCorrection, activity_duration_seconds
@@ -521,8 +522,14 @@ class DayComputation:
     settings: PlanSettings
 
 
-def compute_day(inputs: UserInputs, settings: PlanSettings, day: date, today: date) -> DayComputation:
-    """Meta de UM dia pelo motor (sem gravar)."""
+def compute_day(
+    inputs: UserInputs, settings: PlanSettings, day: date, today: date,
+    phase_pattern: Optional[phases_mod.PhasePattern] = None, phase_anchor: Optional[date] = None,
+    phase_periods: Sequence[phases_mod.PhasePeriod] = (),
+) -> DayComputation:
+    """Meta de UM dia pelo motor (sem gravar). `phase_*` (#385 L93c1): padrão do plano, âncora e períodos com data de
+    refeed/diet break; a fase do dia é do dono `phases.phase_kind_for_day` (vazios = dia comum, como antes). A L93c2
+    lê padrão e períodos do banco; hoje nenhum chamador os passa."""
     sujeito = resolve_subject(inputs.series.readings_on(day), day, settings.subject_activity_level)
     # Só o plano automático leva os extras e o estado da sincronização ao contexto (os modos clássicos ficam como
     # sempre, hash inclusive). Sem sincronização os extras não valem e nem entram no contexto.
@@ -545,6 +552,7 @@ def compute_day(inputs: UserInputs, settings: PlanSettings, day: date, today: da
         day, today, inputs.sessions.get(day, ()), extras,
         intervals_in_sync=inputs.intervals_in_sync if automatico else None, energy_estimate=estimativa,
         energy_history_unavailable=historico_indisponivel,
+        phase_kind=phases_mod.phase_kind_for_day(day, phase_pattern, phase_anchor, phase_periods),
     )
     meta = compute_daily_target(
         sujeito.subject, settings.plan_params(sujeito.ffm_age_days), contexto, scale_bmr=sujeito.scale_bmr_kcal
