@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -164,7 +165,11 @@ def test_usa_so_as_linhas_do_aluno_alvo(db):
 def _sem_registro_do_sync(consultas: list[str]) -> list[str]:
     """Tira as consultas da 107 e da 108 (tabelas, schema, execuções do sync, fechamentos e correções): o núcleo não muda."""
     return [c for c in consultas if c != svc_energy.SYNC_RUNS_SQL and "information_schema" not in c
-            and c != _CURRENT_SCHEMA_SQL and c not in (adj.CLOSURES_SQL, adj.CORRECTIONS_SQL)]
+            and c != _CURRENT_SCHEMA_SQL and c not in (adj.CLOSURES_SQL, adj.CORRECTIONS_SQL)
+            and c not in _PLANOS_SQL]
+
+
+_PLANOS_SQL = (svc._PUBLISHED_PLANS_SQL, svc._PUBLISHED_PLANS_WITHOUT_POLICY_SQL, svc._PUBLISHED_PLANS_WITHOUT_ENERGY_SQL)
 
 
 def test_sem_atividade_importada_o_dia_nao_e_confirmado_e_so_ha_quatro_selects(db):
@@ -181,6 +186,7 @@ def test_sem_atividade_importada_o_dia_nao_e_confirmado_e_so_ha_quatro_selects(d
     assert sum(1 for c in consultas if c == svc_energy.SYNC_RUNS_SQL) == 1
     # Lote G (108): 1 SELECT de fechamentos e 1 de correções por carga do histórico
     assert [consultas.count(adj.CLOSURES_SQL), consultas.count(adj.CORRECTIONS_SQL)] == [1, 1]
+    assert sum(consultas.count(s) for s in _PLANOS_SQL) == 1  # eventos do v4: planos publicados, 1 SELECT
     assert all(not d["confirmed"] for d in bloco["days"])
     assert svc_energy.SHADOW_ACTIVITIES_SQL not in consultas
 
@@ -500,3 +506,134 @@ def test_dias_do_bloco_marcam_provisional_eligible_pela_regra_do_dono():
     # aditivo: nenhum campo existente mudou
     assert all({k: v for k, v in d.items() if k != "provisional_eligible"} == item.to_dict()
                for d, item in zip(bloco["days"], reversed(dias)))
+
+
+# ---------------------------------------------------------------------------
+# Eventos do plano (v4, #385 L93): o serviço só entrega estratégia e meta por dia; a regra é do dono
+# ---------------------------------------------------------------------------
+
+_TROCA = HOJE - timedelta(days=21)
+_TDEE_REAL = 2540.0  # 2000 kcal + 0,066 kg/dia x 7700 kcal/kg, aproximado
+
+
+def _rows_e_serie_com_troca(*, com_plano: bool, estrategia_depois: str = "maintenance"):
+    """60 dias: corte (2000 kcal, peso caindo) até a véspera da troca; depois manutenção (2540 kcal, peso estável com um
+    degrau de água de +1 kg no dia da troca)."""
+    from app.domain.nutrition.plan import PublishedPlanRef
+
+    refeicoes, pesos, metas = [], [], {}
+    for i in range(1, 61):
+        dia = HOJE - timedelta(days=i)
+        depois = dia >= _TROCA
+        kcal = _TDEE_REAL if depois else 2000.0
+        linha = {c: Decimal("0") for c in meals_mod.NUTRIENTS}
+        linha.update(energy_kcal=Decimal(str(kcal)), protein_g=Decimal("150"), carbohydrates_g=Decimal("250"),
+                     total_fat_g=Decimal("70"), fiber_g=Decimal("30"))
+        linha.update(local_date=dia, totals_incomplete_json="[]", totals_nature="derived", item_count=1)
+        refeicoes.append(linha)
+        dias_ate_troca = (min(dia, _TROCA - timedelta(days=1)) - (HOJE - timedelta(days=60))).days
+        peso = 85.0 - 0.066 * dias_ate_troca + (1.0 if depois else 0.0)
+        pesos.append(Reading(peso, dia))
+        metas[dia] = kcal
+    serie = SubjectSeries(sex="male", birth_date=date(1990, 1, 1), height_cm=180, weight=tuple(pesos),
+                          bioimpedance_body_fat=tuple(Reading(20.0, r.local_date) for r in pesos))
+    planos: dict = {}
+    if com_plano:
+        planos = dict(
+            target_kcal=metas,
+            plans=(PublishedPlanRef(plan_id=1, effective_from=HOJE - timedelta(days=200), published_at=None),
+                   PublishedPlanRef(plan_id=2, effective_from=_TROCA, published_at=None)),
+            plan_strategies={1: "cutting", 2: estrategia_depois},
+        )
+    return svc_energy.ShadowRows(meals=tuple(refeicoes), **planos), serie
+
+
+def test_troca_de_estrategia_registra_o_evento_e_o_observado_nao_cai_bruscamente():
+    rows, serie = _rows_e_serie_com_troca(com_plano=True)
+    com = svc_energy.compute_history(rows, serie, HOJE, FUSO).state_today
+    sem_rows, _ = _rows_e_serie_com_troca(com_plano=False)
+    sem = svc_energy.compute_history(sem_rows, serie, HOJE, FUSO).state_today
+    assert (_TROCA, adaptive.EVENT_KIND_STRATEGY) in com.plan_events
+    assert sem.plan_events == ()
+    assert com.observed_kcal is not None and sem.observed_kcal is not None
+    # Sem o evento o degrau de água vira ganho de peso e derruba o observado; com ele, fica perto do gasto real.
+    assert abs(com.observed_kcal - _TDEE_REAL) < abs(sem.observed_kcal - _TDEE_REAL)
+
+
+def test_plano_constante_e_igual_a_sem_plano():
+    from app.domain.nutrition.plan import PublishedPlanRef
+
+    rows, serie = _rows_e_serie_com_troca(com_plano=False)
+    constante = svc_energy.ShadowRows(
+        meals=rows.meals, plans=(PublishedPlanRef(plan_id=1, effective_from=HOJE - timedelta(days=200), published_at=None),),
+        plan_strategies={1: "cutting"}, target_kcal={d: 2000.0 for d in svc_energy.horizon_days(HOJE)},
+    )
+    com = svc_energy.compute_history(constante, serie, HOJE, FUSO).state_today
+    sem = svc_energy.compute_history(rows, serie, HOJE, FUSO).state_today
+    assert com.plan_events == () and com.to_dict() == sem.to_dict()
+
+
+def test_meta_que_deriva_no_mesmo_plano_nao_e_evento():
+    # No adaptativo a meta gravada segue a própria estimativa: deriva de 500 kcal sem troca de plano não é evento.
+    from app.domain.nutrition.plan import PublishedPlanRef
+
+    rows, serie = _rows_e_serie_com_troca(com_plano=False)
+    meio = HOJE - timedelta(days=30)
+    um_plano = svc_energy.ShadowRows(
+        meals=rows.meals, plans=(PublishedPlanRef(plan_id=1, effective_from=HOJE - timedelta(days=200), published_at=None),),
+        plan_strategies={1: "cutting"},
+        target_kcal={d: 2000.0 if d < meio else 2500.0 for d in svc_energy.horizon_days(HOJE)},
+    )
+    assert svc_energy.compute_history(um_plano, serie, HOJE, FUSO).state_today.plan_events == ()
+    dois_planos = replace(um_plano, plans=um_plano.plans + (PublishedPlanRef(plan_id=2, effective_from=meio, published_at=None),),
+                          plan_strategies={1: "cutting", 2: "cutting"})
+    assert svc_energy.compute_history(dois_planos, serie, HOJE, FUSO).state_today.plan_events == (
+        (meio, adaptive.EVENT_KIND_TARGET),
+    )
+
+
+class _CursorComMetas:
+    """Repassa ao cursor do fake, mas responde o `TARGET_BMR_SQL` com linhas próprias (o fake não projeta `kcal_target`)."""
+
+    def __init__(self, cur, linhas):
+        self._cur, self._linhas, self._meta = cur, linhas, False
+
+    def execute(self, sql, params=None):
+        self._meta = sql == svc_energy.TARGET_BMR_SQL
+        return None if self._meta else self._cur.execute(sql, params)
+
+    def fetchall(self):
+        return self._linhas if self._meta else self._cur.fetchall()
+
+    def __getattr__(self, nome):
+        return getattr(self._cur, nome)
+
+
+def test_load_shadow_rows_mapeia_kcal_target_do_sql(db):
+    ontem = HOJE - timedelta(days=1)
+    linhas = [
+        {"local_date": ontem, "bmr_kcal": 1700.0, "kcal_target": Decimal("2100")},
+        {"local_date": HOJE, "bmr_kcal": 1710.0, "kcal_target": None},
+    ]
+    rows = svc_energy.load_shadow_rows(_CursorComMetas(db.conn().cursor(), linhas), ALUNO, HOJE - timedelta(days=89), HOJE)
+    assert rows.target_kcal == {ontem: 2100.0}
+    assert rows.target_bmr == {ontem: 1700.0, HOJE: 1710.0}
+
+
+def test_load_shadow_rows_entrega_meta_e_estrategia_de_cada_plano(db):
+    plano = db.add_plan(ALUNO, status="published", strategy="cutting", effective_from=HOJE - timedelta(days=30))
+    rows = svc_energy.load_shadow_rows(db.conn().cursor(), ALUNO, HOJE - timedelta(days=89), HOJE)
+    assert [r.plan_id for r in rows.plans] == [plano] and rows.plan_strategies == {plano: "cutting"}
+    assert rows.target_kcal == {}  # o fake não projeta `kcal_target`: sem meta, sem evento de meta
+
+
+def test_erro_de_dado_dos_planos_propaga(monkeypatch):
+    # Só a falta de colunas opcionais degrada (detectada no `load_published_plans`); erro de dado não é engolido.
+    from app import nutrition_targets_service as targets
+
+    def _carrega(cur, uid):
+        raise ValueError("estrategia invalida")
+
+    monkeypatch.setattr(targets, "load_published_plans", _carrega)
+    with pytest.raises(ValueError):
+        svc_energy._load_plan_strategies(object(), ALUNO)

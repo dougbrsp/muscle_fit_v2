@@ -1169,7 +1169,9 @@
         "weight_history_short": "Histórico de peso curto.",
         "weight_history_below_ideal": "Histórico de peso abaixo do ideal.",
         "weighins_below_min": "Poucas pesagens por semana.",
-        "weighins_below_recommended": "Pesagens abaixo do recomendado (cerca de 5 por semana)."
+        "weighins_below_recommended": "Pesagens abaixo do recomendado (cerca de 5 por semana).",
+        "weight_event_step": "Uma mudança no plano mexeu no peso (água e glicogênio): esse degrau ficou fora da tendência.",
+        "weight_event_step_unestimable": "Houve mudança no plano, mas faltam pesagens antes ou depois dela para separar o degrau da tendência."
       },
       "suspension_reason": {
         "complete_days_below_min": "Poucos dias com registro alimentar completo na janela.",

@@ -53,7 +53,13 @@ from .domain.nutrition.activity_energy import RawActivity
 from .domain.nutrition.adaptive_energy import DayInput
 from .domain.nutrition.body_composition import resolved_fat_mass_kg
 from .domain.nutrition.bmr import BmrFormula
-from .domain.nutrition.plan import DEFAULT_WATCH_CALORIE_MODE, PlanSettings, history_bmr_formula
+from .domain.nutrition.plan import (
+    DEFAULT_WATCH_CALORIE_MODE,
+    PlanSettings,
+    PublishedPlanRef,
+    history_bmr_formula,
+    plan_in_force,
+)
 from .domain.nutrition.subject import SubjectSeries, resolve_subject
 from .domain.nutrition.weekly_budget import complete_energy_kcal, intake_macros
 from .domain.session_status import SESSION_STATUS_DONE
@@ -78,9 +84,9 @@ MEAL_TOTALS_SQL = (
     f"SELECT id, local_date, {', '.join(NUTRIENTS)}, totals_incomplete_json, totals_nature, item_count "
     f"FROM {MEALS} WHERE user_id = %s AND local_date BETWEEN %s AND %s ORDER BY local_date, id"
 )
-# TMB gravada na meta do dia: duas colunas por dia, sem `inputs_json`.
+# TMB e meta de kcal gravadas na meta do dia (a meta alimenta os eventos do v4): colunas por dia, sem `inputs_json`.
 TARGET_BMR_SQL = (
-    f"SELECT local_date, bmr_kcal FROM {TARGETS_TABLE} "
+    f"SELECT local_date, bmr_kcal, kcal_target FROM {TARGETS_TABLE} "
     "WHERE user_id = %s AND local_date BETWEEN %s AND %s ORDER BY local_date"
 )
 # Prova de sincronização e início do acompanhamento: uma linha. Sem atividade, as duas colunas voltam NULL.
@@ -163,6 +169,11 @@ class ShadowRows:
     corrections: tuple[activity_mod.ActivityCorrection, ...] = ()
     # Sessões concluídas do app nos dias do provisório (#364), por dia local; vazio = nenhuma.
     app_sessions: dict[date, tuple[ee_mod.SessionKcal, ...]] = field(default_factory=dict)
+    # Eventos do plano (v4, #385 L93): meta de kcal gravada por dia, planos publicados e a estratégia de cada plano (por
+    # `plan_id`). Vazios = sem eventos (regra anterior); a detecção é do dono (`adaptive_energy.detect_plan_events`).
+    target_kcal: dict[date, float] = field(default_factory=dict)
+    plans: tuple[PublishedPlanRef, ...] = ()
+    plan_strategies: dict[int, str] = field(default_factory=dict)
 
 
 def app_sessions_of(linhas: Sequence[dict[str, Any]]) -> dict[date, tuple[ee_mod.SessionKcal, ...]]:
@@ -261,19 +272,26 @@ def load_shadow_rows(
 ) -> ShadowRows:
     """Consultas de leitura da sombra (todas escopadas pelo `user_id` do alvo). Em regime (tabelas 107 e 108 já detectadas
     e com cache), SELECTs por carga: refeições (1), TMB gravada (1), prova de sincronização (1, se quem chama não a
-    entregou), execuções do sync (1), fechamentos (1), correções (1), sessões do app dos dias do provisório (1, #364) e,
-    só se há atividade importada, as atividades (1): 7 sem Intervals e 8 com Intervals. Até a tabela aparecer, cada detecção custa +1 (2 consultas de schema), e a das
+    entregou), execuções do sync (1), fechamentos (1), correções (1), sessões do app dos dias do provisório (1, #364), planos
+    publicados (1, eventos do v4; detecção das colunas com cache só do positivo) e, só se há atividade importada, as
+    atividades (1): 8 sem Intervals e 9 com Intervals. Até a tabela aparecer, cada detecção custa +1 (2 consultas de schema), e a das
     duas tabelas da 108 é UMA por carga."""
     uid = int(user_id)
     cur.execute(MEAL_TOTALS_SQL, (uid, first_day, today))
     refeicoes = tuple(cur.fetchall() or [])
     cur.execute(TARGET_BMR_SQL, (uid, first_day, today))
-    # Valor cru gravado; a validade e a precedência são do dono (`adaptive_energy.resolve_day_bmr`).
-    tmbs = {
-        dia: valor
-        for dia, valor in ((_as_date(r.get("local_date")), _float(r.get("bmr_kcal"))) for r in cur.fetchall() or [])
-        if dia is not None
-    }
+    # Valores crus gravados; a validade e a precedência são do dono (`adaptive_energy.resolve_day_bmr`, `detect_plan_events`).
+    tmbs: dict[date, Optional[float]] = {}
+    metas: dict[date, float] = {}
+    for r in cur.fetchall() or []:
+        dia = _as_date(r.get("local_date"))
+        if dia is None:
+            continue
+        tmbs[dia] = _float(r.get("bmr_kcal"))
+        meta = _float(r.get("kcal_target"))
+        if meta is not None:
+            metas[dia] = meta
+    refs, estrategias = _load_plan_strategies(cur, uid)
     if sync_row is None:  # quem já leu a prova de sincronização (a rota do dia) a entrega e poupa o SELECT
         cur.execute(INTERVALS_SYNC_SQL, (uid,))
         sync_row = cur.fetchone() or {}
@@ -292,7 +310,19 @@ def load_shadow_rows(
         sync_runs=load_sync_runs(cur, uid, first_day),
         closed_days=frozenset(load_closures(cur, uid, first_day, today, tabelas_108)),
         corrections=corrections_of(load_corrections(cur, uid, tabelas_108)),
+        target_kcal=metas, plans=refs, plan_strategies=estrategias,
     )
+
+
+def _load_plan_strategies(cur: Any, uid: int) -> tuple[tuple[PublishedPlanRef, ...], dict[int, str]]:
+    """Planos publicados (`nutrition_targets_service.load_published_plans`, a leitura única) e a estratégia de cada um.
+    Sem `try`: a tabela dos planos chega na mesma migração da de metas, já lida sem proteção pelo `TARGET_BMR_SQL`, e as
+    colunas opcionais (106, 123) são detectadas pelo `load_published_plans`. Erro de dado (ex.: estratégia inválida)
+    propaga."""
+    from .nutrition_targets_service import load_published_plans  # local: o módulo importa este no topo (ciclo)
+
+    planos = load_published_plans(cur, uid)
+    return planos.refs, {pid: s.strategy.value for pid, s in planos.settings.items()}
 
 
 def horizon_days(today: date) -> list[date]:
@@ -381,6 +411,7 @@ def compute_history(
     for dia, total in zip(dias, totais):
         resumo = por_dia[dia]
         fechado = dia in rows.closed_days
+        plano = plan_in_force(rows.plans, dia)  # vigência pelo dono (plan.plan_in_force)
         entradas.append(
             DayInput(
                 day=dia,
@@ -395,6 +426,9 @@ def compute_history(
                 active_kcal=resumo.active_kcal,
                 activity_confirmed=resumo.confirmed,
                 manually_closed=fechado,
+                strategy=None if plano is None else rows.plan_strategies.get(plano.plan_id),
+                kcal_target=rows.target_kcal.get(dia),
+                plan_id=None if plano is None else plano.plan_id,
             )
         )
     estados = adaptive_mod.replay(entradas)

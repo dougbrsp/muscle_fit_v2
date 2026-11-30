@@ -2206,7 +2206,9 @@ PADROES: tuple[Padrao, ...] = (
             r"|EXTENDED_WINDOW_DAYS|WINDOW_EXTEND_SLOPE_SE_KCAL|MIN_INTAKE_COVERAGE_SHARE|QUALITY_\w+_RAMP"
             r"|COMPOSITION_FAT_MASS_FACTOR_RANGE"
             # adaptive-v3 (#385 L92): passo máximo diário do peso da mistura (base) rumo à qualidade.
-            r"|MIX_WEIGHT_MAX_DAILY_STEP)"
+            r"|MIX_WEIGHT_MAX_DAILY_STEP"
+            # adaptive-v4 (#385 L93): eventos conhecidos do plano (janela da meta, limiar, espaçamento, transição).
+            r"|EVENT_TARGET_WINDOW_DAYS|EVENT_TARGET_CHANGE_KCAL|EVENT_MIN_SPACING_DAYS|EVENT_TRANSITION_DAYS)"
             r"\s*(?::[^=\n]+)?=\s*[\d(\[\-]"
             r"""|\bADJUSTMENT_STATE_\w+\s*(?::[^=\n]+)?=\s*["']"""
             r"|\b\w*(?:provisional|provisorio|provisório)\w*\s*\*\s*0[.,]60?\b"
@@ -2301,7 +2303,7 @@ PADROES: tuple[Padrao, ...] = (
             r"\b(?:WEIGHT_HALF_LIFE_DAYS|WEIGHT_ALPHA|TREND_WINDOW_DAYS|MIN_HISTORY_DAYS|IDEAL_HISTORY_DAYS"
             r"|RECOMMENDED_WEIGHINS_PER_WEEK|MIN_WEIGHINS_PER_WEEK|OUTLIER_DEVIATION_KG|OUTLIER_ACCEPT_STREAK"
             r"|WEIGHT_PLAUSIBLE_RANGE_KG"
-            r"|SLOPE_SE_MIN_READINGS)\s*(?::[^=\n]+)?=\s*[\d(\[]"
+            r"|SLOPE_SE_MIN_READINGS|EVENT_MIN_READINGS_EACH_SIDE)\s*(?::[^=\n]+)?=\s*[\d(\[]"
             r"|\b1(?:\.0)?\s*-\s*(?:Math|math)\.exp\("
             r"|\b(?:half_?life|halfLife)\w*\s*(?::[^=\n]+)?=\s*7\b"
         ),
@@ -3962,7 +3964,10 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "EXTENDED_WINDOW_DAYS: Final[int] = 42", "QUALITY_SLOPE_SE_KCAL_RAMP: Final[tuple[float, float]] = (400.0, 100.0)",
          "MIX_WEIGHT_MAX_DAILY_STEP = 0.05", "WINDOW_EXTEND_SLOPE_SE_KCAL: Final[float] = 100.0",
          "MIN_INTAKE_COVERAGE_SHARE: Final[float] = 0.5",
-         "COMPOSITION_FAT_MASS_FACTOR_RANGE: Final[tuple[float, float]] = (0.5, 2.0)"),
+         "COMPOSITION_FAT_MASS_FACTOR_RANGE: Final[tuple[float, float]] = (0.5, 2.0)",
+         # adaptive-v4 (#385 L93)
+         "EVENT_TARGET_WINDOW_DAYS: Final[int] = 7", "EVENT_TARGET_CHANGE_KCAL = 300.0",
+         "EVENT_MIN_SPACING_DAYS: Final[int] = 7", "const EVENT_TRANSITION_DAYS = 5;"),
         ("opacity: 0.6", "const alpha = 0.2;", "from .adaptive_energy import EXPENDITURE_ALPHA", "EXPENDITURE_ALPHA * observado_kcal",
          "BOOTSTRAP_ACTIVITY_FACTOR = NON_EXERCISE_ACTIVITY_FACTORS[x]", "margin: 0.6em", "adaptive_kcal + estimate",
          "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS", "(today - day).days <= adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
@@ -4017,7 +4022,7 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "peso_tendencia": (
         ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 28", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",
-         "SLOPE_SE_MIN_READINGS: Final[int] = 5",
+         "SLOPE_SE_MIN_READINGS: Final[int] = 5", "EVENT_MIN_READINGS_EACH_SIDE: Final[int] = 3",
          "alpha = 1 - math.exp(math.log(0.5) / 7)", "const alpha = 1 - Math.exp(x);", "half_life_days = 7"),
         ("from .weight_trend import TREND_WINDOW_DAYS", "WEIGHT_ALPHA * medida", "const w = 21;", "half_life = days"),
     ),

@@ -4,6 +4,8 @@
 - **Data**: 2026-11-29
 - **Relaciona-se a**: issue #385; `docs/motores/FONTES_DA_VERDADE.md` (§94, bloco "Lote L92 (2026-11-29, #385)", e §93 para o peso de tendência); `docs/nutricao/CALCULOS_NUTRI.md` §3.4; ADR 0005 (gasto adaptativo em sombra, quarto modo); ADR 0040 (ajuste provisório do mesmo dia, formato de referência desta série); ADR 0041 (último ADR de nutrição, mesmo formato).
 
+> **Atualizado por ADR 0043 (L93a, #385):** eventos de plano (troca de estratégia e mudança de meta) passam a tratar o degrau de patamar quando o plano registra a mudança, em `adaptive-v4`. Sem evento, vale a decisão k deste ADR. Detalhes e limitações no ADR 0043.
+
 ## Contexto
 
 O estimador da v2 (`ALGORITHM_VERSION = "adaptive-v2"`, em `api/app/domain/nutrition/adaptive_energy.py`) tinha cinco limitações que afetam a qualidade do gasto habitual:
@@ -12,7 +14,7 @@ O estimador da v2 (`ALGORITHM_VERSION = "adaptive-v2"`, em `api/app/domain/nutri
 2. **Consumo e inclinação não estavam alinhados.** A média de ingestão usava os dias completos da janela inteira, enquanto a inclinação usava o período do peso. Quando o peso tinha um degrau de patamar antes do período, a inclinação e o consumo descreviam intervalos diferentes.
 3. **Confiança só por contagem de dias.** A rampa da v2 (7 a 21 dias completos) não via a qualidade real da inclinação nem a cobertura do consumo. Oito dias sem pesagem e 40% de dias parciais podiam parecer "confiança alta" ou "baixa" sem refletir o erro real.
 4. **Janela fixa de 21 dias.** Em usuários com pouca amostragem, 21 dias não passavam nos critérios e a estimativa ficava suspensa; não havia ampliação.
-5. **Degrau persistente lido como inclinação.** Uma troca de fase com água e glicogênio muda o peso em um patamar; a v2 só tratava salto isolado (outlier) e não distinguia o patamar persistente da tendência. A v3 não resolve esse ponto por detecção automática (ver Decisão, item k): o tratamento vai para eventos conhecidos no L93.
+5. **Degrau persistente lido como inclinação.** Uma troca de fase com água e glicogênio muda o peso em um patamar; a v2 só tratava salto isolado (outlier) e não distinguia o patamar persistente da tendência. A v3 não resolve esse ponto por detecção automática (ver Decisão, item k): o tratamento por eventos conhecidos fica para o L93.
 
 O contrato da issue #385 pede três resultados: (a) gasto habitual com qualidade; (b) gasto previsto do dia; (c) meta final. O L92 entrega só o primeiro. Os outros dois ficam para L93 a L96 (ver "Próximos lotes").
 
@@ -31,7 +33,7 @@ Regra permanente de motores (`CLAUDE.md` do projeto): a regra do gasto mora no m
 | Qualidade | `confidence` = menor componente (cobertura do consumo, pesagens por semana, maior intervalo sem pesagem, precisão da inclinação em kcal, estabilidade 28 × 42 dias) | Média dos componentes ou probabilidade | Média esconde o componente fraco; o menor é conservador e explicável. Não é probabilidade (ver Decisão) |
 | Rampa do consumo na qualidade | Dias completos do período alinhado ao peso (`QUALITY_INTAKE_COMPLETE_DAYS_RAMP`, 7 a 21) | Fração de dias completos do período | Depois de um corte de segmento o período encurta e a fração inflaria para 1,0 com poucos dias |
 | Peso da mistura da base | `mix_weight` persegue a qualidade com passo máximo de 0,05 por dia; ele também faz a transição bootstrap → adaptativo | `base = lerp(..., qualidade)` direto | Com a qualidade direta, um componente que despenca num dia faz a base pular 100 a 300 kcal. O passo limita o salto da base; o passo de 75 kcal de `EXPENDITURE_MAX_STEP_KCAL` só protege o adaptativo, não a mistura |
-| Degrau de peso (patamar < 3 kg) | Sem detecção automática. Tratamento por evento conhecido (troca de fase, refeed, diet break, aumento de carbo) no L93. Mudança de patamar ≥ 3 kg segue pelo caminho do outlier (`OUTLIER_DEVIATION_KG`, `OUTLIER_ACCEPT_STREAK`), como no develop | Detecção causal com confirmação (4 pesagens e 1,0 kg); tratar como outlier com limiar menor; regressão robusta | Medição no Monte Carlo (Decisão, item k): a detecção dava falso degrau em 42–68% das séries. Um falso degrau suspende a atualização por cerca de 2 semanas |
+| Degrau de peso (patamar < 3 kg) | Sem detecção automática. Tratamento por evento conhecido do plano (troca de estratégia e mudança de meta) no L93; refeed e diet break no L93c. Mudança de patamar ≥ 3 kg segue pelo caminho do outlier (`OUTLIER_DEVIATION_KG`, `OUTLIER_ACCEPT_STREAK`), como no develop | Detecção causal com confirmação (4 pesagens e 1,0 kg); tratar como outlier com limiar menor; regressão robusta | Medição no Monte Carlo (Decisão, item k): a detecção dava falso degrau em 42–68% das séries. Um falso degrau suspende a atualização por cerca de 2 semanas |
 | Incerteza | 1 erro-padrão, EP da inclinação × densidade e EP da média do consumo em quadratura | Intervalo de confiança formal | Hipóteses de independência e normalidade não foram testadas; 1 EP é a leitura honesta do que o dado sustenta |
 | Sensibilidade da composição | Densidade do dono com a massa gorda × 0,5 e × 2 | Fração de gordura ± 0,15 (v3 inicial) | A entrada que varia é a massa gorda, que é o dado da bioimpedância; a curva continua só no dono |
 
@@ -103,7 +105,7 @@ Leitura:
 - Lacuna com consumo recente (8): sem degrau, a janela fica em 28 e a base varia pouco. A qualidade de 0,21 sinaliza a fraqueza.
 - Nos sintéticos, o bootstrap fica em ~2160 kcal (sem atividade). Por isso a base com qualidade baixa fica abaixo do real (cenários 4, 5 e 8).
 
-**Dados reais (medido no DEV).** Medido em 29/11 no DEV com cópia de produção: 1 usuário com histórico, sem plano adaptativo publicado, só leitura. Números não publicados por privacidade. Resultado qualitativo: sem degraus falsos (não há mais detecção de degrau); variação diária máxima da base de 58 kcal; qualidade limitada pela lacuna de pesagem; base acima da v2 enquanto a lacuna estiver na janela, por decisão do usuário de manter a aproximação gradual da fórmula (`mix_weight`).
+**Dados reais (medido no DEV).** Medido em 29/11 no DEV com cópia de produção: 1 usuário com histórico, sem plano adaptativo publicado, só leitura. Números não publicados por privacidade. Resultado qualitativo: sem degraus falsos (não há mais detecção de degrau); variação diária da base pequena e limitada pelo passo de `mix_weight`; qualidade limitada pela lacuna de pesagem; base acima da v2 enquanto a lacuna estiver na janela, por decisão do usuário de manter a aproximação gradual da fórmula (`mix_weight`).
 
 **Em produção.** Nenhum plano publicado usa `adaptive_balance` (`docs/nutricao/ANALISE_SINAIS_CORPORAIS_364.md`), então nenhuma meta publicada muda. Muda só o bloco em simulação (sombra) do painel e do diário. Metas adaptativas não congeladas são regravadas com a nova versão do hash, como na v2. Sem migração. `ENGINE_VERSION` intacto.
 
@@ -112,7 +114,7 @@ Leitura:
 ## Limitações
 
 - **Consumo e peso não separam erros.** Um erro sistemático no registro de alimentos e um erro na balança entram juntos no gasto observado. A incerteza trata as fontes como independentes; se não forem, o intervalo real é maior.
-- **Degrau de patamar sem tratamento (cenário 6b).** Sem detecção automática (decisão k), um degrau persistente abaixo de 3 kg (água e glicogênio após troca de fase) entra como inclinação da regressão. No cenário sintético de +2 kg, o observado fica 17% abaixo do real (v2: 12,6%), e a qualidade (0,66) não identifica o degrau. Enquanto o L93 não entregar o tratamento por evento conhecido, o gasto desse intervalo não é confiável. O teste `test_limitacao_degrau_persistente_lido_como_inclinacao` fixa esse comportamento e deve ser invertido quando o L93 tratar o evento.
+- **Degrau de patamar sem tratamento (cenário 6b).** Sem detecção automática (decisão k), um degrau persistente abaixo de 3 kg (água e glicogênio após troca de fase) entra como inclinação da regressão. No cenário sintético de +2 kg, o observado fica 17% abaixo do real (v2: 12,6%), e a qualidade (0,66) não identifica o degrau. Sem evento conhecido do plano na janela, o gasto desse intervalo não é confiável. O teste `test_limitacao_degrau_persistente_lido_como_inclinacao` fixa esse caso (sem evento) e continua válido; o caso com evento de plano fica para o L93. Refeed e diet break continuam sem evento até o L93c.
 - **Sem histerese 28 × 42.** Perto do limiar de precisão da inclinação, a janela alterna entre 28 e 42. O teste `test_trocas_de_janela_em_cenario_limitrofe_documentam_a_falta_de_histerese` fixa 2 trocas em 20 dias num cenário limítrofe; uma histerese futura deve reduzir essa contagem.
 - **Mistura lenta.** Com qualidade baixa, a base fica perto da estimativa inicial por até 20 dias após o primeiro adaptativo (ver (l)). É a decisão do usuário, mas quem lê a base precisa saber que ela não é o último gasto aprendido.
 - **Sem calibração.** Todas as constantes novas são de desenho. Não foram calibradas com dados reais; a calibração precisa de histórico real de usuário.
@@ -121,7 +123,9 @@ Leitura:
 
 ## Próximos lotes
 
-- **L93:** política por objetivo, revisão semanal reconciliada, fases. Aqui `adaptive_tdee.py` passa a consumir a v3. Também o tratamento por evento conhecido do degrau de patamar abaixo de 3 kg (troca de fase, refeed, diet break, aumento de carbo), no lugar da detecção automática descartada (decisão k).
+- **L93:** eventos de plano (troca de estratégia e mudança de meta) como degrau de peso.
+- **L93c:** refeed e diet break como eventos (o registro ainda não existe).
+- **L93d:** política por objetivo, revisão semanal reconciliada, fases. Aqui `adaptive_tdee.py` passa a consumir a v3.
 - **L94:** macros, ciclo e limites.
 - **L95:** treino no dia (ajuste provisório e confirmação).
 - **L96:** telas (inclui exibir `quality_reasons` e os rótulos de janela e de componente).

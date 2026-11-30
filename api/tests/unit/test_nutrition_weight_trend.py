@@ -228,3 +228,82 @@ def test_replay_igual_aos_steps_encadeados():
     serie = wt.weight_trend_series(leituras, _dia(39))
     assert serie.state == estado and serie.points == tuple(pontos[-wt.TREND_WINDOW_DAYS:])
     assert serie == wt.weight_trend_series(leituras, _dia(39))
+
+
+# --- adaptive-v4 (#385 L93): degrau por evento conhecido -----------------------
+
+
+def _janela_com_degrau(degrau: float, evento: int, n: int = 40, kg_dia: float = -0.05):
+    leituras = [(_dia(i), 80.0 + kg_dia * i + (degrau if i >= evento else 0.0)) for i in range(n)]
+    return wt.weight_trend_series(leituras, _dia(n - 1))
+
+
+def test_evento_estima_o_degrau_e_a_inclinacao_real():
+    serie = _janela_com_degrau(2.0, 25)
+    janela = wt.assess_window(serie.points, serie.window.history_days, (_dia(25),), 5)
+    assert janela.slope_kg_per_day == pytest.approx(-0.05, abs=1e-9)
+    assert janela.event_days == (_dia(25),) and janela.event_steps_kg[0] == pytest.approx(2.0, abs=1e-9)
+    assert wt.FLAG_WEIGHT_EVENT_STEP in janela.flags and wt.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE not in janela.flags
+    assert janela.slope_se_kg_per_day == pytest.approx(0.0, abs=1e-6)
+    # A suficiência conta as pesagens reais (a transição não vira lacuna).
+    assert janela.weighin_days == serie.window.weighin_days and janela.max_gap_days == serie.window.max_gap_days
+    # Sem evento: o degrau entra como inclinação (caminho da v3, idêntico).
+    assert serie.window.slope_kg_per_day > 0.0
+    assert wt.assess_window(serie.points, serie.window.history_days) == serie.window
+
+
+def test_evento_com_pesagens_de_um_lado_so_tira_o_degrau_e_marca():
+    leituras = [(_dia(i), 80.0 - 0.05 * i) for i in range(30)]
+    serie = wt.weight_trend_series(leituras, _dia(39))
+    janela = wt.assess_window(serie.points, serie.window.history_days, (_dia(33),), 5)
+    assert wt.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE in janela.flags and wt.FLAG_WEIGHT_EVENT_STEP not in janela.flags
+    assert janela.event_steps_kg == (None,)
+    assert janela.slope_kg_per_day == pytest.approx(serie.window.slope_kg_per_day, abs=1e-12)
+
+
+def test_degrau_do_evento_exige_minimo_de_pesagens_depois_da_transicao():
+    # Janela = dias 12..39; transição de 5 dias: evento no dia 33 deixa 2 pesagens depois (38, 39); no 32, 3.
+    assert wt.EVENT_MIN_READINGS_EACH_SIDE == 3
+    serie = _janela_com_degrau(2.0, 33)
+    curto = wt.assess_window(serie.points, serie.window.history_days, (_dia(33),), 5)
+    assert curto.event_steps_kg == (None,) and curto.slope_kg_per_day is not None
+    assert wt.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE in curto.flags and wt.FLAG_WEIGHT_EVENT_STEP not in curto.flags
+    # As 2 pesagens já no novo patamar (38, 39) também saem: sem elas, a inclinação não é entortada pelo degrau.
+    assert curto.slope_kg_per_day == pytest.approx(-0.05, abs=1e-6)
+    serie = _janela_com_degrau(2.0, 32)
+    ok = wt.assess_window(serie.points, serie.window.history_days, (_dia(32),), 5)
+    assert ok.event_steps_kg[0] == pytest.approx(2.0, abs=1e-9) and wt.FLAG_WEIGHT_EVENT_STEP in ok.flags
+    assert ok.slope_kg_per_day == pytest.approx(-0.05, abs=1e-9)
+    # Com 3 pesagens depois (37, 38, 39) o δ exato (2,0) só sai se elas entraram na regressão.
+    assert wt.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE not in ok.flags
+
+
+def test_evento_antes_da_primeira_pesagem_so_exclui_a_transicao():
+    leituras = [(_dia(i), 80.0 - 0.05 * i + (0.7 if i < 14 else 0.0)) for i in range(12, 40)]
+    serie = wt.weight_trend_series(leituras, _dia(39))
+    janela = wt.assess_window(serie.points, serie.window.history_days, (_dia(10),), 5)
+    assert not {wt.FLAG_WEIGHT_EVENT_STEP, wt.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE} & set(janela.flags)
+    assert janela.event_steps_kg == (None,)
+    # As pesagens dos dias 12 e 13 (transição 10..14) saíram: sobra a rampa exata.
+    assert janela.slope_kg_per_day == pytest.approx(-0.05, abs=1e-9)
+
+
+def test_degrau_exige_minimo_de_pesagens_entre_eventos_mantidos():
+    # Janela 12..39, transição de 5 dias: eventos em 20 e 27 deixam só 25 e 26 entre eles -> o segundo perde o δ.
+    serie = _janela_com_degrau(1.0, 20)
+    curto = wt.assess_window(serie.points, serie.window.history_days, (_dia(20), _dia(27)), 5)
+    assert curto.event_steps_kg[0] == pytest.approx(1.0, abs=1e-9) and curto.event_steps_kg[1] is None
+    assert wt.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE in curto.flags and wt.FLAG_WEIGHT_EVENT_STEP in curto.flags
+    assert curto.slope_kg_per_day == pytest.approx(-0.05, abs=1e-9)
+    # Com 3 pesagens entre eles (25, 26, 27), os dois ganham δ.
+    ok = wt.assess_window(serie.points, serie.window.history_days, (_dia(20), _dia(28)), 5)
+    assert ok.event_steps_kg[0] == pytest.approx(1.0, abs=1e-9) and ok.event_steps_kg[1] == pytest.approx(0.0, abs=1e-9)
+    assert wt.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE not in ok.flags
+
+
+def test_eventos_sem_pesagem_entre_eles_nao_tornam_o_sistema_singular():
+    serie = _janela_com_degrau(1.0, 25)
+    janela = wt.assess_window(serie.points, serie.window.history_days, (_dia(25), _dia(27)), 5)
+    assert janela.event_steps_kg[0] == pytest.approx(1.0, abs=1e-9) and janela.event_steps_kg[1] is None
+    assert wt.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE in janela.flags
+    assert janela.slope_kg_per_day == pytest.approx(-0.05, abs=1e-9)

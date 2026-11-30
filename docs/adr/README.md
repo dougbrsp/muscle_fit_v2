@@ -62,5 +62,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0040](0040-gasto-adaptativo-provisorio-no-mesmo-dia.md) | Gasto adaptativo com ajuste provisório pela atividade do mesmo dia (issue #364) | Aceita | 2026-11-28 |
 | [0041](0041-balanco-percentual-com-proteina-e-gordura-por-kg.md) | Balanço calórico percentual com proteína e gordura em g/kg, persistido em `manual_targets_json` sem migração (issue #372) | Aceita | 2026-11-29 |
 | [0042](0042-estimador-adaptativo-v3.md) | Estimador adaptativo v3: janela de 28 dias com ampliação para 42, regressão sobre pesagens reais, cobertura de consumo, qualidade e incerteza em kcal (issue #385, L92) | Aceita | 2026-11-29 |
+| [0043](0043-eventos-de-plano-no-estimador-adaptativo.md) | Eventos de plano (troca de estratégia e mudança de meta) no estimador adaptativo: degrau de peso por evento conhecido, `adaptive-v4`, em sombra (issue #385, L93a) | Aceita | 2026-11-29 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).
