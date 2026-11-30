@@ -25,6 +25,7 @@ from app.load_conventions import _CURRENT_SCHEMA_SQL
 from app import nutrition_plans as plans_mod
 from app import nutrition_targets_service as svc
 from app import nutrition_phase_periods as phase_mod
+from app import nutrition_planned_training as planned_mod
 
 TARGET_COLUMNS = svc.UPSERT_COLUMNS
 
@@ -80,6 +81,9 @@ class FakeNutritionDB:
         # Períodos com data de refeed/diet break (128); `phase_periods_table` False = código novo sem a migração.
         self.phase_periods: list[dict[str, Any]] = []
         self.phase_periods_table = True
+        # Treino previsto de hoje (129): (user_id, local_date) -> linha; `planned_training_table` False = sem a migração.
+        self.planned_training: dict[tuple[int, Any], dict[str, Any]] = {}
+        self.planned_training_table = True
 
     # --- helpers de cenário -------------------------------------------------
     def add_weight(self, user_id: int, day: date, kg: float, **extra: Any) -> None:
@@ -348,6 +352,22 @@ class FakeCursor:
             if not db.phase_periods_table:
                 raise AssertionError("SQL da 128 sem a tabela (a guarda deveria ter impedido)")
             return self._phase_periods(sql, p)
+        if sql == schema_mod.tables_sql(1) and p == (planned_mod.TABLE,):
+            return self._result([{"n": 1 if db.planned_training_table else 0}])
+        if sql in (planned_mod.ACTIVE_SQL, planned_mod.UPSERT_SQL, planned_mod.CANCEL_SQL):
+            if not db.planned_training_table:
+                raise AssertionError("SQL da 129 sem a tabela (a guarda deveria ter impedido)")
+            linha = db.planned_training.get((p[0], p[1]))
+            if sql == planned_mod.ACTIVE_SQL:
+                return self._result([linha] if linha and linha["cancelled_at"] is None else [])
+            if sql == planned_mod.UPSERT_SQL:
+                colunas = ("user_id", "local_date", "slot", "template_id", "minutes", "source")
+                db.planned_training[(p[0], p[1])] = {**dict(zip(colunas, p)), "created_at": db.now, "cancelled_at": None}
+                db.writes.append(f"plan training {p[1]}")
+            elif linha and linha["cancelled_at"] is None:
+                linha["cancelled_at"] = db.now
+                db.writes.append(f"unplan training {p[1]}")
+            return self._result([])
         if sql == phase_mod.LOCK_USER_SQL:
             db.locks.append(("user", p[0]))
             return self._result([{"id": p[0]}] if p[0] in db.users else [])
@@ -414,7 +434,7 @@ class FakeCursor:
             for r in sorted(linhas, key=lambda r: r["local_date"]):
                 linha = {c: r.get(c) for c in pedidas}
                 entradas = r.get("inputs_json") or {}
-                for chave, alias in (("extra_activity", "extra_activity_json"), ("tdee_basis", "tdee_basis_json"), ("energy", "energy_json"), ("carb_cycle_policy", "carb_cycle_policy_json"), ("nutrition_priority", "nutrition_priority_json")):
+                for chave, alias in (("extra_activity", "extra_activity_json"), ("tdee_basis", "tdee_basis_json"), ("energy", "energy_json"), ("carb_cycle_policy", "carb_cycle_policy_json"), ("nutrition_priority", "nutrition_priority_json"), ("planned_training_kcal", "planned_training_kcal_json")):
                     if f"AS {alias}" in svc._TARGET_JSON_COLUMNS:
                         linha[alias] = json.dumps(entradas[chave]) if chave in entradas else None
                 projetadas.append(linha)

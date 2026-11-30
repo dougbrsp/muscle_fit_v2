@@ -461,6 +461,20 @@ export function reopenNutritionDay(date: string): Promise<NutritionDay> {
   return apiFetch<NutritionDay>(`/nutrition/days/${encodeURIComponent(date)}/close`, { method: 'DELETE' });
 }
 
+function plannedTrainingPath(date: string, userId?: number): string {
+  const query = userId != null ? `?user_id=${encodeURIComponent(String(userId))}` : '';
+  return `/nutrition/days/${encodeURIComponent(date)}/planned-training${query}`;
+}
+
+/** "Vou treinar hoje" (#385 L95a): o backend resolve slot e minutos; a kcal exibida é a parcela que a meta somou (vem no bloco `training` do dia). Devolve o dia recalculado (422 fora de hoje). */
+export function setPlannedTraining(date: string, userId?: number): Promise<NutritionDay> {
+  return apiFetch<NutritionDay>(plannedTrainingPath(date, userId), { method: 'POST' });
+}
+
+export function clearPlannedTraining(date: string, userId?: number): Promise<NutritionDay> {
+  return apiFetch<NutritionDay>(plannedTrainingPath(date, userId), { method: 'DELETE' });
+}
+
 export type ActivityCorrectionPayload = { action: string; energy_kind?: string };
 
 /** Corrige uma atividade importada (excluir/reclassificar); devolve o dia da atividade atualizado. */

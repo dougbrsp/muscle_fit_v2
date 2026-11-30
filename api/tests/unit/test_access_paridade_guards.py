@@ -91,6 +91,7 @@ from tests.unit.test_access_guarda_cobertura_rotas import (
     ROTA_NOVA_REDUNDANCIA,
     ROTAS_NOVAS_RECEITAS,
     ROTAS_NOVAS_FASES,
+    ROTAS_NOVAS_TREINO_PREVISTO,
     ROTA_NOVA_REGISTRO_EXERCICIO,
     ROTA_NOVA_TREINO_EQUIP,
     ROTAS_NOVAS_POS_RETRATO,
@@ -863,7 +864,8 @@ def _permitido(rota: str, papel: str, tipo: str = "session") -> bool:
 
 def test_paridade_cobre_as_379_rotas_com_permissao_352_do_retrato_mais_14_do_3a_e_5a_e_1_do_164():
     com_permissao, _ = _rotas_convertidas()
-    assert len(com_permissao) == 392
+    assert len(com_permissao) == 394
+    # + 2 do #385 L95a (ROTAS_NOVAS_TREINO_PREVISTO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 3 do #385 L93c2 (ROTAS_NOVAS_FASES, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #344 (ROTA_NOVA_COMPARACAO_PLANO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #288 fatia 3 (ROTA_NOVA_DIAGNOSTICO, so em ROTAS_NOVAS_POS_RETRATO)
@@ -875,8 +877,8 @@ def test_paridade_cobre_as_379_rotas_com_permissao_352_do_retrato_mais_14_do_3a_
     # + 1 do #140 (ROTA_NOVA_ALIMENTOS_EXCLUIR, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #195 (ROTA_NOVA_ALIMENTOS_LISTA, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #216 (ROTA_NOVA_REGISTRO_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
-    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 56 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 == 392
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 40 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
+    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 56 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 == 394
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 42 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
     assert len(_rotas_2f3()) == 42
     assert len(_rotas_2f2()) == 57
     assert len(_rotas_2f1()) == 29
@@ -993,10 +995,11 @@ def test_o_conjunto_convertido_no_2d1_e_exatamente_o_das_39_rotas_dos_8_modulos(
                 contagem[modulo] = contagem.get(modulo, 0) + len(route.methods - {"HEAD", "OPTIONS"})
     # Toda rota viva dos 8 modulos declara permissao (nenhuma ficou de fora do lote).
     # #344: + POST /nutrition/plans/{plan_id}/comparison (nutrition_plans 12 -> 13): 40 vivas, 39 convertidas no 2D-1.
-    assert sum(contagem.values()) == 40, contagem
+    # #385 L95a: + POST e DELETE planned-training (nutrition_days 7 -> 9): 42 vivas, 39 convertidas no 2D-1.
+    assert sum(contagem.values()) == 42, contagem
     assert contagem == {
         "app.nutrition_plans": 13, "app.nutrition_plan_suggestion": 2, "app.nutrition_checkins": 6,
-        "app.nutrition_days": 7, "app.nutrition_dashboard": 2, "app.nutrition_meals": 6,
+        "app.nutrition_days": 9, "app.nutrition_dashboard": 2, "app.nutrition_meals": 6,
         "app.nutrition_meal_parse": 2, "app.nutrition_meal_photo": 2,
     }
     retrato = carregar_retrato()["rotas"]
@@ -1562,7 +1565,8 @@ def test_paridade_das_11_rotas_do_3a_admin_e_token_mestre_permitidos_regular_pt_
         - {ROTA_NOVA_TREINO, ROTA_NOVA_TREINO_EQUIP, ROTA_NOVA_ACADEMIA_FABRICANTE, ROTA_NOVA_ALIMENTOS_LISTA,
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
         *ROTAS_NOVAS_PERFIS_RESISTENCIA, ROTA_NOVA_REDUNDANCIA,
-        ROTA_NOVA_DIAGNOSTICO, ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES}
+        ROTA_NOVA_DIAGNOSTICO, ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES,
+        *ROTAS_NOVAS_TREINO_PREVISTO}
     ):
         declaradas = vivas[rota]
         assert [(d[0], d[1]) for d in declaradas] == [ROTAS_NOVAS_POS_RETRATO[rota]], rota
@@ -1676,6 +1680,21 @@ def test_rotas_novas_do_385_fases_tem_a_permissao_do_plano_de_nutricao_e_decisao
     assert vivas["GET /nutrition/phase-periods"] == vivas["GET /nutrition/plans"]
     assert vivas["POST /nutrition/phase-periods"] == vivas["POST /nutrition/plans"]
     for rota, (recurso, acao) in ROTAS_NOVAS_FASES.items():
+        assert [(d[0], d[1]) for d in vivas[rota]] == [(recurso, acao)], rota
+        assert rota not in carregar_retrato()["rotas"]
+        for papel, tipo in (("regular", "session"), ("personal_trainer", "session"), ("admin", "session"),
+                            ("admin", "master_token")):
+            assert decisao_nova("autenticado", vivas[rota], permissoes_do_papel(papel, tipo), tipo) is True, (rota, papel)
+        assert decisao_nova("autenticado", vivas[rota], EffectivePermissions(), "session") is False, rota
+
+
+def test_rotas_novas_do_385_treino_previsto_tem_a_permissao_do_fechamento_do_dia():
+    """POST/DELETE planned-training: nutricao.diario editar/excluir, como o close do dia; usuario, PT, admin e token
+    mestre passam o guard de entrada (alvo decidido no handler); sem grupo e negado; fora do retrato congelado."""
+    vivas = _declaradas_com_escopo()
+    assert vivas["POST /nutrition/days/{local_date}/planned-training"] == vivas["PUT /nutrition/days/{local_date}/close"]
+    assert vivas["DELETE /nutrition/days/{local_date}/planned-training"] == vivas["DELETE /nutrition/days/{local_date}/close"]
+    for rota, (recurso, acao) in ROTAS_NOVAS_TREINO_PREVISTO.items():
         assert [(d[0], d[1]) for d in vivas[rota]] == [(recurso, acao)], rota
         assert rota not in carregar_retrato()["rotas"]
         for papel, tipo in (("regular", "session"), ("personal_trainer", "session"), ("admin", "session"),

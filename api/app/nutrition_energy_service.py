@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
@@ -364,6 +364,9 @@ class EnergyHistory:
     bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE
     # Atividade provisória de hoje e do dia anterior (#364), pronta para o dono; vazio = sem provisório (saída anterior).
     provisional: Mapping[date, adaptive_mod.ProvisionalActivity] = field(default_factory=dict)
+    # Treino previsto de hoje (#385 L95a): os dias com sessão concluída no horizonte, só quando há retrato ativo hoje e o
+    # dono diz que ele vale (`adaptive_energy.planned_training_applies`); None = sem previsto (saída anterior).
+    planned_training_days: Optional[frozenset[date]] = None
 
     @property
     def state_today(self) -> Optional[adaptive_mod.AdaptiveEnergyState]:
@@ -379,7 +382,9 @@ class EnergyHistory:
 
     def estimate_for_day(self, day: date, today: date) -> Optional[adaptive_mod.DayEnergyEstimate]:
         """Estimativa do dia pelo dono (`adaptive_energy.estimate_for_day`); `None` sem estado (a meta cai na estimativa inicial)."""
-        return adaptive_mod.estimate_for_day(self.states, day, today, self.provisional or None)
+        return adaptive_mod.estimate_for_day(
+            self.states, day, today, self.provisional or None, planned_training_days=self.planned_training_days
+        )
 
 
 def compute_history(
@@ -483,16 +488,27 @@ def load_history(
     calorie_mode: str = DEFAULT_CALORIE_MODE, timezone_name: Optional[str] = None,
     bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE, sync_row: Optional[dict[str, Any]] = None,
     phase_inputs: Optional[phases_mod.PhaseInputs] = None,
+    planned_training: Optional[Any] = None,
 ) -> EnergyHistory:
     """Lê o histórico (3 a 4 SELECTs, mais 1 do fuso se `timezone_name` não vier) e processa. Só leitura, escopado pelo
     `user_id`. `sync_row` = a prova de sincronização já lida por quem chama (poupa 1 SELECT). `phase_inputs` = as entradas da fase
     já carregadas pela meta (`load_user_inputs`, o MESMO objeto); sem elas, montadas da MESMA leitura dos planos mais os
-    períodos (`load_phase_periods`, 1 a 2 SELECTs)."""
+    períodos (`load_phase_periods`, 1 a 2 SELECTs). `planned_training` (#385 L95a) = o retrato de hoje já lido pela meta
+    (`load_user_inputs`, `daily_target.PlannedTraining`); este serviço nunca o lê, e sem ele a contagem não muda."""
     fuso = timezone_name if timezone_name is not None else user_timezone_name(cur, user_id)
     linhas = load_shadow_rows(cur, user_id, horizon_days(today)[0], today, calorie_mode, sync_row)
     if phase_inputs is None:
         phase_inputs = phases_mod.PhaseInputs(linhas.plans, linhas.phase_patterns, load_phase_periods(cur, user_id))
-    return compute_history(linhas, series, today, fuso, calorie_mode, bmr_formula, phase_inputs)
+    historico = compute_history(linhas, series, today, fuso, calorie_mode, bmr_formula, phase_inputs)
+    # Treino previsto (#385 L95a): com retrato ativo hoje e sem sessão concluída hoje, os dias de treino do horizonte
+    # (mesma consulta das sessões do app, outra janela; +1 SELECT só nesse caso) vão para o dono do ajuste.
+    if planned_training is not None and adaptive_mod.planned_training_applies(
+        today, today, bool(linhas.app_sessions.get(today))
+    ):
+        cur.execute(APP_SESSIONS_SQL, (int(user_id), horizon_days(today)[0], today))
+        dias = frozenset(d for d in (_as_date(r.get("local_date")) for r in cur.fetchall() or []) if d is not None)
+        historico = replace(historico, planned_training_days=dias)
+    return historico
 
 
 @dataclass(frozen=True)

@@ -1,10 +1,29 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from './api';
 import type { QueryClient } from '@tanstack/react-query';
-import { invalidateNutritionAfterActivityChange, isNoPublishedPlan, nutritionErrorCode, nutritionErrorInfo } from './nutrition-api';
+import {
+  clearPlannedTraining,
+  invalidateNutritionAfterActivityChange,
+  isNoPublishedPlan,
+  nutritionErrorCode,
+  nutritionErrorInfo,
+  setPlannedTraining,
+} from './nutrition-api';
+
+const api = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+vi.mock('./api', async (original) => ({ ...(await original<typeof import('./api')>()), apiFetch: api.apiFetch }));
+
+describe('nutrition-api: treino previsto de hoje (#385 L95a)', () => {
+  it('POST marca e DELETE desfaz na rota do dia; user_id só quando informado', () => {
+    setPlannedTraining('2026-11-30');
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/nutrition/days/2026-11-30/planned-training', { method: 'POST' });
+    clearPlannedTraining('2026-11-30', 42);
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/nutrition/days/2026-11-30/planned-training?user_id=42', { method: 'DELETE' });
+  });
+});
 
 describe('nutrition-api: erros das fontes externas (L3b) chegam com o texto da API', () => {
   it('429 do limite do OFF e 422 da importação: mensagem e itens rotulados pelo motor', () => {

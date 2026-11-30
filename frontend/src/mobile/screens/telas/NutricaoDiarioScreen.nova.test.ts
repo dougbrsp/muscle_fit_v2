@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   backToClose: vi.fn(),
   criar: vi.fn(),
   invalidar: vi.fn(() => Promise.resolve()),
+  treinoProps: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -29,7 +30,7 @@ vi.mock('@tanstack/react-query', () => ({
     const chave = String(queryKey[queryKey.length - 1] ?? '');
     if (queryKey[0] === 'current-user') return { isLoading: false, isError: false, isSuccess: true, data: {} };
     if (chave.includes('2026')) {
-      return { isLoading: false, isError: false, data: { meals: [], totals: null, today: '2026-11-17', closure: null, training: null } };
+      return { isLoading: false, isError: false, data: { meals: [], totals: null, today: '2026-11-17', closure: null, training: { sessions: [] } } };
     }
     return { isLoading: false, isError: false, data: { today: '2026-11-17' } };
   },
@@ -57,7 +58,7 @@ vi.mock('@/components/nutrition/MealCard', () => ({ quantidade: () => '', Totals
 vi.mock('@/components/nutrition/TargetVsIntakeCard', () => ({ TargetVsIntakeCard: () => null }));
 vi.mock('@/components/nutrition/DayClosureControl', () => ({ DayClosureControl: () => null }));
 vi.mock('@/components/nutrition/DayEnergySection', () => ({ DayEnergySection: () => null }));
-vi.mock('@/components/nutrition/TrainingKcalRow', () => ({ TrainingKcalRow: () => null }));
+vi.mock('@/components/nutrition/TrainingKcalRow', () => ({ TrainingKcalRow: (props: unknown) => (h.treinoProps(props), null) }));
 vi.mock('@/components/nutrition/WeekStrip', () => ({ WeekStrip: () => null }));
 vi.mock('@/components/nutrition/MealEditor', () => ({
   // Editor de mentira: salvar NÃO chama `criar` aqui; cancelar nunca deve chamá-lo.
@@ -204,5 +205,10 @@ describe('NutricaoDiarioScreen com ?nova=1', () => {
     await rerender();
     expect(host.querySelectorAll('[data-testid="editor"]')).toHaveLength(1);
     expect(h.replace).toHaveBeenCalledWith('/nutricao/');
+  });
+
+  it('renderiza o mesmo TrainingKcalRow do desktop com a data do dia (treino previsto, #385 L95a)', async () => {
+    await montar();
+    expect(h.treinoProps).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-11-17', training: { sessions: [] } }));
   });
 });

@@ -60,6 +60,7 @@ from .domain.nutrition.energy_expenditure import (
 from .domain.nutrition.daily_target import (
     DailyTarget,
     DayContext,
+    PlannedTraining,
     SessionFacts,
     TargetAction,
     TargetWindow,
@@ -97,6 +98,7 @@ from .nutrition_energy_service import (
     load_history,
 )
 from .nutrition_phase_periods import load_phase_periods
+from .nutrition_planned_training import load_planned_training
 from .nutrition_schema import has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
 
 logger = logging.getLogger(__name__)
@@ -155,7 +157,8 @@ _TARGET_JSON_COLUMNS = (
     "JSON_EXTRACT(inputs_json, '$.tdee_basis') AS tdee_basis_json, "
     "JSON_EXTRACT(inputs_json, '$.energy') AS energy_json, "
     "JSON_EXTRACT(inputs_json, '$.carb_cycle_policy') AS carb_cycle_policy_json, "
-    "JSON_EXTRACT(inputs_json, '$.nutrition_priority') AS nutrition_priority_json"
+    "JSON_EXTRACT(inputs_json, '$.nutrition_priority') AS nutrition_priority_json, "
+    "JSON_EXTRACT(inputs_json, '$.planned_training_kcal') AS planned_training_kcal_json"
 )
 _TARGETS_SQL = (
     f"SELECT {_TARGET_COLUMNS}, {_TARGET_JSON_COLUMNS} FROM {TARGETS_TABLE} "
@@ -198,6 +201,7 @@ _COMPOSITION_SQL = (
     "AND (weight_kg IS NOT NULL OR body_fat_percent IS NOT NULL OR fat_free_mass_kg IS NOT NULL OR bmr_kcal IS NOT NULL) "
     "ORDER BY local_date, id"
 )
+
 _SITE_PLACEHOLDERS = ", ".join(["%s"] * len(NAVY_SITE_FIELDS))
 _SITES_SQL = (
     "SELECT site, local_date, value_cm FROM body_measurements "
@@ -399,6 +403,8 @@ class UserInputs:
     # Entradas da fase do dia (#385 L93c2): o MESMO objeto vai à meta (`compute_day`) e ao histórico (`load_history`).
     # None = sem fase (nenhum plano em jogo de cutting ou adaptativo: os demais não pagam as consultas novas).
     phase_inputs: Optional[phases_mod.PhaseInputs] = None
+    # Retrato do treino previsto de HOJE (#385 L95a, migração 129); None = sem retrato (meta e hash como antes).
+    planned_training: Optional[PlannedTraining] = None
 
     def covers(self, plans: Iterable[PlanSettings]) -> bool:
         """As entradas têm o histórico (ou a falha registrada) de TODO modo adaptativo dos `plans`?"""
@@ -521,7 +527,13 @@ def load_user_inputs(
             idade = (cur.fetchone() or {}).get("minutes_since_sync")
         em_dia = intervals_in_sync(conectado, idade)
     fases = load_phase_inputs(cur, uid, published) if needs_phase_inputs(planos) else None
+    # Treino previsto de hoje (#385 L95a): 1 a 2 SELECTs só quando hoje está na janela e algum plano em jogo o usa (explícito,
+    # automático ou adaptativo); quem decide se vale no dia é o motor (`day_context_for`).
+    previsto = None
+    if date_from <= today <= date_to and any(p.sums_extra_activities or p.is_adaptive for p in planos):
+        previsto = load_planned_training(cur, uid, today)
     return UserInputs(
+        planned_training=previsto,
         series=series,
         sessions=sessoes,
         extra_activities=extras,
@@ -529,13 +541,13 @@ def load_user_inputs(
         intervals_loaded=com_intervals,
         extras_loaded=com_extras,
         phase_inputs=fases,
-        **_load_energy(cur, uid, today, series, planos, fases),
+        **_load_energy(cur, uid, today, series, planos, fases, previsto),
     )
 
 
 def _load_energy(
     cur: Any, user_id: int, today: date, series: SubjectSeries, plans: Iterable[PlanSettings],
-    phase_inputs: Optional[phases_mod.PhaseInputs] = None,
+    phase_inputs: Optional[phases_mod.PhaseInputs] = None, planned_training: Optional[PlannedTraining] = None,
 ) -> dict[str, Any]:
     """Histórico do gasto adaptativo, UMA vez por (`watch_calorie_mode`, fórmula da TMB) dos planos adaptativos em jogo (gate como
     `is_auto_intervals`: sem plano adaptativo, nenhuma consulta). Devolve `energy` (modo -> histórico) e `energy_failed`
@@ -547,7 +559,8 @@ def _load_energy(
     for chave in chaves:
         try:
             historicos[chave] = load_history(
-                cur, user_id, today, series, chave[0], bmr_formula=chave[1], phase_inputs=phase_inputs
+                cur, user_id, today, series, chave[0], bmr_formula=chave[1], phase_inputs=phase_inputs,
+                planned_training=planned_training,
             )
         except Exception as erro:  # noqa: BLE001 - isolamento deliberado: a meta nunca devolve 500 por causa do histórico
             logger.warning("nutrition.adaptive_history_failed error=%s", type(erro).__name__)
@@ -603,6 +616,7 @@ def compute_day(
         intervals_in_sync=inputs.intervals_in_sync if automatico else None, energy_estimate=estimativa,
         energy_history_unavailable=historico_indisponivel,
         phase_kind=phases_mod.phase_kind_for(day, inputs.phase_inputs),
+        planned_training=inputs.planned_training,
     )
     meta = compute_daily_target(
         sujeito.subject, settings.plan_params(sujeito.ffm_age_days), contexto, scale_bmr=sujeito.scale_bmr_kcal
@@ -692,6 +706,8 @@ def day_public(comp: DayComputation, today: date) -> dict[str, Any]:
         "extra_activity": meta.extra_activity.to_dict(),
         "tdee_basis": meta.tdee_basis.value,
         "energy": meta.energy,
+        # Treino previsto (#385 L95a): a parcela que a meta somou; a chave só existe quando há previsto.
+        **({"planned_training_kcal": meta.planned_training_kcal} if meta.planned_training_applied else {}),
         "limitations": nutrition_labels.limitation_items(meta.limitations),
         "engine_version": meta.engine_version,
         "computed_at": None,
@@ -731,6 +747,12 @@ def target_row_public(row: dict[str, Any], today: date) -> dict[str, Any]:
         "tdee_basis": _json_value(row.get("tdee_basis_json")) or TdeeBasis.CLASSIC.value,
         # Retrato público da estimativa adaptativa do dia (gravado pelo motor em `inputs_json.energy`); `None` nos legados.
         "energy": _json_value(row.get("energy_json")),
+        # Treino previsto (#385 L95a): a parcela que o motor somou (gravada em `inputs_json`); SQL NULL = sem previsto
+        # (chave ausente), JSON `null` = previsto que a meta não somou.
+        **(
+            {"planned_training_kcal": _json_value(row["planned_training_kcal_json"])}
+            if row.get("planned_training_kcal_json") is not None else {}
+        ),
         "training_kcal_nature": row.get("training_kcal_nature"),
         "limitations": nutrition_labels.limitation_items(limitacoes),
         "engine_version": row.get("engine_version"),

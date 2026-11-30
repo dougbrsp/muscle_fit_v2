@@ -131,6 +131,14 @@ Quando há suspensão, a confiança é limitada a 0,5 (`SUSPENDED_CONFIDENCE_CAP
 
 **Leitura do histórico falhou**: o motor usa a estimativa inicial marcada com `history_unavailable`, e o serviço não sobrescreve a meta já gravada.
 
+### 3.4.1 Treino previsto de hoje (issue #385 §5, ADR 0048)
+
+O botão "Vou treinar hoje" e o início do treino no app gravam um retrato (slot, minutos e origem; a coluna `kcal` fica reservada, sempre NULL) em `nutrition_planned_training`. A meta de HOJE lê só esse retrato; sem ele, nada muda.
+- kcal exibida: o incremento real que a meta somou pelo previsto, `DailyTarget.planned_training_kcal` (fonte única, `daily_target.compute_daily_target`). Explícito: kcal do treino previsto (MET x minutos, líquida do repouso com a TMB da meta). Adaptativo: ajuste com previsto − ajuste sem previsto. `null` quando a meta não somou (provisório venceu ou histórico curto); a tela mostra só slot e minutos. O aviso `training_planned` só aparece quando o previsto somou (ou com histórico curto, junto do aviso próprio).
+- Fórmula (treino explícito): o previsto soma inteiro como treino (MET x minutos, líquido do repouso), com a limitação `training_planned` (`daily_target.compute_daily_target`).
+- Adaptativo: (média de atividade dos dias de treino confirmados − média geral) × `ACTIVITY_ADJUSTMENT_COEFFICIENT`; vale o maior entre ele e o provisório, sem soma. Com menos de `PLANNED_TRAINING_MIN_CONFIRMED_DAYS` dias, não sobe e avisa (`adaptive_energy.planned_training_adjustment`).
+- Sessão do app concluída hoje substitui o previsto (`adaptive_energy.planned_training_applies`); atividade importada não. Nunca vale em dia confirmado, média, replay ou calibração.
+
 ### 3.5 Meta de kcal (estratégia, ritmo, pisos e tetos)
 
 Dono: `api/app/domain/nutrition/strategy.py`. Entrada: `kcal_target(params, tdee, bmr, peso, massa_gorda)`.
