@@ -933,7 +933,11 @@ export type DayTraining = {
   planned_training?: PlannedTraining | null;
   /** Oferta do botão "Vou treinar hoje" (só hoje, sem sessão concluída e sem retrato). */
   planned_training_offer?: PlannedTrainingOffer | null;
+  /** Dia passado congelado (#385 L95b): atividade que chegou depois e não entrou na meta; `label` pronto do backend. */
+  late_activity?: LateActivity;
 };
+
+export type LateActivity = { kcal: number; label: string };
 
 export type PlannedTrainingSource = 'button' | 'session_start';
 

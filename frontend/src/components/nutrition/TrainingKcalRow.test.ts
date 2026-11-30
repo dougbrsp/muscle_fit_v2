@@ -111,6 +111,16 @@ describe('TrainingKcalRow: gasto do dia com cardio e caminhadas', () => {
     expect(texto).toContain('estimado pela duração');
   });
 
+  it('atividade tardia: mostra o rótulo do backend; sem a chave não aparece', async () => {
+    const label = 'Atividade que não entrou na meta deste dia: +212 kcal';
+    await montar({ ...BASE, late_activity: { kcal: 212, label } });
+    expect(host.querySelector('[data-testid="atividade-tardia"]')?.textContent).toBe(label);
+    await act(async () => root!.unmount());
+    root = null;
+    await montar(BASE);
+    expect(host.querySelector('[data-testid="atividade-tardia"]')).toBeNull();
+  });
+
   it('treino + cardio: mostra a separação e o total', async () => {
     await montar({
       ...BASE,

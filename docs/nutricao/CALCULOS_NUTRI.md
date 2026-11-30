@@ -139,6 +139,13 @@ O botão "Vou treinar hoje" e o início do treino no app gravam um retrato (slot
 - Adaptativo: (média de atividade dos dias de treino confirmados − média geral) × `ACTIVITY_ADJUSTMENT_COEFFICIENT`; vale o maior entre ele e o provisório, sem soma. Com menos de `PLANNED_TRAINING_MIN_CONFIRMED_DAYS` dias, não sobe e avisa (`adaptive_energy.planned_training_adjustment`).
 - Sessão do app concluída hoje substitui o previsto (`adaptive_energy.planned_training_applies`); atividade importada não. Nunca vale em dia confirmado, média, replay ou calibração.
 
+### 3.4.2 Atividade fora da meta congelada (issue #385 §5, ADR 0049)
+
+Atividade que chega depois do congelamento (D+2) não reabre a meta; o dia mostra "Atividade que não entrou na meta deste dia: +X kcal" (`training.late_activity`). Só dia congelado, só diferença positiva e ≥ `LATE_ACTIVITY_MIN_KCAL` (20 kcal).
+- Explícito: `daily_target.late_activity_kcal` = extra recalculado por `extra_activity_kcal` (TMB gravada) − extra gravado.
+- Adaptativo: `daily_target.late_adaptive_activity_kcal` = ajuste de atividade de hoje − `inputs_json.energy.activity_adjustment` gravado; sem aviso além de `REPLAY_HISTORY_DAYS − WINDOW_DAYS` dias.
+- Embutido e fallback do automático ficam fora. O texto vem de `labels.late_activity_public`; `nutrition_days.build_day` só consome. Meta, hash e `ENGINE_VERSION` não mudam.
+
 ### 3.5 Meta de kcal (estratégia, ritmo, pisos e tetos)
 
 Dono: `api/app/domain/nutrition/strategy.py`. Entrada: `kcal_target(params, tdee, bmr, peso, massa_gorda)`.
