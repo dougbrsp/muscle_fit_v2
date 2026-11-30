@@ -43,6 +43,10 @@ export type NutritionPlanSettings = {
   cycle_days: Record<string, NutritionCode> | null;
   /** Política do ciclo (#242); código de `CARB_CYCLE_POLICY_OPTIONS`. Respostas antigas em cache podem não trazer. */
   carb_cycle_policy?: NutritionCode;
+  /** Protocolo de diet break (#385, L93c2); só tem efeito no cutting. Respostas antigas podem não trazer. */
+  break_protocol?: NutritionCode;
+  /** Dias de refeed da semana (0 = segunda); só tem efeito no cutting. */
+  refeed_weekdays?: number[];
   /** Ajuste de kcal/dia da manutenção (N7; 0 = sem ajuste). Quem o muda é o check-in semanal. */
   maintenance_kcal_adjust?: number;
   /** `null` nos legados e no adaptativo com o padrão do motor (`default_watch_calorie_mode`); o formulário usa o padrão. */
@@ -135,6 +139,9 @@ export type NutritionPlanSettingsPayload = {
   cycle_days: Record<string, NutritionCode> | null;
   /** Política do ciclo; com ciclo vai sempre explícita, sem ciclo `null`. */
   carb_cycle_policy?: NutritionCode | null;
+  /** Só no cutting: fora dele a chave não vai (o backend herda/descarta). */
+  break_protocol?: NutritionCode | null;
+  refeed_weekdays?: number[] | null;
   /** Preserva o ajuste da manutenção que o check-in gravou (a tela não o edita); null fora da manutenção. */
   maintenance_kcal_adjust?: number | null;
   /** Só no modo adaptativo: legados NÃO enviam a chave. */

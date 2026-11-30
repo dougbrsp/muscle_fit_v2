@@ -39,7 +39,7 @@ from .nutrition_access import fetch_target_user, resolve_target_user
 from .nutrition_plan_suggestion_ai import PROMPT_VERSION
 from .nutrition_plans import subject_incomplete_error
 from .nutrition_schema import require_nutrition_tables
-from .nutrition_targets_service import compute_day, load_user_inputs
+from .nutrition_targets_service import compute_day, load_user_inputs, without_day_phase
 from .request_models import PlanSuggestionIn
 from .security import Identity
 
@@ -62,7 +62,8 @@ def _incomplete_subject(conn: Any, cur: Any, aluno: int, current: Mapping[str, A
     modo do gasto, fórmula): sem isso a IA não tem base, e não se gasta cota. O mesmo erro da prévia."""
     hoje = user_today_for(conn, aluno)
     referencia = plan_suggestion.reference_settings(current)
-    comp = compute_day(load_user_inputs(cur, aluno, hoje, hoje, hoje, [referencia]), referencia, hoje, hoje)
+    # Julga o plano no dia comum (sem refeed/diet break de hoje, #385 L93c2).
+    comp = compute_day(without_day_phase(load_user_inputs(cur, aluno, hoje, hoje, hoje, [referencia])), referencia, hoje, hoje)
     return None if comp.target.computable else subject_incomplete_error(comp)
 
 

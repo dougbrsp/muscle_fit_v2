@@ -202,7 +202,7 @@ def get_dashboard(
             planos_em_jogo = [planos.settings[ref_hoje.plan_id]] if ref_hoje is not None else []
             # Cobre também os dias de treino da projeção (TDEE estável do plano, N2).
             entradas = load_user_inputs(
-                cur, aluno, hoje - timedelta(days=PROJECTION_TRAINING_WINDOW_DAYS), hoje, hoje, planos_em_jogo
+                cur, aluno, hoje - timedelta(days=PROJECTION_TRAINING_WINDOW_DAYS), hoje, hoje, planos_em_jogo, planos
             )
             # Gasto adaptativo: em SOMBRA (`applied: false`) nos planos legados; com o plano VIGENTE adaptativo é o MESMO
             # histórico e o mesmo `watch_calorie_mode` da meta (`applied: true`, sem leitura nova). Falha nunca derruba o dashboard.

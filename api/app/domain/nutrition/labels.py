@@ -769,6 +769,8 @@ PLAN_FIELD_LABELS: Final[Mapping[str, str]] = {
     plan_mod.FIELD_ENERGY_PARAMS: "Parâmetros de energia",
     plan_mod.FIELD_MANUAL_TRAINING_MODE: "Gramas manuais e treino",
     plan_mod.FIELD_CARB_CYCLE_POLICY: "Política do ciclo de carboidrato",
+    plan_mod.FIELD_BREAK_PROTOCOL: "Protocolo de diet break",
+    plan_mod.FIELD_REFEED_WEEKDAYS: "Dias de refeed",
     plan_mod.FIELD_BALANCE_SHARE: "Ajuste calórico (% do gasto)",
     plan_mod.FIELD_FAT_G_PER_KG: "Gordura (g/kg)",
     plan_mod.FIELD_CALORIE_BALANCE: "Ajuste calórico percentual",
@@ -871,6 +873,15 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     ),
     # Prioridade de macros (N1).
     macros_mod.ERR_INVALID_MACRO_PRIORITY: "Prioridade de macros inválida.",
+    # Períodos com data de refeed/diet break (#385 L93c2).
+    phases_mod.ERR_PHASE_PERIOD_KIND_INVALID: "Tipo de período inválido: use refeed ou diet break.",
+    phases_mod.ERR_PHASE_PERIOD_END_BEFORE_START: "A data final vem antes da inicial.",
+    phases_mod.ERR_REFEED_PERIOD_TOO_LONG: f"O refeed dura no máximo {phases_mod.MAX_REFEED_PERIOD_DAYS} dias.",
+    phases_mod.ERR_DIET_BREAK_PERIOD_TOO_LONG: (
+        f"O diet break dura no máximo {phases_mod.MAX_DIET_BREAK_PERIOD_DAYS} dias."
+    ),
+    phases_mod.ERR_PHASE_PERIOD_OVERLAP: "Já existe um período de refeed ou diet break ativo nessas datas.",
+    "user_not_found": "Usuário não encontrado.",
     # Projeção até o alvo (N1).
     phases_mod.REASON_MISSING_WEIGHT: "Sem peso atual para projetar.",
     phases_mod.REASON_MISSING_BODY_FAT: "Sem % de gordura atual válido para projetar o alvo de gordura.",
@@ -1331,6 +1342,10 @@ PREFIXED_LIMITATION_LABELS: Final[Mapping[str, str]] = {
     },
     strategy_mod.LIMIT_PARAM_OUT_OF_RANGE: "{field}: fora da faixa da fonte.",
     plan_mod.ERR_INVALID_CODE: "{field}: código inválido.",
+    # Padrão de fases do plano (#385 L93c2): `<código>:refeed_weekdays`.
+    phases_mod.ERR_REFEED_WEEKDAY_INVALID: "{field}: use dias da semana de segunda a domingo.",
+    phases_mod.ERR_REFEED_WEEKDAY_REPEATED: "{field}: o mesmo dia aparece mais de uma vez.",
+    phases_mod.ERR_REFEED_WEEKDAYS_TOO_MANY: f"{{field}}: no máximo {phases_mod.MAX_REFEED_WEEKDAYS} dias por semana.",
     # Gramas manuais (N1, D6): `<código>:<campo>`.
     manual_mod.MANUAL_INVALID_VALUE: "{field}: valor inválido (número maior ou igual a zero).",
     manual_mod.MANUAL_BELOW_RANGE: "{field}: abaixo da faixa recomendada. Salva, mas confira.",

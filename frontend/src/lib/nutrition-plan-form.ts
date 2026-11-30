@@ -2,6 +2,7 @@
 // nada; o motor valida na API (400 com o código) e devolve os avisos. Aqui ficam apenas as regras
 // de FORMULÁRIO: gramas manuais mandam sobre a prioridade, e dias desligados viram null.
 
+import motorConstants from './motor-constants.generated.json';
 import { CALORIE_BALANCE_RANGES, DEFAULT_MACRO_PRIORITY, DEFAULT_MANUAL_TRAINING_MODE, type NutritionCode } from './nutrition-constants';
 import { diaryKeys, nutritionKeys } from './nutrition-api';
 import { checkinKeys } from './nutrition-checkin';
@@ -161,4 +162,27 @@ export function maintenanceAdjustPayload(
  */
 export function targetsChangedKeys(): ReadonlyArray<readonly unknown[]> {
   return [nutritionKeys.myPlan, diaryKeys.all, dashboardKeys.all, checkinKeys.all];
+}
+
+/** Padrão do protocolo e limite de dias de refeed: do motor (espelho gerado). */
+export const DEFAULT_BREAK_PROTOCOL: NutritionCode = motorConstants.nutrition.form_ranges.default_break_protocol;
+export const MAX_REFEED_WEEKDAYS: number = motorConstants.nutrition.form_ranges.max_refeed_weekdays;
+
+/** Protocolo de diet break e dias de refeed do corpo (só no cutting; a tela decide). Dias em ordem crescente. */
+export function breakRefeedPayload(
+  protocol: NutritionCode,
+  days: ReadonlyArray<number>,
+): { break_protocol: NutritionCode; refeed_weekdays: number[] } {
+  return { break_protocol: protocol, refeed_weekdays: [...days] };
+}
+
+/** Marca/desmarca um dia; o limite vem do motor (`max`). Acima dele o dia não entra e `exceeded` avisa a tela. */
+export function toggleRefeedDay(
+  days: ReadonlyArray<number>,
+  day: number,
+  max: number,
+): { days: number[]; exceeded: boolean } {
+  if (days.includes(day)) return { days: days.filter((d) => d !== day), exceeded: false };
+  if (days.length >= max) return { days: [...days], exceeded: true };
+  return { days: [...days, day], exceeded: false };
 }

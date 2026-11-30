@@ -341,6 +341,8 @@ def export_for_frontend() -> dict[str, Any]:
                 },
             },
             "refeed_days_per_week_default": phases.REFEED_DAYS_PER_WEEK_DEFAULT,
+            "max_refeed_weekdays": phases.MAX_REFEED_WEEKDAYS,
+            "default_break_protocol": plan.DEFAULT_BREAK_PROTOCOL.value,
             "max_cut_weeks_without_break": phases.MAX_CUT_WEEKS_WITHOUT_BREAK,
             "stop_body_fat_percent": {
                 st.Strategy.BULKING.value: {sex.value: valor for sex, valor in phases.BULK_STOP_BODY_FAT_PERCENT.items()},

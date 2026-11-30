@@ -23,6 +23,7 @@ from app import (
     nutrition_meal_parse,
     nutrition_meal_photo,
     nutrition_meals,
+    nutrition_phase_periods,
     nutrition_plan_suggestion,
     nutrition_plans,
 )
@@ -48,16 +49,18 @@ MODULOS = (
     nutrition_meal_parse,
     nutrition_meal_photo,
     nutrition_plan_suggestion,
+    nutrition_phase_periods,
 )
 NOMES_TABELAS = (
     "_require_plan_tables", "_require_tables", "require_diary_tables", "require_food_tables",
     "require_nutrition_tables", "require_plan_energy_columns",
 )
-NAO_ENCONTRADO = {"plan_not_found", "checkin_not_found"}
+NAO_ENCONTRADO = {"plan_not_found", "checkin_not_found", "phase_period_not_found"}
 
 REFEICAO = {"local_date": "2026-11-01", "meal_slot": "lunch", "items": []}
 PARSE = {"text": "arroz e feijao", "local_date": "2026-11-01"}
 FOTO = {"image_base64": "AAAA", "local_date": "2026-11-01"}
+PERIODO = {"kind": "refeed", "starts_on": "2026-11-01", "ends_on": "2026-11-01"}  # #385 L93c2
 
 # (modulo, metodo, caminho, corpo, recurso, acao)
 ROTAS = [
@@ -80,6 +83,9 @@ ROTAS = [
     ("parse", "post", "/nutrition/meals/parse", PARSE, "ia.nutricao", "editar"),
     ("photo", "get", "/nutrition/meals/photo/usage", None, "ia.nutricao", "ver"),
     ("photo", "post", "/nutrition/meals/photo", FOTO, "ia.nutricao", "editar"),
+    ("phases", "get", "/nutrition/phase-periods", None, "nutricao.plano", "ver"),
+    ("phases", "post", "/nutrition/phase-periods", PERIODO, "nutricao.plano", "editar"),
+    ("phases", "post", "/nutrition/phase-periods/1/cancel", None, "nutricao.plano", "editar"),
 ]
 ESCRITAS = [r for r in ROTAS if r[1] != "get"]
 DELETES = [r for r in ROTAS if r[1] == "delete"]
@@ -97,6 +103,8 @@ ALVOS = [
     ("ia-parse", "post", "/nutrition/meals/parse", PARSE, "body", "ia.nutricao", "editar"),
     ("ia-foto", "post", "/nutrition/meals/photo", FOTO, "body", "ia.nutricao", "editar"),
     ("ia-sugestao", "post", "/nutrition/plan-suggestion", {}, "body", "ia.nutricao", "editar"),
+    ("fases", "get", "/nutrition/phase-periods", None, "query", "nutricao.plano", "ver"),
+    ("fases-escrita", "post", "/nutrition/phase-periods", PERIODO, "body", "nutricao.plano", "editar"),
 ]
 
 
@@ -349,6 +357,7 @@ POR_ID = [
     ("checkin-accept", "post", "/nutrition/checkins/5/accept", None, 404, "checkin_not_found"),
     ("refeicao-put", "put", "/nutrition/meals/5", REFEICAO, 403, None),
     ("refeicao-delete", "delete", "/nutrition/meals/5", None, 403, None),
+    ("fase-cancel", "post", "/nutrition/phase-periods/5/cancel", None, 404, "phase_period_not_found"),
 ]
 
 
@@ -601,8 +610,9 @@ def test_usuario_sem_grupo_e_negado_em_cada_modulo(ctx, modulo, metodo, caminho,
     assert cota == []
 
 
-def test_cobertura_um_caso_por_modulo_sao_8_modulos(ctx):
-    assert len(UMA_POR_MODULO) == 8
+def test_cobertura_um_caso_por_modulo_sao_9_modulos(ctx):
+    # 8 do 2D-1 + `nutrition_phase_periods` (#385 L93c2)
+    assert len(UMA_POR_MODULO) == 9
 
 
 @pytest.mark.parametrize("modulo,metodo,caminho,corpo,recurso,acao", ROTAS, ids=_ids(ROTAS))

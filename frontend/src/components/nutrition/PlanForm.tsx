@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Fieldset, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { Button, Checkbox, Fieldset, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea } from '@mantine/core';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { formatNumberOrDash } from '@/lib/format';
 import { useState } from 'react';
@@ -16,6 +16,8 @@ import {
   ROUTINE_LEVEL_OPTIONS,
   TDEE_MODE_HINTS,
   BMR_FORMULA_OPTIONS,
+  BREAK_PROTOCOL_OPTIONS,
+  WEEKDAY_OPTIONS,
   CALORIE_BALANCE_RANGES,
   CALORIE_BALANCE_STRATEGIES,
   calorieBalanceDirection,
@@ -50,6 +52,10 @@ import {
   balanceFormFields,
   balanceShareToPercent,
   cycleDaysPayload,
+  breakRefeedPayload,
+  DEFAULT_BREAK_PROTOCOL,
+  MAX_REFEED_WEEKDAYS,
+  toggleRefeedDay,
   fieldErrorText,
   withCalorieBalance,
   macroPriorityPayload,
@@ -107,8 +113,54 @@ type FormState = {
   cycleOn: boolean;
   cycleDays: CycleDaysValue;
   cyclePolicy: NutritionCode;
+  breakProtocol: NutritionCode;
+  refeedDays: number[];
   notes: string;
 };
+
+/** Protocolo de diet break e dias de refeed (cutting). Opções, rótulos e limite vêm do motor; o backend valida. */
+function PlanBreakRefeed({ protocol, onProtocolChange, days, onDaysChange }: {
+  protocol: NutritionCode;
+  onProtocolChange: (value: NutritionCode) => void;
+  days: number[];
+  onDaysChange: (value: number[]) => void;
+}) {
+  const [exceeded, setExceeded] = useState(false);
+  return (
+    <Stack gap="xs" data-testid="plan-break-refeed">
+      <Select
+        label="Protocolo de pausa de dieta"
+        allowDeselect={false}
+        data={BREAK_PROTOCOL_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+        value={protocol}
+        onChange={(value) => value && onProtocolChange(value)}
+      />
+      <Checkbox.Group
+        label="Dias de refeed na semana"
+        description={`Até ${MAX_REFEED_WEEKDAYS} dia(s) por semana.`}
+        error={exceeded ? `Escolha no máximo ${MAX_REFEED_WEEKDAYS} dia(s) de refeed.` : undefined}
+        value={days.map(String)}
+        onChange={() => {}}
+      >
+        <Group gap="md" mt={4}>
+          {WEEKDAY_OPTIONS.map((o) => (
+            <Checkbox
+              key={o.value}
+              value={o.value}
+              label={o.label}
+              checked={days.includes(Number(o.value))}
+              onChange={() => {
+                const next = toggleRefeedDay(days, Number(o.value), MAX_REFEED_WEEKDAYS);
+                setExceeded(next.exceeded);
+                onDaysChange(next.days);
+              }}
+            />
+          ))}
+        </Group>
+      </Checkbox.Group>
+    </Stack>
+  );
+}
 
 const SALVE_PARA_VER = 'Salve para ver as % atualizadas';
 
@@ -156,6 +208,8 @@ export function initialState(plan: NutritionPlan | null): FormState {
       cycleOn: plan.cycle_days != null,
       cycleDays: { ...flatCycleDays(NORMAL_DAY_KIND), ...(plan.cycle_days ?? {}) },
       cyclePolicy: initialCyclePolicy(plan.carb_cycle_policy),
+      breakProtocol: plan.break_protocol ?? DEFAULT_BREAK_PROTOCOL,
+      refeedDays: [...(plan.refeed_weekdays ?? [])],
       notes: plan.notes ?? '',
     };
   }
@@ -185,6 +239,8 @@ export function initialState(plan: NutritionPlan | null): FormState {
     cycleOn: false,
     cycleDays: flatCycleDays(NORMAL_DAY_KIND),
     cyclePolicy: DEFAULT_CARB_CYCLE_POLICY,
+    breakProtocol: DEFAULT_BREAK_PROTOCOL,
+    refeedDays: [],
     notes: '',
   };
 }
@@ -246,6 +302,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   const surplusRange = form.advanced ? ranges?.surplus_share_advanced : ranges?.surplus_share;
   // Quais campos a estratégia usa: `STRATEGY_ONLY_FIELDS` do motor (via JSON gerado).
   const usaRitmo = fieldAppliesToStrategy('weekly_rate_share', form.strategy);
+  const ehCutting = form.strategy === 'cutting'; // refeed/diet break: o backend só aplica no cutting
   const usaSuperavit = fieldAppliesToStrategy('surplus_share', form.strategy);
   const usaCarboMinimo = fieldAppliesToStrategy('carb_min_g_per_kg', form.strategy);
   const usaAjusteManutencao = fieldAppliesToStrategy('maintenance_kcal_adjust', form.strategy);
@@ -313,6 +370,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     ),
     cycle_days: cycleDaysPayload(form.cycleOn, form.cycleDays),
     carb_cycle_policy: cyclePolicyPayload(form.cyclePolicy),
+    ...(ehCutting ? breakRefeedPayload(form.breakProtocol, form.refeedDays) : {}),
     maintenance_kcal_adjust: ajusteManutencao,
     // Só o modo adaptativo envia `energy_params`: o payload dos planos legados não muda.
     ...(adaptativo ? { energy_params: { watch_calorie_mode: form.watchCalorieMode } } : {}),
@@ -707,6 +765,15 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             ignoredManualLabel={semSalvar ? null : ignoredManualLabel(preview)}
           />
           {form.cycleOn && preview && !semSalvar && <NutritionLimitations items={withoutDayWarnings(preview.warnings, preview.week)} title="Avisos do rascunho salvo" />}
+
+          {ehCutting && (
+            <PlanBreakRefeed
+              protocol={form.breakProtocol}
+              onProtocolChange={(breakProtocol) => update({ breakProtocol })}
+              days={form.refeedDays}
+              onDaysChange={(refeedDays) => update({ refeedDays })}
+            />
+          )}
 
           <Textarea
             label="Observações"

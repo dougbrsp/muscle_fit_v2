@@ -703,3 +703,9 @@ def test_motivo_do_modo_percentual_tem_rotulo_proprio():
 def test_remontagem_das_gramas_manuais_continua_igual():
     settings = _settings(manual_targets={"protein_g": 160, "carb_g": 250, "fat_g": 70})
     assert wc._builder_args(settings)["manual_targets"] == {"protein_g": 160.0, "carb_g": 250.0, "fat_g": 70.0}
+
+
+def test_checkin_preserva_o_padrao_de_fases():
+    s = build_plan_settings(strategy="cutting", break_protocol="matador", refeed_weekdays=[5, 6]).settings
+    aplicado = wc.apply_changes(s, {})
+    assert aplicado.ok and aplicado.settings.break_protocol.value == "matador" and aplicado.settings.refeed_weekdays == (5, 6)

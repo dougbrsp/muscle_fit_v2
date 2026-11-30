@@ -1407,6 +1407,8 @@
         }
       },
       "refeed_days_per_week_default": 2,
+      "max_refeed_weekdays": 2,
+      "default_break_protocol": "none",
       "max_cut_weeks_without_break": 8,
       "stop_body_fat_percent": {
         "bulking": {

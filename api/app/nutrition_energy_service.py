@@ -69,6 +69,7 @@ from .intervals_activity_kind import classify
 from .intervals_store import SYNC_RUN_STATUS_OK
 from .nutrition_adjustments import load_closures, load_corrections
 from .nutrition_meals import MEALS, NUTRIENTS, day_totals
+from .nutrition_phase_periods import load_phase_periods
 from .nutrition_schema import SYNC_RUNS_TABLE, has_adjustment_tables, has_sync_runs_table
 from .timezones import normalize_timezone
 
@@ -175,6 +176,8 @@ class ShadowRows:
     target_kcal: dict[date, float] = field(default_factory=dict)
     plans: tuple[PublishedPlanRef, ...] = ()
     plan_strategies: dict[int, str] = field(default_factory=dict)
+    # Padrão de refeed/diet break de cada plano (#385 L93c2), da MESMA leitura dos planos; entra em `phases.PhaseInputs`.
+    phase_patterns: dict[int, phases_mod.PhasePattern] = field(default_factory=dict)
 
 
 def app_sessions_of(linhas: Sequence[dict[str, Any]]) -> dict[date, tuple[ee_mod.SessionKcal, ...]]:
@@ -292,7 +295,7 @@ def load_shadow_rows(
         meta = _float(r.get("kcal_target"))
         if meta is not None:
             metas[dia] = meta
-    refs, estrategias = _load_plan_strategies(cur, uid)
+    refs, estrategias, padroes = _load_plan_strategies(cur, uid)
     if sync_row is None:  # quem já leu a prova de sincronização (a rota do dia) a entrega e poupa o SELECT
         cur.execute(INTERVALS_SYNC_SQL, (uid,))
         sync_row = cur.fetchone() or {}
@@ -311,11 +314,13 @@ def load_shadow_rows(
         sync_runs=load_sync_runs(cur, uid, first_day),
         closed_days=frozenset(load_closures(cur, uid, first_day, today, tabelas_108)),
         corrections=corrections_of(load_corrections(cur, uid, tabelas_108)),
-        target_kcal=metas, plans=refs, plan_strategies=estrategias,
+        target_kcal=metas, plans=refs, plan_strategies=estrategias, phase_patterns=padroes,
     )
 
 
-def _load_plan_strategies(cur: Any, uid: int) -> tuple[tuple[PublishedPlanRef, ...], dict[int, str]]:
+def _load_plan_strategies(
+    cur: Any, uid: int
+) -> tuple[tuple[PublishedPlanRef, ...], dict[int, str], dict[int, phases_mod.PhasePattern]]:
     """Planos publicados (`nutrition_targets_service.load_published_plans`, a leitura única) e a estratégia de cada um.
     Sem `try`: a tabela dos planos chega na mesma migração da de metas, já lida sem proteção pelo `TARGET_BMR_SQL`, e as
     colunas opcionais (106, 123) são detectadas pelo `load_published_plans`. Erro de dado (ex.: estratégia inválida)
@@ -323,7 +328,10 @@ def _load_plan_strategies(cur: Any, uid: int) -> tuple[tuple[PublishedPlanRef, .
     from .nutrition_targets_service import load_published_plans  # local: o módulo importa este no topo (ciclo)
 
     planos = load_published_plans(cur, uid)
-    return planos.refs, {pid: s.strategy.value for pid, s in planos.settings.items()}
+    return (
+        planos.refs, {pid: s.strategy.value for pid, s in planos.settings.items()},
+        {pid: s.phase_pattern() for pid, s in planos.settings.items()},
+    )
 
 
 def horizon_days(today: date) -> list[date]:
@@ -377,12 +385,11 @@ class EnergyHistory:
 def compute_history(
     rows: ShadowRows, series: SubjectSeries, today: date, timezone_name: str,
     calorie_mode: str = DEFAULT_CALORIE_MODE, bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE,
-    phase_pattern: Optional[phases_mod.PhasePattern] = None, phase_anchor: Optional[date] = None,
-    phase_periods: Sequence[phases_mod.PhasePeriod] = (),
+    phase_inputs: Optional[phases_mod.PhaseInputs] = None,
 ) -> EnergyHistory:
     """Roda o estimador sobre o horizonte (`REPLAY_HISTORY_DAYS` dias terminando hoje). `bmr_formula` é a TMB do plano em
-    jogo (`plan.history_bmr_formula`) quando o dia não tem TMB gravada: a mesma da estimativa inicial. `phase_*` (#385
-    L93c1): a fase de cada dia vem do dono `phases.phase_kind_for_day` (vazios = sem fase; a L93c2 lê do banco)."""
+    jogo (`plan.history_bmr_formula`) quando o dia não tem TMB gravada: a mesma da estimativa inicial. `phase_inputs`
+    (#385 L93c2): a fase de cada dia vem do dono `phases.phase_kind_for` (None = sem fase), o MESMO objeto da meta."""
     formula = BmrFormula(bmr_formula)
     dias = horizon_days(today)
     totais = [
@@ -433,7 +440,7 @@ def compute_history(
                 strategy=None if plano is None else rows.plan_strategies.get(plano.plan_id),
                 kcal_target=rows.target_kcal.get(dia),
                 plan_id=None if plano is None else plano.plan_id,
-                phase_kind=phases_mod.phase_kind_for_day(dia, phase_pattern, phase_anchor, phase_periods),
+                phase_kind=phases_mod.phase_kind_for(dia, phase_inputs),
             )
         )
     estados = adaptive_mod.replay(entradas)
@@ -475,12 +482,17 @@ def load_history(
     cur: Any, user_id: int, today: date, series: SubjectSeries,
     calorie_mode: str = DEFAULT_CALORIE_MODE, timezone_name: Optional[str] = None,
     bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE, sync_row: Optional[dict[str, Any]] = None,
+    phase_inputs: Optional[phases_mod.PhaseInputs] = None,
 ) -> EnergyHistory:
     """Lê o histórico (3 a 4 SELECTs, mais 1 do fuso se `timezone_name` não vier) e processa. Só leitura, escopado pelo
-    `user_id`. `sync_row` = a prova de sincronização já lida por quem chama (poupa 1 SELECT)."""
+    `user_id`. `sync_row` = a prova de sincronização já lida por quem chama (poupa 1 SELECT). `phase_inputs` = as entradas da fase
+    já carregadas pela meta (`load_user_inputs`, o MESMO objeto); sem elas, montadas da MESMA leitura dos planos mais os
+    períodos (`load_phase_periods`, 1 a 2 SELECTs)."""
     fuso = timezone_name if timezone_name is not None else user_timezone_name(cur, user_id)
     linhas = load_shadow_rows(cur, user_id, horizon_days(today)[0], today, calorie_mode, sync_row)
-    return compute_history(linhas, series, today, fuso, calorie_mode, bmr_formula)
+    if phase_inputs is None:
+        phase_inputs = phases_mod.PhaseInputs(linhas.plans, linhas.phase_patterns, load_phase_periods(cur, user_id))
+    return compute_history(linhas, series, today, fuso, calorie_mode, bmr_formula, phase_inputs)
 
 
 @dataclass(frozen=True)

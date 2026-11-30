@@ -39,7 +39,7 @@ from .domain.nutrition.plan import PROJECTION_TRAINING_WINDOW_DAYS, projection_t
 from .domain.nutrition.anthropometrics import Subject
 from .domain.nutrition.strategy import MacroPriority, Strategy
 from .intelligence.dashboard.time_windows import user_today_for
-from .nutrition_targets_service import UserInputs, compute_day, load_user_inputs, past_training_window
+from .nutrition_targets_service import UserInputs, compute_day, load_user_inputs, past_training_window, without_day_phase
 from .openai_client import (
     LLM_TIMEOUT_LIVE_SECONDS,
     OPENAI_TIMEOUT,
@@ -186,7 +186,8 @@ def load_context(aluno: int, current: Mapping[str, Any]) -> SuggestionInputs:
         hoje = user_today_for(conn, aluno)
         with conn.cursor() as cur:
             inicio = hoje - timedelta(days=PROJECTION_TRAINING_WINDOW_DAYS)
-            entradas = load_user_inputs(cur, aluno, inicio, hoje, hoje, [settings])
+            # Sugestão e revisão julgam o plano no dia comum (sem refeed/diet break de hoje, #385 L93c2).
+            entradas = without_day_phase(load_user_inputs(cur, aluno, inicio, hoje, hoje, [settings]))
     comp = compute_day(entradas, settings, hoje, hoje)
     passado, dias_de_treino = past_training_window(entradas, settings, hoje)
     tdee, _premissas = projection_tdee(comp.target.tdee, passado)

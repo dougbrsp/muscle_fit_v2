@@ -193,3 +193,129 @@ def test_ancora_da_sequencia_nao_reinicia_com_republicacao():
     # Se a republicação (effective_from) virasse âncora, o dia cairia na 1ª semana de déficit: o serviço passa a âncora
     # da sequência, e o resultado não muda com o dia em que se consulta.
     assert ph.phase_kind_for_day(dia, padrao, ANCORA + timedelta(days=20)) is None
+
+
+# --- #385 L93c2: padrão de fases no plano --------------------------------------------------------------------------
+
+from app.domain.nutrition import plan as pl  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("bruto", "esperado"),
+    [(None, ((), None)), ("", ((), None)), ("6,5", ((5, 6), None)), ([0], ((0,), None)),
+     ([7], ((), ph.ERR_REFEED_WEEKDAY_INVALID)), ("a", ((), ph.ERR_REFEED_WEEKDAY_INVALID)),
+     ([False], ((), ph.ERR_REFEED_WEEKDAY_INVALID)), ({"x": 1}, ((), ph.ERR_REFEED_WEEKDAY_INVALID)),
+     ([2, 2], ((), ph.ERR_REFEED_WEEKDAY_REPEATED)),
+     (list(range(ph.MAX_REFEED_WEEKDAYS + 1)), ((), ph.ERR_REFEED_WEEKDAYS_TOO_MANY))],
+)
+def test_parse_refeed_weekdays(bruto, esperado):
+    assert ph.parse_refeed_weekdays(bruto) == esperado
+
+
+def test_sem_padrao_to_dict_e_impressao_digital_identicos_ao_atual():
+    s = pl.build_plan_settings(strategy="cutting").settings
+    assert pl.FIELD_BREAK_PROTOCOL not in s.to_dict() and pl.FIELD_REFEED_WEEKDAYS not in s.to_dict()
+    assert pl.FIELD_BREAK_PROTOCOL not in s.fingerprint_dict() and pl.FIELD_REFEED_WEEKDAYS not in s.fingerprint_dict()
+    assert s.refeed_weekdays_stored is None and s.break_protocol_stored is None
+
+
+def test_padrao_entra_no_to_dict_e_no_hash_so_no_cutting():
+    v = pl.build_plan_settings(strategy="cutting", break_protocol="icecap", refeed_weekdays="6,5")
+    assert v.ok and v.settings.refeed_weekdays_stored == "5,6"
+    assert v.settings.fingerprint_dict()[pl.FIELD_BREAK_PROTOCOL] == "icecap"
+    assert v.settings.to_dict()[pl.FIELD_REFEED_WEEKDAYS] == [5, 6]
+    assert v.settings.phase_pattern() == ph.PhasePattern(Strategy.CUTTING, ph.BreakProtocol.ICECAP, (5, 6))
+    fora = pl.build_plan_settings(strategy="bulking", break_protocol="icecap", refeed_weekdays=[5])
+    assert fora.ok and fora.settings.break_protocol == ph.BreakProtocol.NONE and fora.settings.refeed_weekdays == ()
+    assert fora.settings.fingerprint_dict() == pl.build_plan_settings(strategy="bulking").settings.fingerprint_dict()
+
+
+def test_valor_gravado_invalido_cai_no_padrao_com_codigo():
+    v = pl.build_plan_settings(strategy="cutting", break_protocol="xyz", refeed_weekdays="9")
+    assert v.settings is not None and v.settings.break_protocol == ph.BreakProtocol.NONE and v.settings.refeed_weekdays == ()
+    assert set(v.errors) == {"invalid_code:break_protocol", "refeed_weekday_invalid:refeed_weekdays"}
+
+
+# --- #385 L93c2: entradas por usuário e âncora da sequência de planos ---------------------------------------------------
+
+def _ref(pid: int, inicio: date, publicado_h: int = 0):
+    from datetime import datetime
+
+    from app.domain.nutrition.plan import PublishedPlanRef
+
+    return PublishedPlanRef(plan_id=pid, effective_from=inicio, published_at=datetime(2026, 1, 1, publicado_h))
+
+
+def test_ancora_republicacao_nao_reinicia_e_troca_de_estrategia_reinicia():
+    d0 = date(2026, 3, 2)
+    refs = (_ref(1, d0), _ref(2, d0 + timedelta(days=20)), _ref(3, d0 + timedelta(days=40)))
+    estr = {1: ph.PhasePattern(Strategy.CUTTING), 2: ph.PhasePattern(Strategy.CUTTING), 3: ph.PhasePattern(Strategy.MAINTENANCE)}
+    assert ph.strategy_anchor(refs, estr, d0 + timedelta(days=30)) == d0  # republicação (2) mantém a âncora do 1
+    assert ph.strategy_anchor(refs, estr, d0 + timedelta(days=45)) == d0 + timedelta(days=40)  # troca reinicia
+    assert ph.strategy_anchor(refs, estr, d0 - timedelta(days=1)) is None  # antes de qualquer plano
+    assert ph.strategy_anchor((), estr, d0) is None
+
+
+def test_ancora_ignora_plano_substituido_no_mesmo_dia_de_inicio():
+    d0 = date(2026, 3, 2)
+    # 2 (manutenção) foi substituído pelo 3 (cutting) no MESMO dia de início: nunca vigorou, não quebra a sequência.
+    refs = (_ref(1, d0), _ref(2, d0 + timedelta(days=14), 1), _ref(3, d0 + timedelta(days=14), 2))
+    estr = {1: ph.PhasePattern(Strategy.CUTTING), 2: ph.PhasePattern(Strategy.MAINTENANCE), 3: ph.PhasePattern(Strategy.CUTTING)}
+    assert ph.strategy_anchor(refs, estr, d0 + timedelta(days=20)) == d0
+
+
+def test_ancora_troca_de_protocolo_reinicia():
+    d0 = date(2026, 3, 2)
+    refs = (_ref(1, d0), _ref(2, d0 + timedelta(days=21)))
+    padroes = {1: ph.PhasePattern(Strategy.CUTTING, P.MATADOR), 2: ph.PhasePattern(Strategy.CUTTING, P.ICECAP)}
+    assert ph.strategy_anchor(refs, padroes, d0 + timedelta(days=10)) == d0
+    assert ph.strategy_anchor(refs, padroes, d0 + timedelta(days=25)) == d0 + timedelta(days=21)
+    # ICECAP ancorado em d0 daria diet break na semana 4; reiniciado na troca, o dia 22 é cutting comum (None)
+    entradas = ph.PhaseInputs(refs, padroes, ())
+    assert ph.phase_kind_for(d0 + timedelta(days=22), entradas) is None
+    assert ph.phase_kind_for_day(d0 + timedelta(days=22), padroes[2], d0) == K.DIET_BREAK  # contraprova sem reinício
+
+
+def test_ancora_mesmo_padrao_republicado_ou_checkin_nao_reinicia():
+    d0 = date(2026, 3, 2)
+    # 2 = republicação e 3 = aceite de check-in, ambos com o MESMO padrão (estratégia + protocolo + refeeds)
+    refs = (_ref(1, d0), _ref(2, d0 + timedelta(days=10)), _ref(3, d0 + timedelta(days=24)))
+    padrao = ph.PhasePattern(Strategy.CUTTING, P.MATADOR, refeed_weekdays=(5,))
+    padroes = {1: padrao, 2: padrao, 3: ph.PhasePattern(Strategy.CUTTING, P.MATADOR, refeed_weekdays=(5,))}
+    assert ph.strategy_anchor(refs, padroes, d0 + timedelta(days=25)) == d0
+    # MATADOR 2/2 ancorado em d0: dia 25 (semana 3) é diet break; se o check-in reiniciasse, seria cutting
+    assert ph.phase_kind_for(d0 + timedelta(days=25), ph.PhaseInputs(refs, padroes, ())) == K.DIET_BREAK
+    assert ph.phase_kind_for_day(d0 + timedelta(days=25), padrao, d0 + timedelta(days=24)) is None  # contraprova
+
+
+def test_ancora_troca_so_de_dias_de_refeed_nao_reinicia():
+    d0 = date(2026, 3, 2)
+    refs = (_ref(1, d0), _ref(2, d0 + timedelta(days=14)))
+    padroes = {
+        1: ph.PhasePattern(Strategy.CUTTING, P.ICECAP, refeed_weekdays=(5,)),
+        2: ph.PhasePattern(Strategy.CUTTING, P.ICECAP, refeed_weekdays=(5, 6)),
+    }
+    assert ph.strategy_anchor(refs, padroes, d0 + timedelta(days=20)) == d0
+
+
+def test_phase_kind_for_usa_o_padrao_do_plano_vigente_e_o_periodo_vence():
+    d0 = date(2026, 3, 2)  # segunda
+    sabado = d0 + timedelta(days=5)
+    refs = (_ref(1, d0), _ref(2, d0 + timedelta(days=7)))
+    padroes = {
+        1: ph.PhasePattern(Strategy.CUTTING, refeed_weekdays=(5,)),
+        2: ph.PhasePattern(Strategy.MAINTENANCE),
+    }
+    entradas = ph.PhaseInputs(refs, padroes, (ph.PhasePeriod(ph.PhaseKind.DIET_BREAK, d0 + timedelta(days=9), d0 + timedelta(days=10)),))
+    assert ph.phase_kind_for(sabado, entradas) == ph.PhaseKind.REFEED
+    assert ph.phase_kind_for(sabado + timedelta(days=7), entradas) is None  # plano 2 vigente (manutenção)
+    assert ph.phase_kind_for(d0 + timedelta(days=9), entradas) == ph.PhaseKind.DIET_BREAK  # período vence
+    assert ph.phase_kind_for(d0 - timedelta(days=2), entradas) is None
+    assert ph.phase_kind_for(sabado, None) is None
+    assert ph.phase_kind_for(sabado, ph.PhaseInputs()) is None
+
+
+def test_phase_kind_for_sem_padrao_nem_periodo_e_sempre_none():
+    d0 = date(2026, 3, 2)
+    entradas = ph.PhaseInputs((_ref(1, d0),), {1: ph.PhasePattern(Strategy.CUTTING)}, ())
+    assert all(ph.phase_kind_for(d0 + timedelta(days=i), entradas) is None for i in range(120))
