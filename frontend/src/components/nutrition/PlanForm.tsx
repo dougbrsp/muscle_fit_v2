@@ -100,6 +100,8 @@ type FormState = {
   manualFat: NumberField;
   /** Ajuste calórico percentual (#372): exclusivo com as gramas manuais; o % é o digitado (fração só no corpo). */
   balanceOn: boolean;
+  /** Cutting: a pessoa já escolheu percentual ou ritmo? Plano novo começa sem escolha; edição já tem o modo salvo. */
+  deficitChosen: boolean;
   balancePercent: NumberField;
   balanceFat: NumberField;
   cycleOn: boolean;
@@ -150,6 +152,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
       manualCarb: asField(plan.manual_targets?.carb_g),
       manualFat: asField(plan.manual_targets?.fat_g),
       ...balanceFormFields(plan.calorie_balance),
+      deficitChosen: true,
       cycleOn: plan.cycle_days != null,
       cycleDays: { ...flatCycleDays(NORMAL_DAY_KIND), ...(plan.cycle_days ?? {}) },
       cyclePolicy: initialCyclePolicy(plan.carb_cycle_policy),
@@ -178,6 +181,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
     manualCarb: '',
     manualFat: '',
     ...balanceFormFields(null),
+    deficitChosen: false,
     cycleOn: false,
     cycleDays: flatCycleDays(NORMAL_DAY_KIND),
     cyclePolicy: DEFAULT_CARB_CYCLE_POLICY,
@@ -255,7 +259,9 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   // Ajuste percentual: só vale nas estratégias com teto no motor (`share_max`); na manutenção fica indisponível.
   const balanceMax = calorieBalanceShareMax(form.strategy);
   const balanceMaxPercent = balanceShareToPercent(balanceMax);
-  const balanceOn = form.balanceOn && balanceMax != null;
+  // Cutting sem escolha (plano novo): nenhum modo vale e o envio fica bloqueado.
+  const precisaEscolher = usaRitmo && !form.deficitChosen;
+  const balanceOn = form.balanceOn && balanceMax != null && !precisaEscolher;
   const direcao = calorieBalanceDirection(form.strategy);
 
   // Prévia do rascunho salvo (mesma chave da prévia da tela): kcal e % por macro vêm da API, sem conta aqui.
@@ -275,7 +281,8 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   }
 
   function changeStrategy(strategy: NutritionCode | null) {
-    update({ strategy, advanced: false, ...strategyDefaults(strategyFormRanges(strategy), false) });
+    update({ strategy, advanced: false, // Em edição só pede nova escolha ao vir de uma estratégia sem ritmo (bulking/manutenção).
+      ...(plan && usaRitmo ? {} : { deficitChosen: false }), ...strategyDefaults(strategyFormRanges(strategy), false) });
   }
 
   function changeAdvanced(advanced: boolean) {
@@ -384,7 +391,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   error={erroDoCampo('protein_g_per_kg')}
                 />
               )}
-              {!form.manualOn && !balanceOn && (
+              {!form.manualOn && !balanceOn && !precisaEscolher && (
                 <NumberInput
                   label="Gordura (% das kcal)"
                   description={rangeHint(ranges.fat_kcal_share, '%', true)}
@@ -397,7 +404,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   suffix="%"
                 />
               )}
-              {usaRitmo && !balanceOn && (
+              {usaRitmo && !balanceOn && !precisaEscolher && (
                 <NumberInput
                   label="Ritmo de perda (% do peso por semana)"
                   description={rangeHint(ranges.weekly_rate_share, '%', true)}
@@ -423,7 +430,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   suffix="%"
                 />
               )}
-              {usaCarboMinimo && !balanceOn && (
+              {usaCarboMinimo && !balanceOn && !precisaEscolher && (
                 <NumberInput
                   label="Carboidrato mínimo (g/kg)"
                   description={rangeHint(ranges.carb_min_g_per_kg, ' g/kg')}
@@ -608,19 +615,40 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             )}
           </Stack>
 
-          <Stack gap="xs">
-            <Switch
-              label="Ajuste calórico percentual (% do gasto)"
-              description={
-                form.strategy && balanceMax == null
-                  ? calorieBalanceLabel('param_not_applicable:balance_share')
-                  : 'Déficit ou superávit em % do gasto diário estimado para manutenção (pelo "Gasto do treino" escolhido), com proteína e gordura em g/kg do peso registrado. As kcal e as gramas vêm do motor, na prévia do rascunho salvo. Não vale junto com as gramas manuais.'
-              }
-              checked={balanceOn}
-              disabled={balanceMax == null}
-              onChange={(event) => update({ balanceOn: event.currentTarget.checked, ...(event.currentTarget.checked ? { manualOn: false } : {}) })}
-              data-testid="ajuste-percentual"
+          {usaRitmo && (
+            <Select
+              label="Como definir o déficit"
+              placeholder="Escolha…"
+              data={[
+                { value: 'percentual', label: 'Percentual do gasto' },
+                { value: 'ritmo', label: 'Ritmo de perda' },
+              ]}
+              value={precisaEscolher ? null : balanceOn ? 'percentual' : 'ritmo'}
+              allowDeselect={false}
+              onChange={(modo) => {
+                if (modo) update({ deficitChosen: true, balanceOn: modo === 'percentual', ...(modo === 'percentual' ? { manualOn: false } : {}) });
+              }}
+              error={precisaEscolher ? 'Escolha como definir o déficit: percentual do gasto ou ritmo de perda' : undefined}
+              data-testid="deficit-modo"
             />
+          )}
+
+          <Stack gap="xs">
+            {/* Cutting escolhe o modo no Select acima; o Switch fica para os demais (superávit, manutenção). */}
+            {!usaRitmo && (
+              <Switch
+                label="Ajuste calórico percentual (% do gasto)"
+                description={
+                  form.strategy && balanceMax == null
+                    ? calorieBalanceLabel('param_not_applicable:balance_share')
+                    : 'Déficit ou superávit em % do gasto diário estimado para manutenção (pelo "Gasto do treino" escolhido), com proteína e gordura em g/kg do peso registrado. As kcal e as gramas vêm do motor, na prévia do rascunho salvo. Não vale junto com as gramas manuais.'
+                }
+                checked={balanceOn}
+                disabled={balanceMax == null}
+                onChange={(event) => update({ deficitChosen: true, balanceOn: event.currentTarget.checked, ...(event.currentTarget.checked ? { manualOn: false } : {}) })}
+                data-testid="ajuste-percentual"
+              />
+            )}
             {balanceOn && (
               <SegmentedControl
                 aria-label="Déficit ou superávit"
@@ -717,7 +745,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
           color="brand"
           onClick={() => saveMutation.mutate()}
           loading={saveMutation.isPending}
-          disabled={!form.strategy || sugestaoPendente}
+          disabled={!form.strategy || precisaEscolher || sugestaoPendente}
         >
           Salvar rascunho
         </Button>
