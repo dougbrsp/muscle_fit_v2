@@ -235,6 +235,9 @@ def export_for_frontend() -> dict[str, Any]:
             "provisional_kcal_nature": dict(lb.PROVISIONAL_KCAL_NATURE_LABELS),
             "adjustment_usage": dict(lb.ADJUSTMENT_USAGE_LABELS),
             "provisional_text": {"title": lb.PROVISIONAL_ACTIVITY_TITLE},
+            "quality_component": dict(lb.QUALITY_COMPONENT_LABELS),
+            "window_selection_reason": dict(lb.WINDOW_SELECTION_REASON_LABELS),
+            "plan_event_kind": dict(lb.PLAN_EVENT_KIND_LABELS),
         },
         # Códigos que o frontend compara (sem repetir literais): origem da completude e tipo de energia da correção.
         "adaptive_codes": {

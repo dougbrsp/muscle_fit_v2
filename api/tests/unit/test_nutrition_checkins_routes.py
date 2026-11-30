@@ -318,6 +318,23 @@ def test_plano_adaptativo_estavel_le_o_estimador_e_nao_propoe(db):
     assert db.plans[_vigente(db)]["training_kcal_mode"] == "adaptive_balance"  # nada foi publicado em cima
 
 
+def test_checkin_adaptativo_grava_e_devolve_o_estimador_e_nao_adaptativo_devolve_none(db):
+    """#385 L96a: `estimator` é o resumo do dono congelado no check-in; plano legado (e linha antiga) devolve None."""
+    _publicar(db, strategy="maintenance", training_kcal_mode="adaptive_balance", activity_level="light")
+    _semana_completa(db, mudanca_kg_semana=0.0)
+    ck = _client().get("/nutrition/checkin").json()["checkin"]
+    assert isinstance(ck["estimator"], dict) and ck["estimator"]["as_of"] and "quality_reasons" in ck["estimator"]
+    de_novo = _client().get("/nutrition/checkin").json()["checkin"]  # leitura da linha gravada
+    assert de_novo["estimator"] == ck["estimator"]
+
+
+def test_checkin_de_plano_nao_adaptativo_tem_estimator_none(db):
+    _publicar(db)
+    _semana_completa(db)
+    ck = _client().get("/nutrition/checkin").json()["checkin"]
+    assert "estimator" in ck and ck["estimator"] is None
+
+
 def test_check_in_de_plano_adaptativo_nao_le_o_historico_do_gasto(db, monkeypatch):
     """O check-in só usa as séries do aluno (o gasto vem gravado nas metas): não paga a leitura nem o `replay` do histórico."""
     _publicar(db, strategy="maintenance", training_kcal_mode="adaptive_balance", activity_level="light")
