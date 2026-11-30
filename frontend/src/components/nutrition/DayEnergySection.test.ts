@@ -142,6 +142,21 @@ describe('DayEnergySection', () => {
     expect(host.querySelector('[data-testid="adaptativo-confianca"]')?.textContent).toBe('Média (12 de 21 dias válidos)');
     expect(host.querySelector('[data-testid="adaptativo-falta"]')?.textContent).toContain('(3 de 7)');
     expect(texto()).toMatch(/Ajuste relativo-120 kcal/);
+    // Payload sem os campos de qualidade (v2): sem o "Por que essa confiança?".
+    expect(host.querySelector('[data-testid="adaptativo-qualidade-toggle"]')).toBeNull();
+  });
+
+  it('adaptativo v3+: o mesmo "Por que essa confiança?" da peça comum, com o rótulo do motor', async () => {
+    await montar({
+      breakdown: BREAKDOWN,
+      energy: { confidence_level: 'low', valid_days: 8, window_days: 21, quality_reasons: ['quality_weighin_gap'], max_weighin_gap_days: 6 },
+    });
+    await abrir();
+    await act(async () => {
+      (host.querySelector('[data-testid="adaptativo-qualidade-toggle"]') as HTMLElement).click();
+    });
+    expect(host.querySelector('[data-testid="adaptativo-qualidade-motivo"]')?.textContent).toBe(adaptiveLabel('quality_component', 'quality_weighin_gap'));
+    expect(host.querySelector('[data-testid="adaptativo-qualidade-lacuna"]')?.textContent).toContain('6 dia(s)');
   });
 
   it('provisório: mesmo estado e atividade computada do cartão, e total provisório do dia', async () => {

@@ -197,6 +197,29 @@ export type AdaptiveEnergyState = {
   /** Sessões só do app na parcela e quantas tiveram a kcal estimada pela duração; null = não informado. */
   provisional_app_only_sessions?: number | null;
   provisional_app_only_estimated_sessions?: number | null;
+  // Qualidade e incerteza (adaptive-v3+, `AdaptiveEnergyState._v3_dict`); ausentes em payload antigo.
+  /** Código do motivo da janela escolhida (rótulo em `window_selection_reason`). */
+  window_selection_reason?: string | null;
+  intake_coverage?: Record<string, unknown> | null;
+  /** Componente -> nota 0–1 (a qualidade é o menor). */
+  quality_components?: Record<string, number | null> | null;
+  /** Componentes abaixo de 1, do mais fraco ao mais forte (rótulo em `quality_component`). */
+  quality_reasons?: string[] | null;
+  quality_inputs?: Record<string, number | null> | null;
+  weight_slope_se_kg_per_day?: number | null;
+  max_weighin_gap_days?: number | null;
+  /** Incerteza (±) do gasto observado, em kcal. */
+  observed_uncertainty_kcal?: number | null;
+  composition_sensitivity?: Record<string, unknown> | null;
+  /** Dias desde a última atualização válida (0 = hoje; null = nunca). */
+  estimate_age_days?: number | null;
+  mix_weight?: number | null;
+  /** Eventos do plano na janela (v4); `kind` com rótulo em `plan_event_kind`. */
+  plan_events?: { date: string; kind: string }[] | null;
+  /** Degrau de peso estimado em cada evento (kg; null = não estimado). */
+  event_steps_kg?: { date: string; kg: number | null }[] | null;
+  /** Dias da janela fora do cálculo por refeed/pausa de dieta (v5). */
+  phase_excluded_days?: string[] | null;
 };
 
 /** Gasto adaptativo em sombra: só calculado e exibido, nenhuma meta usa (`applied: false`). */
