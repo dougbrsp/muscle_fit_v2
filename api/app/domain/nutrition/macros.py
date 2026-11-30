@@ -347,3 +347,38 @@ def protein_per_meal_range_g(weight_kg: Any) -> Optional[tuple[float, float]]:
 def meals_per_day_is_valid(meals_per_day: Any) -> bool:
     refeicoes = positive_number(meals_per_day)
     return refeicoes is not None and MEALS_PER_DAY_RANGE[0] <= refeicoes <= MEALS_PER_DAY_RANGE[1]
+
+
+# Tetos diários na meta FINAL (#385 §8): o dia que ainda passou do teto (base do plano diferente da do dia, adaptativo,
+# manutenção com ajuste negativo) é corrigido só no carboidrato; a soma da semana deixa de ser a planejada e o dia avisa com
+# `LIMIT_WEEKLY_BUDGET_ADJUSTED`.
+LIMIT_DAILY_SURPLUS_CAPPED = "daily_surplus_capped"
+LIMIT_WEEKLY_BUDGET_ADJUSTED = "weekly_budget_adjusted"
+
+
+def apply_daily_kcal_limits(
+    targets: MacroTargets, kcal_min: Optional[float], kcal_max: Optional[float], fixed_grams: bool = False,
+) -> tuple[MacroTargets, tuple[str, ...]]:
+    """Meta FINAL do dia dentro de (mínimo, máximo) de `strategy.daily_kcal_limits`, mexendo só no carboidrato (nunca
+    negativo); proteína e gordura ficam. Gramas fixas pelo usuário (`fixed_grams`) não mudam: fora do teto = conflito.
+    Abaixo do mínimo: carbo sobe (`LIMIT_DAILY_DEFICIT_CAPPED`). Acima do máximo: carbo desce (`LIMIT_DAILY_SURPLUS_CAPPED`);
+    com o carbo em zero e ainda acima, conflito. Toda correção muda o total da semana (`LIMIT_WEEKLY_BUDGET_ADJUSTED`),
+    com ou sem ciclo."""
+    from .carb_cycling import LIMIT_DAILY_LIMIT_CONFLICT  # import local: `carb_cycling` importa este módulo
+    from .strategy import LIMIT_DAILY_DEFICIT_CAPPED, above_daily_max, below_daily_min
+
+    energia = kcal_from_macros(targets.protein_g, targets.carb_g, targets.fat_g)
+    if not targets.computable or energia is None:
+        return targets, ()
+    abaixo, acima = below_daily_min(energia, kcal_min), above_daily_max(energia, kcal_max)
+    if not abaixo and not acima:
+        return targets, ()
+    if fixed_grams:
+        return targets, (LIMIT_DAILY_LIMIT_CONFLICT,)
+    alvo = kcal_min if abaixo else kcal_max
+    carbo_bruto = float(targets.carb_g) + (alvo - energia) / KCAL_PER_G_CARB  # type: ignore[arg-type,operator]
+    carbo = max(carbo_bruto, 0.0)
+    kcal = kcal_from_macros(targets.protein_g, carbo, targets.fat_g)
+    codigo = LIMIT_DAILY_DEFICIT_CAPPED if abaixo else LIMIT_DAILY_SURPLUS_CAPPED
+    limitacoes = (codigo, LIMIT_WEEKLY_BUDGET_ADJUSTED) + ((LIMIT_DAILY_LIMIT_CONFLICT,) if carbo_bruto < 0 else ())
+    return replace(targets, carb_g=carbo, kcal=kcal, fiber_g=fiber_target_g(kcal)), limitacoes

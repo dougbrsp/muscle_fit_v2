@@ -14,6 +14,7 @@ from app.domain.nutrition import ENGINE_VERSION, DailyTarget, DayContext, PlanPa
 from app.domain.nutrition import bmr as bm
 from app.domain.nutrition import carb_cycling as cc
 from app.domain.nutrition import energy_expenditure as ee
+from app.domain.nutrition import macros as mc
 from app.domain.nutrition import strategy as st
 from app.domain.nutrition.anthropometrics import ActivityLevel, Sex, Subject
 from app.domain.nutrition.phases import PhaseKind
@@ -42,7 +43,7 @@ def _dia(**extra) -> DayContext:
 def test_referencia_manutencao_em_dia_de_descanso():
     meta = compute_daily_target(SUJEITO, _plano(), _dia())
     assert isinstance(meta, DailyTarget) and meta.computable
-    assert meta.engine_version == ENGINE_VERSION == "nutrition-v8"
+    assert meta.engine_version == ENGINE_VERSION
     assert meta.bmr.kcal == pytest.approx(TMB) and meta.bmr.formula == bm.BmrFormula.MIFFLIN_ST_JEOR
     assert meta.tdee.kcal == pytest.approx(TDEE_DESCANSO)
     assert meta.kcal_target.kcal == pytest.approx(TDEE_DESCANSO)
@@ -172,7 +173,13 @@ def test_ciclo_de_carbo_soma_sete_vezes_a_meta_sem_ciclo():
     assert sum(m.macros.kcal for m in metas) == pytest.approx(7 * sem_ciclo.macros.kcal)
     assert all(m.macros.protein_g == pytest.approx(sem_ciclo.macros.protein_g) for m in metas)
     assert all(m.macros.fat_g == pytest.approx(sem_ciclo.macros.fat_g) for m in metas)
-    assert all(m.limitations == () for m in metas)
+    # L94: antes `limitations == ()`; o dia alto (bulking, superávit padrão 0,10 + balanço) bate no teto diário do superávit
+    # (`BALANCE_SURPLUS_MAX_SHARE`), então a amplitude do ciclo cai por um fator semanal e o orçamento da semana se ajusta;
+    # a soma de 7 dias segue igual à meta sem ciclo (asserções acima).
+    assert all(m.macros.kcal <= sem_ciclo.tdee.kcal * (1 + st.BALANCE_SURPLUS_MAX_SHARE) + 1e-6 for m in metas)
+    assert all(
+        m.limitations == (cc.LIMIT_CYCLE_AMPLITUDE_REDUCED, mc.LIMIT_WEEKLY_BUDGET_ADJUSTED) for m in metas
+    )
 
 
 def test_ciclo_sem_os_flags_da_semana_avisa_e_fica_normal():

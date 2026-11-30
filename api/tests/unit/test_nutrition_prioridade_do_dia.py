@@ -18,7 +18,7 @@ from app.domain.nutrition import macros as mc
 from app.domain.nutrition import strategy as st
 from app.domain.nutrition.anthropometrics import ActivityLevel, Sex, Subject
 from app.domain.nutrition.carb_cycling import DayPriority as P
-from app.domain.nutrition.daily_target import ENGINE_VERSION, TargetWindow
+from app.domain.nutrition.daily_target import TargetWindow
 from tests.support.nutrition_fake import FakeNutritionDB
 
 H, N, L = cc.DayKind.HIGH, cc.DayKind.NORMAL, cc.DayKind.LOW
@@ -284,4 +284,3 @@ def test_versao_anterior_na_janela_aberta_e_regravada_com_a_chave_e_congelado_fi
     antigo = linhas[anteontem.isoformat()]
     assert antigo["kcal"] == 1234.0 and antigo["engine_version"] == "nutrition-v5" and antigo["nutrition_priority"] is None
     assert linhas[HOJE.isoformat()]["nutrition_priority"] == "normal"
-    assert ENGINE_VERSION == "nutrition-v8"

@@ -799,7 +799,7 @@
     "neck_site": "neck"
   },
   "nutrition": {
-    "engine_version": "nutrition-v8",
+    "engine_version": "nutrition-v9",
     "sexes": [
       "male",
       "female",
@@ -1314,7 +1314,7 @@
           0.3
         ],
         "fat_kcal_share_default": 0.25,
-        "max_deficit_share": 0.25,
+        "max_deficit_share": 0.2,
         "min_intake_bmr_multiple": 1.0
       },
       "bulking": {
@@ -1374,7 +1374,7 @@
           "carb_min_g_per_kg"
         ],
         "share_max": {
-          "cutting": 0.25,
+          "cutting": 0.2,
           "bulking": 0.2
         },
         "direction_labels": {

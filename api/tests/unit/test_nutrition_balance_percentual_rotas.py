@@ -11,6 +11,7 @@ import pytest
 
 from app import nutrition_targets_service as svc
 from app.domain.nutrition import plan as plan_mod
+from app.domain.nutrition import strategy
 from app.domain.nutrition.daily_target import compute_daily_target, rest_day_context
 from app.domain.nutrition.macros import PROTEIN_FAT_EXCESS_FIELDS
 from tests.unit.test_nutrition_plano_autogerido_rotas import (  # noqa: F401  (fixtures `db`/`hoje` e pytestmark)
@@ -174,7 +175,7 @@ def _treino_hoje(db90, hoje, kcal=1500):
 def test_viavel_hoje_e_inviavel_no_descanso_bloqueia_previa_e_publicacao(db90, hoje):
     _treino_hoje(db90, hoje)
     cliente = _cliente()
-    criado = cliente.post("/nutrition/plans", json=_corpo_gasto_por_dia(0.25, 1.5, 2.4))
+    criado = cliente.post("/nutrition/plans", json=_corpo_gasto_por_dia(strategy.CUT_MAX_DEFICIT_SHARE, 1.5, 2.4))  # L94: teto 0,20 (antes 0,25)
     assert criado.status_code == 201, criado.text  # o rascunho salva
     plano_id = criado.json()["id"]
     corpo = _previa(cliente, plano_id).json()

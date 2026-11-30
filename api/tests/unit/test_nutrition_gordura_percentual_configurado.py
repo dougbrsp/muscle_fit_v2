@@ -40,13 +40,15 @@ SUJEITO = Subject(
 )
 
 
-def _params(share: float = 0.20, g_por_kg: float = 2.6):
-    return replace(st.StrategyParams.defaults_for(S.CUTTING), fat_kcal_share=share, protein_g_per_kg=g_por_kg)
+def _params(share: float = 0.20, g_por_kg: float = 2.6, ritmo: float = 0.007):
+    return replace(
+        st.StrategyParams.defaults_for(S.CUTTING), fat_kcal_share=share, protein_g_per_kg=g_por_kg, weekly_rate_share=ritmo
+    )
 
 
-def _plano(share: float = 0.20, prioridade=P.FIXED_PROTEIN, kinds=KINDS, **extra) -> PlanParams:
+def _plano(share: float = 0.20, prioridade=P.FIXED_PROTEIN, kinds=KINDS, ritmo: float = 0.007, **extra) -> PlanParams:
     return PlanParams(
-        strategy_params=_params(share),
+        strategy_params=_params(share, ritmo=ritmo),
         tdee_mode=ee.TdeeMode.EXPLICIT_TRAINING,
         macro_priority=prioridade,
         cycle_kinds=kinds,
@@ -112,12 +114,23 @@ def test_todos_os_dias_com_a_fracao_configurada_e_atwater_fechado(share, priorid
 
 
 def test_dia_alto_sobe_o_carbo_e_a_kcal_e_dia_baixo_reduz_o_carbo_sem_ir_para_gordura():
-    semana = _semana(_plano(), treino_kcal=(0.0,) * 7)  # sem treino: normal = base
+    # L94: com o ritmo padrão (0,007) a base já está no teto de déficit (0,20) e o ciclo não tem folga (fator 0);
+    # ritmo 0,003 deixa a base abaixo do teto e preserva a intenção (alto > normal > baixo).
+    semana = _semana(_plano(ritmo=0.003), treino_kcal=(0.0,) * 7)  # sem treino: normal = base
     normal, alto, baixo = semana[0].macros, semana[1].macros, semana[2].macros
     assert alto.kcal > normal.kcal > baixo.kcal
     assert alto.carb_g > normal.carb_g > baixo.carb_g
     assert alto.fat_g > normal.fat_g > baixo.fat_g  # a gordura acompanha a kcal, no mesmo %
     assert _share_g(baixo) == pytest.approx(0.20)
+
+
+def test_base_no_teto_de_deficit_dia_alto_e_igual_a_base_sem_quebrar_a_fracao():
+    # ritmo padrão 0,007: base no teto (0,20), fator 0, dia alto = dia normal = base; a fração de gordura segue a configurada.
+    semana = _semana(_plano(), treino_kcal=(0.0,) * 7)
+    teto = semana[0].tdee.kcal * (1 - st.CUT_MAX_DEFICIT_SHARE)
+    for meta in semana:
+        assert meta.macros.kcal == pytest.approx(teto)
+        assert _share_g(meta.macros) == pytest.approx(0.20)
 
 
 def test_media_semanal_de_kcal_e_de_carbo_preservada():

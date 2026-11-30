@@ -47,6 +47,8 @@ from .bmr import DEFAULT_BMR_FORMULA, BmrFormula
 from ..cardio_envelope import slots_have_weekdays
 from .carb_cycling import (
     DEFAULT_CARB_CYCLE_POLICY,
+    LIMIT_CYCLE_AMPLITUDE_REDUCED,
+    LIMIT_DAILY_LIMIT_CONFLICT,
     LIMIT_FAT_COMPENSATION_IGNORED_MANUAL,
     LIMIT_FAT_COMPENSATION_INFEASIBLE,
     LIMIT_FAT_COMPENSATION_TARGET_NOT_CLOSED,
@@ -1144,6 +1146,11 @@ def check_cycle_floors(
                             codigo = f"{_CYCLE_FAT_CODES[prefixo]}:{tipo.value}:{arredonda(campo.metric_value * 100)}"
                         if codigo not in destino:
                             destino.append(codigo)
+        # Teto diário (#385 §8): o dia baixo estouraria o déficit (ou o alto o superávit) e o ciclo foi reduzido, ou nem
+        # assim cabe nas gramas configuradas: avisa ao salvar.
+        for teto in (LIMIT_CYCLE_AMPLITUDE_REDUCED, LIMIT_DAILY_LIMIT_CONFLICT):
+            if teto in meta.limitations and teto not in avisos:
+                avisos.append(teto)
         kcal = meta.macros.kcal
         if kcal is None:
             continue

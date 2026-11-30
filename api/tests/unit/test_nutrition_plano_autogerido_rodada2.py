@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app import nutrition_plans as plans_mod
 from app import nutrition_targets_service as svc
+from app.domain.nutrition import carb_cycling as cc
 from app.domain.nutrition import energy_expenditure as ee
 from app.domain.nutrition import labels as lb
 from app.domain.nutrition import plan as pl
@@ -184,9 +185,10 @@ def test_bloqueio_do_ciclo_fica_em_campo_proprio_e_desabilita_publicar(db):
     # Rascunho que o salvar recusaria (gravado por fora da validação, como um dado antigo).
     plano_id = db.add_plan(ALUNO, manual_targets_json={"protein_g": 45, "carb_g": 100, "fat_g": 25}, carb_cycling_json=UM_ALTO_SEIS_BAIXOS)
     dados = _cliente().post(f"/nutrition/plans/{plano_id}/preview").json()
-    assert dados["can_publish"] is False
-    assert "cycle_kcal_below_minimum" in [i["code"] for i in dados["blocking"]] and all(i["label"] for i in dados["blocking"])
-    assert "cycle_kcal_below_minimum" not in [i["code"] for i in dados["warnings"]]
+    # L94: antes bloqueava (can_publish False, cycle_kcal_below_minimum). Com o teto o ciclo é achatado e vira aviso.
+    assert dados["can_publish"] is True
+    assert "cycle_kcal_below_minimum" not in [i["code"] for i in dados["blocking"]]
+    assert {cc.LIMIT_CYCLE_AMPLITUDE_REDUCED, cc.LIMIT_DAILY_LIMIT_CONFLICT} <= {i["code"] for i in dados["warnings"]}
 
 
 def test_plano_sem_bloqueio_pode_publicar(db):
