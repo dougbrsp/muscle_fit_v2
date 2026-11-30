@@ -908,6 +908,27 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     strategy_mod.CLAMP_MAX_SURPLUS_SHARE: (
         f"Superávit limitado a {_percent(strategy_mod.BALANCE_SURPLUS_MAX_SHARE)} do gasto total."
     ),
+    # Tetos diários na meta final (#385 §8).
+    strategy_mod.LIMIT_DAILY_DEFICIT_CAPPED: (
+        f"Meta do dia elevada: nenhum dia tem déficit maior que {_percent(strategy_mod.CUT_MAX_DEFICIT_SHARE)} "
+        "do gasto previsto do dia (o carboidrato foi ajustado)."
+    ),
+    macros_mod.LIMIT_DAILY_SURPLUS_CAPPED: (
+        f"Meta do dia reduzida: nenhum dia tem superávit maior que {_percent(strategy_mod.BALANCE_SURPLUS_MAX_SHARE)} "
+        "do gasto previsto do dia (o carboidrato foi ajustado)."
+    ),
+    macros_mod.LIMIT_WEEKLY_BUDGET_ADJUSTED: (
+        "O ajuste ao limite diário mudou a meta deste dia; o total da semana difere do planejado nessa diferença."
+    ),
+    cc_mod.LIMIT_CYCLE_AMPLITUDE_REDUCED: (
+        f"Ciclo de carboidrato suavizado: com a variação cheia o dia baixo passaria do déficit de "
+        f"{_percent(strategy_mod.CUT_MAX_DEFICIT_SHARE)} (ou o dia alto do superávit de "
+        f"{_percent(strategy_mod.BALANCE_SURPLUS_MAX_SHARE)}) do gasto do dia; a variação foi reduzida até caber."
+    ),
+    cc_mod.LIMIT_DAILY_LIMIT_CONFLICT: (
+        "Conflito: a meta do dia passa do limite diário de déficit ou superávit e só caberia mexendo nas gramas "
+        "configuradas (proteína, gordura ou gramas manuais). Revise o plano."
+    ),
     strategy_mod.CLAMP_MIN_INTAKE_BMR_MULTIPLE: "Ingestão elevada ao piso do cutting (TMB).",
     strategy_mod.CLAMP_MIN_KCAL_BLOCK: "Ingestão elevada ao piso de energia (TMB).",
     # Entrada do plano.

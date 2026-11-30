@@ -14,7 +14,7 @@ from app import intervals_store
 from app import nutrition_targets_service as svc
 from app.domain.nutrition import activity_energy as ae
 from app.domain.nutrition import energy_expenditure as ee
-from app.domain.nutrition.daily_target import ENGINE_VERSION, SessionFacts
+from app.domain.nutrition.daily_target import SessionFacts
 from app.domain.nutrition.energy_expenditure import ExtraActivity
 from app.domain.nutrition.plan import DEFAULT_WATCH_CALORIE_MODE, EnergyParams, build_plan_settings
 from app.domain.nutrition.subject import Reading, SubjectSeries
@@ -41,7 +41,6 @@ def test_padroes_derivam_do_dono_e_sao_ativa():
     assert ee.DEFAULT_TDEE_CALORIE_MODE is ae.DEFAULT_REPORTED_CALORIE_MODE
     assert DEFAULT_CALORIE_MODE == ae.CalorieMode.ACTIVE.value
     assert ee.MET_KCAL_CALORIE_MODE == ae.CalorieMode.GROSS
-    assert ENGINE_VERSION == "nutrition-v8"
 
 
 @pytest.mark.parametrize("valor", [None, "", "  "])

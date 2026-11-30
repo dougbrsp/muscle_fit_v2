@@ -184,14 +184,32 @@ def test_ciclo_com_gramas_perto_do_piso_de_800_kcal_bloqueia():
     cfg = _cfg({"protein_g": 45, "carb_g": 100, "fat_g": 25}, UM_ALTO_SEIS_BAIXOS)
     assert pl.check_plan_manual_targets(cfg, LEVE) is not None
     assert pl.manual_save_errors(pl.check_plan_manual_targets(cfg, LEVE), LEVE) == ()  # as gramas sozinhas passam
-    erros, _avisos = pl.check_cycle_floors(cfg, LEVE)
-    assert erros == (pl.ERR_CYCLE_KCAL_BELOW_MIN,)
+    erros, avisos = pl.check_cycle_floors(cfg, LEVE)
+    # L94: antes erro cycle_kcal_below_minimum. Com o teto de 20% de déficit a base (805 kcal) já está fora do teto: o ciclo
+    # é achatado (nenhum dia abaixo de 800) e aparece o conflito. O bloqueio de 800 kcal ficou inalcançável pelo ciclo
+    # (dia >= 0,8 x gasto exigiria gasto < 1000 kcal).
+    assert erros == () and {cc.LIMIT_CYCLE_AMPLITUDE_REDUCED, cc.LIMIT_DAILY_LIMIT_CONFLICT} <= set(avisos)
+    # Nenhum dia calculado da semana fica abaixo do bloqueio de energia (o ciclo achatado mantém as gramas manuais).
+    params = cfg.plan_params(None)
+    kcal_dias = [compute_daily_target(LEVE, params, DayContext(day=SEGUNDA + timedelta(days=i))).macros.kcal for i in range(7)]
+    assert min(kcal_dias) >= mt.KCAL_BLOCK_MIN
+
+
+def test_ciclo_gasto_baixo_com_dia_baixo_abaixo_de_800_kcal_bloqueia():
+    # Gasto < 1.000 kcal (0,8 x gasto < 800): as gramas (805 kcal) passam sozinhas, mas o dia baixo do ciclo cai sob 800.
+    pequeno = replace(LEVE, weight_kg=35, height_cm=140, age_years=70)
+    cfg = _cfg({"protein_g": 45, "carb_g": 100, "fat_g": 25}, UM_ALTO_SEIS_BAIXOS)
+    assert pl.manual_save_errors(pl.check_plan_manual_targets(cfg, pequeno), pequeno) == ()
+    erros, _ = pl.check_cycle_floors(cfg, pequeno)
+    assert pl.ERR_CYCLE_KCAL_BELOW_MIN in erros
 
 
 def test_ciclo_longe_do_piso_passa_e_abaixo_da_tmb_so_avisa():
     cfg = _cfg({"protein_g": 45, "carb_g": 150, "fat_g": 25}, {0: "high", 1: "low", 2: "high", 3: "low", 4: "high", 5: "low", 6: "low"})
     erros, avisos = pl.check_cycle_floors(cfg, LEVE)
-    assert erros == () and avisos == (pl.WARN_CYCLE_KCAL_BELOW_BMR,)
+    # L94: antes só o aviso de TMB; agora o teto de déficit reduz a amplitude e acusa o conflito, e o aviso de TMB segue.
+    assert erros == () and avisos == (cc.LIMIT_CYCLE_AMPLITUDE_REDUCED, cc.LIMIT_DAILY_LIMIT_CONFLICT, pl.WARN_CYCLE_KCAL_BELOW_BMR)
+    assert pl.WARN_CYCLE_KCAL_BELOW_BMR in avisos
 
 
 def test_ciclo_sem_gramas_manuais_tambem_e_conferido_e_sem_ciclo_nao_confere():
@@ -260,7 +278,8 @@ def test_projecao_com_gramas_manuais_sem_tdee_e_dados_insuficientes_com_motivo()
 
 def test_projecao_sem_gramas_manuais_continua_a_de_sempre():
     cfg = pl.build_plan_settings(strategy="cutting", goal_weight_kg=80.0).settings
-    p = pl.project_plan_goal(cfg, GORDO, 2800, SEGUNDA)
+    # L94: o ritmo é limitado ao teto de déficit; com gasto 2800 o padrão estouraria o teto, então usa gasto maior.
+    p = pl.project_plan_goal(cfg, GORDO, 3600, SEGUNDA)
     assert p.status == ProjectionStatus.PROJECTED and p.weekly_rate_share == pytest.approx(st.CUT_WEEKLY_RATE_SHARE_DEFAULT)
 
 
@@ -371,13 +390,14 @@ def test_pisos_do_ciclo_valem_ao_salvar_editar_e_publicar(db, hoje):
     db.profiles[ALUNO] = {**db.profiles[ALUNO], "sex": "F", "height_cm": Decimal("160.0"), "activity_level": "sedentary"}
     cliente = _cliente()
     ruim = _criar(cliente, manual_targets={"protein_g": 45, "carb_g": 100, "fat_g": 25}, cycle_days=UM_ALTO_SEIS_BAIXOS_STR)
-    assert ruim.status_code == 400 and "cycle_kcal_below_minimum" in _codigos(ruim) and db.plans == {}
+    # L94: antes 400 cycle_kcal_below_minimum; agora o ciclo é achatado, salva e avisa o conflito do teto de déficit.
+    assert ruim.status_code == 201 and {cc.LIMIT_CYCLE_AMPLITUDE_REDUCED, cc.LIMIT_DAILY_LIMIT_CONFLICT} <= {a["code"] for a in ruim.json()["warnings"]}
     bom = _criar(cliente, manual_targets={"protein_g": 45, "carb_g": 150, "fat_g": 25}, cycle_days=DIAS)
     assert bom.status_code == 201, bom.text
     assert "cycle_kcal_below_bmr" in [a["code"] for a in bom.json()["warnings"]]  # abaixo da TMB só avisa
     editar = cliente.put(f"/nutrition/plans/{bom.json()['id']}", json={
         "strategy": "maintenance", "manual_targets": {"protein_g": 45, "carb_g": 100, "fat_g": 25}, "cycle_days": UM_ALTO_SEIS_BAIXOS_STR})
-    assert editar.status_code == 400 and "cycle_kcal_below_minimum" in _codigos(editar)
+    assert editar.status_code == 200 and cc.LIMIT_DAILY_LIMIT_CONFLICT in [a["code"] for a in editar.json()["warnings"]]
 
 
 UM_ALTO_SEIS_BAIXOS_STR = {str(k): v for k, v in UM_ALTO_SEIS_BAIXOS.items()}

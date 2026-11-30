@@ -61,7 +61,12 @@ def _client(role: str = "regular", user_id: int = ALUNO) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
+RITMO_BASE = 0.006  # L94: o padrão 0,007 pede ~20,9% do gasto (base já no teto único 0,20); parte abaixo do teto para o check-in propor
+
+
 def _publicar(banco, strategy="cutting", inicio=INICIO_DO_PLANO, **settings):
+    if strategy == "cutting" and "manual_targets_json" not in settings:
+        settings.setdefault("weekly_rate_share", RITMO_BASE)
     return banco.add_plan(ALUNO, status="published", strategy=strategy, effective_from=inicio,
                           published_at=datetime.combine(inicio, datetime.min.time()), **settings)
 
@@ -236,7 +241,7 @@ def test_aceitar_publica_nova_versao_do_plano_e_regrava_so_as_metas_nao_congelad
     assert novo != antigo and corpo["checkin"]["status"] == "accepted" and corpo["checkin"]["generated_plan_id"] == novo
     assert db.plans[antigo]["superseded_at"] is not None and db.plans[novo]["status"] == "published"
     assert db.plans[novo]["effective_from"] == HOJE and db.plans[novo]["strategy"] == "cutting"
-    assert float(db.plans[novo]["weekly_rate_share"]) > 0.007  # o ritmo subiu: déficit maior
+    assert float(db.plans[novo]["weekly_rate_share"]) > RITMO_BASE  # o ritmo subiu: déficit maior
     assert db.plans[novo]["goal_weight_kg"] == db.plans[antigo]["goal_weight_kg"]  # mesma estratégia e alvo
     assert db.targets[(ALUNO, HOJE)]["plan_id"] == novo  # a meta de hoje já sai com o plano novo
     assert db.targets[(ALUNO, HOJE - timedelta(days=1))]["plan_id"] == antigo  # o passado fica intacto

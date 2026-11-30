@@ -17,7 +17,13 @@ from app.domain.nutrition.anthropometrics import ActivityLevel, Sex, Subject
 from app.domain.nutrition.daily_target import DayContext, compute_daily_target
 from app.domain.nutrition.macros import Macros
 from app.domain.nutrition.plan import build_plan_settings, check_cycle_floors
-from app.domain.nutrition.strategy import BULK_SURPLUS_SHARE_RANGE, CUT_WEEKLY_RATE_SHARE_RANGE, MAINT_KCAL_ADJUST_RANGE
+from app.domain.nutrition.strategy import (
+    BULK_SURPLUS_SHARE_RANGE,
+    CUT_MAX_DEFICIT_SHARE,
+    CUT_WEEKLY_RATE_SHARE_DEFAULT,
+    CUT_WEEKLY_RATE_SHARE_RANGE,
+    MAINT_KCAL_ADJUST_RANGE,
+)
 from app.domain.nutrition.weekly_budget import MIN_LOGGED_DAYS_FOR_WEEK, target_macros
 
 V = wc.CheckinVerdict
@@ -28,7 +34,14 @@ SUJEITO = Subject(
 )
 
 
+# L94: o teto único de déficit é 0,20 do gasto; o ritmo padrão 0,007 pede 20,89% para este sujeito (base já no teto,
+# `checkin_at_strategy_limit`). Os cenários de cutting partem de 0,006 (abaixo do teto) para o check-in poder propor.
+RITMO_BASE = 0.006
+
+
 def _settings(strategy: str = "cutting", **extra: Any):
+    if strategy == "cutting" and "manual_targets" not in extra:
+        extra.setdefault("weekly_rate_share", RITMO_BASE)
     validacao = build_plan_settings(strategy=strategy, activity_level="moderate", **extra)
     assert validacao.ok, validacao.errors
     return validacao.settings
@@ -111,14 +124,23 @@ def test_cutting_lento_reduz_kcal_com_passo_limitado():
     delta = r.proposal.delta_kcal
     assert delta < 0
     assert abs(delta) <= wc.MAX_KCAL_STEP_SHARE * r.summary.mean_tdee_kcal + 15  # passo máximo (+ arredondamento do ritmo)
-    assert r.proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] > 0.007
+    assert r.proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] > RITMO_BASE
     assert r.proposal.after.protein_g == pytest.approx(r.proposal.before.protein_g, abs=1.0)
+
+
+def test_cutting_com_a_base_no_teto_de_deficit_e_semana_lenta_nao_propoe_mais_corte():
+    # L94: o ritmo padrão 0,007 pede 20,89% do gasto deste sujeito; o teto único (0,20) segura a base e não há mais o que cortar.
+    s = _settings(weekly_rate_share=CUT_WEEKLY_RATE_SHARE_DEFAULT)
+    r = wc.evaluate_week(_cenario(s, mudanca_kg_semana=-0.1))
+    assert r.summary.mean_target_kcal == pytest.approx((1 - CUT_MAX_DEFICIT_SHARE) * r.summary.mean_tdee_kcal, rel=1e-3)
+    assert r.verdict == V.SLOW and r.proposal is None
+    assert wc.REASON_AT_STRATEGY_LIMIT in r.reasons
 
 
 def test_cutting_rapido_reduz_o_deficit():
     r = wc.evaluate_week(_cenario(mudanca_kg_semana=-1.1))
     assert r.verdict == V.FAST and r.proposal is not None and r.proposal.delta_kcal > 0
-    assert r.proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] < 0.007
+    assert r.proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] < RITMO_BASE
 
 
 def test_cutting_no_maximo_da_faixa_de_ritmo_nao_corta_mais():
@@ -308,7 +330,7 @@ def test_perda_de_massa_magra_em_2_semanas_reduz_o_deficit_mesmo_no_ritmo():
     r = wc.evaluate_week(_cenario(mudanca_kg_semana=esperado, musculo=musculo))
     assert wc.REASON_LEAN_LOSS in r.reasons and r.proposal is not None
     assert r.proposal.delta_kcal > 0
-    assert r.proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] < 0.007
+    assert r.proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] < RITMO_BASE
 
 
 def test_perda_de_massa_magra_com_perda_lenta_so_segura_nao_corta():
@@ -377,7 +399,7 @@ def test_ciclo_de_dias_e_prioridade_sao_preservados_na_proposta():
 def test_plano_publicado_fora_da_faixa_de_hoje_ainda_recebe_proposta():
     # A faixa pode mudar depois da publicação (o orquestrador só avisa): o que já estava fora não bloqueia o ajuste.
     base = _settings()
-    fora = build_plan_settings(strategy="cutting", activity_level="moderate", protein_g_per_kg=1.5)
+    fora = build_plan_settings(strategy="cutting", activity_level="moderate", protein_g_per_kg=1.5, weekly_rate_share=RITMO_BASE)
     assert fora.errors and wc.apply_changes(base, {wc.CHANGE_WEEKLY_RATE_SHARE: 0.008}).ok
     antigo = fora.settings
     assert wc.apply_changes(antigo, {wc.CHANGE_WEEKLY_RATE_SHARE: 0.008}).ok
@@ -464,6 +486,32 @@ def test_plano_percentual_preserva_o_modo_e_propoe_a_fracao_nao_o_ritmo():
     assert aplicado.settings.calorie_balance.fat_g_per_kg == 0.8 and aplicado.settings.weekly_rate_share == settings.weekly_rate_share
 
 
+def test_manutencao_nunca_propoe_alem_do_teto_unico_de_deficit():
+    # gasto 2000, semana pedindo -500: o piso é 0,8 × gasto (-400), não o -500 pedido.
+    s = _settings("maintenance")
+    r, motivos = wc._parametric_changes(_cenario(s), -500.0, 2000.0, None, None)
+    assert motivos == () and r is not None
+    assert r.changes[wc.CHANGE_MAINTENANCE_KCAL_ADJUST] == round(-CUT_MAX_DEFICIT_SHARE * 2000.0)  # -400
+
+
+def _percentual_25():
+    # o validador de edição nova recusa 0,25: o valor salvo antes do teto entra por `replace`
+    s = _settings(protein_g_per_kg=2.0, manual_targets={"calorie_balance": {"share": 0.20, "fat_g_per_kg": 0.8}})
+    return replace(s, calorie_balance=replace(s.calorie_balance, share=0.25))
+
+
+def test_percentual_salvo_acima_do_teto_mais_deficit_fica_no_limite():
+    r = wc.evaluate_week(_cenario(_percentual_25(), mudanca_kg_semana=0.0))
+    assert r.verdict == V.SLOW and r.proposal is None and wc.REASON_AT_STRATEGY_LIMIT in r.reasons
+
+
+def test_percentual_salvo_acima_do_teto_menos_deficit_parte_do_teto():
+    r = wc.evaluate_week(_cenario(_percentual_25(), mudanca_kg_semana=-1.5))
+    assert r.verdict == V.FAST and r.proposal is not None
+    assert r.proposal.changes[wc.CHANGE_BALANCE_SHARE] < CUT_MAX_DEFICIT_SHARE  # parte de 0,20, não de 0,25
+    assert r.proposal.delta_kcal > 0
+
+
 def test_bulking_percentual_rapido_reduz_a_fracao():
     settings = _settings("bulking", manual_targets={"calorie_balance": {"share": 0.15, "fat_g_per_kg": 1.0}})
     r = wc.evaluate_week(_cenario(settings, mudanca_kg_semana=1.5))
@@ -532,7 +580,7 @@ def test_adaptativo_cutting_lento_usa_o_gasto_do_estimador_e_propoe_ritmo_maior(
             resultados[-1].verdict.value, resultados[-1].reasons))
         resultados.append(wc.evaluate_week(replace(base, days=tuple(replace(d, tdee_kcal=2800.0) for d in base.days))))
     assert [r.proposal is not None for r in resultados] == [False, True, False]
-    assert resultados[1].proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] > 0.007
+    assert resultados[1].proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] > RITMO_BASE
 
 
 def test_adaptativo_direcao_oposta_nao_confirma():
@@ -670,7 +718,7 @@ def test_adaptativo_cutting_perdendo_massa_magra_nunca_aumenta_o_deficit():
     for ritmo in (-0.56, -1.2):  # no ritmo ou rápido: alivia já, sem esperar a 2ª semana (a BIA já tem 2+ semanas)
         r = wc.evaluate_week(_semana_adaptativa(_adaptativo(), ritmo, **kw))
         assert wc.REASON_LEAN_LOSS in r.reasons and r.proposal is not None, ritmo
-        assert r.proposal.delta_kcal > 0 and r.proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] < 0.007
+        assert r.proposal.delta_kcal > 0 and r.proposal.changes[wc.CHANGE_WEEKLY_RATE_SHARE] < RITMO_BASE
 
 
 def test_adaptativo_bulking_ganhando_gordura_nunca_aumenta_o_superavit():

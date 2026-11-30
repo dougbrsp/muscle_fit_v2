@@ -115,7 +115,7 @@ def test_plano_viavel_publica_sem_bloqueio():
 
 
 def test_proteina_e_gordura_acima_da_meta_bloqueiam_a_publicacao_apontando_os_campos():
-    validacao = _plano(protein_g_per_kg=2.2, manual_targets=_balanco(share=0.25, gordura=4.0))
+    validacao = _plano(protein_g_per_kg=2.2, manual_targets=_balanco(share=balance_share_max_for(Strategy.CUTTING), gordura=4.0))
     assert validacao.ok, validacao.errors  # o rascunho salva
     leve = Subject(sex=Sex.FEMALE, age_years=30, height_cm=160, weight_kg=55, body_fat_percent=25, activity_level=ActivityLevel.MODERATE)
     bloqueios, _ = pl.calorie_balance_checks(validacao.settings, leve, _meta(validacao.settings, leve))
@@ -159,7 +159,8 @@ def _treino(settings, kcal, sujeito=PESADO):
 
 
 def _corte_pesado(**kw):
-    validacao = _plano(protein_g_per_kg=2.4, manual_targets=_balanco(share=0.25, gordura=1.5), **kw)
+    # L94: antes fração 0,25 e gordura 1,5 g/kg; no teto único 0,20 o descanso só passa da meta com gordura 1,8 g/kg.
+    validacao = _plano(protein_g_per_kg=2.4, manual_targets=_balanco(share=balance_share_max_for(Strategy.CUTTING), gordura=1.8), **kw)
     assert validacao.ok, validacao.errors
     return validacao.settings
 
@@ -187,7 +188,7 @@ def test_inviavel_nos_dois_nao_duplica():
     assert bloqueios == tuple(f"{pl.ERR_BALANCE_PROTEIN_FAT_EXCESS}:{c}" for c in PROTEIN_FAT_EXCESS_FIELDS)
 
 
-@pytest.mark.parametrize("share,gordura", [(0.15, 0.9), (0.25, 1.5), (0.1, 0.3)])
+@pytest.mark.parametrize("share,gordura", [(0.15, 0.9), (balance_share_max_for(Strategy.CUTTING), 1.5), (0.1, 0.3)])
 def test_gasto_que_nao_varia_por_dia_da_o_mesmo_resultado_de_antes(share, gordura):
     s = _plano(protein_g_per_kg=2.2, manual_targets=_balanco(share=share, gordura=gordura)).settings
     meta = _meta(s, PESADO)
@@ -206,7 +207,7 @@ def _adaptativo_com_gasto(settings, kcal):
 
 
 def test_adaptativo_nao_confere_o_descanso_pela_estimativa_inicial():
-    s = _plano(protein_g_per_kg=2.4, manual_targets=_balanco(share=0.25, gordura=1.5), tdee_mode="adaptive_balance").settings
+    s = _plano(protein_g_per_kg=2.4, manual_targets=_balanco(share=balance_share_max_for(Strategy.CUTTING), gordura=1.5), tdee_mode="adaptive_balance").settings
     hoje = _adaptativo_com_gasto(s, 2600.0)
     assert pl.calorie_balance_checks(s, LEVE, hoje)[0] == ()  # hoje, com o gasto aprendido, a conta fecha
     pelo_bootstrap = _meta(s, LEVE)  # caminho antigo: descanso sem a estimativa = TMB × fator
@@ -217,7 +218,7 @@ def test_adaptativo_nao_confere_o_descanso_pela_estimativa_inicial():
 
 
 def test_adaptativo_inviavel_hoje_continua_bloqueando_sem_codigo_do_descanso():
-    s = _plano(protein_g_per_kg=2.4, manual_targets=_balanco(share=0.25, gordura=1.5), tdee_mode="adaptive_balance").settings
+    s = _plano(protein_g_per_kg=2.4, manual_targets=_balanco(share=balance_share_max_for(Strategy.CUTTING), gordura=1.5), tdee_mode="adaptive_balance").settings
     hoje = _adaptativo_com_gasto(s, 1800.0)
     bloqueios, _ = pl.calorie_balance_checks(s, LEVE, hoje, rest_day=DIA)
     assert bloqueios == tuple(f"{pl.ERR_BALANCE_PROTEIN_FAT_EXCESS}:{c}" for c in PROTEIN_FAT_EXCESS_FIELDS)

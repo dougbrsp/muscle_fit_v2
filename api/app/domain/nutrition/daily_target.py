@@ -84,7 +84,7 @@ from .weekly_budget import week_days
 # dono). A troca de versão faz `nutrition_targets_service._unchanged` regravar as metas NÃO congeladas (D-1, hoje e
 # futuras); congeladas ficam como estão.
 # v4 (ADR 0009): a proteína do corte passa a g/kg de PESO TOTAL (antes massa livre de gordura), faixa 1,8 a 2,7, padrão 2,6.
-ENGINE_VERSION: Final[str] = "nutrition-v8"  # v8: gramas manuais + ciclo usam vary_kcal (gordura fixa; aviso) e a manutenção respeita o piso de TMB mesmo com gasto estimado menor (L54); v7: ciclo com compensação de gordura respeita a faixa de fração da estratégia (L53); v6: prioridade nutricional do dia (#272); v5: kcal informada do Intervals entra ativa (ADR 0016)
+ENGINE_VERSION: Final[str] = "nutrition-v9"  # v9: teto diário de déficit 20% e de superávit do bulking na meta FINAL; ciclo reduz a amplitude até caber (#385 §8, L94); v8: gramas manuais + ciclo usam vary_kcal (gordura fixa; aviso) e a manutenção respeita o piso de TMB mesmo com gasto estimado menor (L54); v7: ciclo com compensação de gordura respeita a faixa de fração da estratégia (L53); v6: prioridade nutricional do dia (#272); v5: kcal informada do Intervals entra ativa (ADR 0016)
 
 LIMIT_WEEK_FLAGS_REQUIRED_FOR_CYCLE = "week_training_days_required_for_carb_cycle"
 # Dia futuro: o treino ainda não aconteceu e a atribuição de Modelo só entra no
@@ -486,6 +486,11 @@ def compute_daily_target(
         )
 
     metas_pre_ciclo = metas
+    # Tetos diários (#385 §8, `strategy.daily_kcal_limits`): os do dia valem na meta final; os da base (gasto SEM o treino
+    # explícito, a mesma base de `_cycle_base`) decidem a amplitude do ciclo da semana.
+    limites_dia = strategy_mod.daily_kcal_limits(params.strategy, gasto.kcal)
+    gasto_base = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, 0.0).kcal if modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING else gasto.kcal
+    limites_base = strategy_mod.daily_kcal_limits(params.strategy, gasto_base)
     tipo_dia = carb_cycling.DayKind.NORMAL
     politica_aplicada = carb_cycling.DEFAULT_CARB_CYCLE_POLICY
     limitacoes_ciclo: tuple[str, ...] = ()
@@ -508,6 +513,7 @@ def compute_daily_target(
             keep_fat_share=not gordura_fixa,
             policy=politica_pedida,
             fat_share_range=strategy_mod.fat_share_range_for(params.strategy),
+            kcal_limits=limites_base,
         )
         # Compensação inviável: o dia saiu SEM ciclo, então a política aplicada é a padrão (a limitação explica).
         inviavel = {
@@ -529,7 +535,21 @@ def compute_daily_target(
         else:
             tipos = carb_cycling.day_kinds_for_week(day_context.week_training_days)
             tipo_dia = tipos[day_context.day.weekday()]
-            metas, limitacoes_ciclo = carb_cycling.apply_cycle(metas, tipo_dia, tipos, subject.weight_kg)
+            metas, limitacoes_ciclo = carb_cycling.apply_cycle(
+                metas, tipo_dia, tipos, subject.weight_kg, kcal_limits=limites_dia
+            )
+    # O fator do ciclo só preserva a média da semana com a mesma base em todos os dias; no adaptativo (e no ciclo antigo
+    # por semana com treino somado, que usa a meta do próprio dia) a base muda por dia, então a redução muda o total da
+    # semana: avisa.
+    base_varia = modo_efetivo == ee.TdeeMode.ADAPTIVE_BALANCE or (
+        plan_params.cycle_kinds is None and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING
+    )
+    if base_varia and carb_cycling.LIMIT_CYCLE_AMPLITUDE_REDUCED in limitacoes_ciclo:
+        limitacoes_ciclo = _unique(limitacoes_ciclo, (macros_mod.LIMIT_WEEKLY_BUDGET_ADJUSTED,))
+    metas, limitacoes_teto = macros_mod.apply_daily_kcal_limits(
+        metas, *limites_dia, fixed_grams=plan_params.manual_macros is not None
+    )
+    limitacoes_ciclo = _unique(limitacoes_ciclo, limitacoes_teto)
 
     # #272: o dono compara a meta antes e depois do ciclo; sem ciclo ativo o dia é "normal" (ou indisponível).
     prioridade = carb_cycling.day_priority(tipo_dia, metas_pre_ciclo, metas)

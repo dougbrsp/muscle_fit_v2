@@ -139,7 +139,7 @@ Dono: `api/app/domain/nutrition/strategy.py`. Entrada: `kcal_target(params, tdee
 
 - Ritmo: `CUT_WEEKLY_RATE_SHARE_DEFAULT = 0,007` do peso por semana (L67). Faixa 0,5% a 1,0% (L66).
 - Déficit diário: `daily_kcal_for_weekly_rate(peso × ritmo, massa gorda)` (`energy_density.py`, L50). Em termos práticos, **déficit (kcal/dia) = peso (kg) × densidade (kcal/kg) ÷ 1.000**, porque 0,007 ÷ 7 = 0,001.
-- Teto do déficit: `CUT_MAX_DEFICIT_SHARE = 0,25` do TDEE (L68). Clamp `max_deficit_share`.
+- Teto do déficit: `CUT_MAX_DEFICIT_SHARE = 0,20` do TDEE (L68; era 0,25 até o L94, ADR 0047). Clamp `max_deficit_share`. O mesmo teto vale para a meta final de cada dia (qualquer estratégia): dono `strategy.daily_kcal_limits`. Se o ciclo de carboidrato levaria um dia acima dele, o fator semanal `carb_cycling.cycle_swing_scale` reduz a amplitude (preserva a média com base fixa; base no teto zera o fator) e `macros.apply_daily_kcal_limits` corrige só o carboidrato. Limitações: `cycle_amplitude_reduced`, `daily_deficit_capped`, `daily_surplus_capped` (só bulking), `weekly_budget_adjusted`, `daily_limit_conflict` (proteína e gordura nunca são alteradas). Planos salvos com parâmetro entre 0,20 e 0,25 seguem com clamp.
 - Piso de ingestão: `CUT_MIN_INTAKE_BMR_MULTIPLE = 1,0` × TMB (L69). Clamp `min_intake_bmr_multiple`.
 - Sem massa gorda, o alvo do cutting não é calculável (`missing_fat_mass`). Não existe densidade fixa de 7.700 kcal/kg (ADR 0005, alternativa 3).
 
@@ -170,7 +170,7 @@ As constantes de kcal por grama são do dono `macros.py` (`KCAL_PER_G_PROTEIN`, 
 
 **Referência.** O gasto é o do modo de gasto do plano, no dia (o mesmo da meta de hoje). O peso é o do sujeito no dia (`subject.weight_kg`; a prévia devolve `weight_date`).
 
-**Tetos.** A fração não passa do teto da estratégia: `CUT_MAX_DEFICIT_SHARE` no déficit e `BALANCE_SURPLUS_MAX_SHARE` no superávit (conferidos em 2026-11-29: 0,25 e 0,20). Na entrada do plano, fração fora de 0 até o teto é recusada (`param_out_of_range:balance_share`). Manutenção não aceita o modo (`param_not_applicable:balance_share`).
+**Tetos.** A fração não passa do teto da estratégia: `CUT_MAX_DEFICIT_SHARE` no déficit e `BALANCE_SURPLUS_MAX_SHARE` no superávit (conferidos em 2026-11-30: 0,20 e 0,20; o teto do déficit era 0,25 antes do L94). Na entrada do plano, fração fora de 0 até o teto é recusada (`param_out_of_range:balance_share`). Manutenção não aceita o modo (`param_not_applicable:balance_share`).
 
 **Pisos.** Os pisos de `_intake_floors` vencem a conta e aparecem em `clamped_by`: `CUT_MIN_INTAKE_BMR_MULTIPLE` × TMB (conferido em 2026-11-29: 1,0) e o bloqueio de energia `KCAL_BLOCK_MIN`, limitado ao gasto. O ritmo semanal que a projeção mostra (`weekly_rate_share_for`) usa só o teto, não os pisos.
 

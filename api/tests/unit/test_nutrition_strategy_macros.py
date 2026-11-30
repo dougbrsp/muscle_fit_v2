@@ -23,7 +23,7 @@ TDEE = TMB * 1.4 + 294.0  # 2751
 
 def test_faixas_e_defaults_das_fontes():
     assert st.CUT_WEEKLY_RATE_SHARE_RANGE == (0.005, 0.010) and st.CUT_WEEKLY_RATE_SHARE_DEFAULT == 0.007
-    assert st.CUT_MAX_DEFICIT_SHARE == 0.25 and st.CUT_MIN_INTAKE_BMR_MULTIPLE == 1.0
+    assert st.CUT_MAX_DEFICIT_SHARE == 0.20 and st.CUT_MIN_INTAKE_BMR_MULTIPLE == 1.0
     assert st.CUT_PROTEIN_G_PER_KG_RANGE == (1.8, 2.7) and st.CUT_PROTEIN_G_PER_KG_DEFAULT == 2.6
     assert st.CUT_FAT_KCAL_SHARE_RANGE == (0.15, 0.30) and st.CUT_FAT_KCAL_SHARE_DEFAULT == 0.25
     assert st.BULK_SURPLUS_SHARE_RANGE == (0.10, 0.20) and st.BULK_SURPLUS_SHARE_RANGE_ADVANCED == (0.05, 0.10)
@@ -75,10 +75,10 @@ def test_cutting_clamp_do_deficit_maximo():
     params = st.StrategyParams.defaults_for(S.CUTTING)
     params = st.StrategyParams(**{**params.__dict__, "weekly_rate_share": 0.02})
     alvo = st.kcal_target(params, TDEE, TMB, PESO, MASSA_GORDA)
-    assert alvo.kcal == pytest.approx(TDEE * (1 - 0.25))
+    assert alvo.kcal == pytest.approx(TDEE * (1 - st.CUT_MAX_DEFICIT_SHARE))  # L94: teto único 0,25 -> 0,20
     assert alvo.clamped_by == (st.CLAMP_MAX_DEFICIT_SHARE,)
     assert alvo.rate_applied < 0.02  # o ritmo real caiu com o clamp
-    assert alvo.rate_applied == pytest.approx(ed.weekly_kg_for_daily_kcal(TDEE * 0.25, MASSA_GORDA) / PESO)
+    assert alvo.rate_applied == pytest.approx(ed.weekly_kg_for_daily_kcal(TDEE * st.CUT_MAX_DEFICIT_SHARE, MASSA_GORDA) / PESO)
 
 
 def test_cutting_piso_de_uma_tmb_vence_o_deficit():

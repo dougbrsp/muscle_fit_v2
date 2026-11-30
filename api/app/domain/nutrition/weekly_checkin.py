@@ -584,13 +584,11 @@ def _round_rate(value: float) -> float:
 
 def _kcal_floor(strategy: Strategy, bmr_kcal: Optional[float], tdee_base: float) -> float:
     """Piso da ingestão base: o bloqueio de energia do motor, a TMB (`CUT_MIN_INTAKE_BMR_MULTIPLE`) e, no cutting, o
-    teto de déficit."""
+    teto de déficit diário (vale para toda estratégia: nenhum dia acima de `CUT_MAX_DEFICIT_SHARE`)."""
     piso = KCAL_BLOCK_MIN
     if bmr_kcal is not None:
         piso = max(piso, CUT_MIN_INTAKE_BMR_MULTIPLE * bmr_kcal)
-    if strategy == Strategy.CUTTING:
-        piso = max(piso, tdee_base * (1.0 - CUT_MAX_DEFICIT_SHARE))
-    return piso
+    return max(piso, tdee_base * (1.0 - CUT_MAX_DEFICIT_SHARE))
 
 
 # ---------------------------------------------------------------------------
@@ -671,6 +669,7 @@ def _balance_share_changes(
     teto = float(balance_share_max_for(settings.strategy) or 0.0)
     if settings.strategy == Strategy.CUTTING:
         teto = min(teto, max(1.0 - _kcal_floor(settings.strategy, bmr_kcal, gasto) / gasto, 0.0))
+    atual = min(atual, teto) if teto > 0.0 else atual  # o salvo acima do teto efetivo parte do teto (proposta com efeito real)
     novo = atual + direcao * delta / gasto
     if novo > atual:
         novo = min(novo, max(teto, atual))
