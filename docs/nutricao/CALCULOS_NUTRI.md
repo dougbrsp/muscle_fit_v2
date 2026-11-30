@@ -183,7 +183,9 @@ As constantes de kcal por grama são do dono `macros.py` (`KCAL_PER_G_PROTEIN`, 
 
 **Faixas.** A faixa de proteína da estratégia impede salvar, como em todo plano (`param_out_of_range:protein_g_per_kg`). A faixa de gordura em g/kg é só aviso e só existe no bulking (`BULK_FAT_G_PER_KG_RANGE`). Os limites de bloqueio de `manual_targets` sobre as gramas do dia bloqueiam a publicação.
 
-**Check-in semanal.** Preserva o modo. Não propõe ajuste automático nesta entrega: o motivo é `calorie_balance_no_auto_proposal` (`REASON_CALORIE_BALANCE_NO_PROPOSAL`), sem proposta de ajuste.
+**Check-in semanal.** Preserva o modo. Desde a L93d ([ADR 0046](../adr/0046-revisao-semanal-no-adaptativo.md)) propõe `balance_share`, a fração do gasto, limitada ao teto da estratégia e, no cutting, ao piso de energia. O motivo `calorie_balance_no_auto_proposal` só existe em linhas gravadas antes.
+
+**Passo da revisão semanal (L93d).** No plano adaptativo o ritmo real é a inclinação do peso do estimador, não `meta − gasto` (circular, porque o gasto gravado é a estimativa). Fora da faixa do modo por 2 semanas seguidas na mesma direção, com qualidade do estimador ao menos média e sem fase nem evento de plano na semana, o passo é `CORRECTION_FRACTION` da diferença, entre `MIN_KCAL_STEP` e `MAX_KCAL_STEP_SHARE` do gasto. O passo vira o parâmetro do plano (ritmo, superávit, percentual ou ajuste da manutenção), nunca kcal direto, e a kcal antes e depois sai da estimativa do estimador. Faixas, travas e limitações: ADR 0046 e bloco "Lote L93d" do mapa.
 
 **Exemplo de aceite (issue #372).** Gasto 2.600 kcal, déficit de 10%, 90 kg, proteína 2 g/kg e gordura 0,8 g/kg:
 

@@ -56,6 +56,9 @@ class FakeCheckinCursor(FakeDashboardCursor):
         if sql == ck._BY_WEEK_SHARE_SQL:
             db.locks.append(("checkin-share", p[1]))
             return self._result([r for r in db.checkins.values() if r["user_id"] == p[0] and r["week_start"] == p[1]])
+        if sql == ck._BY_WEEK_SQL:
+            return self._result([{"verdict": r["verdict"], "result_json": r["result_json"]} for r in db.checkins.values()
+                                 if r["user_id"] == p[0] and r["week_start"] == p[1]])
         if sql == ck._CURRENT_PLAN_SQL:
             return self._result([{"id": r["id"]} for r in db.plans.values()
                                  if r["user_id"] == p[0] and r["status"] == p[1] and r["superseded_at"] is None])

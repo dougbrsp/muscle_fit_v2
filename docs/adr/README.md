@@ -64,5 +64,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0042](0042-estimador-adaptativo-v3.md) | Estimador adaptativo v3: janela de 28 dias com ampliação para 42, regressão sobre pesagens reais, cobertura de consumo, qualidade e incerteza em kcal (issue #385, L92) | Aceita | 2026-11-29 |
 | [0043](0043-eventos-de-plano-no-estimador-adaptativo.md) | Eventos de plano (troca de estratégia e mudança de meta) no estimador adaptativo: degrau de peso por evento conhecido, `adaptive-v4`, em sombra (issue #385, L93a) | Aceita | 2026-11-29 |
 | [0044](0044-fases-refeed-e-diet-break.md) | Fases de refeed e diet break (padrão do plano e períodos com data) na meta e no estimador adaptativo: pesagens do dia de fase e do assentamento fora do cálculo; o consumo entra, `adaptive-v5`, em sombra (issue #385, L93c1) | Aceita | 2026-11-30 |
+| [0046](0046-revisao-semanal-no-adaptativo.md) | Revisão semanal reconciliada com o plano adaptativo e o modo percentual: ritmo real pela inclinação do estimador, faixas por modo, travas e confirmação em 2 semanas, passo convertido no parâmetro (issue #385, L93d) | Aceita | 2026-11-30 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

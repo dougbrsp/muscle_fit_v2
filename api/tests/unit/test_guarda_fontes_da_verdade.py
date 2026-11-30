@@ -1111,6 +1111,7 @@ PADROES: tuple[Padrao, ...] = (
             r"(?<![\d.,])[0-3](?:[.,]\d+)?\s*g\s*(?:/|por)\s*kg\b|\b\w*PROTEIN\w*_G_PER_KG\w*\s*(?::[^=\n]+)?=\s*[(\[\d]"
             r"|\b(?:protein_g_per_kg|fat_kcal_share|surplus_share|weekly_rate_share|carb_min_g_per_kg|max_deficit_share"
             r"""|min_intake_bmr_multiple)\w*["']?\s*[:=]\s*[\d(\[]"""
+            r"|\bCUT_TRACKING_WEEKLY_RATE_SHARE_RANGE\s*(?::[^=\n]+)?=\s*[\d(\[]"
         ),
         # `manual_targets.py` (N1, D6) é dono dos limites de BLOQUEIO das gramas manuais, com fonte.
         donos=(
@@ -1520,7 +1521,7 @@ PADROES: tuple[Padrao, ...] = (
             r"|CORRECTION_FRACTION|MAX_KCAL_STEP_SHARE|MIN_KCAL_STEP|BIA_CORRECTION_FRACTION|LEAN_LOSS_LIMIT_SHARE_PER_WEEK"
             r"|BULK_FAT_SHARE_OF_GAIN_LIMIT|BULK_FAT_GAIN_NOISE_FLOOR_KG_PER_WEEK|PROPOSAL_VALIDITY_DAYS|DEFAULT_CHECKIN_WEEKDAY"
             r"|HISTORY_LIMIT_DEFAULT|HISTORY_LIMIT_MAX|CHECKIN_WEEKDAY_RANGE|RATE_DECIMALS|MIN_DAYS_UNDER_CURRENT_PLAN"
-            r"|EXPIRY_TIME_OF_DAY)\s*(?::[^=\n]+)?=\s*(?:[\d(\[]|time\()"
+            r"|EXPIRY_TIME_OF_DAY|ADAPTIVE_REVIEW_MIN_QUALITY)\s*(?::[^=\n]+)?=\s*(?:[\d(\[]|time\()"
         ),
         donos=("api/app/domain/nutrition/weekly_checkin.py",),
         inventario="NUT-N7",
@@ -3709,7 +3710,8 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          # inteiro e chaves das faixas do formulário (revisão do #557)
          "2 g/kg", "mínimo de 3 g por kg", "protein_g_per_kg: 2.6,", '"fat_kcal_share": [0.15, 0.3]',
          "surplus_share_default = 0.1", "weekly_rate_share=(0.005, 0.01)", "carb_min_g_per_kg: 3",
-         "max_deficit_share: 0.25", "min_intake_bmr_multiple = 1.0"),
+         "max_deficit_share: 0.25", "min_intake_bmr_multiple = 1.0",
+         "CUT_TRACKING_WEEKLY_RATE_SHARE_RANGE = (0.0025, 0.005)"),
         ("params.protein_g_per_kg * base_kg", "4.5 g/kg", "1.5 kg", "MIN_LOW_CARB_G_PER_KG = 1.0",
          "st.CUT_PROTEIN_G_PER_KG_RANGE", "5 g/kg", "12 g/kg", "protein_g_per_kg: Optional[float] = None",
          '"protein_g_per_kg": _range(st.CUT_PROTEIN_G_PER_KG_RANGE),', "weekly_rate_share=CUT_WEEKLY_RATE_SHARE_DEFAULT",
@@ -4088,9 +4090,9 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("MAX_KCAL_STEP_SHARE = 0.05", "const PROPOSAL_VALIDITY_DAYS = 3;", "MIN_COMPLETE_DAYS: Final[int] = 5",
          "LEAN_LOSS_LIMIT_SHARE_PER_WEEK = 0.0025", "DEFAULT_CHECKIN_WEEKDAY: Final[int] = 0",
          "CHECKIN_WEEKDAY_RANGE: Final[tuple[int, int]] = (0, 6)", "RATE_DECIMALS = 4",
-         "EXPIRY_TIME_OF_DAY: Final[time] = time(23, 59, 59)"),
+         "EXPIRY_TIME_OF_DAY: Final[time] = time(23, 59, 59)", "ADAPTIVE_REVIEW_MIN_QUALITY = 0.4"),
         ("wc.evaluate_week(inputs)", "wc.PROPOSAL_VALIDITY_DAYS", "from .domain.nutrition.weekly_checkin import MIN_COMPLETE_DAYS",
-         "const dia = checkin.settings.weekday;"),
+         "const dia = checkin.settings.weekday;", "wc.adaptive_week("),
     ),
     "dashboard_nutricao": (
         ("DASHBOARD_DEFAULT_DAYS = 28", "const WINDOW_CHOICES_DAYS = [7, 28];", "ADAPTIVE_WINDOW_DAYS: Final[int] = 28", "DASHBOARD_MAX_DAYS: Final[int] = 90",
