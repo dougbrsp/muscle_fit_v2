@@ -247,7 +247,7 @@ describe('TrainingKcalRow: treino previsto de hoje (#385 L95a)', () => {
       is_training_day: false,
       planned_training: { slot: 'B', template_id: 7, minutes: 52.4, kcal: 310, source: 'button' },
     });
-    expect(texto()).toContain('Treino previsto: B, ~52 min, 310 kcal');
+    expect(texto()).toContain('Treino B previsto: ~52 min, 310 kcal');
     expect(texto()).toContain('previsto');
     expect(botao('Vou treinar hoje')).toBeUndefined();
     await act(async () => botao('Desfazer')!.click());
@@ -261,9 +261,27 @@ describe('TrainingKcalRow: treino previsto de hoje (#385 L95a)', () => {
       is_training_day: false,
       planned_training: { slot: 'B', template_id: 7, minutes: 52.4, kcal: null, source: 'button' },
     });
-    expect(texto()).toContain('Treino previsto: B, ~52 min');
+    expect(texto()).toContain('Treino B previsto: ~52 min');
     expect(texto()).not.toContain('kcal');
     expect(botao('Desfazer')).toBeDefined();
+  });
+
+  it.each([
+    ['B', 'Treino B'],
+    ['Treino B', 'Treino B'],
+    ['Treino', 'Treino'],
+  ])('slot "%s" não duplica a palavra Treino (botão e previsto)', async (slot, rotulo) => {
+    await montarComData({ ...BASE, is_training_day: false, planned_training_offer: { ...oferta, slot } });
+    expect(botao('Vou treinar hoje')?.textContent?.replace(/ /g, ' ')).toBe(`Vou treinar hoje (${rotulo}, ~52 min)`);
+    await act(async () => root!.unmount());
+    root = null;
+    await montarComData({
+      ...BASE,
+      is_training_day: false,
+      planned_training: { slot, template_id: 7, minutes: 52.4, kcal: null, source: 'button' },
+    });
+    expect(texto()).toContain(`${rotulo} previsto: ~52 min`);
+    expect(texto()).not.toContain('Treino Treino');
   });
 
   it('previsto pelo início da sessão: sem Desfazer, com "treino iniciado no app"', async () => {
