@@ -110,6 +110,12 @@ ROTAS_NOVAS_FASES: dict[str, tuple[str, str]] = {
     "POST /nutrition/phase-periods": ("nutricao.plano", "editar"),
     "POST /nutrition/phase-periods/{period_id}/cancel": ("nutricao.plano", "editar"),
 }
+# #385 L95a: "vou treinar hoje" (`app.nutrition_planned_training`), mesma permissao do fechamento do dia
+# (`nutricao.diario`: `editar` ao marcar, `excluir` ao desfazer) e alvo por `resolve_target_user`.
+ROTAS_NOVAS_TREINO_PREVISTO: dict[str, tuple[str, str]] = {
+    "POST /nutrition/days/{local_date}/planned-training": ("nutricao.diario", "editar"),
+    "DELETE /nutrition/days/{local_date}/planned-training": ("nutricao.diario", "excluir"),
+}
 
 # #288: perfis de resistencia (`app.resistance_profiles`), mesmas permissoes de `equipment_exercises.py`:
 # leitura `exercicios.catalogo`/`ver`, escrita (PUT, so admin) `admin.catalogos`/`editar`.
@@ -163,6 +169,7 @@ ROTAS_NOVAS_POS_RETRATO: dict[str, tuple[str, str]] = {
     ROTA_NOVA_DIAGNOSTICO: ("modelos.treino", "ver"),
     ROTA_NOVA_COMPARACAO_PLANO: ("nutricao.plano", "editar"),
     **ROTAS_NOVAS_FASES,
+    **ROTAS_NOVAS_TREINO_PREVISTO,
 }
 
 
@@ -602,10 +609,11 @@ def test_divida_real_tem_teto_0_e_nao_contem_as_rotas_convertidas():
     # #344: total 405.
     # #344: + POST /nutrition/plans/{plan_id}/comparison: 389.
     # #385 L93c2: + 3 rotas de periodos de refeed/diet break (ROTAS_NOVAS_FASES): 392 e 408.
-    assert len(com_permissao) == 392
+    # #385 L95a: + 2 rotas de treino previsto (ROTAS_NOVAS_TREINO_PREVISTO): 394 e 410.
+    assert len(com_permissao) == 394
     assert set(ROTAS_NOVAS_POS_RETRATO) <= com_permissao
     assert not com_permissao & set(divida["rotas"])
-    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 408
+    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 410
     assert not com_permissao & {item["rota"] for item in allowlist["publicas"] + allowlist["so_autenticacao"]}
 
 
@@ -620,13 +628,13 @@ def test_com_divida_zerada_toda_rota_viva_esta_em_exatamente_uma_das_tres_catego
     publicas = {item["rota"] for item in allowlist["publicas"]}
     so_autenticacao = {item["rota"] for item in allowlist["so_autenticacao"]}
     assert so_autenticacao == SO_AUTENTICACAO_APROVADAS
-    assert len(publicas) == 6 and len(so_autenticacao) == 10 and len(com_permissao) == 392
+    assert len(publicas) == 6 and len(so_autenticacao) == 10 and len(com_permissao) == 394
     assert not (com_permissao & publicas) and not (com_permissao & so_autenticacao) and not (publicas & so_autenticacao)
     sem_categoria = set(vivas) - com_permissao - publicas - so_autenticacao
     assert sem_categoria == set(), sorted(sem_categoria)
     # e nenhuma categoria lista rota que nao existe mais
     assert (publicas | so_autenticacao) <= set(vivas)
-    assert len(vivas) == 408
+    assert len(vivas) == 410
 
 
 def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_admin_grupos():
@@ -646,12 +654,12 @@ def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_adm
                 vivas[chave] = declared_permissions(route)
     # 14 de access_admin + 2 de treino (#164, #179) + 1 de academia (#188) + 1 de alimentos (#195)  + 1 de registro (#216) + 1 de exclusao de alimento (#140) + 7 de receitas (#286) + 6 de perfis de resistencia (#288)
     # + 3 de periodos de refeed/diet break (#385 L93c2)
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2
     esperadas = set(ROTAS_NOVAS_POS_RETRATO) - {
         ROTA_NOVA_TREINO, ROTA_NOVA_TREINO_EQUIP, ROTA_NOVA_ACADEMIA_FABRICANTE, ROTA_NOVA_ALIMENTOS_LISTA,
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
         *ROTAS_NOVAS_PERFIS_RESISTENCIA, ROTA_NOVA_REDUNDANCIA, ROTA_NOVA_DIAGNOSTICO,
-        ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES,
+        ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES, *ROTAS_NOVAS_TREINO_PREVISTO,
     }
     assert set(vivas) == esperadas, sorted(set(vivas) ^ esperadas)
     acao_por_metodo = {"GET": "ver", "POST": "editar", "PUT": "editar", "PATCH": "editar", "DELETE": "excluir"}

@@ -215,6 +215,14 @@ def test_impressao_muda_com_plano_entradas_ou_plano_id():
     assert base != svc.inputs_fingerprint(1, svc.compute_day(entradas, outro, HOJE, HOJE))
 
 
+@pytest.mark.parametrize(("coluna", "presente", "valor"), [(None, False, None), ("null", True, None), ("123.5", True, 123.5)])
+def test_target_row_public_planned_training_kcal_tres_casos(coluna, presente, valor):
+    publico = svc.target_row_public({"local_date": HOJE.isoformat(), "planned_training_kcal_json": coluna}, HOJE)
+    assert ("planned_training_kcal" in publico) is presente
+    if presente:
+        assert publico["planned_training_kcal"] == valor
+
+
 def test_semana_alinhada_aos_dias():
     dias = [HOJE + timedelta(days=i) for i in range(3)]
     linhas = [{"local_date": dias[1].isoformat(), "kcal": 1.0}]

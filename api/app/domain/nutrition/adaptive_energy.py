@@ -182,6 +182,13 @@ ACTIVITY_PROVISIONAL_MAX_AGE_DAYS: Final[int] = 1
 ADJUSTMENT_STATE_PROVISIONAL: Final[str] = "provisional"
 ADJUSTMENT_STATE_CONFIRMED: Final[str] = "confirmed"
 ADJUSTMENT_STATE_NO_DATA: Final[str] = "no_data"
+# Treino previsto de hoje (#385 L95a, decisão do usuário de 30/11): parcela provisória SÓ de hoje = (média de atividade dos
+# dias de treino confirmados − média geral, ambas na janela principal) × `ACTIVITY_ADJUSTMENT_COEFFICIENT`, na faixa
+# [piso provisório, teto]. Mínimo de dias de treino com atividade confirmada: 4 (cerca de 1 por semana em 28 dias); com
+# menos, o erro-padrão da média (DP/√n) passa da metade do DP da atividade diária e o ajuste seria ruído. Sem o mínimo:
+# não sobe e avisa.
+ADJUSTMENT_STATE_PLANNED: Final[str] = "planned"
+PLANNED_TRAINING_MIN_CONFIRMED_DAYS: Final[int] = 4
 BOOTSTRAP_ACTIVITY_FACTOR: Final[float] = NON_EXERCISE_ACTIVITY_FACTORS[ActivityLevel.SEDENTARY]
 
 # Defaults de desenho (a confirmar). Dia fechado abaixo de 70% da TMB é quase
@@ -226,6 +233,7 @@ FLAG_ADAPTIVE_UNAVAILABLE = "adaptive_unavailable"
 FLAG_ADJUSTMENT_CLAMPED = "activity_adjustment_clamped"
 FLAG_UPDATE_CLAMPED = "adaptive_update_clamped"
 FLAG_PHASE_DAYS_EXCLUDED = "phase_days_excluded"
+FLAG_PLANNED_TRAINING_HISTORY_SHORT = "planned_training_history_short"
 
 # Por que a janela escolhida (v3; rótulos em `labels.WINDOW_SELECTION_REASON_LABELS`).
 WINDOW_REASON_PRIMARY = "window_primary"
@@ -1109,6 +1117,11 @@ class DayEnergyEstimate:
     history_unavailable: bool = False
     adjustment_state: Optional[str] = None  # `ADJUSTMENT_STATE_*`; None = o chamador não informou provisório (#364)
     provisional_activity_kcal: Optional[float] = None
+    # Treino previsto de hoje (#385 L95a): o INCREMENTO que o previsto somou ao gasto (ajuste final − ajuste sem ele; None
+    # quando o provisório venceu ou o histórico é curto), ou o aviso de histórico curto. Ausentes
+    # (None/False) sem previsto: hash e retrato como antes.
+    planned_adjustment_kcal: Optional[float] = None
+    planned_history_short: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """O que entra no hash das entradas do dia (`DayContext.to_dict`): o necessário para reproduzir a meta."""
@@ -1126,6 +1139,10 @@ class DayEnergyEstimate:
         if self.adjustment_state == ADJUSTMENT_STATE_PROVISIONAL:  # só aí o hash ganha campos (#364)
             dados["adjustment_state"] = self.adjustment_state
             dados["provisional_activity_kcal"] = self.provisional_activity_kcal
+        if self.planned_adjustment_kcal is not None:
+            dados["planned_adjustment_kcal"] = self.planned_adjustment_kcal
+        if self.planned_history_short:
+            dados["planned_history_short"] = True
         return dados
 
     def snapshot_dict(self) -> dict[str, Any]:
@@ -1206,11 +1223,35 @@ def in_provisional_window(day: date, today: date) -> bool:
     return day <= today and (today - day).days <= ACTIVITY_PROVISIONAL_MAX_AGE_DAYS
 
 
+def planned_training_applies(day: date, today: date, has_completed_session: bool) -> bool:
+    """O treino previsto (#385 L95a) só vale HOJE e enquanto não há sessão concluída no dia; o realizado o substitui e,
+    passado o dia, a meta volta à de descanso. Única regra: a meta (`daily_target.day_context_for`) e o estimador a usam."""
+    return day == today and not has_completed_session
+
+
+def planned_training_adjustment(
+    estado: AdaptiveEnergyState, training_days: Iterable[date]
+) -> tuple[Optional[float], bool]:
+    """(ajuste, limitado) do treino previsto de hoje: (média de atividade dos dias de treino com atividade confirmada −
+    média geral) × `ACTIVITY_ADJUSTMENT_COEFFICIENT`, as duas médias sobre a janela principal (o mesmo subconjunto de
+    `activity_average_kcal`), na faixa [`ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL`, `ACTIVITY_ADJUSTMENT_MAX_KCAL`].
+    `(None, False)` com menos de `PLANNED_TRAINING_MIN_CONFIRMED_DAYS` dias de treino confirmados (não sobe)."""
+    treino = set(training_days)
+    principal = [w for w in estado.window[-WINDOW_DAYS:] if w.active_kcal is not None]
+    dias_treino = [w.active_kcal for w in principal if w.day in treino]
+    media_treino, media_geral = _mean(dias_treino), _mean([w.active_kcal for w in principal])
+    if len(dias_treino) < PLANNED_TRAINING_MIN_CONFIRMED_DAYS or media_treino is None or media_geral is None:
+        return None, False
+    bruto = (media_treino - media_geral) * ACTIVITY_ADJUSTMENT_COEFFICIENT
+    return _clamp(bruto, ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL, ACTIVITY_ADJUSTMENT_MAX_KCAL), bruto > ACTIVITY_ADJUSTMENT_MAX_KCAL
+
+
 def estimate_for_day(
     states: Sequence[AdaptiveEnergyState],
     day: date,
     today: date,
     provisional: Optional[Mapping[date, ProvisionalActivity]] = None,
+    planned_training_days: Optional[Iterable[date]] = None,
 ) -> Optional[DayEnergyEstimate]:
     """Gasto estimado de `day` a partir dos estados do `replay` (um por dia, em ordem).
 
@@ -1273,10 +1314,35 @@ def estimate_for_day(
         retrato["provisional_app_only_calories"] = _round_kcal(prov.app_only_kcal) if mostrar else None
         retrato["provisional_app_only_sessions"] = prov.app_only_sessions if mostrar else None
         retrato["provisional_app_only_estimated_sessions"] = prov.app_only_estimated_sessions if mostrar else None
+    # Treino previsto (#385 L95a; `planned_training_days` só vem quando `planned_training_applies`): parcela provisória
+    # SÓ de hoje. Não soma com o provisório (#364): vale o MAIOR dos dois. Nunca entra no `replay` nem na calibração.
+    previsto_kcal: Optional[float] = None
+    historico_curto = False
+    if planned_training_days is not None and day == today:
+        calculo_previsto = planned_training_adjustment(estado, planned_training_days)
+        if calculo_previsto[0] is None:
+            historico_curto = True
+            flags.append(FLAG_PLANNED_TRAINING_HISTORY_SHORT)
+        elif calculo_previsto[0] > ajuste:
+            previsto_kcal = calculo_previsto[0] - ajuste  # incremento real sobre o que já valia (0 ou o provisório)
+            ajuste = calculo_previsto[0]
+            situacao, provisorio_kcal = ADJUSTMENT_STATE_PLANNED, None
+            retrato["activity_adjustment_state"] = situacao
+            retrato["provisional_activity_calories"] = None
+            if calculo_previsto[1]:
+                flags.append(FLAG_ADJUSTMENT_CLAMPED)
+        retrato["planned_training_adjustment"] = None if previsto_kcal is None else _round_kcal(ajuste)  # ajuste total que valeu
     retrato["data_quality_flags"] = list(dict.fromkeys(flags))
-    return _estimate_from(
+    estimativa = _estimate_from(
         day, estado.base_kcal, ajuste, estado.confidence, estado.adaptive_kcal is None, pendente, aberto, retrato,
         adjustment_state=situacao, provisional_kcal=provisorio_kcal,
+    )
+    if previsto_kcal is None and not historico_curto:
+        return estimativa
+    return replace(
+        estimativa,
+        planned_adjustment_kcal=None if previsto_kcal is None else _round_kcal(previsto_kcal),
+        planned_history_short=historico_curto,
     )
 
 

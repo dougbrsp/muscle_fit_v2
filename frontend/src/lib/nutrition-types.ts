@@ -929,6 +929,32 @@ export type DayTraining = {
   extra_activity?: DayExtraActivity;
   /** Treino + extra = total de atividade do dia, somado pelo motor (`total_kcal` nulo se o treino é desconhecido). */
   activity_kcal?: { training_kcal: number | null; extra_kcal: number; total_kcal: number | null };
+  /** Treino previsto de hoje que vale (#385 L95a); `null` fora de hoje, com sessão concluída ou sem retrato. */
+  planned_training?: PlannedTraining | null;
+  /** Oferta do botão "Vou treinar hoje" (só hoje, sem sessão concluída e sem retrato). */
+  planned_training_offer?: PlannedTrainingOffer | null;
+};
+
+export type PlannedTrainingSource = 'button' | 'session_start';
+
+export type PlannedTraining = {
+  local_date?: string;
+  slot: string | null;
+  template_id: number | null;
+  minutes: number | null;
+  kcal: number | null;
+  source: PlannedTrainingSource;
+  created_at?: string | null;
+};
+
+/** Sugestão do backend: com `available` o slot e os minutos do próximo treino; sem, o código e o rótulo do motivo. */
+export type PlannedTrainingOffer = {
+  available: boolean;
+  slot?: string | null;
+  template_id?: number | null;
+  minutes?: number | null;
+  error?: string;
+  message?: string;
 };
 
 export type DayLog = { notes: string | null; updated_at: string | null };

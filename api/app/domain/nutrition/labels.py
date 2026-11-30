@@ -291,6 +291,7 @@ TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
         "Ajuste provisório: usa a atividade registrada até agora e se confirma quando o dia fechar e sincronizar."
     ),
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: "Sem ajuste pela atividade: falta atividade do dia ou histórico para comparar.",
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PLANNED: "Ajuste pelo treino previsto de hoje, a partir do histórico.",
 }
 
 
@@ -380,6 +381,9 @@ QUALITY_COMPONENT_LABELS: Final[Mapping[str, str]] = {
 # Marcas de qualidade dos dados (`data_quality_flags` do estado): do estimador e da tendência de peso.
 DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.FLAG_ACTIVITY_PENDING: "Atividades de hoje ainda não sincronizadas.",
+    adaptive_energy_mod.FLAG_PLANNED_TRAINING_HISTORY_SHORT: (
+        "Poucos dias de treino confirmados no histórico: o treino previsto não aumentou o gasto de hoje."
+    ),
     adaptive_energy_mod.FLAG_BOOTSTRAP_ACTIVITY_UNKNOWN: "Sem atividade confirmada recente para a estimativa inicial.",
     adaptive_energy_mod.FLAG_BMR_MISSING: "Sem taxa metabólica basal calculável.",
     adaptive_energy_mod.FLAG_PARTIAL_DAYS_EXCLUDED: "Dias com registro parcial ficaram fora da média.",
@@ -472,7 +476,10 @@ ADJUSTMENT_STATE_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.ADJUSTMENT_STATE_PROVISIONAL: "Provisório: com a atividade registrada até agora",
     adaptive_energy_mod.ADJUSTMENT_STATE_CONFIRMED: "Confirmado: com a atividade sincronizada do dia",
     adaptive_energy_mod.ADJUSTMENT_STATE_NO_DATA: "Sem dados para ajustar: falta atividade do dia ou histórico para comparar",
+    adaptive_energy_mod.ADJUSTMENT_STATE_PLANNED: "Previsto: ajuste pelo treino de hoje, a partir do histórico",
 }
+# Treino previsto (#385 L95a): rótulo neutro do slot sem nome nem sequência no Modelo.
+PLANNED_TRAINING_SLOT_FALLBACK_LABEL: Final[str] = "Treino"
 PROVISIONAL_ACTIVITY_TITLE: Final[str] = "Atividade computada até agora"
 PROVISIONAL_ORIGIN_IMPORTED: Final[str] = "imported"
 PROVISIONAL_ORIGIN_APP_ONLY: Final[str] = "app_only"
@@ -845,6 +852,13 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "Treino ou atividade sem duração: o repouso da sessão não foi descontado e a kcal entrou como veio."
     ),
     dt_mod.LIMIT_TRAINING_UNKNOWN_FUTURE_DAY: "Dia futuro: o treino ainda não aconteceu e não entrou no gasto.",
+    dt_mod.LIMIT_TRAINING_PLANNED: "Treino previsto: o gasto de hoje já conta o treino marcado; o realizado o substitui.",
+    dt_mod.LIMIT_TRAINING_PLANNED_HISTORY_SHORT: (
+        "Treino previsto sem histórico suficiente de dias de treino: a meta de hoje não subiu."
+    ),
+    dt_mod.ERR_PLANNED_TRAINING_NOT_TODAY: "Só dá para marcar o treino previsto no dia de hoje.",
+    dt_mod.ERR_PLANNED_TRAINING_NO_TEMPLATE: "Sem Modelo de treino ativo: não há treino previsto para marcar.",
+    dt_mod.ERR_PLANNED_TRAINING_NO_ESTIMATE: "O próximo treino do Modelo não tem tempo estimado (descanso ou sem exercícios).",
     # Ciclo de carbo (L8).
     dt_mod.LIMIT_WEEK_FLAGS_REQUIRED_FOR_CYCLE: "O ciclo de carbo precisa dos dias de treino da semana.",
     cc_mod.LIMIT_WEEK_NOT_SEVEN_DAYS: "A semana do ciclo de carbo precisa ter sete dias.",

@@ -141,6 +141,7 @@ USER_TABLES: tuple[str, ...] = (
     "nutrition_day_closures",  # 108: PK (user_id, day)
     "nutrition_days",  # 083
     "nutrition_phase_periods",  # 128
+    "nutrition_planned_training",  # 129: UNIQUE (user_id, local_date)
     "nutrition_plans",  # 078 (+101, 105, 106); coluna gerada current_user_id não é copiada
     "progression_decisions",
     "progression_group_states",

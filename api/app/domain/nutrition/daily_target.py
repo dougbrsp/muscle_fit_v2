@@ -91,6 +91,17 @@ LIMIT_WEEK_FLAGS_REQUIRED_FOR_CYCLE = "week_training_days_required_for_carb_cycl
 # L8. A meta sai como dia sem treino e avisa (no modo explícito o treino do dia
 # entra no TDEE quando acontecer, até o dia congelar).
 LIMIT_TRAINING_UNKNOWN_FUTURE_DAY = "training_unknown_future_day"
+# Treino previsto de hoje (#385 L95a): a meta já conta o treino marcado ("Vou treinar hoje" ou treino iniciado no app),
+# até o realizado entrar; passado o dia sem treino, volta à de descanso.
+LIMIT_TRAINING_PLANNED = "training_planned"
+# Plano adaptativo com treino previsto, mas sem dias de treino confirmados suficientes no histórico: a meta não sobe.
+LIMIT_TRAINING_PLANNED_HISTORY_SHORT = "training_planned_history_short"
+# Erros da marcação do treino previsto (rotas de `nutrition_days`): só HOJE; sem Modelo ativo ou slot com tempo estimado
+# zero (descanso / sem itens) não há previsto, e nenhum default é inventado.
+ERR_PLANNED_TRAINING_NOT_TODAY = "planned_training_not_today"
+ERR_PLANNED_TRAINING_NO_TEMPLATE = "planned_training_no_template"
+ERR_PLANNED_TRAINING_NO_ESTIMATE = "planned_training_no_estimate"
+PLANNED_TRAINING_SOURCES: Final[tuple[str, ...]] = ("button", "session_start")
 # Gramas manuais em dia de pausa/refeed: a fase leva a estratégia à manutenção, mas as gramas fixas do usuário não mudam.
 LIMIT_MANUAL_TARGETS_IGNORE_PHASE = "manual_targets_ignore_phase"
 # Modo percentual (#372): a fase de manutenção (pausa/refeed) trata o percentual como 0; g/kg seguem.
@@ -182,6 +193,18 @@ def rest_day_context(tdee_mode: "ee.TdeeMode", day: date) -> "DayContext":
 
 
 @dataclass(frozen=True)
+class PlannedTraining:
+    """Treino previsto de hoje (#385 L95a), do retrato gravado: minutos estimados pelo dono do tempo do slot e a origem
+    (`button` | `session_start`). A kcal da meta sai daqui pelo dono do gasto (MET × minutos), nunca de fora."""
+
+    minutes: float
+    source: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"minutes": self.minutes, "source": self.source}
+
+
+@dataclass(frozen=True)
 class DayContext:
     """O que o dia tem: treino (kcal informada / duração / tipo), fase e a
     semana de treino (7 flags, segunda primeiro) para o ciclo de carbo."""
@@ -209,6 +232,9 @@ class DayContext:
     # A leitura do histórico do plano adaptativo FALHOU: sem `energy_estimate`, a meta usa a estimativa inicial marcada
     # com `history_unavailable` (o serviço não conhece a TMB). Só entra no `to_dict`/hash quando verdadeiro.
     energy_history_unavailable: bool = False
+    # Treino previsto (#385 L95a): só hoje e sem sessão concluída (`adaptive_energy.planned_training_applies`). Só entra
+    # no `to_dict`/hash quando existe.
+    planned_training: Optional[PlannedTraining] = None
 
     def to_dict(self) -> dict[str, Any]:
         extras = {"extra_activities": [item.to_dict() for item in self.extra_activities]} if self.extra_activities else {}
@@ -222,6 +248,8 @@ class DayContext:
             extras["energy_estimate"] = self.energy_estimate.to_dict()
         if self.energy_history_unavailable:
             extras["energy_history_unavailable"] = True
+        if self.planned_training is not None:
+            extras["planned_training"] = self.planned_training.to_dict()
         return {
             **extras,
             "day": self.day.isoformat(),
@@ -263,6 +291,11 @@ class DailyTarget:
     carb_cycle_policy: carb_cycling.CarbCyclePolicy = carb_cycling.DEFAULT_CARB_CYCLE_POLICY
     # #272: prioridade nutricional do dia (dono: `carb_cycling.day_priority`); SAÍDA, nunca entra no hash das entradas.
     nutrition_priority: Optional[carb_cycling.DayPriority] = None
+    # Treino previsto (#385 L95a): a parcela que a meta SOMOU por ele (fonte única da kcal exibida). Explícito = kcal do
+    # treino previsto; adaptativo = `planned_adjustment_kcal` da estimativa (None com histórico curto ou se o provisório
+    # venceu); None quando o modo não soma. Só entra no `to_dict` quando há previsto (`planned_training_applied`).
+    planned_training_applied: bool = False
+    planned_training_kcal: Optional[float] = None
 
     @property
     def computable(self) -> bool:
@@ -283,10 +316,12 @@ class DailyTarget:
             else {"carb_cycle_policy": self.carb_cycle_policy.value}
         )
         prioridade = {"nutrition_priority": self.nutrition_priority.value} if self.nutrition_priority is not None else {}
+        previsto = {"planned_training_kcal": self.planned_training_kcal} if self.planned_training_applied else {}
         return {
             **energia,
             **politica,
             **prioridade,
+            **previsto,
             "day": self.day.isoformat(),
             "engine_version": self.engine_version,
             "subject": self.subject.to_dict(),
@@ -401,6 +436,9 @@ def compute_daily_target(
         modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING and plan_params.tdee_mode != ee.TdeeMode.ADAPTIVE_BALANCE
     ) else None
     dia_de_treino = day_context.is_training_day or day_context.training_kcal_reported is not None
+    # Fato único com o estimador (`adaptive_energy.planned_training_applies`): só a SESSÃO DO APP concluída (`is_training_day`)
+    # substitui o previsto; kcal/atividade importada sem sessão do app não o apaga.
+    planejado = None if day_context.is_training_day else day_context.planned_training
     if dia_de_treino:
         if day_context.training_sessions:
             treino = ee.resolve_sessions_kcal(
@@ -415,12 +453,24 @@ def compute_daily_target(
                 met=ee.met_for_session(day_context.session_kind),
                 bmr_kcal=tmb_do_desconto,
             )
+    elif planejado is not None:
+        # Treino previsto (#385 L95a): entra INTEIRO como gasto estimado (MET × minutos, líquido do repouso como a sessão
+        # real), sem virar dia de treino (o ciclo de carbo e as flags da semana não mudam).
+        treino = ee.resolve_training_kcal(
+            weight_kg=subject.weight_kg, duration_min=planejado.minutes, met=ee.met_for_session(None),
+            bmr_kcal=tmb_do_desconto,
+        )
     else:
         treino = ee.NO_TRAINING_KCAL
     # Dia de treino sem kcal nem duração: o TDEE sai sem o treino e a limitação
     # precisa aparecer (no modo embutido o treino já está no fator; em dia de
     # descanso não há o que avisar).
-    limitacoes_treino = treino.limitations if dia_de_treino and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING else ()
+    com_treino = dia_de_treino or planejado is not None
+    limitacoes_treino = treino.limitations if com_treino and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING else ()
+    parcela_prevista: Optional[float] = None  # o que a meta soma pelo previsto (só onde a kcal do treino entra no gasto)
+    if planejado is not None and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING:
+        limitacoes_treino = (*limitacoes_treino, LIMIT_TRAINING_PLANNED)
+        parcela_prevista = treino.kcal
     if not day_context.training_known:
         limitacoes_treino = (*limitacoes_treino, LIMIT_TRAINING_UNKNOWN_FUTURE_DAY)
 
@@ -447,6 +497,15 @@ def compute_daily_target(
         estimativa = day_context.energy_estimate or adaptive_energy.bootstrap_only_estimate(
             day_context.day, tmb.kcal, history_unavailable=day_context.energy_history_unavailable
         )
+        if planejado is not None:  # a parcela do previsto já está na estimativa (dono: `adaptive_energy`)
+            # Curto só quando o dono avisou (ou sem estimativa): o previsto que perdeu para o provisório não é histórico curto.
+            curto = day_context.energy_estimate is None or day_context.energy_estimate.planned_history_short
+            parcela_prevista = None if day_context.energy_estimate is None else day_context.energy_estimate.planned_adjustment_kcal
+            # Só avisa que o gasto conta o treino marcado quando ele somou de fato (ou o histórico curto tem aviso próprio).
+            limitacoes_treino = (
+                *limitacoes_treino, *((LIMIT_TRAINING_PLANNED,) if parcela_prevista is not None or curto else ()),
+                *((LIMIT_TRAINING_PLANNED_HISTORY_SHORT,) if curto else ()),
+            )
         gasto = ee.adaptive_tdee_result(estimativa, tmb.kcal)
     else:
         gasto = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, atividade_kcal)
@@ -575,6 +634,8 @@ def compute_daily_target(
             plan_params.tdee_mode, day_context.intervals_in_sync, None if estimativa is None else estimativa.bootstrap
         ),
         energy=estimativa.snapshot_dict() if estimativa is not None else None,
+        planned_training_applied=planejado is not None,
+        planned_training_kcal=parcela_prevista,
         limitations=_unique(
             tmb.limitations,
             limitacoes_treino,
@@ -736,8 +797,10 @@ def day_context_for(
     energy_estimate: Optional[adaptive_energy.DayEnergyEstimate] = None,
     energy_history_unavailable: bool = False,
     phase_kind: Optional[PhaseKind] = None,
+    planned_training: Optional[PlannedTraining] = None,
 ) -> DayContext:
-    """Contexto do dia para a materialização. `energy_estimate` só vale no plano adaptativo (o serviço a monta com
+    """Contexto do dia para a materialização. `planned_training` (#385 L95a): o retrato de hoje; só entra no contexto
+    quando `adaptive_energy.planned_training_applies` (hoje e sem sessão concluída). `energy_estimate` só vale no plano adaptativo (o serviço a monta com
     `adaptive_energy.estimate_for_day` e passa aqui; fica fora do `to_dict`/hash dos demais).
 
     - Dia FUTURO (`day > today`): treino desconhecido -> dia sem treino com
@@ -760,9 +823,10 @@ def day_context_for(
         )
     extras = tuple(extra_activities)
     if not sessions:
+        previsto = planned_training if adaptive_energy.planned_training_applies(day, today, False) else None
         return DayContext(
             day=day, extra_activities=extras, intervals_in_sync=intervals_in_sync, energy_estimate=energy_estimate,
-            energy_history_unavailable=energy_history_unavailable, phase_kind=phase_kind,
+            energy_history_unavailable=energy_history_unavailable, phase_kind=phase_kind, planned_training=previsto,
         )
     kcal = _sum_if_all([positive_number(sessao.calories_kcal) for sessao in sessions])
     segundos = _sum_if_all([positive_number(sessao.duration_seconds) for sessao in sessions])

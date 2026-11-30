@@ -423,8 +423,10 @@ def reset_nutrition_tables_cache() -> None:
     _present.clear()
     _present_columns.clear()
     from .nutrition_phase_periods import reset_table_cache  # local: aquele módulo importa este no topo
+    from .nutrition_planned_training import reset_table_cache as reset_planned_cache  # idem (129)
 
     reset_table_cache()
+    reset_planned_cache()
 
 
 __all__ = [

@@ -2,9 +2,14 @@
 import { MantineProvider } from '@mantine/core';
 import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api';
 import type { DayTraining } from '@/lib/nutrition-types';
 import { TrainingKcalRow } from './TrainingKcalRow';
+
+const api = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+vi.mock('@/lib/api', async (original) => ({ ...(await original<typeof import('@/lib/api')>()), apiFetch: api.apiFetch }));
 
 // As três formas da linha de gasto do dia (a tela só exibe o que o motor mandou):
 // sem extra, treino + cardio e dia só com cardio (sem o rótulo "Treino").
@@ -191,5 +196,103 @@ describe('TrainingKcalRow: gasto do dia com cardio e caminhadas', () => {
     const usado = (host.querySelector('[data-testid="treino-usado-liquido"]')?.textContent ?? '').replace(/ /g, ' ');
     expect(usado).toContain('354 kcal');
     expect(usado).toContain('líquido do repouso da sessão');
+  });
+});
+
+describe('TrainingKcalRow: treino previsto de hoje (#385 L95a)', () => {
+  const HOJE = '2026-11-30';
+  let qc: QueryClient;
+
+  async function montarComData(training: DayTraining) {
+    qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    vi.spyOn(qc, 'invalidateQueries');
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        createElement(
+          QueryClientProvider,
+          { client: qc },
+          createElement(MantineProvider, { env: 'test' }, createElement(TrainingKcalRow, { training, date: HOJE })),
+        ),
+      );
+    });
+  }
+  const botao = (texto: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(texto));
+  const texto = () => (host.textContent ?? '').replace(/ /g, ' ');
+  const oferta = { available: true, slot: 'B', template_id: 7, minutes: 52.4 };
+
+  beforeEach(() => {
+    api.apiFetch.mockReset();
+  });
+
+  it('sem data (ou sem oferta/retrato) não mostra nada do previsto', async () => {
+    await montar({ ...BASE, planned_training_offer: oferta });
+    expect(host.querySelector('[data-testid="treino-previsto"]')).toBeNull();
+  });
+
+  it('com a oferta mostra o botão; o clique chama a rota e atualiza o dia', async () => {
+    api.apiFetch.mockResolvedValue({});
+    await montarComData({ ...BASE, is_training_day: false, planned_training_offer: oferta });
+    const b = botao('Vou treinar hoje');
+    expect(b?.textContent?.replace(/ /g, ' ')).toBe('Vou treinar hoje (Treino B, ~52 min)');
+    await act(async () => b!.click());
+    expect(api.apiFetch).toHaveBeenCalledWith(`/nutrition/days/${HOJE}/planned-training`, { method: 'POST' });
+    expect(qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['nutrition-diary'] });
+  });
+
+  it('previsto pelo botão: mostra slot, minutos, kcal, o selo e o Desfazer (DELETE)', async () => {
+    api.apiFetch.mockResolvedValue({});
+    await montarComData({
+      ...BASE,
+      is_training_day: false,
+      planned_training: { slot: 'B', template_id: 7, minutes: 52.4, kcal: 310, source: 'button' },
+    });
+    expect(texto()).toContain('Treino previsto: B, ~52 min, 310 kcal');
+    expect(texto()).toContain('previsto');
+    expect(botao('Vou treinar hoje')).toBeUndefined();
+    await act(async () => botao('Desfazer')!.click());
+    expect(api.apiFetch).toHaveBeenCalledWith(`/nutrition/days/${HOJE}/planned-training`, { method: 'DELETE' });
+    expect(qc.invalidateQueries).toHaveBeenCalled();
+  });
+
+  it('previsto com kcal null (a meta não somou): mostra slot e minutos, sem kcal', async () => {
+    await montarComData({
+      ...BASE,
+      is_training_day: false,
+      planned_training: { slot: 'B', template_id: 7, minutes: 52.4, kcal: null, source: 'button' },
+    });
+    expect(texto()).toContain('Treino previsto: B, ~52 min');
+    expect(texto()).not.toContain('kcal');
+    expect(botao('Desfazer')).toBeDefined();
+  });
+
+  it('previsto pelo início da sessão: sem Desfazer, com "treino iniciado no app"', async () => {
+    await montarComData({
+      ...BASE,
+      is_training_day: false,
+      planned_training: { slot: 'A', template_id: 7, minutes: 60, kcal: 350, source: 'session_start' },
+    });
+    expect(botao('Desfazer')).toBeUndefined();
+    expect(texto()).toContain('treino iniciado no app');
+  });
+
+  it('erro 422 mostra a mensagem do backend', async () => {
+    api.apiFetch.mockRejectedValue(
+      new ApiError('x', 422, { error: 'planned_training_not_today', message: 'O treino previsto só vale para hoje.' }),
+    );
+    await montarComData({ ...BASE, is_training_day: false, planned_training_offer: oferta });
+    await act(async () => botao('Vou treinar hoje')!.click());
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(host.querySelector('[data-testid="treino-previsto-erro"]')?.textContent).toContain('O treino previsto só vale para hoje.');
+  });
+
+  it('oferta indisponível mostra o rótulo do motivo vindo do backend', async () => {
+    await montarComData({
+      ...BASE,
+      is_training_day: false,
+      planned_training_offer: { available: false, error: 'planned_training_no_template', message: 'Sem Modelo ativo.' },
+    });
+    expect(botao('Vou treinar hoje')).toBeUndefined();
+    expect(host.querySelector('[data-testid="treino-previsto-indisponivel"]')?.textContent).toBe('Sem Modelo ativo.');
   });
 });

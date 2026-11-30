@@ -593,6 +593,11 @@ def start_session(
             )
             session_id = cur.lastrowid
 
+    # #385 L95a: iniciar o treino confirma o treino previsto de hoje na nutrição; depois do commit e sem nunca levantar.
+    from .nutrition_planned_training import record_on_session_start
+
+    record_on_session_start(identity.user_id, local_date)
+
     return {
         "status": "ok",
         "session_id": session_id,
