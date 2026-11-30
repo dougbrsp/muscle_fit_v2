@@ -133,15 +133,25 @@ def test_14_dias_validos_mistura_metade_bootstrap_metade_adaptativo():
     estado = _com_n_dias_validos(14)
     assert estado.confidence == pytest.approx(0.5)
     assert estado.bootstrap_mean_kcal == pytest.approx(BMR * FATOR + 600.0)
-    esperado = 0.5 * estado.bootstrap_mean_kcal + 0.5 * estado.adaptive_kcal
+    # #385 L92: a base usa o peso da mistura, que parte de 0 e sobe no máximo `MIX_WEIGHT_MAX_DAILY_STEP` por dia.
+    # 1º dia com adaptativo: peso 0,05 -> 3024 + (2400 - 3024) x 0,05 = 2992,8 (era 0,5 -> 2712).
+    assert estado.mix_weight == pytest.approx(ae.MIX_WEIGHT_MAX_DAILY_STEP)
+    esperado = estado.bootstrap_mean_kcal + (estado.adaptive_kcal - estado.bootstrap_mean_kcal) * estado.mix_weight
     assert estado.base_kcal == pytest.approx(esperado)
+    assert estado.base_kcal == pytest.approx(2992.8)
 
 
 def test_21_dias_validos_confianca_total_e_base_igual_ao_adaptativo():
     estado = _com_n_dias_validos(21)
-    assert estado.valid_days == 21 and estado.window_days == 21
+    # v3: janela de 28 dias (era 21); 21 completos em 28 = 0,75 = topo da rampa de cobertura (a mesma da v2).
+    assert estado.valid_days == 21 and estado.window_days == ae.WINDOW_DAYS
     assert estado.confidence == 1.0
-    assert estado.base_kcal == pytest.approx(estado.adaptive_kcal)
+    # #385 L92: 8 dias com adaptativo (do 14º ao 21º completo) -> peso 8 x 0,05 = 0,40, ainda subindo rumo a 1,0:
+    # base = 3024 + (2400 - 3024) x 0,40 = 2774,4 (era a própria adaptativa, 2400).
+    assert estado.mix_weight == pytest.approx(8 * ae.MIX_WEIGHT_MAX_DAILY_STEP)
+    assert estado.base_kcal == pytest.approx(2774.4)
+    convergido = _final(_entradas(80, logado=lambda i: i >= 80 - 21 or i < 80 - 28))
+    assert convergido.mix_weight == pytest.approx(1.0) and convergido.base_kcal == pytest.approx(convergido.adaptive_kcal)
 
 
 def test_confianca_cresce_linearmente_entre_8_e_21_dias():
@@ -222,10 +232,12 @@ def test_janela_invalida_preserva_o_ultimo_valor_e_reduz_a_confianca():
     historico = _entradas(40)
     ate_aqui = ae.replay(historico)[-1]
     assert ate_aqui.adaptive_kcal == pytest.approx(2400.0) and ate_aqui.confidence == 1.0
-    # Dez dias sem registro: a janela perde dias completos e a atualização é suspensa.
+    # Dias sem registro nem pesagem até a janela ampliada também falhar na amostragem. v3: a de 42 dias segura a
+    # atualização enquanto tiver metade dos dias completos (até 21 dias vazios); a v2 suspendia já com 10 dias vazios.
+    vazios = ae.EXTENDED_WINDOW_DAYS - int(ae.EXTENDED_WINDOW_DAYS * ae.MIN_INTAKE_COVERAGE_SHARE) + 1
     depois = [
         ae.DayInput(day=D0 + timedelta(days=40 + i), day_state=DayState.NO_RECORD, bmr_kcal=BMR, fat_mass_kg=FAT)
-        for i in range(10)
+        for i in range(vazios)
     ]
     estados = ae.replay(depois, initial=ate_aqui)
     final = estados[-1]
@@ -239,6 +251,127 @@ def test_janela_invalida_preserva_o_ultimo_valor_e_reduz_a_confianca():
     # A confiança nunca sobe durante a suspensão.
     confs = [ate_aqui.confidence] + [e.confidence for e in estados]
     assert all(b <= a + 1e-12 for a, b in zip(confs, confs[1:]))
+    # A última estimativa utilizável segue em uso e diz há quantos dias foi atualizada.
+    assert final.estimate_age_days == (final.day - final.last_update_day).days >= 1
+
+
+def test_lacuna_de_8_dias_sem_pesagem_reduz_a_qualidade_com_20_dias_completos():
+    sem_peso = set(range(30, 38))  # 8 dias seguidos sem pesagem dentro da janela de 28
+    estado = _final(_entradas(40, peso=lambda i: None if i in sem_peso else 80.0))
+    assert estado.valid_days >= 20 and estado.suspension_reasons == ()
+    assert estado.weight.max_gap_days == 8
+    componentes = dict(estado.quality_components)
+    esperado = (ae.QUALITY_WEIGHIN_GAP_DAYS_RAMP[0] - 8) / (
+        ae.QUALITY_WEIGHIN_GAP_DAYS_RAMP[0] - ae.QUALITY_WEIGHIN_GAP_DAYS_RAMP[1]
+    )
+    assert componentes[ae.QUALITY_WEIGHIN_GAP] == pytest.approx(esperado)  # 6/11 com os defaults
+    assert estado.quality_reasons[0] == ae.QUALITY_WEIGHIN_GAP
+    assert estado.confidence == pytest.approx(esperado) and esperado < 1.0
+
+
+def test_dia_parcial_reduz_a_cobertura_sem_cortar_a_base():
+    parcial = set(range(20, 30))
+    entradas = [
+        replace(e, day_state=DayState.INCOMPLETE, intake_kcal=200.0) if i in parcial else e
+        for i, e in enumerate(_entradas(40))
+    ]
+    estado = _final(entradas)
+    cob = estado.intake_coverage
+    assert cob.partial == 10 and cob.complete == ae.WINDOW_DAYS - 10  # janela = dias 12..39; os 10 parciais caem nela
+    assert cob.share == pytest.approx(18 / 28)
+    assert estado.suspension_reasons == ()
+    assert estado.observed_kcal == pytest.approx(2400.0)  # o parcial não entra na média nem derruba a base
+    assert estado.adaptive_kcal == pytest.approx(2400.0)
+    assert estado.base_kcal is not None
+    assert estado.confidence < 1.0 and ae.QUALITY_INTAKE_COVERAGE in estado.quality_reasons
+
+
+def test_janela_amplia_a_42_com_perda_lenta_e_pesagens_ruidosas():
+    # Perda lenta (−0,03 kg/dia) com ruído determinístico de ±1,2 kg (abaixo do limiar de outlier): em 28 dias a
+    # inclinação fica imprecisa (EP × densidade > WINDOW_EXTEND_SLOPE_SE_KCAL) e a janela amplia para 42.
+    ruido = lambda i: 1.2 if (i % 2) == ((i // 2) % 2) else -1.2  # noqa: E731
+    from app.domain.nutrition.weight_trend import OUTLIER_DEVIATION_KG
+
+    assert 1.2 < OUTLIER_DEVIATION_KG
+    estado = _final(_entradas(60, peso=lambda i: 90.0 - 0.03 * i + ruido(i)))
+    assert estado.window_selection_reason == ae.WINDOW_REASON_EXTENDED_IMPRECISE_SLOPE
+    assert estado.window_days == ae.EXTENDED_WINDOW_DAYS
+    assert estado.weight.slope_kg_per_day == pytest.approx(-0.03, abs=0.005)
+    assert estado.observed_uncertainty_kcal is not None and estado.observed_uncertainty_kcal > 0
+    sens = estado.composition
+    assert sens is not None and sens.observed_low_kcal <= estado.observed_kcal <= sens.observed_high_kcal
+    # Sem ruído, a de 28 dias basta.
+    assert _final(_entradas(60, peso=lambda i: 90.0 - 0.03 * i)).window_selection_reason == ae.WINDOW_REASON_PRIMARY
+
+
+def test_ampla_com_inclinacao_implausivel_nao_troca_a_principal_valida(monkeypatch):
+    ruido = lambda i: 1.2 if (i % 2) == ((i // 2) % 2) else -1.2  # noqa: E731
+    entradas = _entradas(60, peso=lambda i: 90.0 - 0.03 * i + ruido(i))
+    assert _final(entradas).window_selection_reason == ae.WINDOW_REASON_EXTENDED_IMPRECISE_SLOPE
+    original = ae._evaluate_window
+
+    def avalia(janela, *args):
+        r = original(janela, *args)
+        if len(janela) > ae.WINDOW_DAYS:  # só a ampla ganha a inclinação implausível
+            r = replace(r, reasons=(ae.Shortfall(ae.REASON_SLOPE_IMPLAUSIBLE, 2.0, ae.MAX_PLAUSIBLE_WEEKLY_CHANGE_KG),))
+        return r
+
+    monkeypatch.setattr(ae, "_evaluate_window", avalia)
+    estado = _final(entradas)
+    assert estado.window_selection_reason == ae.WINDOW_REASON_PRIMARY and estado.window_days == ae.WINDOW_DAYS
+    assert estado.suspension_reasons == () and estado.last_update_day == estado.day
+
+
+def test_suspensao_repete_incerteza_e_composicao_do_ultimo_observado_valido():
+    ruido = lambda i: 1.2 if (i % 2) == ((i // 2) % 2) else -1.2  # noqa: E731
+    entradas = _entradas(60, peso=lambda i: 90.0 - 0.03 * i + ruido(i))
+    # Depois, 10 dias com 20.000 kcal: o observado fica implausível e a atualização é suspensa.
+    entradas += [replace(e, day=e.day + timedelta(days=10), intake_kcal=20000.0) for e in entradas[-10:]]
+    estados = ae.replay(entradas)
+    valido, suspensos = None, 0
+    for e in estados:
+        if not e.suspension_reasons:
+            valido = e
+        elif valido is not None and valido.composition is not None:
+            suspensos += 1
+            assert e.observed_kcal == valido.observed_kcal
+            assert e.observed_uncertainty_kcal == valido.observed_uncertainty_kcal
+            assert e.composition == valido.composition
+    assert suspensos > 0
+    for e in estados:
+        if e.composition is not None:
+            assert e.composition.observed_low_kcal <= e.observed_kcal <= e.composition.observed_high_kcal
+
+
+def test_sensibilidade_da_composicao_varia_a_massa_gorda_do_dono():
+    ruido = lambda i: 1.2 if (i % 2) == ((i // 2) % 2) else -1.2  # noqa: E731
+    estado = _final(_entradas(60, peso=lambda i: 90.0 - 0.03 * i + ruido(i)))
+    sens = estado.composition
+    baixo, alto = ae.COMPOSITION_FAT_MASS_FACTOR_RANGE
+    media = estado.observed_kcal + estado.weight.slope_kg_per_day * tissue_energy_density(FAT)
+    extremos = [media - estado.weight.slope_kg_per_day * tissue_energy_density(FAT * f) for f in (baixo, alto)]
+    assert (sens.observed_low_kcal, sens.observed_high_kcal) == pytest.approx((min(extremos), max(extremos)))
+    assert sens.to_dict()["fat_mass_factor_low"] == baixo and sens.to_dict()["fat_mass_factor_high"] == alto
+
+
+def test_trocas_de_janela_em_cenario_limitrofe_documentam_a_falta_de_histerese():
+    # Sem histerese 28×42 (decisão do lote): perto do limiar de precisão a janela pode alternar. Fixa o comportamento
+    # atual em 20 dias consecutivos; uma histerese futura deve reduzir esta contagem.
+    import random
+
+    rng = random.Random(1)
+    ruido = [rng.uniform(-2.0, 2.0) for _ in range(80)]
+    janelas = [e.window_days for e in ae.replay(_entradas(80, peso=lambda i: 90.0 - 0.03 * i + ruido[i]))[-20:]]
+    assert set(janelas) == {ae.WINDOW_DAYS, ae.EXTENDED_WINDOW_DAYS}
+    assert sum(a != b for a, b in zip(janelas, janelas[1:])) == 2
+
+
+def test_usuario_novo_com_dias_vazios_antes_nao_e_penalizado_pela_lacuna():
+    # Produção alimenta o replay com o horizonte inteiro (dias vazios antes do primeiro registro). Os dias anteriores à
+    # primeira pesagem não são lacuna: 14 dias completos dão a mesma confiança da v2 (0,5).
+    estado = _final(_entradas(40, logado=lambda i: i >= 26, peso=lambda i: 80.0 if i >= 26 else None))
+    assert estado.weight.max_gap_days == 0
+    assert estado.confidence == pytest.approx(0.5)
 
 
 # --- suavização ±75 ----------------------------------------------------------
@@ -351,6 +484,19 @@ def test_rotina_estavel_gera_ajuste_zero():
 # --- fold --------------------------------------------------------------------
 
 
+def test_cobertura_do_consumo_apos_corte_de_segmento_conta_dias_completos_nao_fracao():
+    # Mudança de patamar (+4 kg > `OUTLIER_DEVIATION_KG`) no dia 70 de 80: o período alinhado começa no `level_shift` e
+    # tem poucos dias, todos completos (fração 1,0). A rampa é em dias completos (7 -> 0, 21 -> 1), não na fração.
+    estado = _final(_entradas(80, peso=lambda i: 90.0 - 0.45 / 7 * i + (4.0 if i >= 70 else 0.0)))
+    assert estado.weight.segment_start > 0
+    assert estado.intake_coverage.share == pytest.approx(1.0)
+    completos = estado.intake_coverage.complete
+    baixo, alto = ae.QUALITY_INTAKE_COMPLETE_DAYS_RAMP
+    assert completos < alto
+    assert dict(estado.quality_components)[ae.QUALITY_INTAKE_COVERAGE] == pytest.approx(
+        (completos - baixo) / (alto - baixo))
+
+
 def test_replay_igual_a_steps_encadeados():
     entradas = _entradas(
         45,
@@ -411,7 +557,8 @@ def test_to_dict_contrato_e_serializavel():
     estado = _final(_entradas(40))
     d = estado.to_dict()
     json.dumps(d)
-    assert set(d) == {
+    # v3: payload aditivo; as chaves da v2 seguem todas (nenhuma removida ou renomeada).
+    assert set(d) >= {
         "date",
         "bmr",
         "bootstrap_tdee",
@@ -433,7 +580,16 @@ def test_to_dict_contrato_e_serializavel():
         "algorithm_version",
         "data_quality_flags",
     }
-    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v2"
+    novos = {
+        "window_selection_reason", "intake_coverage", "quality_components", "quality_reasons", "quality_inputs",
+        "weight_slope_se_kg_per_day", "max_weighin_gap_days", "observed_uncertainty_kcal", "composition_sensitivity",
+        "estimate_age_days", "mix_weight",
+    }
+    assert novos <= set(d) and len(d) == 20 + len(novos)
+    publico = estado.to_public_dict()
+    json.dumps(publico, allow_nan=False)
+    assert novos <= set(publico)
+    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v3"
     assert d["date"] == (D0 + timedelta(days=39)).isoformat()
     assert isinstance(d["data_quality_flags"], list)
 
@@ -560,3 +716,76 @@ def test_todo_motivo_de_contagem_tem_unidade_e_so_eles():
         ae.REASON_WEIGHT_HISTORY_SHORT,
         ae.REASON_WEIGHINS_BELOW_MIN,
     }
+
+
+# --- #385 L92: ampla só com consumo nas duas metades; peso da mistura com passo limitado ----------------------------
+
+
+def _entradas_dict(estado: ae.AdaptiveEnergyState) -> dict:
+    return dict(estado.quality_inputs)
+
+
+def test_ampla_com_consumo_so_numa_metade_nao_e_escolhida_nem_compara():
+    # 42 dias, consumo só nos últimos 21: cobertura total 0,5 (>= mínimo), mas a primeira metade da ampla é 0.
+    # Pesagens ruidosas deixam a inclinação imprecisa, o que antes levava à ampla (`window_extended_imprecise_slope`).
+    final = _final(_entradas(42, logado=lambda i: i >= 21, peso=lambda i: 80.0 + (1.5 if i % 2 else -1.5)))
+    assert final.intake_coverage is not None
+    assert final.window_days == ae.WINDOW_DAYS
+    assert final.window_selection_reason == ae.WINDOW_REASON_PRIMARY
+    assert ae.QUALITY_WINDOW_STABILITY not in dict(final.quality_components)
+    assert _entradas_dict(final)["window_comparator_valid"] == 0.0
+    assert _entradas_dict(final)["window_difference_kcal"] is None
+    # Controle: o mesmo peso com consumo nos 42 dias amplia (o cenário exercita o portão, não outra regra).
+    controle = _final(_entradas(42, peso=lambda i: 80.0 + (1.5 if i % 2 else -1.5)))
+    assert controle.window_days == ae.EXTENDED_WINDOW_DAYS
+
+
+def test_ampla_com_consumo_nas_duas_metades_compara():
+    final = _final(_entradas(42))
+    assert ae.QUALITY_WINDOW_STABILITY in dict(final.quality_components)
+    assert _entradas_dict(final)["window_comparator_valid"] == 1.0
+    # Buffer ainda curto (sem ampla): não há comparador a avaliar.
+    assert _entradas_dict(_final(_entradas(20)))["window_comparator_valid"] is None
+
+
+def test_queda_brusca_da_qualidade_move_a_base_no_maximo_um_passo_por_dia():
+    # 70 dias bons e depois 10 sem pesagem: a qualidade despenca (lacuna de pesagem), a base desce a passo limitado.
+    estados = ae.replay(_entradas(80, peso=lambda i: 80.0 if i < 70 else None))
+    quedas = [a.confidence - b.confidence for a, b in zip(estados, estados[1:])]
+    assert max(quedas) > ae.MIX_WEIGHT_MAX_DAILY_STEP  # a qualidade cai mais que um passo num dia
+    dia_da_maior_queda = quedas.index(max(quedas)) + 1
+    conferidos = set()
+    for k, (a, b) in enumerate(zip(estados, estados[1:]), start=1):
+        assert abs(b.mix_weight - a.mix_weight) <= ae.MIX_WEIGHT_MAX_DAILY_STEP + 1e-9
+        if b.adaptive_kcal is not None and b.bootstrap_mean_kcal is not None:
+            esperado = b.bootstrap_mean_kcal + (b.adaptive_kcal - b.bootstrap_mean_kcal) * b.mix_weight
+            assert b.base_kcal == pytest.approx(esperado)
+            if a.adaptive_kcal == b.adaptive_kcal and a.bootstrap_mean_kcal == b.bootstrap_mean_kcal:
+                diferenca = abs(b.adaptive_kcal - b.bootstrap_mean_kcal)
+                assert abs(b.base_kcal - a.base_kcal) <= ae.MIX_WEIGHT_MAX_DAILY_STEP * diferenca + 1e-6
+                conferidos.add(k)
+    assert dia_da_maior_queda in conferidos
+
+
+def test_peso_da_mistura_converge_para_a_qualidade_com_dados_bons():
+    estados = ae.replay(_entradas(90))
+    # Primeiro dia parte de 0; nunca sobe mais que um passo por dia.
+    assert estados[0].mix_weight <= ae.MIX_WEIGHT_MAX_DAILY_STEP
+    assert all(e.mix_weight <= (i + 1) * ae.MIX_WEIGHT_MAX_DAILY_STEP + 1e-9 for i, e in enumerate(estados))
+    final = estados[-1]
+    assert final.confidence > 0
+    assert final.mix_weight == pytest.approx(final.confidence)
+    assert final.to_public_dict()["mix_weight"] == round(final.mix_weight, ae.CONFIDENCE_PUBLIC_DECIMALS)
+
+
+def test_payload_antigo_preservado_e_hash_do_dia_sem_mix_weight():
+    estado = _final(_entradas(60))
+    d = estado.to_dict()
+    # `confidence` continua sendo a qualidade (menor componente), não o peso da mistura.
+    assert d["confidence"] == min(v for _, v in estado.quality_components)
+    estimativa = ae.estimate_for_day(ae.replay(_entradas(60)), estado.day, estado.day + timedelta(days=1))
+    assert estimativa is not None
+    assert "mix_weight" not in estimativa.to_dict()
+    assert estimativa.snapshot_dict()["mix_weight"] == round(estado.mix_weight, ae.CONFIDENCE_PUBLIC_DECIMALS)
+    inicial = ae.bootstrap_only_estimate(D0, BMR)
+    assert inicial is not None and inicial.snapshot_dict()["mix_weight"] == 0.0

@@ -13,28 +13,34 @@ Regras:
 - Mais de uma pesagem no mesmo dia: vale a MÉDIA das pesagens válidas do dia
   (uma observação por dia; pesagens repetidas não pesam mais na EMA).
 - Aquecimento: a EMA é semeada pela primeira pesagem do histórico e percorre
-  TODO o histórico anterior à janela; a inclinação dos últimos
-  `TREND_WINDOW_DAYS` dias já nasce de uma tendência aquecida. Sem isso a EMA
-  parte do primeiro ponto da janela e subestima a inclinação nas primeiras
-  semanas (o risco registrado em `adaptive_tdee.py`).
+  TODO o histórico anterior à janela, para o peso de tendência exibido e a
+  regra do outlier já nascerem aquecidos. Desde a `adaptive-v3` a inclinação
+  não depende do aquecimento (sai das pesagens, não da EMA).
 - Valores impossíveis (fora de `WEIGHT_PLAUSIBLE_RANGE_KG`, não numéricos) são
   ignorados e contados. Outlier: pesagem do dia a mais de
   `OUTLIER_DEVIATION_KG` da tendência vigente. É SINALIZADO e NÃO move a EMA;
   se o desvio persiste em `OUTLIER_ACCEPT_STREAK` pesagens seguidas, a última é
   aceita como mudança de patamar (a tendência é re-semeada nela e o ponto leva
   `level_shift`).
-- Inclinação (kg/dia): regressão linear dos últimos `TREND_WINDOW_DAYS` pontos
-  da TENDÊNCIA, reaproveitando `adaptive_tdee.weight_trend` (sem alterá-lo). Depois
-  de uma mudança de patamar a regressão parte do degrau (não o mede como
-  inclinação); com poucos dias depois dele, a inclinação fica indisponível.
+- Inclinação (kg/dia, `adaptive-v3`, #385): mínimos quadrados ordinários sobre as PESAGENS USADAS da janela (não
+  outlier), nas datas reais (índice = dia da janela), reaproveitando `adaptive_tdee.weight_trend` (sem alterá-lo).
+  Dia sem pesagem NÃO é ponto: o valor carregado da EMA não entra (até a v2 entrava e uma lacuna de 8 dias pesava
+  como 8 dias planos, amortecendo a inclinação). OLS, e não regressão robusta, porque os atípicos já saem pela regra
+  do outlier (`OUTLIER_DEVIATION_KG`) e os degraus pela mudança de patamar; o OLS dá o erro-padrão fechado
+  (`WeightWindow.slope_se_kg_per_day`) que a qualidade e a incerteza em kcal usam. Depois de uma mudança de patamar
+  a regressão parte do degrau (não o mede como inclinação); com poucos dias depois dele, fica indisponível.
+  Limitação conhecida: degrau persistente ABAIXO de `OUTLIER_DEVIATION_KG` (água/glicogênio após troca de fase) não
+  corta o segmento e entra como inclinação; o tratamento é por evento conhecido (#385 L93), não por detecção.
+- A EMA continua para EXIBIÇÃO (peso de tendência) e para a regra do outlier. Atraso: numa rampa, a EMA fica
+  (1 − α)/α dias atrás do peso real (≈ 9,6 dias com meia-vida de 7), por isso a inclinação não sai dela.
 - Suficiência: histórico mínimo `MIN_HISTORY_DAYS`, ideal
   `IDEAL_HISTORY_DAYS`; pesagens por semana: mínimo duro
   `MIN_WEIGHINS_PER_WEEK`, recomendado `RECOMMENDED_WEIGHINS_PER_WEEK`.
 
 Defaults de desenho, SEM fonte bibliográfica (a confirmar pelo usuário):
 `WEIGHT_PLAUSIBLE_RANGE_KG`, `OUTLIER_DEVIATION_KG`, `OUTLIER_ACCEPT_STREAK`,
-`MIN_WEIGHINS_PER_WEEK`. Vêm da spec §8: meia-vida 7 dias, janela 21 dias,
-histórico 14/21 dias, ≥5 pesagens por semana.
+`MIN_WEIGHINS_PER_WEEK`. Vêm da spec §8: meia-vida 7 dias, histórico mínimo 14 dias, ≥5 pesagens por semana.
+Janela de 28 dias: desenho da #385 (era 21 na spec §8); o ideal de histórico acompanha a janela.
 
 Módulo PURO: sem banco, sem FastAPI, sem I/O.
 """
@@ -42,7 +48,7 @@ Módulo PURO: sem banco, sem FastAPI, sem I/O.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any, Final, Iterable, Optional, Sequence
 
@@ -53,7 +59,9 @@ from .energy_density import DAYS_PER_WEEK
 # Spec §8.
 WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0
 WEIGHT_ALPHA: Final[float] = 1.0 - 2.0 ** (-1.0 / WEIGHT_HALF_LIFE_DAYS)
-TREND_WINDOW_DAYS: Final[int] = 21
+# Desenho (#385, adaptive-v3): janela principal de 28 dias (4 semanas: o ciclo semanal de ingestão e pesagem
+# cancela e o erro-padrão da inclinação cai ~(21/28)^1,5 frente aos 21 dias da v2).
+TREND_WINDOW_DAYS: Final[int] = 28
 MIN_HISTORY_DAYS: Final[int] = 14
 IDEAL_HISTORY_DAYS: Final[int] = TREND_WINDOW_DAYS
 RECOMMENDED_WEIGHINS_PER_WEEK: Final[float] = 5.0
@@ -63,6 +71,8 @@ WEIGHT_PLAUSIBLE_RANGE_KG: Final[tuple[float, float]] = (20.0, 400.0)
 OUTLIER_DEVIATION_KG: Final[float] = 3.0
 OUTLIER_ACCEPT_STREAK: Final[int] = 3
 MIN_WEIGHINS_PER_WEEK: Final[float] = 2.0
+# Desenho (#385 L92): com poucas pesagens o SSR/(n − 2) é instável demais para medir a precisão da inclinação.
+SLOPE_SE_MIN_READINGS: Final[int] = 5
 
 FLAG_WEIGHT_MISSING = "weight_missing"
 FLAG_WEIGHT_INVALID_READINGS = "weight_invalid_readings_ignored"
@@ -135,26 +145,32 @@ def trend_step(state: TrendState, day: date, readings_kg: Iterable[Any] = ()) ->
     validas = [p for p in (_valid_weight(v) for v in brutas) if p is not None]
     invalidas = len(brutas) - len(validas)
     if not validas:
-        novo = TrendState(state.trend_kg, state.first_day, day, state.outlier_streak)
-        return novo, TrendPoint(day, None, state.trend_kg, invalid_readings=invalidas)
+        return replace(state, last_day=day), TrendPoint(day, None, state.trend_kg, invalid_readings=invalidas)
     medida = sum(validas) / len(validas)
     primeiro = state.first_day or day
     if state.trend_kg is None:
-        return TrendState(medida, primeiro, day, 0), TrendPoint(day, medida, medida, invalid_readings=invalidas)
+        novo = TrendState(medida, primeiro, day, 0)
+        return novo, TrendPoint(day, medida, medida, invalid_readings=invalidas)
     if abs(medida - state.trend_kg) > OUTLIER_DEVIATION_KG:
         sequencia = state.outlier_streak + 1
         if sequencia < OUTLIER_ACCEPT_STREAK:
-            novo = TrendState(state.trend_kg, primeiro, day, sequencia)
+            novo = replace(state, first_day=primeiro, last_day=day, outlier_streak=sequencia)
             return novo, TrendPoint(day, medida, state.trend_kg, outlier=True, invalid_readings=invalidas)
-        novo = TrendState(medida, primeiro, day, 0)
+        novo = replace(state, trend_kg=medida, first_day=primeiro, last_day=day, outlier_streak=0)
         return novo, TrendPoint(day, medida, medida, level_shift=True, invalid_readings=invalidas)
     tendencia = WEIGHT_ALPHA * medida + (1.0 - WEIGHT_ALPHA) * state.trend_kg
-    return TrendState(tendencia, primeiro, day, 0), TrendPoint(day, medida, tendencia, invalid_readings=invalidas)
+    novo = replace(state, trend_kg=tendencia, first_day=primeiro, last_day=day, outlier_streak=0)
+    return novo, TrendPoint(day, medida, tendencia, invalid_readings=invalidas)
 
 
 @dataclass(frozen=True)
 class WeightWindow:
-    """Inclinação da janela e indicadores de suficiência."""
+    """Inclinação da janela e indicadores de suficiência.
+
+    `slope_se_kg_per_day`: erro-padrão da inclinação pelo OLS (None com menos de `SLOPE_SE_MIN_READINGS` pesagens usadas no segmento).
+    `max_gap_days`: maior sequência de dias seguidos da janela sem pesagem usada (pesagem diária = 0), sem contar os
+    dias anteriores à primeira pesagem do histórico.
+    `segment_start`: índice do primeiro dia da janela que a regressão usa (0 ou o último `level_shift`)."""
 
     slope: WeightTrend
     weighin_days: int
@@ -162,6 +178,9 @@ class WeightWindow:
     history_days: int
     flags: tuple[str, ...] = ()
     sufficient: bool = False
+    slope_se_kg_per_day: Optional[float] = None
+    max_gap_days: int = 0
+    segment_start: int = 0
 
     @property
     def slope_kg_per_day(self) -> Optional[float]:
@@ -175,16 +194,50 @@ class WeightWindow:
             "history_days": self.history_days,
             "flags": list(self.flags),
             "sufficient": self.sufficient,
+            "slope_se_kg_per_day": self.slope_se_kg_per_day,
+            "max_gap_days": self.max_gap_days,
         }
 
 
+def _slope_standard_error(pontos: Sequence[tuple[float, float]], inclinacao: float) -> Optional[float]:
+    """Erro-padrão do coeficiente angular do OLS: sqrt(SSR / (n − 2) / Sxx). None com n < `SLOPE_SE_MIN_READINGS` ou
+    Sxx = 0."""
+    n = len(pontos)
+    if n < SLOPE_SE_MIN_READINGS:
+        return None
+    media_x = sum(x for x, _ in pontos) / n
+    media_y = sum(y for _, y in pontos) / n
+    sxx = sum((x - media_x) ** 2 for x, _ in pontos)
+    if sxx <= 0.0:
+        return None
+    ssr = sum((y - media_y - inclinacao * (x - media_x)) ** 2 for x, y in pontos)
+    return (ssr / (n - 2) / sxx) ** 0.5
+
+
+def _max_gap_days(points: Sequence[TrendPoint]) -> int:
+    # Dias antes da PRIMEIRA pesagem do histórico (tendência ainda None) não são lacuna: são histórico ainda inexistente,
+    # já medido por `MIN_HISTORY_DAYS`. Sem isso, um usuário novo teria a qualidade zerada só por ser novo.
+    maior = atual = 0
+    for p in points:
+        if p.trend_kg is None:
+            continue
+        atual = 0 if p.used else atual + 1
+        maior = max(maior, atual)
+    return maior
+
+
 def assess_window(points: Sequence[TrendPoint], history_days: int) -> WeightWindow:
-    """Regressão da tendência + suficiência. `points` = um ponto por dia da janela,
+    """Regressão das pesagens usadas + suficiência. `points` = um ponto por dia da janela,
     em ordem; `history_days` = dias corridos desde a primeira pesagem."""
-    # Mudança de patamar: a EMA re-semeada vira um degrau; a regressão parte do degrau (último `level_shift`) para
-    # não medi-lo como inclinação. Com menos de `MIN_WEIGHT_SPAN_DAYS` depois dele, a inclinação fica indisponível.
+    # Corte de segmento: a regressão parte do último `level_shift`, para não medir o salto como inclinação. Com poucos
+    # dias depois dele, fica indisponível.
     inicio = max((i for i, p in enumerate(points) if p.level_shift), default=0)
-    inclinacao = weight_trend([p.trend_kg for p in points[inicio:]])
+    segmento = [p.measured_kg if p.used else None for p in points[inicio:]]
+    inclinacao = weight_trend(segmento)
+    erro_padrao: Optional[float] = None
+    if inclinacao.slope_kg_per_day is not None:
+        pontos = [(float(i), kg) for i, kg in enumerate(segmento) if kg is not None]
+        erro_padrao = _slope_standard_error(pontos, inclinacao.slope_kg_per_day)
     dias_pesados = sum(1 for p in points if p.used)
     por_semana = dias_pesados / (len(points) / DAYS_PER_WEEK) if points else 0.0
     flags: list[str] = []
@@ -208,7 +261,10 @@ def assess_window(points: Sequence[TrendPoint], history_days: int) -> WeightWind
     suficiente = (
         inclinacao.slope_kg_per_day is not None and history_days >= MIN_HISTORY_DAYS and por_semana >= MIN_WEIGHINS_PER_WEEK
     )
-    return WeightWindow(inclinacao, dias_pesados, por_semana, max(history_days, 0), tuple(flags), suficiente)
+    return WeightWindow(
+        inclinacao, dias_pesados, por_semana, max(history_days, 0), tuple(flags), suficiente,
+        erro_padrao, _max_gap_days(points), inicio,
+    )
 
 
 @dataclass(frozen=True)

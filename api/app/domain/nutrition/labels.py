@@ -349,6 +349,32 @@ SUSPENSION_REASON_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.REASON_SLOPE_IMPLAUSIBLE: "A variação de peso na janela é grande demais para ser confiável.",
     adaptive_energy_mod.REASON_FAT_MASS_MISSING: "Falta a massa gorda (bioimpedância) para estimar a energia do peso.",
     adaptive_energy_mod.REASON_OBSERVED_IMPLAUSIBLE: "O gasto observado ficou fora de uma faixa plausível.",
+    adaptive_energy_mod.REASON_INTAKE_COVERAGE_BELOW_MIN: (
+        "Poucos dias com registro alimentar completo no período usado para o peso."
+    ),
+}
+
+# Por que a janela do gasto adaptativo tem o tamanho que tem (`window_selection_reason`, adaptive-v3).
+WINDOW_SELECTION_REASON_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.WINDOW_REASON_PRIMARY: f"Janela padrão de {adaptive_energy_mod.WINDOW_DAYS} dias.",
+    adaptive_energy_mod.WINDOW_REASON_EXTENDED_LOW_SAMPLING: (
+        f"Janela ampliada para {adaptive_energy_mod.EXTENDED_WINDOW_DAYS} dias: faltaram registros ou pesagens "
+        f"nos últimos {adaptive_energy_mod.WINDOW_DAYS}."
+    ),
+    adaptive_energy_mod.WINDOW_REASON_EXTENDED_IMPRECISE_SLOPE: (
+        f"Janela ampliada para {adaptive_energy_mod.EXTENDED_WINDOW_DAYS} dias: a tendência do peso estava "
+        "imprecisa no período menor."
+    ),
+}
+
+# Componentes da qualidade da estimativa (`quality_components`/`quality_reasons`, adaptive-v3). A qualidade é o menor
+# deles; não é probabilidade de acerto.
+QUALITY_COMPONENT_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.QUALITY_INTAKE_COVERAGE: "Dias com registro alimentar completo no período.",
+    adaptive_energy_mod.QUALITY_WEIGHIN_FREQUENCY: "Pesagens por semana.",
+    adaptive_energy_mod.QUALITY_WEIGHIN_GAP: "Maior intervalo sem pesagem.",
+    adaptive_energy_mod.QUALITY_SLOPE_PRECISION: "Precisão da tendência do peso.",
+    adaptive_energy_mod.QUALITY_WINDOW_STABILITY: "Concordância entre a janela padrão e a ampliada.",
 }
 
 # Marcas de qualidade dos dados (`data_quality_flags` do estado): do estimador e da tendência de peso.

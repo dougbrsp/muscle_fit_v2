@@ -51,7 +51,10 @@ def test_invariantes_sob_entradas_aleatorias_e_sujas(seed, sujo):
     anterior = None
     for s in estados:
         assert 0.0 <= s.confidence <= 1.0
-        assert s.window_days <= ae.WINDOW_DAYS
+        # v3: a janela escolhida pode ser a ampliada (até `EXTENDED_WINDOW_DAYS`), sempre com o motivo no estado.
+        assert s.window_days <= ae.EXTENDED_WINDOW_DAYS
+        assert s.window_days <= ae.WINDOW_DAYS or s.window_selection_reason != ae.WINDOW_REASON_PRIMARY
+        assert 0.0 <= s.confidence <= 1.0 and all(0.0 <= v <= 1.0 for _, v in s.quality_components)
         assert -250.0 <= s.activity_adjustment_kcal <= 300.0
         for v in (s.adaptive_kcal, s.base_kcal, s.estimated_today_kcal, s.observed_kcal):
             assert v is None or math.isfinite(v)

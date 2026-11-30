@@ -1178,7 +1178,8 @@
         "weight_slope_unavailable": "Não foi possível calcular a tendência do peso.",
         "weight_slope_implausible": "A variação de peso na janela é grande demais para ser confiável.",
         "fat_mass_missing": "Falta a massa gorda (bioimpedância) para estimar a energia do peso.",
-        "observed_tdee_implausible": "O gasto observado ficou fora de uma faixa plausível."
+        "observed_tdee_implausible": "O gasto observado ficou fora de uma faixa plausível.",
+        "intake_coverage_below_min": "Poucos dias com registro alimentar completo no período usado para o peso."
       },
       "unavailable_reason": {
         "no_data": "Ainda não há refeições nem pesagens suficientes para estimar.",

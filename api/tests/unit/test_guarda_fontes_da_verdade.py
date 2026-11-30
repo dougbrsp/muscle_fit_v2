@@ -2183,8 +2183,11 @@ PADROES: tuple[Padrao, ...] = (
     Padrao(
         chave="gasto_adaptativo_sombra",
         regra="constante do gasto adaptativo (suavização 0,20 e passo de 75 kcal, ajuste diário 0,60 com limites -250/+300, "
-        "confiança 7/14 dias, mínimo de dias completos, fração 0,70 da TMB, limites de plausibilidade, horizonte do replay, "
-        "piso e idade máxima do ajuste provisório, códigos do estado do ajuste) "
+        "mínimo de dias completos, fração 0,70 da TMB, limites de plausibilidade, horizonte do replay, "
+        "piso e idade máxima do ajuste provisório, códigos do estado do ajuste; v3: janela ampliada de 42 dias e limiar "
+        "de precisão da inclinação, cobertura mínima de consumo, rampas da qualidade 0–1 = menor componente (dias "
+        "completos 7→21, pesagens 1→3/semana, maior lacuna, EP da inclinação, diferença 28×42) e fatores da massa gorda "
+        "da sensibilidade da composição) "
         "ou a conta (`× 0,60` na atividade ou na atividade provisória, `anterior ± 75`, `TMB × 1,20`) redefinidas fora do dono",
         # 2026-11-05 (nutrição adaptativa, lote A, §94): dono `adaptive_energy` (estimador com estado, em sombra). O serviço
         # só monta as entradas e lê `to_public_dict`; a tela só exibe `confidence_level` e os kcal prontos. Defaults de
@@ -2198,7 +2201,12 @@ PADROES: tuple[Padrao, ...] = (
             r"|EXPENDITURE_MAX_STEP_KCAL|ACTIVITY_ADJUSTMENT_COEFFICIENT|ACTIVITY_ADJUSTMENT_MIN_KCAL"
             r"|ACTIVITY_ADJUSTMENT_MAX_KCAL|CONFIDENCE_FLOOR_DAYS|CONFIDENCE_RAMP_DAYS|MIN_COMPLETE_DAYS_IN_WINDOW"
             r"|COMPLETE_MIN_INTAKE_BMR_SHARE|MAX_PLAUSIBLE_WEEKLY_CHANGE_KG|OBSERVED_BMR_SHARE_RANGE|SUSPENDED_CONFIDENCE_CAP"
-            r"|CONFIDENCE_MEDIUM_FROM|CONFIDENCE_HIGH_FROM|REPLAY_HISTORY_DAYS|BOOTSTRAP_ACTIVITY_FACTOR)"
+            r"|CONFIDENCE_MEDIUM_FROM|CONFIDENCE_HIGH_FROM|REPLAY_HISTORY_DAYS|BOOTSTRAP_ACTIVITY_FACTOR"
+            # adaptive-v3 (#385): janelas, cobertura de consumo, rampas da qualidade e faixa da composição.
+            r"|EXTENDED_WINDOW_DAYS|WINDOW_EXTEND_SLOPE_SE_KCAL|MIN_INTAKE_COVERAGE_SHARE|QUALITY_\w+_RAMP"
+            r"|COMPOSITION_FAT_MASS_FACTOR_RANGE"
+            # adaptive-v3 (#385 L92): passo máximo diário do peso da mistura (base) rumo à qualidade.
+            r"|MIX_WEIGHT_MAX_DAILY_STEP)"
             r"\s*(?::[^=\n]+)?=\s*[\d(\[\-]"
             r"""|\bADJUSTMENT_STATE_\w+\s*(?::[^=\n]+)?=\s*["']"""
             r"|\b\w*(?:provisional|provisorio|provisório)\w*\s*\*\s*0[.,]60?\b"
@@ -2286,13 +2294,14 @@ PADROES: tuple[Padrao, ...] = (
     Padrao(
         chave="peso_tendencia",
         regra="constante do peso de tendência (meia-vida de 7 dias, janela de 21, histórico mínimo/ideal, pesagens por semana, "
-        "faixa plausível, outlier) ou o alfa da EMA (`1 - exp(...)`) redefinidos fora do dono",
+        "faixa plausível, outlier, mínimo de pesagens do erro-padrão da inclinação) ou o alfa da EMA (`1 - exp(...)`) redefinidos fora do dono",
         # 2026-11-05 (nutrição adaptativa, lote A, §93): dono `weight_trend`. O alfa é DERIVADO da meia-vida; ninguém
         # repete o 0,0943 nem refaz a EMA. `adaptive_tdee.py` (inclinação por mínimos quadrados) segue o dono da regressão.
         regex=re.compile(
             r"\b(?:WEIGHT_HALF_LIFE_DAYS|WEIGHT_ALPHA|TREND_WINDOW_DAYS|MIN_HISTORY_DAYS|IDEAL_HISTORY_DAYS"
             r"|RECOMMENDED_WEIGHINS_PER_WEEK|MIN_WEIGHINS_PER_WEEK|OUTLIER_DEVIATION_KG|OUTLIER_ACCEPT_STREAK"
-            r"|WEIGHT_PLAUSIBLE_RANGE_KG)\s*(?::[^=\n]+)?=\s*[\d(\[]"
+            r"|WEIGHT_PLAUSIBLE_RANGE_KG"
+            r"|SLOPE_SE_MIN_READINGS)\s*(?::[^=\n]+)?=\s*[\d(\[]"
             r"|\b1(?:\.0)?\s*-\s*(?:Math|math)\.exp\("
             r"|\b(?:half_?life|halfLife)\w*\s*(?::[^=\n]+)?=\s*7\b"
         ),
@@ -3948,7 +3957,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          # #364: ajuste provisório do dia
          "ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL: Final[float] = 0.0", "ACTIVITY_PROVISIONAL_MAX_AGE_DAYS = 1",
          "const ACTIVITY_PROVISIONAL_MAX_AGE_DAYS = 2;", 'ADJUSTMENT_STATE_PROVISIONAL: Final[str] = "provisional"',
-         "ADJUSTMENT_STATE_NO_DATA = 'no_data'", "ajuste = provisorio_kcal * 0.6", "const adj = 0.6 * provisionalKcal;"),
+         "ADJUSTMENT_STATE_NO_DATA = 'no_data'", "ajuste = provisorio_kcal * 0.6", "const adj = 0.6 * provisionalKcal;",
+         # adaptive-v3 (#385 L92)
+         "EXTENDED_WINDOW_DAYS: Final[int] = 42", "QUALITY_SLOPE_SE_KCAL_RAMP: Final[tuple[float, float]] = (400.0, 100.0)",
+         "MIX_WEIGHT_MAX_DAILY_STEP = 0.05", "WINDOW_EXTEND_SLOPE_SE_KCAL: Final[float] = 100.0",
+         "MIN_INTAKE_COVERAGE_SHARE: Final[float] = 0.5",
+         "COMPOSITION_FAT_MASS_FACTOR_RANGE: Final[tuple[float, float]] = (0.5, 2.0)"),
         ("opacity: 0.6", "const alpha = 0.2;", "from .adaptive_energy import EXPENDITURE_ALPHA", "EXPENDITURE_ALPHA * observado_kcal",
          "BOOTSTRAP_ACTIVITY_FACTOR = NON_EXERCISE_ACTIVITY_FACTORS[x]", "margin: 0.6em", "adaptive_kcal + estimate",
          "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS", "(today - day).days <= adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
@@ -4002,7 +4016,8 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "COUNT(es.id) AS sets_count", "avg_rpe BETWEEN 1 AND 10", "rpe_sum = sum(to_float(row.get('rpe_sum')) or 0.0 for row in rows)", "MAX(es.rpe) AS max_rpe"),
     ),
     "peso_tendencia": (
-        ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 21", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",
+        ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 28", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",
+         "SLOPE_SE_MIN_READINGS: Final[int] = 5",
          "alpha = 1 - math.exp(math.log(0.5) / 7)", "const alpha = 1 - Math.exp(x);", "half_life_days = 7"),
         ("from .weight_trend import TREND_WINDOW_DAYS", "WEIGHT_ALPHA * medida", "const w = 21;", "half_life = days"),
     ),
