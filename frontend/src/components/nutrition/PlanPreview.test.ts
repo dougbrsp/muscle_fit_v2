@@ -381,3 +381,34 @@ describe('TodayTargetCard: composição do gasto (só renderiza `tdee_breakdown`
     expect(planPreviewQuery(plano).queryKey).not.toEqual(planPreviewQuery({ ...plano, updated_at: '2026-11-05T11:00:00' }).queryKey);
   });
 });
+
+describe('TodayTargetCard: configurado × efetivo (#385 L96b)', () => {
+  it('mostra o ritmo configurado do plano e o efetivo do motor como vieram, com os limites aplicados', async () => {
+    const target = alvo({
+      kcal_target: { kcal: 2400, delta_kcal: -300, rate_applied: 0.005, clamped_by: [{ code: 'kcal_floor', label: 'Limitado pelo piso do motor' }] },
+    });
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(MantineProvider, { env: 'test' }, createElement(TodayTargetCard, { target, configuredRate: 0.0075 })));
+    });
+    const texto = (host.textContent ?? '').replace(/ /g, ' ');
+    expect(texto).toContain('Ritmo de perda configurado0,75% do peso por semana');
+    expect(texto).toContain('Ritmo de perda efetivo0,5% do peso por semana');
+    expect(texto).toContain('Limitado pelo piso do motor');
+  });
+
+  it('sem ritmo (manutenção/ganho ou backend antigo): nenhuma das duas linhas', async () => {
+    await montar(alvo({}));
+    expect(host.textContent).not.toContain('Ritmo de perda configurado');
+    expect(host.textContent).not.toContain('Ritmo de perda efetivo');
+  });
+
+  it('manutenção/ganho com ritmo herdado no plano e sem efetivo: nenhuma das duas linhas', async () => {
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(MantineProvider, { env: 'test' }, createElement(TodayTargetCard, { target: alvo({}), configuredRate: 0.0075 })));
+    });
+    expect(host.textContent).not.toContain('Ritmo de perda configurado');
+    expect(host.textContent).not.toContain('Ritmo de perda efetivo');
+  });
+});
