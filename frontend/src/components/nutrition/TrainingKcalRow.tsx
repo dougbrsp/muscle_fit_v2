@@ -13,6 +13,11 @@ import { BRAND } from '@/theme';
 const TITULO_EXTRA_PADRAO = 'Atividades do Intervals';
 const SUFIXO_LIQUIDO_PADRAO = 'líquido do repouso da sessão';
 
+/** Só prefixa "Treino " quando o slot não traz a palavra (o backend pode mandar "B", "Treino B" ou o neutro "Treino"). */
+function rotuloTreino(slot?: string | null) {
+  return !slot ? 'Treino' : /^treino/i.test(slot) ? slot : `Treino ${slot}`;
+}
+
 function Valor({ lado, liquido, sufixo }: { lado: TrainingKcalSide; liquido?: number | null; sufixo: string }) {
   return (
     <Stack gap={0}>
@@ -57,7 +62,7 @@ function PlannedTrainingSection({ date, training }: { date: string; training: Da
       {previsto ? (
         <Group gap="xs" wrap="wrap">
           <Text size="sm" c={BRAND.textPrimary}>
-            {`Treino previsto: ${previsto.slot ?? 'Treino'}, ${minutos(previsto.minutes)}${previsto.kcal != null ? `, ${formatKcal(previsto.kcal)}` : ''}`}
+            {`${rotuloTreino(previsto.slot)} previsto: ${minutos(previsto.minutes)}${previsto.kcal != null ? `, ${formatKcal(previsto.kcal)}` : ''}`}
           </Text>
           <Badge size="xs" color="yellow" variant="light">
             previsto
@@ -74,7 +79,7 @@ function PlannedTrainingSection({ date, training }: { date: string; training: Da
         </Group>
       ) : oferta?.available ? (
         <Button size="xs" variant="light" onClick={() => mutation.mutate()} loading={mutation.isPending}>
-          {`Vou treinar hoje (Treino ${oferta.slot ?? ''}, ${minutos(oferta.minutes)})`}
+          {`Vou treinar hoje (${rotuloTreino(oferta.slot)}, ${minutos(oferta.minutes)})`}
         </Button>
       ) : oferta?.message ? (
         <Text size="xs" c="dimmed" data-testid="treino-previsto-indisponivel">

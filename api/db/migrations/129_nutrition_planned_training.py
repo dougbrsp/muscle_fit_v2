@@ -7,7 +7,7 @@
       slot          VARCHAR(120) NOT NULL rotulo do slot do Modelo no toque
       template_id   BIGINT NULL          Modelo vigente no toque (sem FK: o retrato sobrevive ao Modelo)
       minutes       DECIMAL(6,1) NOT NULL minutos estimados pelo dono (`periodization.time_estimate`)
-      kcal          DECIMAL(7,1) NULL    kcal estimada no toque (so exibicao; a meta recalcula pelo dono)
+      kcal          DECIMAL(7,1) NULL    reservada, sempre NULL; a kcal exibida e `DailyTarget.planned_training_kcal` (a parcela que a meta somou)
       source        ENUM('button','session_start') NOT NULL
       created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
       cancelled_at  DATETIME NULL        NULL = ativo; cancelar nao apaga
