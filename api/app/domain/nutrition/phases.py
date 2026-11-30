@@ -219,6 +219,60 @@ def refeed_dates(blocks: Sequence[PhaseBlock], weekdays: Sequence[int]) -> tuple
     return tuple(datas)
 
 
+# Fases que um período com data (ou o padrão do plano) pode impor a um dia (#385 L93c1). Decisão do usuário: refeed e
+# diet break por PADRÃO no plano e por PERÍODOS com data; o período com data prevalece sobre o padrão.
+DAY_PHASE_KINDS: Final[frozenset[PhaseKind]] = frozenset({PhaseKind.REFEED, PhaseKind.DIET_BREAK})
+
+
+@dataclass(frozen=True)
+class PhasePattern:
+    """Padrão do plano: protocolo de diet break (só alterna no cutting, `propose_calendar`) e dias da semana de refeed
+    (0 = segunda … 6 = domingo; só nos blocos de CUTTING, `refeed_dates`)."""
+
+    strategy: Strategy
+    protocol: BreakProtocol = BreakProtocol.NONE
+    refeed_weekdays: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class PhasePeriod:
+    """Período com data (`start`/`end` inclusivos) de refeed ou diet break."""
+
+    kind: PhaseKind
+    start: date
+    end: date
+
+
+def phase_kind_for_day(
+    day: date,
+    pattern: Optional[PhasePattern] = None,
+    anchor: Optional[date] = None,
+    periods: Sequence[PhasePeriod] = (),
+) -> Optional[PhaseKind]:
+    """Fase especial do dia (REFEED / DIET_BREAK) ou None (dia comum da estratégia do plano). Regra ÚNICA consumida
+    pela meta (`daily_target.day_context_for`) e pelo estimador (`adaptive_energy.DayInput.phase_kind`).
+
+    - Período com data que contém o dia vence o padrão (o primeiro da sequência, se houver sobreposição).
+    - Padrão: calendário de `propose_calendar` a partir de `anchor` (início da sequência de planos publicados com a
+      mesma estratégia; republicar o plano NÃO reinicia o protocolo). Bloco de DIET_BREAK -> DIET_BREAK; dia de refeed
+      dentro de bloco de CUTTING -> REFEED. Dia antes da âncora ou sem âncora -> None.
+    - Dia de cutting comum devolve None (a estratégia do plano já o define; o contexto do dia não muda)."""
+    for periodo in periods:
+        if periodo.kind in DAY_PHASE_KINDS and periodo.start <= day <= periodo.end:
+            return periodo.kind
+    if pattern is None or anchor is None or day < anchor:
+        return None
+    semanas = (day - anchor).days // DAYS_PER_WEEK + 1
+    bloco = phase_for_date(propose_calendar(pattern.strategy, anchor, semanas, pattern.protocol).blocks, day)
+    if bloco is None:
+        return None
+    if bloco.kind == PhaseKind.DIET_BREAK:
+        return PhaseKind.DIET_BREAK
+    if day in refeed_dates((bloco,), pattern.refeed_weekdays):
+        return PhaseKind.REFEED
+    return None
+
+
 def stop_body_fat_default(strategy: Strategy, sex: Optional[Sex]) -> Optional[float]:
     """% de gordura sugerido para encerrar a fase (D-C). Manutenção/OTHER -> None."""
     if sex is None:

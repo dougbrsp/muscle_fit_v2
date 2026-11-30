@@ -584,12 +584,13 @@ def test_to_dict_contrato_e_serializavel():
         "window_selection_reason", "intake_coverage", "quality_components", "quality_reasons", "quality_inputs",
         "weight_slope_se_kg_per_day", "max_weighin_gap_days", "observed_uncertainty_kcal", "composition_sensitivity",
         "estimate_age_days", "mix_weight", "plan_events", "event_steps_kg",
+        "phase_excluded_days",  # v5 (#385 L93c1)
     }
     assert novos <= set(d) and len(d) == 20 + len(novos)
     publico = estado.to_public_dict()
     json.dumps(publico, allow_nan=False)
     assert novos <= set(publico)
-    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v4"
+    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5"
     assert d["date"] == (D0 + timedelta(days=39)).isoformat()
     assert isinstance(d["data_quality_flags"], list)
 
@@ -994,3 +995,111 @@ def test_degrau_de_meta_truncado_na_borda_esquerda_nao_vira_evento():
     assert ae.detect_plan_events(_metas([2000.0] * 10 + [2500.0] * 15)) == (
         (D0 + timedelta(days=10), ae.EVENT_KIND_TARGET),
     )
+
+
+# ---------------------------------------------------------------------------
+# adaptive-v5 (#385 L93c1): dias de refeed / diet break fora do cálculo (sem degrau, sem evento)
+# ---------------------------------------------------------------------------
+
+from app.domain.nutrition.phases import DAY_PHASE_KINDS, PhaseKind  # noqa: E402
+
+TDEE_REAL = 2800.0
+CONSUMO_DEFICIT = 2200.0  # ~21% de déficit; dias de fase na manutenção (TDEE_REAL)
+AGUA_DEPOIS_DA_FASE_KG = {1: 0.7, 2: 0.4, 3: 0.2}  # água/glicogênio nas pesagens dos dias seguintes à fase
+
+
+def _sintetico(fase: Callable[[int], Optional[PhaseKind]], n: int = 90) -> list[ae.DayInput]:
+    """Peso real pelo balanço (densidade do dono) + água depois dos dias de fase; consumo da fase = manutenção."""
+    densidade = tissue_energy_density(FAT)
+    tecido, saida = 85.0, []
+    for i in range(n):
+        agua = max((kg for k, kg in AGUA_DEPOIS_DA_FASE_KG.items() if i - k >= 0 and fase(i - k)), default=0.0)
+        consumo = TDEE_REAL if fase(i) else CONSUMO_DEFICIT
+        saida.append(ae.DayInput(
+            day=D0 + timedelta(days=i), day_state=DayState.LOGGED, intake_kcal=consumo, bmr_kcal=BMR,
+            weights_kg=(round(tecido + agua, 2),), fat_mass_kg=FAT, active_kcal=600.0, activity_confirmed=True,
+            phase_kind=fase(i),
+        ))
+        tecido += (consumo - TDEE_REAL) / densidade
+    return saida
+
+
+def test_dia_de_fase_e_washout_ficam_fora():
+    entradas = _entradas(40)
+    entradas[30] = replace(entradas[30], phase_kind=PhaseKind.REFEED)
+    estados = ae.replay(entradas)
+    janela = estados[-1].window
+    excluidos = [w.day for w in janela if w.phase_excluded]
+    assert excluidos == [D0 + timedelta(days=30 + k) for k in range(ae.PHASE_WASHOUT_DAYS_REFEED + 1)]
+    assert ae.FLAG_PHASE_DAYS_EXCLUDED in estados[-1].flags
+    publico = estados[-1].to_public_dict()
+    assert publico["phase_excluded_days"] == [d.isoformat() for d in excluidos]
+    assert publico["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5"
+
+
+def test_sem_fase_estado_identico_e_sem_campos_novos_preenchidos():
+    base = ae.replay(_entradas(60))
+    com_none = ae.replay([replace(e, phase_kind=None) for e in _entradas(60)])
+    assert [e.to_dict() for e in base] == [e.to_dict() for e in com_none]
+    assert base[-1].to_dict()["phase_excluded_days"] == []
+    assert ae.FLAG_PHASE_DAYS_EXCLUDED not in base[-1].flags
+
+
+def _sem_marcar(entradas: list[ae.DayInput]) -> list[ae.DayInput]:
+    return [replace(e, phase_kind=None) for e in entradas]
+
+
+def _confere_real_e_base_estavel(entradas: list[ae.DayInput], rel: float = 0.03) -> tuple[float, float]:
+    """Marcado dentro de 3% do real e não pior que o mesmo cenário sem marcar; devolve (marcado, sem marcar)."""
+    estados = ae.replay(entradas)
+    final = estados[-1]
+    marcado, sem = final.observed_kcal, ae.replay(_sem_marcar(entradas))[-1].observed_kcal
+    assert marcado == pytest.approx(TDEE_REAL, rel=rel)
+    assert abs(marcado - TDEE_REAL) <= abs(sem - TDEE_REAL)
+    assert final.adaptive_kcal == pytest.approx(TDEE_REAL, rel=rel)
+    bases = [e.base_kcal for e in estados[-45:]]
+    assert max(abs(b - a) for a, b in zip(bases, bases[1:])) < 100.0
+    return marcado, sem
+
+
+def test_refeed_semanal_de_um_dia_mantem_o_observado():
+    entradas = _sintetico(lambda i: PhaseKind.REFEED if i % 7 == 5 else None)
+    _confere_real_e_base_estavel(entradas)
+    assert ae.FLAG_PHASE_DAYS_EXCLUDED in ae.replay(entradas)[-1].flags
+
+
+@pytest.mark.parametrize("dias_pausa", [7, 14])
+def test_diet_break_mantem_o_observado(dias_pausa):
+    inicio = 55
+    entradas = _sintetico(lambda i: PhaseKind.DIET_BREAK if inicio <= i < inicio + dias_pausa else None)
+    # 14 dias + assentamento tiram ~17 dos 42 dias de pesagem: a regressão restante tem ruído inerente (5,3% medido).
+    _confere_real_e_base_estavel(entradas, rel=0.03 if dias_pausa == 7 else 0.06)
+    assert ae.replay(entradas)[-1].weight.event_days == ()  # sem evento nem degrau pela fase
+
+
+def test_refeed_de_dois_dias_por_semana_mantem_o_observado():
+    entradas = _sintetico(lambda i: PhaseKind.REFEED if i % 7 in (5, 6) else None)
+    _confere_real_e_base_estavel(entradas)
+    assert ae.FLAG_UPDATE_SUSPENDED not in ae.replay(entradas)[-1].flags
+
+
+def test_consumo_do_dia_de_fase_entra_na_media_e_na_cobertura():
+    entradas = _entradas(40)
+    entradas[30] = replace(entradas[30], phase_kind=PhaseKind.REFEED)
+    marcado, sem = ae.replay(entradas)[-1], ae.replay(_sem_marcar(entradas))[-1]
+    cob = marcado.intake_coverage
+    assert cob == sem.intake_coverage
+    assert cob.aligned_days == cob.complete_intake_rule + cob.complete_manual_close + cob.partial + cob.missing
+    assert marcado.observed_kcal == sem.observed_kcal  # o consumo do dia de fase está na média
+
+
+def test_assentamento_do_diet_break_isola_3_dias():
+    entradas = _entradas(40)
+    entradas[30] = replace(entradas[30], phase_kind=PhaseKind.DIET_BREAK)
+    janela = ae.replay(entradas)[-1].window
+    excluidos = [w.day for w in janela if w.phase_excluded]
+    assert excluidos == [D0 + timedelta(days=30 + k) for k in range(ae.PHASE_WASHOUT_DAYS_DIET_BREAK + 1)]
+
+
+def test_todo_tipo_de_dia_de_fase_tem_assentamento():
+    assert set(ae.PHASE_WASHOUT_DAYS) == set(DAY_PHASE_KINDS)

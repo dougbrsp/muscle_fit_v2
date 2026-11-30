@@ -705,6 +705,7 @@ def day_context_for(
     intervals_in_sync: Optional[bool] = None,
     energy_estimate: Optional[adaptive_energy.DayEnergyEstimate] = None,
     energy_history_unavailable: bool = False,
+    phase_kind: Optional[PhaseKind] = None,
 ) -> DayContext:
     """Contexto do dia para a materialização. `energy_estimate` só vale no plano adaptativo (o serviço a monta com
     `adaptive_energy.estimate_for_day` e passa aqui; fica fora do `to_dict`/hash dos demais).
@@ -717,17 +718,21 @@ def day_context_for(
       regra antiga (soma só quando TODAS têm) para quem ainda os lê.
     - `extra_activities` (cardio, caminhada do Intervals): vão no contexto sem mexer em `is_training_day` nem na
       kcal/duração do treino; só somam ao gasto (`compute_daily_target`). Dia futuro não as tem.
+    - `phase_kind` (#385 L93c1): a fase do dia resolvida pelo dono `phases.phase_kind_for_day` (refeed/diet break);
+      vale também no dia futuro. Em `MAINTENANCE_KCAL_PHASES` o dia vai para a manutenção (`compute_daily_target`);
+      com o ciclo de carbo ligado, o refeed é só um dia em manutenção (nenhuma regra extra de carbo aqui).
     """
     if day > today:
         return DayContext(
             day=day, is_training_day=False, training_known=False, intervals_in_sync=intervals_in_sync,
             energy_estimate=energy_estimate, energy_history_unavailable=energy_history_unavailable,
+            phase_kind=phase_kind,
         )
     extras = tuple(extra_activities)
     if not sessions:
         return DayContext(
             day=day, extra_activities=extras, intervals_in_sync=intervals_in_sync, energy_estimate=energy_estimate,
-            energy_history_unavailable=energy_history_unavailable,
+            energy_history_unavailable=energy_history_unavailable, phase_kind=phase_kind,
         )
     kcal = _sum_if_all([positive_number(sessao.calories_kcal) for sessao in sessions])
     segundos = _sum_if_all([positive_number(sessao.duration_seconds) for sessao in sessions])
@@ -750,6 +755,7 @@ def day_context_for(
         intervals_in_sync=intervals_in_sync,
         energy_estimate=energy_estimate,
         energy_history_unavailable=energy_history_unavailable,
+        phase_kind=phase_kind,
     )
 
 

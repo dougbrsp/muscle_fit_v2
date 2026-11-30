@@ -2208,7 +2208,9 @@ PADROES: tuple[Padrao, ...] = (
             # adaptive-v3 (#385 L92): passo máximo diário do peso da mistura (base) rumo à qualidade.
             r"|MIX_WEIGHT_MAX_DAILY_STEP"
             # adaptive-v4 (#385 L93): eventos conhecidos do plano (janela da meta, limiar, espaçamento, transição).
-            r"|EVENT_TARGET_WINDOW_DAYS|EVENT_TARGET_CHANGE_KCAL|EVENT_MIN_SPACING_DAYS|EVENT_TRANSITION_DAYS)"
+            r"|EVENT_TARGET_WINDOW_DAYS|EVENT_TARGET_CHANGE_KCAL|EVENT_MIN_SPACING_DAYS|EVENT_TRANSITION_DAYS"
+            # adaptive-v5 (#385 L93c1): dias depois da fase (refeed/diet break) fora do cálculo.
+            r"|PHASE_WASHOUT_DAYS_REFEED|PHASE_WASHOUT_DAYS_DIET_BREAK)"
             r"\s*(?::[^=\n]+)?=\s*[\d(\[\-]"
             r"""|\bADJUSTMENT_STATE_\w+\s*(?::[^=\n]+)?=\s*["']"""
             r"|\b\w*(?:provisional|provisorio|provisório)\w*\s*\*\s*0[.,]60?\b"
@@ -3967,7 +3969,9 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "COMPOSITION_FAT_MASS_FACTOR_RANGE: Final[tuple[float, float]] = (0.5, 2.0)",
          # adaptive-v4 (#385 L93)
          "EVENT_TARGET_WINDOW_DAYS: Final[int] = 7", "EVENT_TARGET_CHANGE_KCAL = 300.0",
-         "EVENT_MIN_SPACING_DAYS: Final[int] = 7", "const EVENT_TRANSITION_DAYS = 5;"),
+         "EVENT_MIN_SPACING_DAYS: Final[int] = 7", "const EVENT_TRANSITION_DAYS = 5;",
+         # adaptive-v5 (#385 L93c1)
+         "PHASE_WASHOUT_DAYS_REFEED: Final[int] = 1", "PHASE_WASHOUT_DAYS_DIET_BREAK: Final[int] = 3"),
         ("opacity: 0.6", "const alpha = 0.2;", "from .adaptive_energy import EXPENDITURE_ALPHA", "EXPENDITURE_ALPHA * observado_kcal",
          "BOOTSTRAP_ACTIVITY_FACTOR = NON_EXERCISE_ACTIVITY_FACTORS[x]", "margin: 0.6em", "adaptive_kcal + estimate",
          "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS", "(today - day).days <= adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
