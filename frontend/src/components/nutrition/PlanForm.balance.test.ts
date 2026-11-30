@@ -13,9 +13,11 @@ import { PlanForm } from './PlanForm';
 // vindo da API, entrada decimal com vírgula e manutenção sem o modo. Nenhuma conta na tela.
 
 const updatePlan = vi.hoisted(() => vi.fn());
+const createPlan = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/nutrition-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/nutrition-api')>()),
   updateNutritionPlan: updatePlan,
+  createNutritionPlan: createPlan,
   // A prévia do rascunho salvo não é o assunto aqui: fica pendente.
   planPreviewQuery: (plan: { id: number }) => ({ queryKey: ['previa-teste', plan.id], queryFn: () => new Promise(() => {}) }),
 }));
@@ -126,17 +128,28 @@ async function salvar() {
   await esperar();
 }
 
+// O modo de déficit é um Select: "marcado" = valor exibido igual ao rótulo.
+const modoSelect = () => sel('deficit-modo') as HTMLInputElement;
+const radioModo = (rotulo: string) => ({
+  get checked() { return modoSelect().value === rotulo; },
+  click: async () => {
+    await clicar(modoSelect());
+    const o = Array.from(document.querySelectorAll('[role="option"]')).find((x) => x.textContent === rotulo) as HTMLElement;
+    await clicar(o);
+  },
+});
+
 const BALANCE = { calorie_balance: { share: 0.075, fat_g_per_kg: 0.8 } };
 
 describe('PlanForm: ajuste calórico percentual', () => {
   it('reabre no modo com os valores (vírgula e casas do espelho) e troca os campos visíveis', async () => {
     await montar(plano(BALANCE));
-    expect((sel('ajuste-percentual') as HTMLInputElement).checked).toBe(true);
+    expect(radioModo('Percentual do gasto').checked).toBe(true);
     expect(campo('Déficit (% do gasto)')?.value).toBe('7,5%');
     expect(campo('Gordura (g/kg)')?.value).toBe('0,8');
     expect(temCampo('Proteína (g/kg)')).toBe(true);
     expect(temCampo('Gordura (% das kcal)')).toBe(false);
-    expect(temCampo('Ritmo de perda')).toBe(false);
+    expect(temCampo('Ritmo de perda (%')).toBe(false);
     expect(sel('ajuste-percentual-oculta')).not.toBeNull();
     expect(campo('Prioridade de macros')?.disabled).toBe(true);
     // A sugestão por IA fica oculta com o motivo.
@@ -196,9 +209,9 @@ describe('PlanForm: ajuste calórico percentual', () => {
   it('gramas manuais e ajuste percentual são exclusivos, sem perder os valores do outro modo', async () => {
     await montar(plano(BALANCE));
     await clicar(campo('Definir as gramas manualmente')!);
-    expect((sel('ajuste-percentual') as HTMLInputElement).checked).toBe(false);
+    expect(radioModo('Percentual do gasto').checked).toBe(false);
     expect(temCampo('Proteína (g)')).toBe(true);
-    await clicar(sel('ajuste-percentual')!);
+    await radioModo('Percentual do gasto').click();
     expect(temCampo('Proteína (g)')).toBe(false);
     expect(campo('Déficit (% do gasto)')?.value).toBe('7,5%');
     expect(campo('Gordura (g/kg)')?.value).toBe('0,8');
@@ -209,5 +222,94 @@ describe('PlanForm: ajuste calórico percentual', () => {
     expect((sel('ajuste-percentual') as HTMLInputElement).disabled).toBe(true);
     expect(host.textContent).toContain((CB.labels as Record<string, string>)['param_not_applicable:balance_share']);
     expect(temCampo('Gordura (g/kg)')).toBe(false);
+  });
+});
+
+describe('PlanForm: escolha do modo de déficit no cutting (L93b)', () => {
+  const MSG = 'Escolha como definir o déficit: percentual do gasto ou ritmo de perda';
+  const botaoSalvar = () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'Salvar rascunho') as HTMLButtonElement;
+  const radio = radioModo;
+  async function escolherEstrategia(rotulo: string) {
+    await clicar(campo('Estratégia')!);
+    const opcao = Array.from(document.querySelectorAll('[role="option"]')).find((o) => o.textContent === rotulo) as HTMLElement;
+    await clicar(opcao);
+  }
+
+  it('plano novo em cutting: sem modo marcado, envio bloqueado com a mensagem; escolher mostra só os campos do modo', async () => {
+    await montar(null);
+    await escolherEstrategia('Cutting');
+    expect(radio('Percentual do gasto').checked).toBe(false);
+    expect(radio('Ritmo de perda').checked).toBe(false);
+    expect(host.textContent).toContain(MSG);
+    expect(botaoSalvar().disabled).toBe(true);
+    expect(temCampo('Ritmo de perda (%')).toBe(false);
+
+    await radio('Ritmo de perda').click();
+    expect(botaoSalvar().disabled).toBe(false);
+    expect(temCampo('Ritmo de perda (%')).toBe(true);
+    expect(temCampo('Déficit (% do gasto)')).toBe(false);
+
+    await radio('Percentual do gasto').click();
+    expect(temCampo('Déficit (% do gasto)')).toBe(true);
+    expect(temCampo('Ritmo de perda (%')).toBe(false);
+  });
+
+  it('percentual envia calorie_balance; ritmo envia weekly_rate_share sem calorie_balance', async () => {
+    createPlan.mockResolvedValue({});
+    await montar(null);
+    await escolherEstrategia('Cutting');
+    await radio('Percentual do gasto').click();
+    await salvar();
+    expect(createPlan.mock.calls[0][0].manual_targets.calorie_balance).toBeDefined();
+    await radio('Ritmo de perda').click();
+    await salvar();
+    const corpo = createPlan.mock.calls[1][0];
+    expect(corpo.weekly_rate_share).not.toBeNull();
+    expect(corpo.manual_targets?.calorie_balance).toBeUndefined();
+  });
+
+  it('trocar a estratégia para cutting de novo volta ao estado sem escolha', async () => {
+    await montar(null);
+    await escolherEstrategia('Cutting');
+    await radio('Ritmo de perda').click();
+    await escolherEstrategia('Manutenção');
+    await escolherEstrategia('Cutting');
+    expect(radio('Ritmo de perda').checked).toBe(false);
+    expect(botaoSalvar().disabled).toBe(true);
+  });
+
+  it('edição pré-seleciona o modo salvo; bulking não mostra a escolha', async () => {
+    await montar(plano(BALANCE));
+    expect(radio('Percentual do gasto').checked).toBe(true);
+    await act(async () => root!.unmount());
+    root = null;
+    await montar(plano({ weekly_rate_share: 0.005 }));
+    expect(radio('Ritmo de perda').checked).toBe(true);
+    expect(botaoSalvar().disabled).toBe(false);
+    await act(async () => root!.unmount());
+    root = null;
+    await montar(plano({ strategy: 'bulking' }));
+    expect(temCampo('Percentual do gasto')).toBe(false);
+    expect(host.textContent).not.toContain(MSG);
+  });
+
+  it('edição: de bulking para cutting exige escolher o modo', async () => {
+    await montar(plano({ strategy: 'bulking' }));
+    await escolherEstrategia('Cutting');
+    expect(host.textContent).toContain(MSG);
+    expect(botaoSalvar().disabled).toBe(true);
+    await radio('Ritmo de perda').click();
+    expect(botaoSalvar().disabled).toBe(false);
+  });
+
+  it('cutting mostra o Select e esconde o Switch; bulking mostra o Switch e não o Select', async () => {
+    await montar(plano({ weekly_rate_share: 0.005 }));
+    expect(sel('deficit-modo')).not.toBeNull();
+    expect(sel('ajuste-percentual')).toBeNull();
+    await act(async () => root!.unmount());
+    root = null;
+    await montar(plano({ strategy: 'bulking' }));
+    expect(sel('deficit-modo')).toBeNull();
+    expect(sel('ajuste-percentual')).not.toBeNull();
   });
 });
