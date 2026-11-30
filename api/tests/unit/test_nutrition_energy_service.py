@@ -246,6 +246,10 @@ def test_todo_codigo_do_dono_tem_rotulo():
         v for k, v in vars(weight_trend).items() if k.startswith("FLAG_") and isinstance(v, str)
     }
     assert razoes == set(nutrition_labels.SUSPENSION_REASON_LABELS)
+    janelas = {v for k, v in vars(adaptive).items() if k.startswith("WINDOW_REASON_") and isinstance(v, str)}
+    assert janelas == set(nutrition_labels.WINDOW_SELECTION_REASON_LABELS)
+    qualidade = {v for k, v in vars(adaptive).items() if k.startswith("QUALITY_") and isinstance(v, str)}
+    assert qualidade == set(nutrition_labels.QUALITY_COMPONENT_LABELS)
     assert marcas == set(nutrition_labels.DATA_QUALITY_FLAG_LABELS)
     assert set(nutrition_labels.CONFIDENCE_LEVEL_LABELS) == set(adaptive.ConfidenceLevel)
     assert set(nutrition_labels.CALORIE_MODE_LABELS) == set(ae.CalorieMode)

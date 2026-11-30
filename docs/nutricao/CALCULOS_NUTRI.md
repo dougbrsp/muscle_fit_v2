@@ -88,31 +88,37 @@ Este modo é uma escolha de dois caminhos, decidida dia a dia (`effective_tdee_b
 
 Este é o quarto modo, criado pela ADR 0005. Ele não usa fator × TMB. O gasto do dia vem de `adaptive_energy.estimate_for_day`.
 
+Estimador `adaptive-v3` (L92, em sombra; constantes e critérios): [ADR 0042](../adr/0042-estimador-adaptativo-v3.md).
+
 - **Sem desconto de repouso do explícito.** O treino do app não entra no gasto confirmado do dia: `compute_daily_target` ignora a kcal da sessão no modo adaptativo e o `training_kcal` gravado fica bruto. O treino lançado só no app entra apenas no ajuste provisório de hoje e do dia anterior não confirmado (seção 108 do mapa dos motores, ADR 0040).
 - O desconto do repouso das atividades é próprio deste modo, pelo `watch_calorie_mode` do plano (`activity_energy`, seção 4).
 - Atividades do Intervals entram pelo histórico (`load_history`, não auditado nesta leitura), com a deduplicação do `activity_energy`.
 
 **Fórmula do dia**: estimativa = base + ajuste.
 
-- **Base**: `base = média_bootstrap + (adaptativo − média_bootstrap) × confiança` (`adaptive_energy._advance`). Sem gasto adaptativo ainda, a base é a estimativa inicial.
+- **Base**: `base = média_bootstrap + (adaptativo − média_bootstrap) × mix_weight` (`adaptive_energy._advance`). `mix_weight` persegue a qualidade com passo máximo de 0,05 por dia (`MIX_WEIGHT_MAX_DAILY_STEP`): com qualidade baixa, a base se aproxima da fórmula aos poucos (até 20 dias para o peso chegar a 1 após o primeiro adaptativo), em vez de congelar no último valor. Sem gasto adaptativo ainda, a base é a estimativa inicial.
 - **Estimativa inicial (bootstrap)**: TMB × `BOOTSTRAP_ACTIVITY_FACTOR` (= fator sedentário 1,2), somada à atividade do dia ou à média da janela.
 - **Gasto observado**: `observado = média da ingestão (dias completos) − inclinação do peso (kg/dia) × densidade (kcal/kg)`.
 - **Densidade**: `tissue_energy_density` (`energy_density.py`). Fração de gordura = MG / (MG + 10,4). Densidade = fração × 9.400 + (1 − fração) × 1.800 (`FAT_TISSUE_KCAL_PER_KG`, `LEAN_TISSUE_KCAL_PER_KG`).
 - **Suavização**: `EXPENDITURE_ALPHA = 0,20`. A variação por atualização é limitada a `EXPENDITURE_MAX_STEP_KCAL = 75` kcal.
 - **Ajuste do dia**: `(atividade ativa do dia − média da atividade ativa da janela) × 0,60`, limitado entre −250 e +300 kcal (`ACTIVITY_ADJUSTMENT_*`). O ajuste confirmado vale em dia passado com atividade confirmada. Hoje e o dia anterior ainda não confirmado (até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`) recebem o ajuste provisório: mesma fórmula, com a atividade já registrada (importadas do Intervals mais treino só do app), contra a média dos dias confirmados, com piso `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL` e o mesmo teto; sem atividade ou sem média, o ajuste é zero. Na confirmação vale só o Intervals. Dia futuro não recebe ajuste (`day_open`). Detalhes na seção 108 do mapa dos motores.
-- **Confiança**: `clamp((dias válidos − 7) / 14, 0, 1)`. Nível baixo abaixo de 0,40, médio de 0,40 a 0,80, alto acima de 0,80 (`confidence_level`).
-- **Peso de tendência**: EMA de meia-vida de 7 dias, `WEIGHT_ALPHA = 1 − 2^(−1/7) ≈ 0,0943` (`weight_trend.py`, L54 e L55). Janela de 21 dias (`TREND_WINDOW_DAYS`). A inclinação vem de regressão sobre a janela (`assess_window`).
+- **Qualidade (`confidence`, v3, #385)**: o menor de cinco componentes em `quality_components`: dias completos do período alinhado ao peso (rampa de 7 a 21 dias, não a fração), pesagens por semana, maior lacuna sem pesagem, precisão da inclinação em kcal (erro-padrão × densidade) e, quando os dois existem, a estabilidade entre a janela de 28 e a de 42 dias. Cada componente é uma rampa linear de 0 a 1 (constantes `QUALITY_*`). Não é probabilidade de acerto; o peso da mistura com a estimativa inicial é `mix_weight` (item Base). Nível público `confidence_level`: baixo abaixo de 0,40, médio de 0,40 a 0,80, alto acima de 0,80.
+- **Peso de tendência**: EMA de meia-vida de 7 dias, `WEIGHT_ALPHA = 1 − 2^(−1/7) ≈ 0,0943`, só para exibição e para a regra do outlier (`weight_trend.py`). A inclinação é OLS sobre as pesagens usadas nas datas reais (`assess_window`), com erro-padrão; dia sem pesagem não entra.
+- **Degrau de patamar (água/glicogênio)**: sem detecção automática (decisão do usuário, 29/11; medição no ADR 0042, decisão k). Um degrau abaixo de 3 kg (`OUTLIER_DEVIATION_KG`) entra como inclinação até o L93, que o trata por evento conhecido (troca de fase, refeed, diet break, aumento de carbo). Mudança de patamar aceita pelo caminho do outlier (`OUTLIER_ACCEPT_STREAK`) é corte de segmento. Limitação (cenário sintético de +2 kg): observado 17% abaixo do real (v2: 12,6%).
+- **Erro-padrão da inclinação**: só com pelo menos 5 pesagens usadas no segmento (`SLOPE_SE_MIN_READINGS`); abaixo disso o componente de precisão da qualidade vale 0.
+- **Janela**: 28 dias (`TREND_WINDOW_DAYS`). Amplia para 42 (`EXTENDED_WINDOW_DAYS`) só se a de 42 passa na amostragem e (a) a de 28 não passa, ou (b) o erro-padrão da inclinação em kcal é acima de 150 kcal/dia ou ausente (`WINDOW_EXTEND_SLOPE_SE_KCAL`). A de 42 só é candidata e comparadora com cobertura de consumo ≥ 0,5 em cada metade do período (`window_comparator_valid`). Não há histerese: perto do limiar a janela pode alternar (o teste `test_trocas_de_janela_em_cenario_limitrofe_documentam_a_falta_de_histerese` fixa 2 trocas em 20 dias).
+- **Incerteza do observado**: aproximação de 1 erro-padrão (`observed_uncertainty_kcal`), não intervalo de confiança. A sensibilidade à composição (densidade do dono com a massa gorda × 0,5 e × 2, `COMPOSITION_FAT_MASS_FACTOR_RANGE`) sai à parte (`composition_sensitivity`).
 
 **Suficiência e suspensão**: a atualização só ocorre se a janela estiver suficiente. Os critérios estão nas constantes de `adaptive_energy.py`:
 
-- pelo menos 14 dias completos na janela (`MIN_COMPLETE_DAYS_IN_WINDOW`);
+- pelo menos 14 dias completos na janela escolhida (`MIN_COMPLETE_DAYS_IN_WINDOW`) e cobertura de consumo de pelo menos 0,5 do período alinhado ao peso (`MIN_INTAKE_COVERAGE_SHARE`);
 - pelo menos 14 dias de histórico de peso (`MIN_HISTORY_DAYS`, em `weight_trend.py`);
 - pelo menos 2 pesagens por semana (`MIN_WEIGHINS_PER_WEEK`);
 - inclinação plausível: |inclinação| × 7 ≤ 1,5 kg por semana (`MAX_PLAUSIBLE_WEEKLY_CHANGE_KG`);
 - gasto observado entre 0,9 e 3,0 × TMB (`OBSERVED_BMR_SHARE_RANGE`);
 - massa gorda conhecida (senão `fat_mass_missing`).
 
-Quando há suspensão, a confiança é limitada a 0,5 (`SUSPENDED_CONFIDENCE_CAP`) e o gasto adaptativo não muda naquele dia.
+Quando há suspensão, a confiança é limitada a 0,5 (`SUSPENDED_CONFIDENCE_CAP`) e o gasto adaptativo não muda naquele dia; incerteza e composição repetem os últimos valores válidos.
 
 **Ingestão válida**: um dia só conta como completo se a ingestão chega a 70% da TMB (`COMPLETE_MIN_INTAKE_BMR_SHARE`). Dia parcial fica fora da média.
 
