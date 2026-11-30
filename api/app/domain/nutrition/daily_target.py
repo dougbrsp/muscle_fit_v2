@@ -663,6 +663,47 @@ def is_target_frozen(day: date, today: date) -> bool:
     return today >= day + timedelta(days=TARGET_FREEZE_LAG_DAYS)
 
 
+# Atividade tardia (#385 L95b, decisão do usuário de 30/11): abaixo disso a diferença entre o extra que a atividade de
+# HOJE daria e o que a meta congelada somou é ruído (arredondamento da kcal por atividade e do desconto do repouso,
+# reprocessamento da kcal pelo Intervals ao ressincronizar), não uma atividade que chegou depois. Default de desenho.
+LATE_ACTIVITY_MIN_KCAL: Final[float] = 20.0
+
+
+def late_activity_kcal(
+    day: date, today: date, stored_extra_kcal: Any, activities: Sequence[ee.ExtraActivity], bmr_kcal: Any,
+    sessions: Sequence[SessionFacts] = (),
+) -> Optional[float]:
+    """kcal de atividade que chegou DEPOIS do congelamento e NÃO entrou na meta (a meta não reabre). Recalcula o extra
+    pelo MESMO cálculo e base da meta (`ee.extra_activity_kcal` com a TMB gravada do dia e as sessões dele: líquido do
+    repouso, duplicatas e correções) e devolve (atual − gravado) quando ≥ `LATE_ACTIVITY_MIN_KCAL`; None se o dia não
+    congelou ou a diferença é ruído/negativa. Só para meta que somou extras (quem chama confere o modo gravado)."""
+    if not is_target_frozen(day, today):
+        return None
+    return _late_difference(stored_extra_kcal, ee.extra_activity_kcal(activities, bmr_kcal, sessions=sessions).kcal)
+
+
+def late_adaptive_activity_kcal(
+    day: date, today: date, stored_energy: Any, estimate: Optional[adaptive_energy.DayEnergyEstimate],
+) -> Optional[float]:
+    """Plano adaptativo: a atividade entra pelo ajuste do dia (`adaptive_energy`: (atividade − média) × coeficiente, com
+    clamp). Devolve (ajuste que o dono dá HOJE ao dia, `estimate.adjustment_kcal` do mesmo `estimate_for_day` da meta −
+    ajuste gravado no retrato `inputs_json.energy.activity_adjustment`) quando ≥ `LATE_ACTIVITY_MIN_KCAL`; None se o dia
+    não congelou, falta o retrato gravado ou a estimativa atual, ou a diferença é ruído/negativa."""
+    if not is_target_frozen(day, today) or estimate is None or not isinstance(stored_energy, dict):
+        return None
+    # A média de atividade do ajuste usa a janela de `WINDOW_DAYS` dias; o replay de hoje começa no início do horizonte
+    # (`REPLAY_HISTORY_DAYS`). Dia cuja janela não cabe no horizonte tem média truncada: diferença espúria, sem aviso.
+    if (today - day).days > adaptive_energy.REPLAY_HISTORY_DAYS - adaptive_energy.WINDOW_DAYS:
+        return None
+    gravado = stored_energy.get("activity_adjustment")
+    return None if gravado is None else _late_difference(gravado, estimate.adjustment_kcal)
+
+
+def _late_difference(stored_kcal: Any, current_kcal: float) -> Optional[float]:
+    diferenca = float(current_kcal) - float(stored_kcal or 0.0)
+    return diferenca if diferenca >= LATE_ACTIVITY_MIN_KCAL else None
+
+
 def first_recomputable_day(today: date) -> date:
     """Primeiro dia ainda NÃO congelado (o mesmo critério de `is_target_frozen`)."""
     return today - timedelta(days=TARGET_FREEZE_LAG_DAYS - 1)

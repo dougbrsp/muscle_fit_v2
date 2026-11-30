@@ -122,6 +122,11 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
             {training.tdee_basis_note}
           </Text>
         )}
+        {training.late_activity && (
+          <Text size="xs" c="dimmed" data-testid="atividade-tardia">
+            {training.late_activity.label}
+          </Text>
+        )}
         {temExtra && total && (
           <Text size="sm" fw={600} c={BRAND.textPrimary} data-testid="gasto-atividade">
             {soCardio

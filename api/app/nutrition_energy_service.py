@@ -518,6 +518,9 @@ class DayEnergyView:
 
     activity: Optional[activity_mod.DayActivity] = None
     completeness_source: Optional[str] = None
+    # Estimativa do dia pelo dono (`EnergyHistory.estimate_for_day`, a mesma da meta), só com histórico com dado: base
+    # da atividade tardia do adaptativo (#385 L95b, `daily_target.late_adaptive_activity_kcal`).
+    estimate: Optional[adaptive_mod.DayEnergyEstimate] = None
 
 
 def load_day_energy(
@@ -544,6 +547,7 @@ def load_day_energy(
     return DayEnergyView(
         activity=atividade if _as_datetime(prova.get("last_sync_at")) is not None else None,
         completeness_source=historico.completeness_source_on(day) if historico.has_data else None,
+        estimate=historico.estimate_for_day(day, today) if need_history and historico.has_data else None,
     )
 
 

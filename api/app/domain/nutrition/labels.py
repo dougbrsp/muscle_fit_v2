@@ -315,6 +315,16 @@ def activity_block_labels() -> dict[str, Any]:
     }
 
 
+def late_activity_public(kcal: Any) -> Any:
+    """Atividade que não entrou na meta do dia (#385 L95b): `{kcal, label}` com o texto pronto; `None` sem valor (os
+    motores são `daily_target.late_activity_kcal` e `daily_target.late_adaptive_activity_kcal`). A meta só é refeita
+    quando o dia é aberto: a atividade pode ter chegado antes do congelamento e ainda assim ficado de fora, então o
+    texto não afirma "depois do fechamento"."""
+    if kcal is None:
+        return None
+    return {"kcal": kcal, "label": f"Atividade que não entrou na meta deste dia: +{kcal:.0f} kcal"}
+
+
 def tdee_breakdown_public(breakdown: Any) -> Any:
     """Composição do gasto pronta para a tela (`None` se o motor não montou): o motor entrega códigos e kcal; aqui só
     entram os rótulos pt-BR."""
