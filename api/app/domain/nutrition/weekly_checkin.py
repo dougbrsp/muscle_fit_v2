@@ -46,7 +46,7 @@ Módulo PURO: sem banco, sem FastAPI, sem I/O.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from enum import Enum
 from typing import Any, Final, Optional, Sequence
@@ -230,6 +230,9 @@ class AdaptiveWeek:
     # Gasto do estimador para um dia SEM treino (a base do estado do domingo, sem ajuste de atividade): é com ele que a
     # meta publicada é calculada, então as metas antes/depois e o `delta_kcal` da proposta usam o mesmo gasto.
     energy_estimate: Optional[DayEnergyEstimate] = None
+    # O próprio estado do domingo: só para o consumidor gravar a explicação (`labels.adaptive_explanation`); a decisão
+    # do check-in não o lê. Fora da igualdade e do repr.
+    state: Optional[AdaptiveEnergyState] = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -256,6 +259,7 @@ def adaptive_week(state: Optional[AdaptiveEnergyState], week_start: date) -> Opt
         plan_event_in_week=any(week_start <= dia <= fim for dia, _ in state.plan_events),
         # dia "aberto" do próprio estado: a base, sem o ajuste pela atividade (dia de descanso)
         energy_estimate=estimate_for_day([state], state.day, state.day),
+        state=state,
     )
 
 

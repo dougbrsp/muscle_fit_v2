@@ -278,7 +278,7 @@ def test_export_para_o_frontend_traz_os_rotulos_por_grupo_e_codigo():
                             "completeness_source", "activity_correction_action", "activity_correction_energy_kind",
                             "report_adaptive_basis", "activity_kcal_classification", "activity_source",
                             "adjustment_state", "provisional_origin", "provisional_kcal_nature", "adjustment_usage",
-                            "provisional_text"}
+                            "provisional_text", "quality_component", "window_selection_reason", "plan_event_kind"}
     assert rotulos["confidence_level"]["high"] == "Alta"
     assert set(rotulos["activity_kcal_classification"]) == {ae.KCAL_CLASSIFICATION_AUTO, ae.KCAL_CLASSIFICATION_MANUAL}
     assert set(rotulos["activity_source"]) == {ae.FINGERPRINT_SOURCE_DEFAULT}
