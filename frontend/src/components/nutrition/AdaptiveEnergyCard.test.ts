@@ -268,12 +268,15 @@ describe('AdaptiveEnergyCard', () => {
         'data_quality_flag',
         'day_confirmation_source',
         'day_sync_status',
+        'plan_event_kind',
         'provisional_kcal_nature',
         'provisional_origin',
         'provisional_text',
+        'quality_component',
         'report_adaptive_basis',
         'suspension_reason',
         'unavailable_reason',
+        'window_selection_reason',
       ],
     );
     for (const [grupo, codigos] of Object.entries(blocos)) {

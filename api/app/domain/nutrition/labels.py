@@ -424,6 +424,60 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     ),
 }
 
+# Eventos do plano detectados pelo estimador (`plan_events`, adaptive-v4).
+PLAN_EVENT_KIND_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.EVENT_KIND_STRATEGY: "Troca de estratégia",
+    adaptive_energy_mod.EVENT_KIND_TARGET: "Mudança da meta",
+}
+
+
+def adaptive_explanation(state: adaptive_energy_mod.AdaptiveEnergyState) -> dict[str, Any]:
+    """Resumo explicável do estimador (#385 §9): contrato único de tela, check-in e relatório.
+
+    Sem conta nova: reorganiza `to_public_dict` (mesmo arredondamento de toda a API) e põe os rótulos deste módulo.
+    Mora aqui, e não em `adaptive_energy`, porque precisa dos rótulos e `labels` já importa o motor (o inverso seria
+    circular). JSON puro (datas em ISO), para poder ser congelado no check-in."""
+    p = state.to_public_dict()
+    nivel = adaptive_energy_mod.ConfidenceLevel(p["confidence_level"])
+    base_source = (
+        adaptive_energy_mod.REPORT_BASIS_ADAPTIVE if state.adaptive_kcal is not None
+        else adaptive_energy_mod.REPORT_BASIS_BOOTSTRAP
+    )
+    fase = len(p["phase_excluded_days"])
+    return {
+        "as_of": p["date"],
+        "algorithm_version": p["algorithm_version"],
+        "base_kcal": p["base_tdee"],
+        "base_source": base_source,
+        "base_source_label": REPORT_ADAPTIVE_BASIS_LABELS[base_source],
+        "confidence": p["confidence"],
+        "confidence_level": nivel.value,
+        "confidence_level_label": CONFIDENCE_LEVEL_LABELS[nivel],
+        "quality_reasons": [
+            {"code": c, "label": QUALITY_COMPONENT_LABELS.get(c, c), "value": p["quality_components"][c]}
+            for c in p["quality_reasons"]
+        ],
+        "uncertainty_kcal": p["observed_uncertainty_kcal"],
+        "max_weighin_gap_days": p["max_weighin_gap_days"],
+        "estimate_age_days": p["estimate_age_days"],
+        "window_days": p["window_days"],
+        "valid_days": p["valid_days"],
+        "window_selection_reason": p["window_selection_reason"],
+        "window_selection_label": WINDOW_SELECTION_REASON_LABELS.get(
+            p["window_selection_reason"], p["window_selection_reason"]
+        ),
+        "plan_events": [{**e, "label": PLAN_EVENT_KIND_LABELS.get(e["kind"], e["kind"])} for e in p["plan_events"]],
+        "plan_event_count": len(p["plan_events"]),
+        "phase_excluded_days": fase,
+        "phase_excluded_label": (
+            DATA_QUALITY_FLAG_LABELS.get(adaptive_energy_mod.FLAG_PHASE_DAYS_EXCLUDED) if fase else None
+        ),
+        "suspension_items": [
+            {"code": r["code"], "label": SUSPENSION_REASON_LABELS.get(r["code"], r["code"])}
+            for r in p["suspension_reasons"]
+        ],
+    }
+
 # Modo da kcal do relógio (`activity_energy.CalorieMode`).
 CALORIE_MODE_LABELS: Final[Mapping[activity_mod.CalorieMode, str]] = {
     activity_mod.CalorieMode.ACTIVE: "Calorias ativas",
