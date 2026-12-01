@@ -29,6 +29,7 @@ from .db import transaction
 from .db_helpers import jsonable
 from .domain.nutrition import anthropometrics as anthro
 from .exercise_card_service import generation_enabled as exercise_cards_enabled
+from .mcp_tokens import revoke_all_mcp_tokens
 from .security import (
     AuthBackendUnavailable,
     Identity,
@@ -519,6 +520,7 @@ def change_password(
                     "WHERE user_id = %s AND revoked_at IS NULL AND token_hash <> %s",
                     (identity.user_id, current_token_hash),
                 )
+                revoke_all_mcp_tokens(cur, identity.user_id)
 
     if locked_until is not None:
         return _account_locked_response(locked_until)

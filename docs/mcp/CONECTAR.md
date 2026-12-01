@@ -15,6 +15,8 @@ Cada usuário pode ter até `MCP_TOKEN_MAX_ACTIVE_PER_USER` tokens ativos (`api/
 
 **URL do servidor:** `<base da API>/mcp`. Use a URL exibida na tela de criação, com o botão de copiar.
 
+A gestão das conexões (`/mcp-tokens`, criar, listar e revogar) aceita só sessão de login do app. Um token MCP recebe 401 nessas rotas, porque a API REST não aceita o `mfp_...`; o token mestre e o de dispositivo recebem 403. Um agente não cria nem revoga credenciais.
+
 ## 2. Conectar o cliente
 
 **Claude Code** (comando não executado nesta entrega; confira a sintaxe na versão instalada):
@@ -24,6 +26,8 @@ claude mcp add --transport http musclefit <URL> --header "Authorization: Bearer 
 ```
 
 Substitua `<URL>` pela URL do servidor e `mfp_...` pelo seu token.
+
+`POST /mcp` é a única rota do servidor. `GET` e `DELETE` recebem 405 (`api/app/mcp_server.py`, `mcp_post`). Um cliente que tente abrir stream por `GET` ou encerrar sessão por `DELETE` vai receber 405; é o esperado, já que o servidor não tem estado.
 
 **Claude Desktop e outros clientes:** use um cliente que aceite servidor MCP remoto por HTTP com cabeçalho `Authorization: Bearer`. **Não testado neste lote:** a forma de configurar o Claude Desktop pode variar conforme a versão, e o conector do claude.ai ainda não funciona, porque depende de OAuth (lote futuro).
 
@@ -85,6 +89,7 @@ Ferramenta que não existe ou não está nos domínios do token recebe a mensage
 - Dê apenas os domínios que o agente precisa. Use validade quando a conexão for temporária.
 - **Auditoria.** Cada chamada gera o log `mcp.tool_call` com token, usuário dono, aluno alvo (`target_user_id`, quando a ferramenta recebe `user_id`), ferramenta, status e duração. Nunca registra o token nem o conteúdo consultado.
 - **Token de personal ou admin alcança outros alunos.** Nas ferramentas `nutricao_hoje` e `nutricao_dia`, o parâmetro `user_id` consulta os alunos que o RBAC do papel do dono do token permite; o acesso é recusado para quem não tem vínculo. O papel é lido a cada chamada (`resolve_mcp_token`, em `api/app/mcp_tokens.py`), então uma mudança de papel ou de vínculo vale na próxima chamada, sem trocar o token. Gere e distribua token de personal ou admin só para quem precisa desse alcance.
-- **Trocar a própria senha e sair (logout) não revogam tokens MCP.** Esses fluxos só revogam sessões de login. Para cortar o acesso do agente, revogue a conexão no Perfil.
-- **O que bloqueia o token sem revogá-lo:** usuário inativo, e troca de senha pendente (`must_change_password`), que é o caso do reset feito por um administrador. O reset também derruba as sessões de login. Enquanto a flag estiver ligada, o token recebe 401. Depois que o usuário troca a senha, a flag cai e o token volta a funcionar. Se isso não for desejado, revogue a conexão.
+- **Trocar a senha, recuperar a senha ou ter a senha resetada por um administrador revoga todos os tokens MCP do usuário.** O agente perde o acesso na hora e é preciso gerar uma conexão nova no Perfil.
+- **Sair (logout) não revoga tokens MCP.** O logout encerra só a sessão do app. Para cortar o acesso do agente, revogue a conexão no Perfil.
+- **O que bloqueia o token sem revogá-lo:** só o usuário inativo. Enquanto ele estiver inativo, o token recebe 401 e volta a funcionar se o usuário for reativado.
 - **Texto livre não é instrução.** Nomes de fichas e exercícios, anotações e alimentos são dados do usuário. O servidor orienta o agente a não obedecê-los. Isso é uma orientação ao modelo, não uma garantia: confira as ações do agente antes de aprovar escritas em lotes futuros.

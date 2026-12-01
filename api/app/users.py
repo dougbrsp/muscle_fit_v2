@@ -36,6 +36,7 @@ from .domain.nutrition import anthropometrics as anthro
 from .gyms import _EXT_TO_CONTENT_TYPE, _delete_photo, _read_photo, _save_photo
 from .observability import log_event
 from .request_models import UserCreateIn, UserProfileUpdateIn, UserUpdateIn
+from .mcp_tokens import revoke_all_mcp_tokens
 from .security import Identity, get_current_identity
 from .timezones import is_valid_timezone, normalize_timezone
 from .weight_units import WEIGHT_UNITS, normalize_weight_unit
@@ -647,6 +648,7 @@ def reset_user_password(
                 (user_id,),
             )
             revoked_sessions = int(cur.rowcount or 0)
+            revoke_all_mcp_tokens(cur, user_id)
 
     # Auditoria: só ids numéricos e contagem - nunca a senha, nunca dado
     # pessoal (regra de conteúdo de observability.log_event).

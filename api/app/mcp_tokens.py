@@ -150,6 +150,14 @@ def revoke_mcp_token(token_id: int, identity: Identity = Depends(require_session
     return {"status": "ok", "id": token_id, "revoked": True}
 
 
+def revoke_all_mcp_tokens(cur, user_id: int) -> None:
+    """Revoga todos os tokens MCP ativos do usuario no cursor (e transacao) do chamador."""
+    cur.execute(
+        "UPDATE mcp_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = %s AND revoked_at IS NULL",
+        (user_id,),
+    )
+
+
 def resolve_mcp_token(raw: str) -> McpTokenRecord | None:
     """Token MCP cru -> registro, ou None (inválido, revogado, expirado, usuário
     inativo ou com troca de senha pendente). Falha de banco levanta o 503 de

@@ -57,6 +57,25 @@ const MCP_TOKENS_QUERY_KEY = ['mcp-tokens', 'mine'] as const;
 // Espelha MCP_TOKEN_NAME_MAX_LENGTH de api/app/mcp_tokens.py (limite só de entrada; o backend valida).
 const MCP_TOKEN_NAME_MAX_LENGTH = 120;
 
+export type McpTokenStatus = 'Revogada' | 'Expirada' | 'Ativa';
+
+/** Status exibido do token; precedência Revogada > Expirada > Ativa. */
+export function mcpTokenStatus(token: Pick<McpTokenItem, 'revoked' | 'expired'>): McpTokenStatus {
+  return token.revoked ? 'Revogada' : token.expired ? 'Expirada' : 'Ativa';
+}
+
+/** Só token ativo pode ser revogado. */
+export function canRevokeMcpToken(token: Pick<McpTokenItem, 'revoked' | 'expired'>): boolean {
+  return mcpTokenStatus(token) === 'Ativa';
+}
+
+const MCP_STATUS_COLOR: Record<McpTokenStatus, string> = { Revogada: 'gray', Expirada: 'yellow', Ativa: 'green' };
+
+/** URL do servidor MCP a partir da base da API, sem barra dupla. */
+export function mcpServerUrl(apiBaseUrl: string): string {
+  return `${apiBaseUrl.replace(/\/+$/, '')}/mcp`;
+}
+
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
 }
@@ -101,7 +120,7 @@ export function McpTokensCard() {
   const [created, setCreated] = useState<CreatedMcpToken | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<McpTokenItem | null>(null);
 
-  const mcpUrl = `${getApiBaseUrl().replace(/\/+$/, '')}/mcp`;
+  const mcpUrl = mcpServerUrl(getApiBaseUrl());
 
   const tokensQuery = useQuery({
     queryKey: MCP_TOKENS_QUERY_KEY,
@@ -138,6 +157,8 @@ export function McpTokensCard() {
     setCreateOpen(false);
     // O token sai da memória da tela ao fechar: não volta a ser exibido.
     setCreated(null);
+    // Limpa também o cache de mutations, onde o token cru ficaria em `data`.
+    createMutation.reset();
   }
 
   function handleCreate(event: FormEvent) {
@@ -199,8 +220,8 @@ export function McpTokensCard() {
                       <Text fw={600} c={BRAND.textPrimary} truncate>
                         {token.name}
                       </Text>
-                      <Badge size="sm" variant="light" color={token.revoked ? 'gray' : token.expired ? 'yellow' : 'green'}>
-                        {token.revoked ? 'Revogada' : token.expired ? 'Expirada' : 'Ativa'}
+                      <Badge size="sm" variant="light" color={MCP_STATUS_COLOR[mcpTokenStatus(token)]}>
+                        {mcpTokenStatus(token)}
                       </Badge>
                     </Group>
                     <Text size="xs" c={BRAND.textMuted}>
@@ -214,7 +235,7 @@ export function McpTokensCard() {
                       Validade: {token.expires_at ? formatDateTimeOrDash(token.expires_at) : 'sem validade'}
                     </Text>
                   </Stack>
-                  {!token.revoked && !token.expired && (
+                  {canRevokeMcpToken(token) && (
                     <Button size="xs" variant="light" color="red" onClick={() => openRevoke(token)}>
                       Revogar
                     </Button>
