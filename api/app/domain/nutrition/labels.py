@@ -291,6 +291,7 @@ TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
         "Ajuste provisório: usa a atividade registrada até agora e se confirma quando o dia fechar e sincronizar."
     ),
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: "Sem ajuste pela atividade: falta atividade do dia ou histórico para comparar.",
+    ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PLANNED: "Ajuste pelo treino previsto de hoje, a partir do histórico.",
 }
 
 
@@ -312,6 +313,16 @@ def activity_block_labels() -> dict[str, Any]:
         "net_suffix": NET_OF_REST_SUFFIX,
         "excluded_reasons": dict(EXCLUDED_ACTIVITY_REASON_LABELS),
     }
+
+
+def late_activity_public(kcal: Any) -> Any:
+    """Atividade que não entrou na meta do dia (#385 L95b): `{kcal, label}` com o texto pronto; `None` sem valor (os
+    motores são `daily_target.late_activity_kcal` e `daily_target.late_adaptive_activity_kcal`). A meta só é refeita
+    quando o dia é aberto: a atividade pode ter chegado antes do congelamento e ainda assim ficado de fora, então o
+    texto não afirma "depois do fechamento"."""
+    if kcal is None:
+        return None
+    return {"kcal": kcal, "label": f"Atividade que não entrou na meta deste dia: +{kcal:.0f} kcal"}
 
 
 def tdee_breakdown_public(breakdown: Any) -> Any:
@@ -349,11 +360,40 @@ SUSPENSION_REASON_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.REASON_SLOPE_IMPLAUSIBLE: "A variação de peso na janela é grande demais para ser confiável.",
     adaptive_energy_mod.REASON_FAT_MASS_MISSING: "Falta a massa gorda (bioimpedância) para estimar a energia do peso.",
     adaptive_energy_mod.REASON_OBSERVED_IMPLAUSIBLE: "O gasto observado ficou fora de uma faixa plausível.",
+    adaptive_energy_mod.REASON_INTAKE_COVERAGE_BELOW_MIN: (
+        "Poucos dias com registro alimentar completo no período usado para o peso."
+    ),
+}
+
+# Por que a janela do gasto adaptativo tem o tamanho que tem (`window_selection_reason`, adaptive-v3).
+WINDOW_SELECTION_REASON_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.WINDOW_REASON_PRIMARY: f"Janela padrão de {adaptive_energy_mod.WINDOW_DAYS} dias.",
+    adaptive_energy_mod.WINDOW_REASON_EXTENDED_LOW_SAMPLING: (
+        f"Janela ampliada para {adaptive_energy_mod.EXTENDED_WINDOW_DAYS} dias: faltaram registros ou pesagens "
+        f"nos últimos {adaptive_energy_mod.WINDOW_DAYS}."
+    ),
+    adaptive_energy_mod.WINDOW_REASON_EXTENDED_IMPRECISE_SLOPE: (
+        f"Janela ampliada para {adaptive_energy_mod.EXTENDED_WINDOW_DAYS} dias: a tendência do peso estava "
+        "imprecisa no período menor."
+    ),
+}
+
+# Componentes da qualidade da estimativa (`quality_components`/`quality_reasons`, adaptive-v3). A qualidade é o menor
+# deles; não é probabilidade de acerto.
+QUALITY_COMPONENT_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.QUALITY_INTAKE_COVERAGE: "Dias com registro alimentar completo no período.",
+    adaptive_energy_mod.QUALITY_WEIGHIN_FREQUENCY: "Pesagens por semana.",
+    adaptive_energy_mod.QUALITY_WEIGHIN_GAP: "Maior intervalo sem pesagem.",
+    adaptive_energy_mod.QUALITY_SLOPE_PRECISION: "Precisão da tendência do peso.",
+    adaptive_energy_mod.QUALITY_WINDOW_STABILITY: "Concordância entre a janela padrão e a ampliada.",
 }
 
 # Marcas de qualidade dos dados (`data_quality_flags` do estado): do estimador e da tendência de peso.
 DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.FLAG_ACTIVITY_PENDING: "Atividades de hoje ainda não sincronizadas.",
+    adaptive_energy_mod.FLAG_PLANNED_TRAINING_HISTORY_SHORT: (
+        "Poucos dias de treino confirmados no histórico: o treino previsto não aumentou o gasto de hoje."
+    ),
     adaptive_energy_mod.FLAG_BOOTSTRAP_ACTIVITY_UNKNOWN: "Sem atividade confirmada recente para a estimativa inicial.",
     adaptive_energy_mod.FLAG_BMR_MISSING: "Sem taxa metabólica basal calculável.",
     adaptive_energy_mod.FLAG_PARTIAL_DAYS_EXCLUDED: "Dias com registro parcial ficaram fora da média.",
@@ -361,6 +401,9 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.FLAG_ADAPTIVE_UNAVAILABLE: "Gasto adaptativo ainda indisponível; usando a estimativa inicial.",
     adaptive_energy_mod.FLAG_ADJUSTMENT_CLAMPED: "Ajuste diário pelas atividades limitado à faixa permitida.",
     adaptive_energy_mod.FLAG_UPDATE_CLAMPED: "Atualização do gasto limitada ao passo máximo permitido.",
+    adaptive_energy_mod.FLAG_PHASE_DAYS_EXCLUDED: (
+        "Pesagens de dias de refeed ou pausa de dieta, e dos dias logo depois, ficaram fora do cálculo do gasto."
+    ),
     adaptive_energy_mod.FLAG_HISTORY_UNAVAILABLE: "Não foi possível ler o histórico: estimativa inicial no lugar do gasto adaptativo.",
     adaptive_energy_mod.FLAG_DAY_IN_PROGRESS: (
         "Dia em andamento: o ajuste pela atividade ainda pode mudar até o dia fechar e sincronizar."
@@ -373,7 +416,67 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     weight_trend_mod.FLAG_WEIGHT_HISTORY_BELOW_IDEAL: "Histórico de peso abaixo do ideal.",
     weight_trend_mod.FLAG_WEIGHINS_BELOW_MIN: "Poucas pesagens por semana.",
     weight_trend_mod.FLAG_WEIGHINS_BELOW_RECOMMENDED: "Pesagens abaixo do recomendado (cerca de 5 por semana).",
+    weight_trend_mod.FLAG_WEIGHT_EVENT_STEP: (
+        "Uma mudança no plano mexeu no peso (água e glicogênio): esse degrau ficou fora da tendência."
+    ),
+    weight_trend_mod.FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE: (
+        "Houve mudança no plano, mas faltam pesagens antes ou depois dela para separar o degrau da tendência."
+    ),
 }
+
+# Eventos do plano detectados pelo estimador (`plan_events`, adaptive-v4).
+PLAN_EVENT_KIND_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.EVENT_KIND_STRATEGY: "Troca de estratégia",
+    adaptive_energy_mod.EVENT_KIND_TARGET: "Mudança da meta",
+}
+
+
+def adaptive_explanation(state: adaptive_energy_mod.AdaptiveEnergyState) -> dict[str, Any]:
+    """Resumo explicável do estimador (#385 §9): contrato único de tela, check-in e relatório.
+
+    Sem conta nova: reorganiza `to_public_dict` (mesmo arredondamento de toda a API) e põe os rótulos deste módulo.
+    Mora aqui, e não em `adaptive_energy`, porque precisa dos rótulos e `labels` já importa o motor (o inverso seria
+    circular). JSON puro (datas em ISO), para poder ser congelado no check-in."""
+    p = state.to_public_dict()
+    nivel = adaptive_energy_mod.ConfidenceLevel(p["confidence_level"])
+    base_source = (
+        adaptive_energy_mod.REPORT_BASIS_ADAPTIVE if state.adaptive_kcal is not None
+        else adaptive_energy_mod.REPORT_BASIS_BOOTSTRAP
+    )
+    fase = len(p["phase_excluded_days"])
+    return {
+        "as_of": p["date"],
+        "algorithm_version": p["algorithm_version"],
+        "base_kcal": p["base_tdee"],
+        "base_source": base_source,
+        "base_source_label": REPORT_ADAPTIVE_BASIS_LABELS[base_source],
+        "confidence": p["confidence"],
+        "confidence_level": nivel.value,
+        "confidence_level_label": CONFIDENCE_LEVEL_LABELS[nivel],
+        "quality_reasons": [
+            {"code": c, "label": QUALITY_COMPONENT_LABELS.get(c, c), "value": p["quality_components"][c]}
+            for c in p["quality_reasons"]
+        ],
+        "uncertainty_kcal": p["observed_uncertainty_kcal"],
+        "max_weighin_gap_days": p["max_weighin_gap_days"],
+        "estimate_age_days": p["estimate_age_days"],
+        "window_days": p["window_days"],
+        "valid_days": p["valid_days"],
+        "window_selection_reason": p["window_selection_reason"],
+        "window_selection_label": WINDOW_SELECTION_REASON_LABELS.get(
+            p["window_selection_reason"], p["window_selection_reason"]
+        ),
+        "plan_events": [{**e, "label": PLAN_EVENT_KIND_LABELS.get(e["kind"], e["kind"])} for e in p["plan_events"]],
+        "plan_event_count": len(p["plan_events"]),
+        "phase_excluded_days": fase,
+        "phase_excluded_label": (
+            DATA_QUALITY_FLAG_LABELS.get(adaptive_energy_mod.FLAG_PHASE_DAYS_EXCLUDED) if fase else None
+        ),
+        "suspension_items": [
+            {"code": r["code"], "label": SUSPENSION_REASON_LABELS.get(r["code"], r["code"])}
+            for r in p["suspension_reasons"]
+        ],
+    }
 
 # Modo da kcal do relógio (`activity_energy.CalorieMode`).
 CALORIE_MODE_LABELS: Final[Mapping[activity_mod.CalorieMode, str]] = {
@@ -437,7 +540,10 @@ ADJUSTMENT_STATE_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.ADJUSTMENT_STATE_PROVISIONAL: "Provisório: com a atividade registrada até agora",
     adaptive_energy_mod.ADJUSTMENT_STATE_CONFIRMED: "Confirmado: com a atividade sincronizada do dia",
     adaptive_energy_mod.ADJUSTMENT_STATE_NO_DATA: "Sem dados para ajustar: falta atividade do dia ou histórico para comparar",
+    adaptive_energy_mod.ADJUSTMENT_STATE_PLANNED: "Previsto: ajuste pelo treino de hoje, a partir do histórico",
 }
+# Treino previsto (#385 L95a): rótulo neutro do slot sem nome nem sequência no Modelo.
+PLANNED_TRAINING_SLOT_FALLBACK_LABEL: Final[str] = "Treino"
 PROVISIONAL_ACTIVITY_TITLE: Final[str] = "Atividade computada até agora"
 PROVISIONAL_ORIGIN_IMPORTED: Final[str] = "imported"
 PROVISIONAL_ORIGIN_APP_ONLY: Final[str] = "app_only"
@@ -734,6 +840,8 @@ PLAN_FIELD_LABELS: Final[Mapping[str, str]] = {
     plan_mod.FIELD_ENERGY_PARAMS: "Parâmetros de energia",
     plan_mod.FIELD_MANUAL_TRAINING_MODE: "Gramas manuais e treino",
     plan_mod.FIELD_CARB_CYCLE_POLICY: "Política do ciclo de carboidrato",
+    plan_mod.FIELD_BREAK_PROTOCOL: "Protocolo de diet break",
+    plan_mod.FIELD_REFEED_WEEKDAYS: "Dias de refeed",
     plan_mod.FIELD_BALANCE_SHARE: "Ajuste calórico (% do gasto)",
     plan_mod.FIELD_FAT_G_PER_KG: "Gordura (g/kg)",
     plan_mod.FIELD_CALORIE_BALANCE: "Ajuste calórico percentual",
@@ -808,6 +916,13 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "Treino ou atividade sem duração: o repouso da sessão não foi descontado e a kcal entrou como veio."
     ),
     dt_mod.LIMIT_TRAINING_UNKNOWN_FUTURE_DAY: "Dia futuro: o treino ainda não aconteceu e não entrou no gasto.",
+    dt_mod.LIMIT_TRAINING_PLANNED: "Treino previsto: o gasto de hoje já conta o treino marcado; o realizado o substitui.",
+    dt_mod.LIMIT_TRAINING_PLANNED_HISTORY_SHORT: (
+        "Treino previsto sem histórico suficiente de dias de treino: a meta de hoje não subiu."
+    ),
+    dt_mod.ERR_PLANNED_TRAINING_NOT_TODAY: "Só dá para marcar o treino previsto no dia de hoje.",
+    dt_mod.ERR_PLANNED_TRAINING_NO_TEMPLATE: "Sem Modelo de treino ativo: não há treino previsto para marcar.",
+    dt_mod.ERR_PLANNED_TRAINING_NO_ESTIMATE: "O próximo treino do Modelo não tem tempo estimado (descanso ou sem exercícios).",
     # Ciclo de carbo (L8).
     dt_mod.LIMIT_WEEK_FLAGS_REQUIRED_FOR_CYCLE: "O ciclo de carbo precisa dos dias de treino da semana.",
     cc_mod.LIMIT_WEEK_NOT_SEVEN_DAYS: "A semana do ciclo de carbo precisa ter sete dias.",
@@ -836,6 +951,15 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     ),
     # Prioridade de macros (N1).
     macros_mod.ERR_INVALID_MACRO_PRIORITY: "Prioridade de macros inválida.",
+    # Períodos com data de refeed/diet break (#385 L93c2).
+    phases_mod.ERR_PHASE_PERIOD_KIND_INVALID: "Tipo de período inválido: use refeed ou diet break.",
+    phases_mod.ERR_PHASE_PERIOD_END_BEFORE_START: "A data final vem antes da inicial.",
+    phases_mod.ERR_REFEED_PERIOD_TOO_LONG: f"O refeed dura no máximo {phases_mod.MAX_REFEED_PERIOD_DAYS} dias.",
+    phases_mod.ERR_DIET_BREAK_PERIOD_TOO_LONG: (
+        f"O diet break dura no máximo {phases_mod.MAX_DIET_BREAK_PERIOD_DAYS} dias."
+    ),
+    phases_mod.ERR_PHASE_PERIOD_OVERLAP: "Já existe um período de refeed ou diet break ativo nessas datas.",
+    "user_not_found": "Usuário não encontrado.",
     # Projeção até o alvo (N1).
     phases_mod.REASON_MISSING_WEIGHT: "Sem peso atual para projetar.",
     phases_mod.REASON_MISSING_BODY_FAT: "Sem % de gordura atual válido para projetar o alvo de gordura.",
@@ -861,6 +985,27 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     ),
     strategy_mod.CLAMP_MAX_SURPLUS_SHARE: (
         f"Superávit limitado a {_percent(strategy_mod.BALANCE_SURPLUS_MAX_SHARE)} do gasto total."
+    ),
+    # Tetos diários na meta final (#385 §8).
+    strategy_mod.LIMIT_DAILY_DEFICIT_CAPPED: (
+        f"Meta do dia elevada: nenhum dia tem déficit maior que {_percent(strategy_mod.CUT_MAX_DEFICIT_SHARE)} "
+        "do gasto previsto do dia (o carboidrato foi ajustado)."
+    ),
+    macros_mod.LIMIT_DAILY_SURPLUS_CAPPED: (
+        f"Meta do dia reduzida: nenhum dia tem superávit maior que {_percent(strategy_mod.BALANCE_SURPLUS_MAX_SHARE)} "
+        "do gasto previsto do dia (o carboidrato foi ajustado)."
+    ),
+    macros_mod.LIMIT_WEEKLY_BUDGET_ADJUSTED: (
+        "O ajuste ao limite diário mudou a meta deste dia; o total da semana difere do planejado nessa diferença."
+    ),
+    cc_mod.LIMIT_CYCLE_AMPLITUDE_REDUCED: (
+        f"Ciclo de carboidrato suavizado: com a variação cheia o dia baixo passaria do déficit de "
+        f"{_percent(strategy_mod.CUT_MAX_DEFICIT_SHARE)} (ou o dia alto do superávit de "
+        f"{_percent(strategy_mod.BALANCE_SURPLUS_MAX_SHARE)}) do gasto do dia; a variação foi reduzida até caber."
+    ),
+    cc_mod.LIMIT_DAILY_LIMIT_CONFLICT: (
+        "Conflito: a meta do dia passa do limite diário de déficit ou superávit e só caberia mexendo nas gramas "
+        "configuradas (proteína, gordura ou gramas manuais). Revise o plano."
     ),
     strategy_mod.CLAMP_MIN_INTAKE_BMR_MULTIPLE: "Ingestão elevada ao piso do cutting (TMB).",
     strategy_mod.CLAMP_MIN_KCAL_BLOCK: "Ingestão elevada ao piso de energia (TMB).",
@@ -1193,8 +1338,21 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     wc_mod.REASON_GOAL_WEIGHT_REACHED: "O peso-alvo do plano foi atingido: revise o plano.",
     wc_mod.REASON_GOAL_BODY_FAT_REACHED: "O % de gordura de parada foi atingido: revise o plano.",
     wc_mod.REASON_ADAPTIVE_INFORMATIVE: (
-        "No modo adaptativo o gasto já se corrige com os seus registros: este check-in é só informativo e não propõe mudança de meta."
+        "Sem a estimativa do gasto adaptativo para esta semana: o check-in é só informativo e não propõe mudança de meta."
     ),
+    wc_mod.REASON_ADAPTIVE_LOW_QUALITY: (
+        "O ritmo saiu da faixa, mas a qualidade da estimativa do gasto ainda é baixa: sem mudança de meta por enquanto."
+    ),
+    wc_mod.REASON_ADAPTIVE_PHASE_WEEK: (
+        "O ritmo saiu da faixa numa semana com refeed ou diet break: a variação de peso pode ser água; sem mudança de meta."
+    ),
+    wc_mod.REASON_ADAPTIVE_PLAN_EVENT_WEEK: (
+        "O ritmo saiu da faixa numa semana em que o plano mudou: espere uma semana inteira no plano novo antes de ajustar."
+    ),
+    wc_mod.REASON_ADAPTIVE_AWAITING_CONFIRMATION: (
+        "O ritmo saiu da faixa nesta semana: se continuar assim na próxima, o check-in propõe um pequeno ajuste."
+    ),
+    wc_mod.MISSING_ADAPTIVE_RATE: "A estimativa do gasto ainda não tem a tendência do peso desta semana.",
     wc_mod.REASON_CALORIE_BALANCE_NO_PROPOSAL: (
         "No ajuste calórico percentual o check-in não propõe mudança automática: ajuste o percentual no plano, se quiser."
     ),
@@ -1283,6 +1441,10 @@ PREFIXED_LIMITATION_LABELS: Final[Mapping[str, str]] = {
     },
     strategy_mod.LIMIT_PARAM_OUT_OF_RANGE: "{field}: fora da faixa da fonte.",
     plan_mod.ERR_INVALID_CODE: "{field}: código inválido.",
+    # Padrão de fases do plano (#385 L93c2): `<código>:refeed_weekdays`.
+    phases_mod.ERR_REFEED_WEEKDAY_INVALID: "{field}: use dias da semana de segunda a domingo.",
+    phases_mod.ERR_REFEED_WEEKDAY_REPEATED: "{field}: o mesmo dia aparece mais de uma vez.",
+    phases_mod.ERR_REFEED_WEEKDAYS_TOO_MANY: f"{{field}}: no máximo {phases_mod.MAX_REFEED_WEEKDAYS} dias por semana.",
     # Gramas manuais (N1, D6): `<código>:<campo>`.
     manual_mod.MANUAL_INVALID_VALUE: "{field}: valor inválido (número maior ou igual a zero).",
     manual_mod.MANUAL_BELOW_RANGE: "{field}: abaixo da faixa recomendada. Salva, mas confira.",
@@ -1359,6 +1521,7 @@ _FIELD_LABELS: Final[Mapping[str, str]] = {
     **labels_by_code(BODY_FAT_METHOD_LABELS),
     **RDC429_FIELD_LABELS,
     diary_mod.QUICK_ENTRY_WEIGHT_FIELD: "Peso (g)",
+    wc_mod.CHANGE_BALANCE_SHARE: "Ajuste calórico percentual",
 }
 
 

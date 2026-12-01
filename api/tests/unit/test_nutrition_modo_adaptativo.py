@@ -233,7 +233,7 @@ def test_contexto_adaptativo_leva_a_estimativa_ao_hash_e_a_meta_leva_o_retrato()
     assert day_context_for(est.day, est.day, energy_estimate=outro).to_dict() != d
     meta = _meta(_plano(), est.day, est).to_dict()
     json.dumps(meta, default=str)
-    assert meta["energy"]["algorithm_version"] == "adaptive-v2"
+    assert meta["energy"]["algorithm_version"] == ae.ALGORITHM_VERSION
     assert meta["tdee_basis"] == "adaptive"
     assert meta["tdee"]["adaptive"]["base_kcal"] == est.base_kcal
 

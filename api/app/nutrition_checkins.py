@@ -22,7 +22,8 @@ motor gravou na proposta e publica por `nutrition_plans.publish_draft`.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+import logging
+from datetime import date, datetime
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -41,6 +42,7 @@ from .domain.nutrition.weekly_budget import intake_macros, target_macros
 from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
 from .nutrition_dashboard import MEAL_TOTALS_SQL, MUSCLE_WINDOW_SQL
+from .nutrition_energy_service import energy_key, horizon_days, load_history
 from .nutrition_meals import day_totals
 from .nutrition_plans import _CURRENT_FOR_UPDATE_SQL, PUBLISHED, TABLE as PLANS_TABLE, _fetch_plan, insert_draft, publish_draft
 from .nutrition_schema import (
@@ -65,6 +67,7 @@ from .security import Identity
 from .template_assignments import db_now
 
 router = APIRouter(prefix="/nutrition", tags=["nutrition"])
+logger = logging.getLogger(__name__)
 
 PUBLISHED_PLAN = PUBLISHED  # `nutrition_plans.PUBLISHED`: o mesmo estado que a publicação grava
 PROPOSED = wc.CheckinStatus.PROPOSED.value
@@ -86,6 +89,8 @@ _BY_WEEK_SHARE_SQL = f"SELECT {_COLUMNS} FROM {CHECKINS_TABLE} WHERE user_id = %
 # O plano vigente (sem trava): a proposta só vale para o plano que a gerou.
 _CURRENT_PLAN_SQL = f"SELECT id FROM {PLANS_TABLE} WHERE user_id = %s AND status = %s AND superseded_at IS NULL"
 _BY_ID_SQL = f"SELECT {_COLUMNS} FROM {CHECKINS_TABLE} WHERE id = %s"
+# O check-in de uma semana exata, sem trava (a semana anterior confirma o desvio do plano adaptativo, #385 L93d).
+_BY_WEEK_SQL = f"SELECT verdict, result_json FROM {CHECKINS_TABLE} WHERE user_id = %s AND week_start = %s"
 _BY_ID_FOR_UPDATE_SQL = _BY_ID_SQL + " FOR UPDATE"
 _HISTORY_SQL = f"SELECT {_COLUMNS} FROM {CHECKINS_TABLE} WHERE user_id = %s ORDER BY week_start DESC, id DESC LIMIT %s"
 # Idempotente sob aberturas concorrentes: o UNIQUE (user_id, week_start) deixa passar só a primeira inserção; a
@@ -169,7 +174,7 @@ def checkin_public(row: dict[str, Any], today: date, *, detail: bool = True) -> 
         "id": int(row["id"]),
         "user_id": int(row["user_id"]),
         "week_start": semana.isoformat() if semana else None,
-        "week_end": (semana + timedelta(days=6)).isoformat() if semana else None,
+        "week_end": wc.week_end(semana).isoformat() if semana else None,
         "due_date": _iso(_as_date(row.get("due_date"))),
         "status": status.value,
         "status_label": nutrition_labels.CHECKIN_STATUS_LABELS[status],
@@ -194,6 +199,7 @@ def checkin_public(row: dict[str, Any], today: date, *, detail: bool = True) -> 
         publico["days"] = entradas.get("days")
         publico["strategy"] = entradas.get("strategy")
         publico["goal"] = entradas.get("goal")
+        publico["estimator"] = entradas.get("estimator")  # None em check-in sem plano adaptativo ou anterior ao L96a
     else:
         publico["summary"] = {
             chave: (entradas.get("summary") or {}).get(chave)
@@ -269,6 +275,10 @@ def _build_inputs(cur: Any, aluno: int, plan_id: int, settings: Any, week_start:
             )
         )
     sujeito = resolve_subject(series.readings_on(hoje), hoje, settings.subject_activity_level)
+    anterior = None
+    if settings.is_adaptive:  # só a revisão do adaptativo confirma o desvio pela semana anterior
+        cur.execute(_BY_WEEK_SQL, (aluno, wc.previous_week_start(week_start)))
+        anterior = cur.fetchone()
     return wc.CheckinInputs(
         settings=settings,
         subject=sujeito.subject,
@@ -277,7 +287,26 @@ def _build_inputs(cur: Any, aluno: int, plan_id: int, settings: Any, week_start:
         scale_bmr_kcal=sujeito.scale_bmr_kcal,
         ffm_age_days=sujeito.ffm_age_days,
         plan_id=plan_id,
+        adaptive=_adaptive_week(cur, aluno, settings, week_start, hoje) if settings.is_adaptive else None,
+        previous=None if anterior is None else wc.PreviousCheckin(
+            verdict=anterior.get("verdict"), reasons=tuple((_json(anterior.get("result_json")) or {}).get("reasons") or ()),
+        ),
     )
+
+
+def _adaptive_week(cur: Any, aluno: int, settings: Any, week_start: date, hoje: date) -> Optional[wc.AdaptiveWeek]:
+    """O estado do estimador no domingo da semana (mesma leitura da meta: `load_history` pela chave do plano), resumido
+    pelo dono (`wc.adaptive_week`). Falha na leitura não derruba o check-in: sem estado, o motor só informa."""
+    modo, formula = energy_key(settings)
+    try:
+        serie = load_user_inputs(cur, aluno, horizon_days(hoje)[0], hoje, hoje).series
+        historico = load_history(cur, aluno, hoje, serie, modo, bmr_formula=formula)
+    except Exception as erro:  # noqa: BLE001 - isolamento deliberado, como em `nutrition_targets_service._load_energy`
+        logger.warning("nutrition.checkin_adaptive_history_failed error=%s", type(erro).__name__)
+        return None
+    domingo = wc.week_end(week_start)
+    estado = next((e for e in historico.states if e.day == domingo), None) if historico.has_data else None
+    return wc.adaptive_week(estado, week_start)
 
 
 def _frozen_days(inputs: wc.CheckinInputs) -> list[dict[str, Any]]:
@@ -305,6 +334,10 @@ def _change_items(settings: Any, changes: dict[str, Any]) -> list[dict[str, Any]
             for grama in ("protein_g", "carb_g", "fat_g"):
                 itens.append({"field": grama, "label": nutrition_labels.field_label(grama), "unit": "g",
                               "before": getattr(antigo, grama), "after": novo[grama]})
+        elif campo == wc.CHANGE_BALANCE_SHARE:
+            antes = settings.calorie_balance.share if settings.calorie_balance is not None else None
+            itens.append({"field": campo, "label": nutrition_labels.field_label(campo), "unit": "share",
+                          "before": antes, "after": novo})
         elif campo == wc.CHANGE_MAINTENANCE_KCAL_ADJUST:
             itens.append({"field": campo, "label": nutrition_labels.field_label(campo), "unit": "kcal",
                           "before": settings.maintenance_kcal_adjust, "after": novo})
@@ -328,6 +361,12 @@ def _insert_checkin(
         "summary": resultado.summary.to_dict(),
         "days": _frozen_days(inputs),
         "goal": {"goal_weight_kg": settings.goal_weight_kg, "goal_body_fat_percent": settings.goal_body_fat_percent},
+        # o estimador do domingo, explicado pelo dono (só exibição; a decisão acima não o lê)
+        "estimator": (
+            nutrition_labels.adaptive_explanation(inputs.adaptive.state)
+            if inputs.adaptive is not None and inputs.adaptive.state is not None
+            else None
+        ),
     }
     guardado = {"verdict": resultado.verdict.value, "missing": list(resultado.missing), "reasons": list(resultado.reasons)}
     alvo = None
@@ -401,7 +440,7 @@ def ensure_checkin(conn: Any, aluno: int, hoje: date) -> dict[str, Any]:
         ref = plan_in_force(planos.refs, hoje)
         if ref is None:
             return {**base, "none_reason": wc.NONE_NO_PLAN}
-        fim_da_semana = semana + timedelta(days=6)
+        fim_da_semana = wc.week_end(semana)
         if not any(r.effective_from <= fim_da_semana for r in planos.refs):  # nenhum plano valia nessa semana
             return {**base, "none_reason": wc.NONE_PLAN_AFTER_WEEK}
         configuracao = planos.settings[ref.plan_id]
@@ -448,7 +487,7 @@ def get_checkin(
         "weekday_options": _weekday_options(),
         "due_date": achado["due_date"].isoformat(),
         "week_start": achado["week_start"].isoformat(),
-        "week_end": (achado["week_start"] + timedelta(days=6)).isoformat(),
+        "week_end": wc.week_end(achado["week_start"]).isoformat(),
         "checkin": None if linha is None else checkin_public(linha, hoje),
         "none_items": nutrition_labels.limitation_items([achado["none_reason"]] if achado["none_reason"] else []),
     }

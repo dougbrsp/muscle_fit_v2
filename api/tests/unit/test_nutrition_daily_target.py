@@ -14,6 +14,7 @@ from app.domain.nutrition import ENGINE_VERSION, DailyTarget, DayContext, PlanPa
 from app.domain.nutrition import bmr as bm
 from app.domain.nutrition import carb_cycling as cc
 from app.domain.nutrition import energy_expenditure as ee
+from app.domain.nutrition import macros as mc
 from app.domain.nutrition import strategy as st
 from app.domain.nutrition.anthropometrics import ActivityLevel, Sex, Subject
 from app.domain.nutrition.phases import PhaseKind
@@ -42,7 +43,7 @@ def _dia(**extra) -> DayContext:
 def test_referencia_manutencao_em_dia_de_descanso():
     meta = compute_daily_target(SUJEITO, _plano(), _dia())
     assert isinstance(meta, DailyTarget) and meta.computable
-    assert meta.engine_version == ENGINE_VERSION == "nutrition-v8"
+    assert meta.engine_version == ENGINE_VERSION
     assert meta.bmr.kcal == pytest.approx(TMB) and meta.bmr.formula == bm.BmrFormula.MIFFLIN_ST_JEOR
     assert meta.tdee.kcal == pytest.approx(TDEE_DESCANSO)
     assert meta.kcal_target.kcal == pytest.approx(TDEE_DESCANSO)
@@ -172,7 +173,13 @@ def test_ciclo_de_carbo_soma_sete_vezes_a_meta_sem_ciclo():
     assert sum(m.macros.kcal for m in metas) == pytest.approx(7 * sem_ciclo.macros.kcal)
     assert all(m.macros.protein_g == pytest.approx(sem_ciclo.macros.protein_g) for m in metas)
     assert all(m.macros.fat_g == pytest.approx(sem_ciclo.macros.fat_g) for m in metas)
-    assert all(m.limitations == () for m in metas)
+    # L94: antes `limitations == ()`; o dia alto (bulking, superávit padrão 0,10 + balanço) bate no teto diário do superávit
+    # (`BALANCE_SURPLUS_MAX_SHARE`), então a amplitude do ciclo cai por um fator semanal e o orçamento da semana se ajusta;
+    # a soma de 7 dias segue igual à meta sem ciclo (asserções acima).
+    assert all(m.macros.kcal <= sem_ciclo.tdee.kcal * (1 + st.BALANCE_SURPLUS_MAX_SHARE) + 1e-6 for m in metas)
+    assert all(
+        m.limitations == (cc.LIMIT_CYCLE_AMPLITUDE_REDUCED, mc.LIMIT_WEEKLY_BUDGET_ADJUSTED) for m in metas
+    )
 
 
 def test_ciclo_sem_os_flags_da_semana_avisa_e_fica_normal():
@@ -340,6 +347,21 @@ def test_janela_de_publicacao_cobre_toda_meta_ja_materializada():
     assert dt.publication_window(SABADO, SABADO - timedelta(days=3)).date_to == DOMINGO
 
 
+def test_janela_do_periodo_de_fase_cobre_so_os_dias_do_periodo():
+    primeiro = dt.first_recomputable_day(SABADO)
+    # período todo congelado: nada a regravar
+    assert dt.phase_period_target_window(primeiro - timedelta(days=5), primeiro - timedelta(days=1), SABADO) is None
+    # período cruzando o primeiro dia recalculável: começa nele, termina no fim do período
+    cruzando = dt.phase_period_target_window(primeiro - timedelta(days=3), SABADO + timedelta(days=2), SABADO)
+    assert (cruzando.date_from, cruzando.date_to) == (primeiro, SABADO + timedelta(days=2))
+    # futuro: exatamente o período; create_until antes do início (só atualiza, não cria)
+    inicio, fim = SABADO + timedelta(days=4), SABADO + timedelta(days=6)
+    futuro = dt.phase_period_target_window(inicio, fim, SABADO)
+    assert (futuro.date_from, futuro.date_to) == (inicio, fim)
+    assert futuro.create_until < futuro.date_from
+    assert cruzando.create_until < cruzando.date_from
+
+
 @pytest.mark.parametrize(
     ("de", "ate", "erro"),
     [
@@ -416,3 +438,61 @@ def test_meta_retroativa_marcada_nas_limitacoes_e_nas_entradas():
     assert dt.was_backfilled(marcadas) is True and dt.was_backfilled(meta.limitations) is False
     assert dt.was_backfilled(None) is False
     assert dt.backfill_marker(SABADO) == {"kind": dt.BACKFILL_KIND, "computed_on": "2026-10-17"}
+
+
+# ---------------------------------------------------------------------------
+# #385 L93c1: fase do dia (refeed / diet break) leva o dia à manutenção
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fase", [PhaseKind.DIET_BREAK, PhaseKind.REFEED])
+def test_dia_de_fase_no_cutting_vai_para_manutencao(fase):
+    manutencao = compute_daily_target(COM_MLG, _plano(S.MAINTENANCE), _dia())
+    cutting = compute_daily_target(COM_MLG, _plano(S.CUTTING), _dia())
+    contexto = dt.day_context_for(SEGUNDA, SEGUNDA + timedelta(days=3), [], phase_kind=fase)
+    meta = compute_daily_target(COM_MLG, _plano(S.CUTTING), contexto)
+    assert contexto.phase_kind == fase and meta.phase_kind == fase
+    assert meta.macros.kcal == pytest.approx(manutencao.macros.kcal)
+    assert meta.macros.kcal > cutting.macros.kcal
+
+
+def test_fase_chega_ao_contexto_em_todos_os_ramos():
+    hoje = SEGUNDA
+    for dia, sessoes in ((hoje + timedelta(days=1), []), (hoje, []), (hoje, [dt.SessionFacts(calories_kcal=300)])):
+        assert dt.day_context_for(dia, hoje, sessoes, phase_kind=PhaseKind.REFEED).phase_kind == PhaseKind.REFEED
+
+
+def test_sem_fase_o_contexto_e_o_hash_nao_mudam():
+    hoje = SEGUNDA
+    for dia, sessoes in ((hoje + timedelta(days=1), []), (hoje, []), (hoje, [dt.SessionFacts(calories_kcal=300)])):
+        assert dt.day_context_for(dia, hoje, sessoes).to_dict() == dt.day_context_for(dia, hoje, sessoes, phase_kind=None).to_dict()
+
+
+def test_refeed_com_ciclo_de_carbo_e_so_dia_em_manutencao():
+    """Refeed com ciclo de carbo ligado: o dia vai para a manutenção (`params.as_maintenance()`, como qualquer fase de
+    `MAINTENANCE_KCAL_PHASES`) e o ciclo segue sobre essa base; nenhuma regra de carbo própria do refeed nasce aqui
+    (refeed e diet break dão a mesma meta)."""
+    plano = _plano(S.CUTTING, carb_cycling_enabled=True)
+
+    def _meta(fase):
+        return compute_daily_target(COM_MLG, plano, DayContext(day=SEGUNDA, week_training_days=SEMANA, phase_kind=fase))
+
+    refeed, pausa, cutting = _meta(PhaseKind.REFEED), _meta(PhaseKind.DIET_BREAK), _meta(None)
+    assert refeed.phase_kind == PhaseKind.REFEED and refeed.day_kind == cutting.day_kind
+    assert refeed.macros.kcal == pytest.approx(pausa.macros.kcal)
+    assert refeed.macros.carb_g == pytest.approx(pausa.macros.carb_g)
+    assert refeed.macros.kcal > cutting.macros.kcal
+
+
+def test_alvo_sem_fase_igual_com_ou_sem_o_parametro_novo():
+    """Ponta a ponta: contexto sem fase (parâmetro omitido vs None) gera o mesmo alvo e o mesmo hash."""
+    import hashlib
+
+    hoje = SEGUNDA
+    for estrategia in (S.CUTTING, S.MAINTENANCE):
+        antes = compute_daily_target(COM_MLG, _plano(estrategia), dt.day_context_for(hoje, hoje, []))
+        com_none = compute_daily_target(COM_MLG, _plano(estrategia), dt.day_context_for(hoje, hoje, [], phase_kind=None))
+        assert antes.to_dict() == com_none.to_dict()
+        digest = lambda m: hashlib.sha256(json.dumps(m.to_dict(), sort_keys=True, default=str).encode()).hexdigest()
+        assert digest(antes) == digest(com_none)
+        assert antes.phase_kind is None

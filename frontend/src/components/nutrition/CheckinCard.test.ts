@@ -123,6 +123,43 @@ describe('CheckinCardView', () => {
     expect(revisao).not.toContain('Aceitar as novas metas');
   });
 
+  it('plano adaptativo com proposta balance_share: antes/depois em %, ritmo real e aceitar/recusar', () => {
+    const c = checkin({
+      reason_items: [],
+      proposal: {
+        before: MACROS_ANTES,
+        after: MACROS_DEPOIS,
+        delta_kcal: -100,
+        changes: { balance_share: 0.2 },
+        change_items: [{ field: 'balance_share', label: 'Percentual do balanço', unit: 'share', before: 0.15, after: 0.2 }],
+      },
+    });
+    const card = envolver(createElement(CheckinCardView, { checkin: c }));
+    expect(card).toContain('Aceitar as novas metas');
+    expect(card).toContain('Manter as atuais');
+    expect(card).not.toContain('só informa');
+    const revisao = envolver(createElement(CheckinReview, { checkin: c }));
+    expect(revisao).toContain('Percentual do balanço');
+    expect(revisao).toMatch(/15%\s*(<!-- -->)?\s*→\s*(<!-- -->)?\s*20%/);
+    expect(revisao).toContain('ritmo real: -0,1 kg/sem');
+    expect(revisao).toContain('Aceitar as novas metas');
+    expect(revisao).toContain('Manter as atuais');
+  });
+
+  it('adaptativo informativo com motivo novo: rótulo do backend, sem aceitar', () => {
+    const c = checkin({
+      status: 'informative',
+      can_respond: false,
+      proposal: null,
+      adjustment_kcal: null,
+      reason_items: [{ code: 'checkin_adaptive_awaiting_confirmation', label: 'Primeira semana fora da faixa: aguardando confirmação.' }],
+    });
+    const html = envolver(createElement(CheckinReview, { checkin: c }));
+    expect(html).toContain('Primeira semana fora da faixa: aguardando confirmação.');
+    expect(html).not.toContain('Aceitar as novas metas');
+    expect(envolver(createElement(CheckinCardView, { checkin: c }))).toContain('Primeira semana fora da faixa');
+  });
+
   it('erro da mutação aparece como alerta', () => {
     const html = envolver(createElement(CheckinCardView, { checkin: checkin(), error: 'A proposta expirou.' }));
     expect(html).toContain('A proposta expirou.');

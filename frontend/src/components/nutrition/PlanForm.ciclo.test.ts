@@ -194,3 +194,32 @@ describe('PlanForm: política do ciclo lembrada', () => {
     expect(escolhida()).toBe(FAT);
   });
 });
+
+describe('PlanForm: pausa de dieta e refeed (cutting)', () => {
+  const salvar = () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'Salvar rascunho')!;
+  const dia = (n: number) => host.querySelectorAll<HTMLInputElement>('[data-testid="plan-break-refeed"] input[type="checkbox"]')[n];
+
+  it('pré-seleciona os salvos e envia os campos', async () => {
+    await montar(plano({ break_protocol: 'icecap', refeed_weekdays: [5] }));
+    expect(dia(5).checked).toBe(true);
+    await act(async () => dia(6).click());
+    await act(async () => salvar().click());
+    const enviado = vi.mocked(updateNutritionPlan).mock.calls.at(-1)![1];
+    expect(enviado).toMatchObject({ break_protocol: 'icecap', refeed_weekdays: [5, 6] });
+  });
+
+  it('não passa do limite do motor e avisa', async () => {
+    const max = motorConstants.nutrition.form_ranges.max_refeed_weekdays;
+    await montar(plano({ refeed_weekdays: Array.from({ length: max }, (_, i) => i) }));
+    await act(async () => dia(max).click());
+    expect(dia(max).checked).toBe(false);
+    expect(host.textContent).toContain(`no máximo ${max} dia(s)`);
+  });
+
+  it('fora do cutting os campos não aparecem nem vão no corpo', async () => {
+    await montar(plano({ strategy: 'maintenance', weekly_rate_share: null }));
+    expect(host.querySelector('[data-testid="plan-break-refeed"]')).toBeNull();
+    await act(async () => salvar().click());
+    expect(vi.mocked(updateNutritionPlan).mock.calls.at(-1)![1]).not.toHaveProperty('break_protocol');
+  });
+});

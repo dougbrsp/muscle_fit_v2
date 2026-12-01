@@ -28,7 +28,7 @@ import {
   nutritionLabel,
   nutritionNotice,
 } from '@/lib/nutrition-constants';
-import { formatGrams, formatKcal, weekdayShort } from '@/lib/nutrition-format';
+import { formatGrams, formatKcal, formatShareAsPercent, weekdayShort } from '@/lib/nutrition-format';
 import { DayFatSummary, withoutDayWarnings } from './PlanCycleDays';
 import { formatBalancePercent, formatGPerKg, targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import type {
@@ -57,7 +57,16 @@ function Line({ label, value }: { label: string; value: string }) {
 }
 
 /** Meta de hoje com cada etapa do motor: TMB -> treino -> TDEE -> alvo -> macros. */
-export function TodayTargetCard({ target, usageLabel }: { target: NutritionTargetDetail; usageLabel?: string | null }) {
+export function TodayTargetCard({
+  target,
+  usageLabel,
+  configuredRate = null,
+}: {
+  target: NutritionTargetDetail;
+  usageLabel?: string | null;
+  /** Ritmo semanal que o plano configurou (`weekly_rate_share`), ao lado do `rate_applied` do motor. */
+  configuredRate?: number | null;
+}) {
   const natureza = nutritionLabel(TRAINING_KCAL_NATURE_OPTIONS, target.training.kcal_nature);
   const fator = formatNumberOrDash(target.tdee.activity_factor, 3);
   // Diferença REAL para o gasto (já com gramas manuais, ciclo e prioridade), calculada pelo motor.
@@ -100,6 +109,19 @@ export function TodayTargetCard({ target, usageLabel }: { target: NutritionTarge
           <Text size="xs" c="yellow">
             {nutritionNotice('scale_bmr_deviation')} ({formatKcal(target.scale_comparison.scale_kcal)})
           </Text>
+        )}
+        {/* Configurado (plano) × efetivo (motor, depois dos limites), lado a lado como vieram; nada é recalculado. */}
+        {/* Só com o efetivo: o plano de manutenção/ganho herda `weekly_rate_share`, que não vale para ele. */}
+        {target.kcal_target.rate_applied != null && (
+          <>
+            {configuredRate != null && (
+              <Line label="Ritmo de perda configurado" value={`${formatShareAsPercent(configuredRate, 2)} do peso por semana`} />
+            )}
+            <Line
+              label="Ritmo de perda efetivo"
+              value={`${formatShareAsPercent(target.kcal_target.rate_applied, 2)} do peso por semana`}
+            />
+          </>
         )}
         <NutritionLimitations items={target.kcal_target.clamped_by} title="Ajustes do motor" tone="info" />
       </Stack>
@@ -315,7 +337,11 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
     <Stack gap="md">
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
         <SubjectCard subject={preview.subject} />
-        <TodayTargetCard target={preview.target} usageLabel={preview.adjustment_usage_label} />
+        <TodayTargetCard
+          target={preview.target}
+          usageLabel={preview.adjustment_usage_label}
+          configuredRate={preview.plan.weekly_rate_share ?? plan.weekly_rate_share}
+        />
         <GoalCard goal={preview.goal} />
       </SimpleGrid>
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">

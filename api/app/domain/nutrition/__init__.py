@@ -235,6 +235,9 @@ def export_for_frontend() -> dict[str, Any]:
             "provisional_kcal_nature": dict(lb.PROVISIONAL_KCAL_NATURE_LABELS),
             "adjustment_usage": dict(lb.ADJUSTMENT_USAGE_LABELS),
             "provisional_text": {"title": lb.PROVISIONAL_ACTIVITY_TITLE},
+            "quality_component": dict(lb.QUALITY_COMPONENT_LABELS),
+            "window_selection_reason": dict(lb.WINDOW_SELECTION_REASON_LABELS),
+            "plan_event_kind": dict(lb.PLAN_EVENT_KIND_LABELS),
         },
         # Códigos que o frontend compara (sem repetir literais): origem da completude e tipo de energia da correção.
         "adaptive_codes": {
@@ -341,6 +344,8 @@ def export_for_frontend() -> dict[str, Any]:
                 },
             },
             "refeed_days_per_week_default": phases.REFEED_DAYS_PER_WEEK_DEFAULT,
+            "max_refeed_weekdays": phases.MAX_REFEED_WEEKDAYS,
+            "default_break_protocol": plan.DEFAULT_BREAK_PROTOCOL.value,
             "max_cut_weeks_without_break": phases.MAX_CUT_WEEKS_WITHOUT_BREAK,
             "stop_body_fat_percent": {
                 st.Strategy.BULKING.value: {sex.value: valor for sex, valor in phases.BULK_STOP_BODY_FAT_PERCENT.items()},

@@ -8,6 +8,7 @@ import { CheckinDayField } from '@/components/nutrition/CheckinDayField';
 import { MyPlanView } from '@/components/nutrition/MyPlanView';
 import { NutritionLimitations } from '@/components/nutrition/NutritionLimitations';
 import { NutritionSubnav } from '@/components/nutrition/NutritionSubnav';
+import { PhasePeriodsCard } from '@/components/nutrition/PhasePeriodsCard';
 import { PlanForm } from '@/components/nutrition/PlanForm';
 import { PlanHistory } from '@/components/nutrition/PlanHistory';
 import { PlanPreview } from '@/components/nutrition/PlanPreview';
@@ -146,6 +147,7 @@ function PlanManager({
       </Group>
 
       {userId !== null && <CheckinDayField key={userId} userId={userId} />}
+      {userId !== null && <PhasePeriodsCard key={userId} userId={userId} />}
 
       {notice && (
         <Text size="sm" c="green">

@@ -1077,8 +1077,30 @@ def _nutrition_adaptive(adaptive: Mapping[str, Any]) -> str:
             f" {fmt_int(adaptive.get('manually_closed_days'))} fechado(s) manualmente (\"Fechei o dia\")",
             f"- **Ajuste pela atividade:** {fmt_signed(adaptive.get('activity_adjustment_kcal'), 0, 'kcal/dia')}"
             f" (média de atividade {fmt_unit(adaptive.get('activity_average_kcal'), 'kcal', 0)})",
+            *_nutrition_adaptive_explanation(adaptive.get("explanation")),
         ]
     )
+
+
+def _nutrition_adaptive_explanation(exp: Optional[Mapping[str, Any]]) -> list[str]:
+    """Linhas do resumo explicável (`labels.adaptive_explanation`, o mesmo do check-in): só rótulos e valores prontos."""
+    if not exp:
+        return []
+    motivos = "; ".join(f"{m['label']} ({fmt_pct(m['value'])})" for m in exp.get("quality_reasons") or [])
+    eventos = "; ".join(f"{e['label']} em {fmt_date(e['date'])}" for e in exp.get("plan_events") or [])
+    linhas = [
+        f"- **O que limita a confiança:** {motivos or 'nada abaixo do ideal'}",
+        f"- **Incerteza do gasto observado:** ± {fmt_unit(exp.get('uncertainty_kcal'), 'kcal', 0)}",
+        f"- **Maior intervalo sem pesagem:** {fmt_unit(exp.get('max_weighin_gap_days'), 'dia(s)', 0)}",
+        f"- **Janela usada:** {exp.get('window_selection_label') or TRACO}",
+        f"- **Eventos do plano na janela:** {eventos or 'nenhum'}",
+    ]
+    if exp.get("phase_excluded_label"):
+        linhas.append(
+            f"- **Fases:** {exp['phase_excluded_label']} ({fmt_int(exp.get('phase_excluded_days'))} dia(s))"
+        )
+    linhas += [f"- **Atualização suspensa:** {s['label']}" for s in exp.get("suspension_items") or []]
+    return linhas
 
 
 def _nutrition(data: Mapping[str, Any]) -> str:

@@ -255,3 +255,24 @@ def test_106_converge_e_as_colunas_do_modo_adaptativo_fazem_ida_e_volta(usuarios
         assert meta["energy"]["algorithm_version"] == ALGORITHM_VERSION and meta["tdee_basis"].startswith("adaptive"), backend
         resultados[backend] = (meta["tdee_basis"], meta["energy"]["algorithm_version"], linha["energy_model_version"])
     assert resultados["pymysql"] == resultados["data-api"]
+
+
+def test_padrao_de_fases_faz_ida_e_volta_nas_colunas_078_e_128(usuarios, raw, monkeypatch, fake_rds, mysql_schema):
+    """#385 L93c2: `diet_break_pattern` (078) e `refeed_weekdays` (128) gravam e voltam iguais nos dois backends."""
+    resultados = {}
+    for backend in BACKENDS:
+        use_backend(backend, monkeypatch, fake_rds, mysql_schema)
+        _limpar(raw)
+        _semear_aluno(raw, usuarios["aluno"])
+        admin = _client(usuarios["admin"], "admin")
+        criado = admin.post("/nutrition/plans", json={
+            "user_id": usuarios["aluno"], "strategy": "cutting", "break_protocol": "icecap", "refeed_weekdays": [6, 5]})
+        assert criado.status_code == 201, (backend, criado.text)
+        editado = admin.put(f"/nutrition/plans/{criado.json()['id']}", json={"strategy": "cutting"})  # omitido herda
+        assert editado.status_code == 200, (backend, editado.text)
+        with raw.cursor() as cur:
+            cur.execute("SELECT diet_break_pattern, refeed_weekdays FROM nutrition_plans WHERE id = %s", (criado.json()["id"],))
+            linha = cur.fetchone()
+        assert (linha["diet_break_pattern"], linha["refeed_weekdays"]) == ("icecap", "5,6"), backend
+        resultados[backend] = (editado.json()["break_protocol"], editado.json()["refeed_weekdays"])
+    assert resultados["pymysql"] == resultados["data-api"] == ("icecap", [5, 6])

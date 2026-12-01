@@ -7,6 +7,7 @@ Banco em memória: `tests/support/nutrition_checkins_fake.py`."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from fastapi import FastAPI
@@ -60,7 +61,12 @@ def _client(role: str = "regular", user_id: int = ALUNO) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
+RITMO_BASE = 0.006  # L94: o padrão 0,007 pede ~20,9% do gasto (base já no teto único 0,20); parte abaixo do teto para o check-in propor
+
+
 def _publicar(banco, strategy="cutting", inicio=INICIO_DO_PLANO, **settings):
+    if strategy == "cutting" and "manual_targets_json" not in settings:
+        settings.setdefault("weekly_rate_share", RITMO_BASE)
     return banco.add_plan(ALUNO, status="published", strategy=strategy, effective_from=inicio,
                           published_at=datetime.combine(inicio, datetime.min.time()), **settings)
 
@@ -235,7 +241,7 @@ def test_aceitar_publica_nova_versao_do_plano_e_regrava_so_as_metas_nao_congelad
     assert novo != antigo and corpo["checkin"]["status"] == "accepted" and corpo["checkin"]["generated_plan_id"] == novo
     assert db.plans[antigo]["superseded_at"] is not None and db.plans[novo]["status"] == "published"
     assert db.plans[novo]["effective_from"] == HOJE and db.plans[novo]["strategy"] == "cutting"
-    assert float(db.plans[novo]["weekly_rate_share"]) > 0.007  # o ritmo subiu: déficit maior
+    assert float(db.plans[novo]["weekly_rate_share"]) > RITMO_BASE  # o ritmo subiu: déficit maior
     assert db.plans[novo]["goal_weight_kg"] == db.plans[antigo]["goal_weight_kg"]  # mesma estratégia e alvo
     assert db.targets[(ALUNO, HOJE)]["plan_id"] == novo  # a meta de hoje já sai com o plano novo
     assert db.targets[(ALUNO, HOJE - timedelta(days=1))]["plan_id"] == antigo  # o passado fica intacto
@@ -297,18 +303,36 @@ def test_check_in_sem_proposta_nao_tem_o_que_aceitar(db):
     assert _client().post(f"/nutrition/checkins/{ck['id']}/decline").status_code == 409
 
 
-def test_plano_adaptativo_o_checkin_e_informativo_sem_proposta_e_nao_aceita(db):
-    """Sem dois corretores: o gasto adaptativo governa a meta, então o check-in só informa (mesmo no cenário que no
-    plano legado gera proposta) e aceitar/recusar respondem 409."""
+def test_plano_adaptativo_estavel_le_o_estimador_e_nao_propoe(db):
+    """#385 L93d: o serviço lê o estado do estimador (load_history) no domingo; manutenção estável fica na banda, sem
+    proposta (aceitar/recusar respondem 409)."""
     _publicar(db, strategy="maintenance", training_kcal_mode="adaptive_balance", activity_level="light")
     _semana_completa(db, mudanca_kg_semana=0.0)
     corpo = _client().get("/nutrition/checkin").json()
     ck = corpo["checkin"]
     assert ck["status"] == "informative" and ck["proposal"] is None and ck["can_respond"] is False
-    assert wc.REASON_ADAPTIVE_INFORMATIVE in str(ck)
+    assert wc.REASON_ADAPTIVE_INFORMATIVE not in str(ck)  # o estado do estimador chegou ao motor
+    assert ck["verdict"] == "on_track"
     assert _client().post(f"/nutrition/checkins/{ck['id']}/accept").status_code == 409
     assert _client().post(f"/nutrition/checkins/{ck['id']}/decline").status_code == 409
     assert db.plans[_vigente(db)]["training_kcal_mode"] == "adaptive_balance"  # nada foi publicado em cima
+
+
+def test_checkin_adaptativo_grava_e_devolve_o_estimador_e_nao_adaptativo_devolve_none(db):
+    """#385 L96a: `estimator` é o resumo do dono congelado no check-in; plano legado (e linha antiga) devolve None."""
+    _publicar(db, strategy="maintenance", training_kcal_mode="adaptive_balance", activity_level="light")
+    _semana_completa(db, mudanca_kg_semana=0.0)
+    ck = _client().get("/nutrition/checkin").json()["checkin"]
+    assert isinstance(ck["estimator"], dict) and ck["estimator"]["as_of"] and "quality_reasons" in ck["estimator"]
+    de_novo = _client().get("/nutrition/checkin").json()["checkin"]  # leitura da linha gravada
+    assert de_novo["estimator"] == ck["estimator"]
+
+
+def test_checkin_de_plano_nao_adaptativo_tem_estimator_none(db):
+    _publicar(db)
+    _semana_completa(db)
+    ck = _client().get("/nutrition/checkin").json()["checkin"]
+    assert "estimator" in ck and ck["estimator"] is None
 
 
 def test_check_in_de_plano_adaptativo_nao_le_o_historico_do_gasto(db, monkeypatch):
@@ -549,3 +573,62 @@ def test_aceite_da_manutencao_faz_a_meta_de_hoje_cair_abaixo_do_gasto(db):
     assert float(hoje["kcal_target"]) == pytest.approx(float(hoje["tdee_kcal"]) + ajuste, abs=0.5)
     passado = db.targets[(ALUNO, HOJE - timedelta(days=1))]  # o passado fica com o plano antigo
     assert float(passado["kcal_target"]) == pytest.approx(float(passado["tdee_kcal"]), abs=0.5)
+
+
+def _checkin_anterior_aguardando(banco, verdict="slow"):
+    """Linha gravada da semana anterior: desvio de 1 semana "aguardando confirmação" (o que o motor gravaria)."""
+    import json as _json
+
+    banco.checkins[99] = {
+        "id": 99, "user_id": ALUNO, "week_start": SEMANA - timedelta(days=7), "due_date": HOJE - timedelta(days=7),
+        "status": "informative", "verdict": verdict,
+        "inputs_json": _json.dumps({"generated_on": (HOJE - timedelta(days=7)).isoformat()}),
+        "result_json": _json.dumps({"verdict": verdict, "missing": [], "reasons": [wc.REASON_ADAPTIVE_AWAITING_CONFIRMATION]}),
+        "adjustment_kcal": None, "proposed_changes_json": None, "proposed_targets_json": None, "expires_at": None,
+        "engine_version": "x", "source_plan_id": None, "generated_plan_id": None, "responded_at": None, "created_at": banco.now,
+    }
+
+
+def test_adaptativo_segunda_semana_fora_da_faixa_propoe_e_o_aceite_publica_o_parametro(db, monkeypatch):
+    """Duas semanas seguidas abaixo da faixa de ganho (bulking): a proposta muda `surplus_share` e o aceite publica o
+    plano novo com o parâmetro. O estimador é isolado no helper do serviço (`_adaptive_week`)."""
+    antigo = _publicar(db, strategy="bulking", training_kcal_mode="adaptive_balance", activity_level="light",
+                       surplus_share=Decimal("0.1000"), goal_body_fat_percent=Decimal("30.0"))
+    _semana_completa(db, mudanca_kg_semana=0.0)
+    _checkin_anterior_aguardando(db)
+    monkeypatch.setattr(ck_mod, "_adaptive_week", lambda *a, **k: wc.AdaptiveWeek(0.0, 0.9))
+    ck = _client().get("/nutrition/checkin").json()["checkin"]
+    assert ck["status"] == "proposed" and ck["verdict"] == "slow", ck
+    resposta = _client().post(f"/nutrition/checkins/{ck['id']}/accept")
+    assert resposta.status_code == 200, resposta.text
+    novo = resposta.json()["plan"]["id"]
+    assert db.plans[novo]["training_kcal_mode"] == "adaptive_balance"
+    assert float(db.plans[novo]["surplus_share"]) > float(db.plans[antigo]["surplus_share"])
+
+
+def test_adaptativo_primeira_semana_fora_da_faixa_so_informa(db, monkeypatch):
+    _publicar(db, strategy="bulking", training_kcal_mode="adaptive_balance", activity_level="light",
+              goal_body_fat_percent=Decimal("30.0"))  # sem o %G de parada do bulking (20 %) atingido
+    _semana_completa(db, mudanca_kg_semana=0.0)
+    monkeypatch.setattr(ck_mod, "_adaptive_week", lambda *a, **k: wc.AdaptiveWeek(0.0, 0.9))
+    ck = _client().get("/nutrition/checkin").json()["checkin"]
+    assert ck["status"] == "informative" and wc.REASON_ADAPTIVE_AWAITING_CONFIRMATION in str(ck["reason_items"])
+
+
+def test_percentual_aceite_publica_a_fracao_nova(db):
+    import json as _json
+
+    balanco = {"calorie_balance": {"share": 0.10, "fat_g_per_kg": 0.8}}
+    antigo = _publicar(db, manual_targets_json=_json.dumps(balanco))
+    _semana_completa(db)
+    ck = _client().get("/nutrition/checkin").json()["checkin"]
+    assert ck["status"] == "proposed", ck
+    item = ck["proposal"]["change_items"][0]
+    assert item["field"] == wc.CHANGE_BALANCE_SHARE and item["before"] == 0.10 and item["after"] > 0.10
+    assert item["label"] and item["label"] != wc.CHANGE_BALANCE_SHARE
+    resposta = _client().post(f"/nutrition/checkins/{ck['id']}/accept")
+    assert resposta.status_code == 200, resposta.text
+    gravado = db.plans[resposta.json()["plan"]["id"]]["manual_targets_json"]
+    novo = _json.loads(gravado) if isinstance(gravado, str) else gravado
+    assert novo["calorie_balance"]["share"] == item["after"] and novo["calorie_balance"]["fat_g_per_kg"] == 0.8
+    assert db.plans[antigo]["weekly_rate_share"] is None

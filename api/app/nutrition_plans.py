@@ -55,7 +55,6 @@ from .db import get_conn, is_duplicate_key_error
 from .db_helpers import connect_or_503
 from .domain.nutrition import ENGINE_VERSION
 from .domain.nutrition import labels as nutrition_labels
-from .domain.nutrition.carb_cycling import CarbCyclePolicy
 from .domain.nutrition.energy_expenditure import tdee_breakdown
 from .domain.nutrition.daily_target import (
     TARGET_RECOMPUTE_MAX_DAYS,
@@ -101,9 +100,10 @@ from .access import require_permission
 from .access.deps import permissions_for_request
 from .nutrition_access import fetch_target_user, resolve_plan_owner, resolve_target_user
 from .nutrition_energy_service import adjustment_usage_public
-from .nutrition_schema import has_plan_policy_column, require_nutrition_tables, require_plan_energy_columns
+from .nutrition_schema import has_plan_policy_column, has_plan_refeed_column, require_nutrition_tables, require_plan_energy_columns
 from .nutrition_targets_service import (
     DayComputation,
+    PublishedPlans,
     UserInputs,
     compute_day,
     day_public,
@@ -111,6 +111,8 @@ from .nutrition_targets_service import (
     last_target_date,
     load_published_plans,
     load_user_inputs,
+    needs_phase_inputs,
+    without_day_phase,
     past_training_kcal,
     settings_from_row,
     week_rows,
@@ -134,12 +136,14 @@ _PLAN_COLUMNS = (
     "training_kcal_mode, goal_body_fat_percent, goal_weight_kg, weekly_rate_share, surplus_share, "
     "protein_g_per_kg, fat_kcal_share, carb_min_g_per_kg, meals_per_day, notes, engine_version, "
     "macro_priority, manual_targets_json, carb_cycling_json, maintenance_kcal_adjust, "
-    "energy_params_json, energy_model_version, carb_cycle_policy, "
+    "energy_params_json, energy_model_version, diet_break_pattern, carb_cycle_policy, refeed_weekdays, "
     "effective_from, superseded_at, archived_at, published_at, created_at, updated_at"
 )
 # Sem a migração 123 a coluna `carb_cycle_policy` não existe: leitura e escrita usam as variantes SEM ela (a política não
 # é gravada nem lida: vale a padrão). Nenhuma rota responde 503 por isso.
-_PLAN_COLUMNS_NO_POLICY = _PLAN_COLUMNS.replace("carb_cycle_policy, ", "")
+# Sem a 128 (`refeed_weekdays`) idem: sem dias de refeed. A 128 vem depois da 123: sem a 123 também não há a 128.
+_PLAN_COLUMNS_NO_REFEED = _PLAN_COLUMNS.replace("refeed_weekdays, ", "")
+_PLAN_COLUMNS_NO_POLICY = _PLAN_COLUMNS_NO_REFEED.replace("carb_cycle_policy, ", "")
 # `published_preview_json` (106) fica FORA de `_PLAN_COLUMNS` de propósito: é a prévia gravada na publicação (dezenas de KB
 # por plano) e nenhuma leitura de plano a usa; as listas de planos não pagam o peso (teto de 1 MiB da Data API).
 
@@ -148,9 +152,12 @@ _SETTINGS_WRITE_COLUMNS = (
     "strategy", "advanced", "bmr_formula", "activity_level", "training_kcal_mode", "goal_body_fat_percent",
     "goal_weight_kg", "weekly_rate_share", "surplus_share", "protein_g_per_kg", "fat_kcal_share",
     "carb_min_g_per_kg", "meals_per_day", "macro_priority", "manual_targets_json", "carb_cycling_json", "notes",
-    "engine_version", "maintenance_kcal_adjust", "energy_params_json", "carb_cycle_policy",
+    "engine_version", "maintenance_kcal_adjust", "energy_params_json", "diet_break_pattern", "carb_cycle_policy",
+    "refeed_weekdays",
 )
-_WRITE_COLUMNS_NO_POLICY = _SETTINGS_WRITE_COLUMNS[:-1]  # a política é sempre a ÚLTIMA (a variante sem a 123 a corta)
+# As colunas opcionais ficam no FIM, na ordem das migrações: sem a 128 corta 1 (`refeed_weekdays`); sem a 123 corta 2.
+_WRITE_COLUMNS_NO_REFEED = _SETTINGS_WRITE_COLUMNS[:-1]
+_WRITE_COLUMNS_NO_POLICY = _SETTINGS_WRITE_COLUMNS[:-2]
 
 
 def _insert_sql(colunas: tuple[str, ...]) -> str:
@@ -165,8 +172,10 @@ def _update_draft_sql(colunas: tuple[str, ...]) -> str:
 
 
 _INSERT_SQL = _insert_sql(_SETTINGS_WRITE_COLUMNS)
+_INSERT_NO_REFEED_SQL = _insert_sql(_WRITE_COLUMNS_NO_REFEED)
 _INSERT_NO_POLICY_SQL = _insert_sql(_WRITE_COLUMNS_NO_POLICY)
 _UPDATE_DRAFT_SQL = _update_draft_sql(_SETTINGS_WRITE_COLUMNS)
+_UPDATE_DRAFT_NO_REFEED_SQL = _update_draft_sql(_WRITE_COLUMNS_NO_REFEED)
 _UPDATE_DRAFT_NO_POLICY_SQL = _update_draft_sql(_WRITE_COLUMNS_NO_POLICY)
 _DELETE_DRAFT_SQL = f"DELETE FROM {TABLE} WHERE id = %s AND status = %s"
 # Trava da publicação: a linha vigente do aluno (a do UNIQUE da 078). Com
@@ -205,6 +214,9 @@ _BY_USER_VISIBLE_SQL = (
     f"SELECT {_PLAN_COLUMNS} FROM {TABLE} WHERE user_id = %s AND archived_at IS NULL "
     "ORDER BY created_at DESC, id DESC LIMIT %s"
 )
+_BY_ID_NO_REFEED_SQL = _BY_ID_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_REFEED)
+_BY_USER_NO_REFEED_SQL = _BY_USER_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_REFEED)
+_BY_USER_VISIBLE_NO_REFEED_SQL = _BY_USER_VISIBLE_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_REFEED)
 _BY_ID_NO_POLICY_SQL = _BY_ID_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_POLICY)
 _BY_USER_NO_POLICY_SQL = _BY_USER_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_POLICY)
 _BY_USER_VISIBLE_NO_POLICY_SQL = _BY_USER_VISIBLE_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_POLICY)
@@ -253,12 +265,20 @@ def _invalid_plan(codes: tuple[str, ...]) -> HTTPException:
     )
 
 
-def _validate_payload(payload: NutritionPlanSettingsIn, stored_policy: Optional[CarbCyclePolicy] = None) -> PlanSettings:
-    """`stored_policy` = política do rascunho gravado (só na edição): campo OMITIDO herda (com ou sem ciclo, #248);
-    `null` explícito volta ao padrão; valor explícito vale."""
+def _validate_payload(payload: NutritionPlanSettingsIn, stored: Optional[PlanSettings] = None) -> PlanSettings:
+    """`stored` = configuração do rascunho gravado (só na edição): política do ciclo (#248) e padrão de fases (#385
+    L93c2) OMITIDOS herdam; `null` explícito volta ao padrão; valor explícito vale."""
+    enviados = payload.model_fields_set
     politica: Any = payload.carb_cycle_policy
-    if "carb_cycle_policy" not in payload.model_fields_set and stored_policy is not None:
-        politica = stored_policy.value
+    protocolo: Any = payload.break_protocol
+    dias_refeed: Any = payload.refeed_weekdays
+    if stored is not None:
+        if "carb_cycle_policy" not in enviados:
+            politica = stored.carb_cycle_policy.value
+        if "break_protocol" not in enviados:
+            protocolo = stored.break_protocol.value
+        if "refeed_weekdays" not in enviados:
+            dias_refeed = list(stored.refeed_weekdays)
     validacao = build_plan_settings(
         strategy=payload.strategy,
         advanced=payload.advanced,
@@ -280,6 +300,8 @@ def _validate_payload(payload: NutritionPlanSettingsIn, stored_policy: Optional[
         maintenance_kcal_adjust=payload.maintenance_kcal_adjust,
         energy_params=payload.energy_params,
         cycle_policy=politica,
+        break_protocol=protocolo,
+        refeed_weekdays=dias_refeed,
     )
     if not validacao.ok:
         raise _invalid_plan(validacao.errors)
@@ -309,24 +331,33 @@ def _settings_write_values(settings: PlanSettings, notes: Optional[str]) -> tupl
         settings.maintenance_kcal_adjust,
         # Só o que sai do padrão (a coluna fica NULL nos planos legados e nos adaptativos com o padrão).
         None if settings.energy_params.is_default else settings.energy_params.to_dict(),
+        settings.break_protocol_stored,  # NULL no padrão (como os planos antigos)
         # Sempre o código explícito (inclusive o padrão): única fonte da política.
         settings.carb_cycle_policy.value,
+        settings.refeed_weekdays_stored,  # "5,6" ou NULL
     )
 
 
+def _missing_optional_columns(cur: Any) -> int:
+    """Quantas colunas opcionais do FIM da escrita faltam: 0 (tudo), 1 (sem a 128), 2 (sem a 123, logo sem a 128)."""
+    if has_plan_refeed_column(cur):
+        return 0
+    return 1 if has_plan_policy_column(cur) else 2
+
+
 def _insert_draft_row(cur: Any, aluno: int, actor_id: int, settings: PlanSettings, notes: Optional[str]) -> Any:
-    """INSERT do rascunho; sem a coluna da 123 grava sem ela (a política não é gravada)."""
+    """INSERT do rascunho; sem as colunas da 123/128 grava sem elas (política e dias de refeed não são gravados)."""
     valores = _settings_write_values(settings, notes)
-    if has_plan_policy_column(cur):
-        return cur.execute(_INSERT_SQL, (int(aluno), int(actor_id), DRAFT, *valores))
-    return cur.execute(_INSERT_NO_POLICY_SQL, (int(aluno), int(actor_id), DRAFT, *valores[:-1]))
+    faltam = _missing_optional_columns(cur)
+    sql = (_INSERT_SQL, _INSERT_NO_REFEED_SQL, _INSERT_NO_POLICY_SQL)[faltam]
+    return cur.execute(sql, (int(aluno), int(actor_id), DRAFT, *valores[: len(valores) - faltam]))
 
 
 def _update_draft_row(cur: Any, plan_id: int, settings: PlanSettings, notes: Optional[str]) -> Any:
     valores = _settings_write_values(settings, notes)
-    if has_plan_policy_column(cur):
-        return cur.execute(_UPDATE_DRAFT_SQL, (*valores, int(plan_id), DRAFT))
-    return cur.execute(_UPDATE_DRAFT_NO_POLICY_SQL, (*valores[:-1], int(plan_id), DRAFT))
+    faltam = _missing_optional_columns(cur)
+    sql = (_UPDATE_DRAFT_SQL, _UPDATE_DRAFT_NO_REFEED_SQL, _UPDATE_DRAFT_NO_POLICY_SQL)[faltam]
+    return cur.execute(sql, (*valores[: len(valores) - faltam], int(plan_id), DRAFT))
 
 
 def plan_public(row: dict[str, Any]) -> dict[str, Any]:
@@ -340,6 +371,9 @@ def plan_public(row: dict[str, Any]) -> dict[str, Any]:
         **settings.to_dict(),
         # #242: sempre presente na resposta pública (o `to_dict` do motor só a traz fora do padrão).
         "carb_cycle_policy": settings.carb_cycle_policy.value,
+        # #385 L93c2: idem para o padrão de fases (o `to_dict` só os traz fora do padrão).
+        "break_protocol": settings.break_protocol.value,
+        "refeed_weekdays": list(settings.refeed_weekdays),
         "notes": row.get("notes"),
         "engine_version": row.get("engine_version"),
         # Lote C: parâmetros do modelo de gasto (`None` = o padrão do dono, ativa pela ADR 0016) e a versão do algoritmo gravada
@@ -360,7 +394,7 @@ def plan_public(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fetch_plan(cur: Any, plan_id: int) -> dict[str, Any]:
-    cur.execute(_BY_ID_SQL if has_plan_policy_column(cur) else _BY_ID_NO_POLICY_SQL, (int(plan_id),))
+    cur.execute((_BY_ID_SQL, _BY_ID_NO_REFEED_SQL, _BY_ID_NO_POLICY_SQL)[_missing_optional_columns(cur)], (int(plan_id),))
     row = cur.fetchone()
     if not row:
         raise _error(404, "plan_not_found", "Plano não encontrado.")
@@ -388,7 +422,7 @@ def _plan_checks(conn: Any, aluno: int, settings: PlanSettings, hoje: date) -> t
         return None, ()
     with conn.cursor() as cur:
         entradas = load_user_inputs(cur, aluno, hoje, hoje, hoje, [settings])
-    comp = compute_day(entradas, replace(settings, manual_macros=None), hoje, hoje)
+    comp = compute_day(without_day_phase(entradas), replace(settings, manual_macros=None), hoje, hoje)
     sujeito = comp.subject.subject
     referencia = (
         rest_day_strategy_kcal(settings, sujeito, hoje, comp.subject.scale_bmr_kcal, comp.subject.ffm_age_days)
@@ -475,18 +509,66 @@ def _compute_week(
     return [compute_day(entradas, settings, dia, today) for dia in janela.days()]
 
 
+# Id fictício do formulário NÃO salvo (`POST /plan-preview`): ids reais são positivos (AUTO_INCREMENT), nunca colidem.
+UNSAVED_DRAFT_PLAN_ID = -1
+
+
+def _published_with_draft(
+    cur: Any, aluno: int, plan_id: Optional[int], settings: PlanSettings, today: date,
+    published: Optional[PublishedPlans] = None,
+) -> Optional[PublishedPlans]:
+    """Planos publicados + o rascunho `plan_id` vigente a partir de `today` (a data que a publicação grava), para a fase do
+    dia (#385 L93c2) da prévia e da publicação seguir o padrão do PRÓPRIO rascunho. None (sem SELECT a mais) quando a fase
+    não muda este plano, sem id ou quando o plano já está publicado. O formulário não salvo usa `UNSAVED_DRAFT_PLAN_ID`.
+    `published` = planos publicados já lidos pelo chamador (poupa o SELECT)."""
+    if plan_id is None or not needs_phase_inputs([settings]):
+        return None
+    planos = published if published is not None else load_published_plans(cur, aluno)
+    return None if int(plan_id) in planos.settings else planos.with_draft(int(plan_id), settings, today)
+
+
 def _week_and_past(
     cur: Any, aluno: int, settings: PlanSettings, today: date
 ) -> tuple[list[DayComputation], list[Optional[float]]]:
     """A semana atual e o gasto de treino dos dias anteriores com UMA carga de entradas (a janela cobre as duas): no plano
     adaptativo isso evita ler e reprocessar o histórico duas vezes na prévia e na publicação."""
+    semana, passado, _ = _week_and_past_inputs(cur, aluno, settings, today)
+    return semana, passado
+
+
+def _week_and_past_inputs(
+    cur: Any, aluno: int, settings: PlanSettings, today: date, published: Optional[PublishedPlans] = None
+) -> tuple[list[DayComputation], list[Optional[float]], UserInputs]:
     janela = week_window(today)
     inicio = today - timedelta(days=PROJECTION_TRAINING_WINDOW_DAYS)
-    entradas = load_user_inputs(cur, aluno, min(janela.date_from, inicio), janela.date_to, today, [settings])
-    return (
-        _compute_week(cur, aluno, settings, today, entradas),
-        _past_training(cur, aluno, settings, today, entradas),
+    entradas = load_user_inputs(cur, aluno, min(janela.date_from, inicio), janela.date_to, today, [settings], published)
+    return _compute_week(cur, aluno, settings, today, entradas), _past_training(cur, aluno, settings, today, entradas), entradas
+
+
+def _week_past_and_checks(
+    cur: Any, aluno: int, settings: PlanSettings, today: date, plan_id: Optional[int] = None,
+    published: Optional[PublishedPlans] = None,
+) -> tuple[list[DayComputation], list[Optional[float]], Optional[DayComputation]]:
+    """`_week_and_past` da prévia e da publicação: `plan_id` do rascunho faz a fase do dia seguir o padrão dele a partir de
+    hoje (`_published_with_draft`). O 3º item é HOJE sem a fase do dia (`without_day_phase`), para as checagens do plano
+    julgarem os parâmetros, como `_plan_checks` e a publicação; `None` quando a fase não muda este plano (hoje já serve)."""
+    if not needs_phase_inputs([settings]):
+        semana, passado = _week_and_past(cur, aluno, settings, today)
+        return semana, passado, None
+    semana, passado, entradas = _week_and_past_inputs(
+        cur, aluno, settings, today, _published_with_draft(cur, aluno, plan_id, settings, today, published)
     )
+    return semana, passado, compute_day(without_day_phase(entradas), settings, today, today)
+
+
+def _preview_with_checks(
+    row: Optional[dict[str, Any]], user: dict[str, Any], semana: list[DayComputation], today: date,
+    passado: Sequence[Optional[float]], checks_day: Optional[DayComputation],
+) -> dict[str, Any]:
+    """`_preview_payload` só passa `checks_day` quando existe (sem fase, hoje já é o dia das checagens)."""
+    if checks_day is None:
+        return _preview_payload(row, user, semana, today, passado)
+    return _preview_payload(row, user, semana, today, passado, checks_day)
 
 
 def subject_incomplete_error(comp: DayComputation) -> HTTPException:
@@ -543,8 +625,11 @@ def _preview_payload(
     semana: list[DayComputation],
     today: date,
     past_training: Sequence[Optional[float]] = (),
+    checks_day: Optional[DayComputation] = None,
 ) -> dict[str, Any]:
     hoje = next(comp for comp in semana if comp.day == today)
+    # Checagens (bloqueios e avisos do plano) sobre hoje SEM a fase do dia (#385 L93c2), as mesmas da publicação.
+    base = checks_day if checks_day is not None else hoje
     limitacoes: list[str] = []
     for comp in semana:
         limitacoes.extend(comp.target.limitations)
@@ -552,12 +637,12 @@ def _preview_payload(
     # O TDEE estável (não o do treino de hoje) vale para o aviso de ritmo e para a projeção.
     tdee_estavel, premissas = projection_tdee(hoje.target.tdee, past_training, hoje.settings.manual_adds_training)
     referencia = (
-        rest_day_strategy_kcal(hoje.settings, sujeito, today, hoje.subject.scale_bmr_kcal, hoje.subject.ffm_age_days)
-        if hoje.settings.manual_adds_training
-        else hoje.target.kcal_target.kcal
+        rest_day_strategy_kcal(base.settings, sujeito, today, base.subject.scale_bmr_kcal, base.subject.ffm_age_days)
+        if base.settings.manual_adds_training
+        else base.target.kcal_target.kcal
     )
-    manual = check_plan_manual_targets(hoje.settings, sujeito, referencia, hoje.target.bmr.kcal)
-    erros_ciclo, avisos_ciclo = check_cycle_floors(hoje.settings, sujeito, hoje.subject.scale_bmr_kcal, hoje.subject.ffm_age_days)
+    manual = check_plan_manual_targets(base.settings, sujeito, referencia, base.target.bmr.kcal)
+    erros_ciclo, avisos_ciclo = check_cycle_floors(base.settings, sujeito, base.subject.scale_bmr_kcal, base.subject.ffm_age_days)
     avisos = (
         *plan_warnings(hoje.settings, sujeito, tdee_estavel),
         *manual_save_warnings(manual),
@@ -566,7 +651,7 @@ def _preview_payload(
     )
     # Modo percentual (#372): os erros bloqueiam só a publicação (o rascunho salva); os avisos são a faixa da estratégia.
     erros_balanco, avisos_balanco = calorie_balance_checks(
-        hoje.settings, sujeito, hoje.target, rest_day=today, scale_bmr=hoje.subject.scale_bmr_kcal, ffm_age_days=hoje.subject.ffm_age_days
+        base.settings, sujeito, base.target, rest_day=today, scale_bmr=base.subject.scale_bmr_kcal, ffm_age_days=base.subject.ffm_age_days
     )
     avisos = (*avisos, *avisos_balanco)
     # Bloqueios (não são avisos): salvar já os recusaria; a tela desabilita Publicar com o motivo.
@@ -615,11 +700,11 @@ def list_plans(
         with conn.cursor() as cur:
             _require_plan_tables(cur)
             usuario = fetch_target_user(cur, alvo)
-            com = has_plan_policy_column(cur)
+            faltam = _missing_optional_columns(cur)
             if include_archived:
-                sql = _BY_USER_SQL if com else _BY_USER_NO_POLICY_SQL
+                sql = (_BY_USER_SQL, _BY_USER_NO_REFEED_SQL, _BY_USER_NO_POLICY_SQL)[faltam]
             else:
-                sql = _BY_USER_VISIBLE_SQL if com else _BY_USER_VISIBLE_NO_POLICY_SQL
+                sql = (_BY_USER_VISIBLE_SQL, _BY_USER_VISIBLE_NO_REFEED_SQL, _BY_USER_VISIBLE_NO_POLICY_SQL)[faltam]
             cur.execute(sql, (alvo, PLAN_LIST_MAX))
             linhas = cur.fetchall() or []
     return {"user": usuario, "items": [plan_public(linha) for linha in linhas]}
@@ -661,7 +746,7 @@ def update_plan(
             linha = _fetch_plan(cur, plan_id)
             aluno = resolve_plan_owner(identity, permissions_for_request(request, identity), "editar", int(linha["user_id"]))
             _require_draft(linha)
-        settings = _validate_payload(payload, settings_from_row(linha).carb_cycle_policy)
+        settings = _validate_payload(payload, settings_from_row(linha))
         _, avisos = _plan_checks(conn, aluno, settings, _today_for(conn, aluno)) if _needs_checks(settings) else (None, ())
         with conn.cursor() as cur:
             _update_draft_row(cur, plan_id, settings, payload.notes)
@@ -738,11 +823,11 @@ def preview_plan(request: Request, plan_id: int, identity: Identity = Depends(re
 def _plan_preview(conn: Any, linha: dict[str, Any], aluno: int, usuario: dict[str, Any], hoje: date) -> dict[str, Any]:
     """Prévia de `linha` na semana de `hoje` (422 com o sujeito incompleto). Caminho único da preview e da comparação."""
     with conn.cursor() as cur:
-        semana, passado = _week_and_past(cur, aluno, settings_from_row(linha), hoje)
+        semana, passado, sem_fase = _week_past_and_checks(cur, aluno, settings_from_row(linha), hoje, int(linha["id"]))
     comp_hoje = next(comp for comp in semana if comp.day == hoje)
     if not comp_hoje.target.computable:
         raise subject_incomplete_error(comp_hoje)
-    return _preview_payload(linha, usuario, semana, hoje, passado)
+    return _preview_with_checks(linha, usuario, semana, hoje, passado, sem_fase)
 
 
 def _side_preview(conn: Any, linha: dict[str, Any], aluno: int, usuario: dict[str, Any], hoje: date) -> tuple[Optional[dict[str, Any]], Optional[str]]:
@@ -793,7 +878,9 @@ def compare_plan(request: Request, plan_id: int, identity: Identity = Depends(re
     }
 
 
-def published_preview(cur: Any, aluno: int, linha: dict[str, Any], settings: PlanSettings, hoje: date) -> Optional[dict[str, Any]]:
+def published_preview(
+    cur: Any, aluno: int, linha: dict[str, Any], settings: PlanSettings, hoje: date, published: Optional[PublishedPlans] = None,
+) -> Optional[dict[str, Any]]:
     """Prévia aprovada na publicação (`nutrition_plans.published_preview_json`, 106): a MESMA do `POST /plans/{id}/preview`
     (`_preview_payload` sobre a semana atual), calculada no servidor no instante da publicação e jsonável. Sem os campos
     `plan` (o rascunho, ainda não publicado) e `user` (dado pessoal, redundante): fica só o que foi calculado.
@@ -802,8 +889,8 @@ def published_preview(cur: Any, aluno: int, linha: dict[str, Any], settings: Pla
     nunca de leitura. É registro de auditoria: se montá-lo falhar, a publicação NÃO é bloqueada (`None` e log só com o tipo
     do erro)."""
     try:
-        semana, passado = _week_and_past(cur, aluno, settings, hoje)
-        corpo = _preview_payload(linha, {}, semana, hoje, passado)
+        semana, passado, sem_fase = _week_past_and_checks(cur, aluno, settings, hoje, linha.get("id"), published)
+        corpo = _preview_with_checks(linha, {}, semana, hoje, passado, sem_fase)
     except Exception as erro:  # noqa: BLE001 - auditoria best-effort: nunca impede publicar
         logger.warning("nutrition.published_preview_failed error=%s", type(erro).__name__)
         return None
@@ -871,20 +958,28 @@ def publish_draft(
     _plan_checks(conn, aluno, settings, hoje)
     with conn.cursor() as cur:
         janela = publication_window(hoje, last_target_date(cur, aluno))
-        entradas = load_user_inputs(cur, aluno, janela.date_from, janela.date_to, hoje, [settings])
+        # Publicados lidos UMA vez para a meta e a prévia de auditoria (só quando a fase muda este plano).
+        publicados = load_published_plans(cur, aluno) if needs_phase_inputs([settings]) else None
+        # O padrão de fases do rascunho vale a partir de hoje: a MESMA fase na meta, no estimador e na materialização.
+        entradas = load_user_inputs(
+            cur, aluno, janela.date_from, janela.date_to, hoje, [settings],
+            _published_with_draft(cur, aluno, plan_id, settings, hoje, publicados),
+        )
         comp_hoje = compute_day(entradas, settings, hoje, hoje)
         if not comp_hoje.target.computable:
             raise subject_incomplete_error(comp_hoje)
         # Modo percentual (#372): a mesma checagem da prévia (`can_publish`) recusa publicar; o rascunho fica salvo.
+        # Julga os parâmetros: hoje SEM a fase do dia (#385 L93c2), como a prévia.
+        base = compute_day(without_day_phase(entradas), settings, hoje, hoje)
         erros_balanco, _ = calorie_balance_checks(
-            settings, comp_hoje.subject.subject, comp_hoje.target, rest_day=hoje,
-            scale_bmr=comp_hoje.subject.scale_bmr_kcal, ffm_age_days=comp_hoje.subject.ffm_age_days,
+            settings, base.subject.subject, base.target, rest_day=hoje,
+            scale_bmr=base.subject.scale_bmr_kcal, ffm_age_days=base.subject.ffm_age_days,
         )
         if erros_balanco:
             raise _invalid_plan(erros_balanco)
         agora = db_now(cur)
         # Registro de auditoria da publicação (106): a prévia aprovada (todos os modos) e a versão do algoritmo (só no adaptativo).
-        previa = _preview_within_cap(published_preview(cur, aluno, linha, settings, hoje))
+        previa = _preview_within_cap(published_preview(cur, aluno, linha, settings, hoje, publicados))
         try:
             cur.execute(_SUPERSEDE_SQL, (agora, aluno, PUBLISHED, plan_id))
             parametros = (
@@ -926,11 +1021,11 @@ def preview_unsaved_plan(request: Request, payload: NutritionPlanIn, identity: I
             usuario = fetch_target_user(cur, aluno)
         hoje = _today_for(conn, aluno)
         with conn.cursor() as cur:
-            semana, passado = _week_and_past(cur, aluno, settings, hoje)
+            semana, passado, sem_fase = _week_past_and_checks(cur, aluno, settings, hoje, UNSAVED_DRAFT_PLAN_ID)
     comp_hoje = next(comp for comp in semana if comp.day == hoje)
     if not comp_hoje.target.computable:
         raise subject_incomplete_error(comp_hoje)
-    return _preview_payload(None, usuario, semana, hoje, passado)
+    return _preview_with_checks(None, usuario, semana, hoje, passado, sem_fase)
 
 
 @router.post("/plans/{plan_id}/publish")
@@ -1044,7 +1139,7 @@ def _my_week(
     if planos is not None:
         da_semana += [em_vigor[1] for dia in janela.days() if (em_vigor := planos.for_day(dia)) is not None]
     with conn.cursor() as cur:
-        entradas = load_user_inputs(cur, aluno, janela.date_from, janela.date_to, hoje, da_semana)
+        entradas = load_user_inputs(cur, aluno, janela.date_from, janela.date_to, hoje, da_semana, planos)
     return entradas, compute_day(entradas, settings, hoje, hoje)
 
 

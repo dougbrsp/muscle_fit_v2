@@ -732,6 +732,18 @@ except Exception as exc:
     )
 # END nutrition plans router
 
+# BEGIN nutrition phase periods router (#385 L93c2, migracao 128)
+# Periodos com data de refeed/diet break; a regra mora no dono `domain/nutrition/phases.py`.
+try:
+    from app.nutrition_phase_periods import router as nutrition_phase_periods_router
+    app.include_router(nutrition_phase_periods_router)
+except Exception as exc:
+    import logging
+    logging.getLogger("fitness.nutrition_phase_periods").exception(
+        "Nutrition phase periods router não foi carregado. Erro: %s", exc
+    )
+# END nutrition phase periods router
+
 # BEGIN next set load rules router (regras de carga da proxima serie, PR R2,
 # migracao 088). Conjunto de regras versionado: GET /published (qualquer
 # autenticado) e rascunho/publicacao/historico/descricao/simulacao (admin).

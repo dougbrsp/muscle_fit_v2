@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from app import nutrition_plans as plans_mod
 from app import nutrition_targets_service as svc
 from app.domain.nutrition import DayContext, PlanParams, compute_daily_target
+from app.domain.nutrition import carb_cycling as cc
 from app.domain.nutrition import energy_expenditure as ee
 from app.domain.nutrition import macros as mc
 from app.domain.nutrition import plan as pl
@@ -189,7 +190,9 @@ def test_pisos_do_ciclo_sao_os_do_dia_sem_treino_nos_dois_modos():
     for modo in ("fixed", "add_training"):
         cfg = pl.build_plan_settings(strategy="maintenance", manual_targets=manual, cycle_days=dias, manual_training_mode=modo).settings
         resultados.append(pl.check_cycle_floors(cfg, leve))
-    assert resultados[0] == resultados[1] and resultados[0][0] == (pl.ERR_CYCLE_KCAL_BELOW_MIN,)
+    assert resultados[0] == resultados[1] and resultados[0][0] == ()  # L94: antes ERR_CYCLE_KCAL_BELOW_MIN; o teto de déficit achata o ciclo (mesmo nos dois modos)
+    assert cc.LIMIT_DAILY_LIMIT_CONFLICT in resultados[0][1]
+    assert pl.WARN_CYCLE_KCAL_BELOW_BMR in resultados[0][1]
 
 
 def test_tdee_da_projecao_nao_conta_o_treino_duas_vezes_no_modo_soma_treino():

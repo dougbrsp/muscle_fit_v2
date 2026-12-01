@@ -201,7 +201,7 @@ function NutricaoDiarioContent() {
           {dia && date !== null ? (
             <>
               <TargetVsIntakeCard day={dia} />
-              <TrainingKcalRow training={dia.training} />
+              <TrainingKcalRow training={dia.training} date={date} />
               <DayClosureControl
                 date={date}
                 today={weekQuery.data?.today ?? dia.today ?? null}

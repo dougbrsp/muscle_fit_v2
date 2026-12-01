@@ -43,6 +43,10 @@ export type NutritionPlanSettings = {
   cycle_days: Record<string, NutritionCode> | null;
   /** Política do ciclo (#242); código de `CARB_CYCLE_POLICY_OPTIONS`. Respostas antigas em cache podem não trazer. */
   carb_cycle_policy?: NutritionCode;
+  /** Protocolo de diet break (#385, L93c2); só tem efeito no cutting. Respostas antigas podem não trazer. */
+  break_protocol?: NutritionCode;
+  /** Dias de refeed da semana (0 = segunda); só tem efeito no cutting. */
+  refeed_weekdays?: number[];
   /** Ajuste de kcal/dia da manutenção (N7; 0 = sem ajuste). Quem o muda é o check-in semanal. */
   maintenance_kcal_adjust?: number;
   /** `null` nos legados e no adaptativo com o padrão do motor (`default_watch_calorie_mode`); o formulário usa o padrão. */
@@ -135,6 +139,9 @@ export type NutritionPlanSettingsPayload = {
   cycle_days: Record<string, NutritionCode> | null;
   /** Política do ciclo; com ciclo vai sempre explícita, sem ciclo `null`. */
   carb_cycle_policy?: NutritionCode | null;
+  /** Só no cutting: fora dele a chave não vai (o backend herda/descarta). */
+  break_protocol?: NutritionCode | null;
+  refeed_weekdays?: number[] | null;
   /** Preserva o ajuste da manutenção que o check-in gravou (a tela não o edita); null fora da manutenção. */
   maintenance_kcal_adjust?: number | null;
   /** Só no modo adaptativo: legados NÃO enviam a chave. */
@@ -922,6 +929,36 @@ export type DayTraining = {
   extra_activity?: DayExtraActivity;
   /** Treino + extra = total de atividade do dia, somado pelo motor (`total_kcal` nulo se o treino é desconhecido). */
   activity_kcal?: { training_kcal: number | null; extra_kcal: number; total_kcal: number | null };
+  /** Treino previsto de hoje que vale (#385 L95a); `null` fora de hoje, com sessão concluída ou sem retrato. */
+  planned_training?: PlannedTraining | null;
+  /** Oferta do botão "Vou treinar hoje" (só hoje, sem sessão concluída e sem retrato). */
+  planned_training_offer?: PlannedTrainingOffer | null;
+  /** Dia passado congelado (#385 L95b): atividade que chegou depois e não entrou na meta; `label` pronto do backend. */
+  late_activity?: LateActivity;
+};
+
+export type LateActivity = { kcal: number; label: string };
+
+export type PlannedTrainingSource = 'button' | 'session_start';
+
+export type PlannedTraining = {
+  local_date?: string;
+  slot: string | null;
+  template_id: number | null;
+  minutes: number | null;
+  kcal: number | null;
+  source: PlannedTrainingSource;
+  created_at?: string | null;
+};
+
+/** Sugestão do backend: com `available` o slot e os minutos do próximo treino; sem, o código e o rótulo do motivo. */
+export type PlannedTrainingOffer = {
+  available: boolean;
+  slot?: string | null;
+  template_id?: number | null;
+  minutes?: number | null;
+  error?: string;
+  message?: string;
 };
 
 export type DayLog = { notes: string | null; updated_at: string | null };

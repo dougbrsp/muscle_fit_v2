@@ -74,8 +74,9 @@ def test_g_por_kg_decimais(proteina, gordura):
 
 
 def test_proteina_e_gordura_acima_da_meta():
-    params = _params(balance=0.25, proteina=2.7, gordura=1.0)
-    alvo = st.kcal_target(params, 2000, bmr_kcal=1400, weight_kg=100)
+    # L94: antes balance 0.25 sobre gasto 2000; o teto único é 0,20, então o gasto sobe para 1875 e a meta segue 1500.
+    params = _params(balance=st.CUT_MAX_DEFICIT_SHARE, proteina=2.7, gordura=1.0)
+    alvo = st.kcal_target(params, 1875, bmr_kcal=1400, weight_kg=100)
     assert alvo.kcal == pytest.approx(1500.0)
     metas = mc.macro_split(alvo.kcal, params, 100)
     assert metas.carb_g == 0.0
@@ -89,14 +90,15 @@ def test_proteina_e_gordura_acima_da_meta():
 
 
 def test_piso_de_tmb_vence():
-    alvo = st.kcal_target(_params(balance=0.25), 2000, bmr_kcal=1700, weight_kg=80)
+    alvo = st.kcal_target(_params(balance=st.CUT_MAX_DEFICIT_SHARE), 2000, bmr_kcal=1700, weight_kg=80)
     assert alvo.kcal == pytest.approx(1700 * st.CUT_MIN_INTAKE_BMR_MULTIPLE)
     assert alvo.clamped_by == (st.CLAMP_MIN_INTAKE_BMR_MULTIPLE,)
 
 
 def test_piso_de_kcal_minima_vence():
-    alvo = st.kcal_target(_params(balance=0.25), 1000, bmr_kcal=None, weight_kg=80)
-    assert alvo.kcal == pytest.approx(min(KCAL_BLOCK_MIN, 1000))
+    # L94: gasto 1000 -> 900 (0,80 x 1000 = 800 já não fica abaixo do piso de 800).
+    alvo = st.kcal_target(_params(balance=st.CUT_MAX_DEFICIT_SHARE), 900, bmr_kcal=None, weight_kg=80)
+    assert alvo.kcal == pytest.approx(min(KCAL_BLOCK_MIN, 900))
     assert alvo.clamped_by == (st.CLAMP_MIN_KCAL_BLOCK,)
     assert st.LIMIT_MISSING_BMR_FOR_FLOOR in alvo.limitations
 
@@ -108,7 +110,9 @@ def test_percentual_no_teto():
     assert acima.kcal == pytest.approx(2600 * (1 - st.CUT_MAX_DEFICIT_SHARE))
     assert acima.clamped_by == (st.CLAMP_MAX_DEFICIT_SHARE,)
     assert f"{st.LIMIT_PARAM_OUT_OF_RANGE}:balance_share" in _params(balance=0.30).out_of_range()
-    assert _params(balance=0.25).out_of_range() == ()
+    # L94: antes 0.25 era aceito; o teto único do déficit é 0,20 (edição nova recusa acima dele).
+    assert _params(balance=st.CUT_MAX_DEFICIT_SHARE).out_of_range() == ()
+    assert f"{st.LIMIT_PARAM_OUT_OF_RANGE}:balance_share" in _params(balance=0.25).out_of_range()
     bulk = st.kcal_target(_params(S.BULKING, balance=0.30, gordura=1.0), 2600, bmr_kcal=1500)
     assert bulk.kcal == pytest.approx(2600 * (1 + st.BALANCE_SURPLUS_MAX_SHARE))
     assert bulk.clamped_by == (st.CLAMP_MAX_SURPLUS_SHARE,)

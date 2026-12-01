@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from app import nutrition_days as days_mod
 from app import nutrition_meals as meals_mod
+from app import nutrition_planned_training as planned
 from app import nutrition_targets_service as svc
 from app.domain.nutrition import daily_target as dt
 from app.domain.nutrition import weekly_budget as wb
@@ -51,6 +52,8 @@ def db(monkeypatch):
     monkeypatch.setattr(days_mod, "require_nutrition_tables", lambda cur: None)
     monkeypatch.setattr(days_mod, "_today_for", lambda conn, user_id: HOJE)
     monkeypatch.setattr(svc, "has_body_measurements_table", lambda cur: True)
+    # GET de hoje nao toca banco real: sem Modelo por padrao (conftest forca DB_BACKEND=pymysql)
+    monkeypatch.setattr(planned, "_resolve_slot", lambda *a, **k: (None, None))
     return banco
 
 

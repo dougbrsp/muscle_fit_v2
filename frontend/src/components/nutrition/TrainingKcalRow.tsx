@@ -1,14 +1,22 @@
 'use client';
 
-import { Badge, Card, Group, Stack, Text, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
+import { IconAlertTriangle } from '@tabler/icons-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { clearPlannedTraining, diaryKeys, nutritionErrorInfo, setPlannedTraining } from '@/lib/nutrition-api';
 import { ACTIVITY_BADGE_CODES, TRAINING_KCAL_NATURE_OPTIONS, nutritionLabel, nutritionNotice } from '@/lib/nutrition-constants';
-import { adaptiveLabel } from '@/lib/nutrition-dashboard';
-import { formatDurationMinutes, formatKcal } from '@/lib/nutrition-format';
+import { adaptiveLabel, dashboardKeys } from '@/lib/nutrition-dashboard';
+import { formatDurationMinutes, formatKcal, formatWithUnit } from '@/lib/nutrition-format';
 import type { DayTraining, TrainingKcalSide } from '@/lib/nutrition-types';
 import { BRAND } from '@/theme';
 
 const TITULO_EXTRA_PADRAO = 'Atividades do Intervals';
 const SUFIXO_LIQUIDO_PADRAO = 'líquido do repouso da sessão';
+
+/** Só prefixa "Treino " quando o slot não traz a palavra (o backend pode mandar "B", "Treino B" ou o neutro "Treino"). */
+function rotuloTreino(slot?: string | null) {
+  return !slot ? 'Treino' : /^treino/i.test(slot) ? slot : `Treino ${slot}`;
+}
 
 function Valor({ lado, liquido, sufixo }: { lado: TrainingKcalSide; liquido?: number | null; sufixo: string }) {
   return (
@@ -36,12 +44,64 @@ function Valor({ lado, liquido, sufixo }: { lado: TrainingKcalSide; liquido?: nu
 }
 
 /**
+ * Treino previsto de hoje (#385 L95a): slot, minutos e kcal vêm prontos do backend; a tela só marca/desfaz e mostra.
+ * Montado só quando há oferta ou retrato, para não exigir o QueryClient nos usos sem previsto.
+ */
+function PlannedTrainingSection({ date, training }: { date: string; training: DayTraining }) {
+  const qc = useQueryClient();
+  const previsto = training.planned_training;
+  const oferta = training.planned_training_offer;
+  const mutation = useMutation({
+    mutationFn: () => (previsto ? clearPlannedTraining(date) : setPlannedTraining(date)),
+    onSuccess: () =>
+      Promise.all([qc.invalidateQueries({ queryKey: diaryKeys.all }), qc.invalidateQueries({ queryKey: dashboardKeys.all })]),
+  });
+  const minutos = (valor: number | null | undefined) => `~${formatWithUnit(valor, 'min', 0)}`;
+  return (
+    <Stack gap={6} data-testid="treino-previsto">
+      {previsto ? (
+        <Group gap="xs" wrap="wrap">
+          <Text size="sm" c={BRAND.textPrimary}>
+            {`${rotuloTreino(previsto.slot)} previsto: ${minutos(previsto.minutes)}${previsto.kcal != null ? `, ${formatKcal(previsto.kcal)}` : ''}`}
+          </Text>
+          <Badge size="xs" color="yellow" variant="light">
+            previsto
+          </Badge>
+          {previsto.source === 'button' ? (
+            <Button size="compact-xs" variant="subtle" onClick={() => mutation.mutate()} loading={mutation.isPending}>
+              Desfazer
+            </Button>
+          ) : (
+            <Text size="xs" c="dimmed">
+              treino iniciado no app
+            </Text>
+          )}
+        </Group>
+      ) : oferta?.available ? (
+        <Button size="xs" variant="light" onClick={() => mutation.mutate()} loading={mutation.isPending}>
+          {`Vou treinar hoje (${rotuloTreino(oferta.slot)}, ${minutos(oferta.minutes)})`}
+        </Button>
+      ) : oferta?.message ? (
+        <Text size="xs" c="dimmed" data-testid="treino-previsto-indisponivel">
+          {oferta.message}
+        </Text>
+      ) : null}
+      {mutation.isError && (
+        <Alert color="red" icon={<IconAlertTriangle size={16} />} role="alert" data-testid="treino-previsto-erro">
+          {nutritionErrorInfo(mutation.error, 'Não foi possível atualizar o treino previsto.').message}
+        </Alert>
+      )}
+    </Stack>
+  );
+}
+
+/**
  * kcal do treino do dia: "informado × estimado". A informada vem das sessões
  * (com a proveniência manual × Intervals do dono `calories_source`); a
  * estimativa por MET e qual das duas o motor usa vêm prontas
  * (`energy_expenditure.compare_training_kcal`). A tela só exibe.
  */
-export function TrainingKcalRow({ training }: { training: DayTraining }) {
+export function TrainingKcalRow({ training, date }: { training: DayTraining; date?: string }) {
   const extra = training.extra_activity;
   const temExtra = extra !== undefined && extra.kcal > 0;
   const soCardio = temExtra && !training.is_training_day;
@@ -54,9 +114,17 @@ export function TrainingKcalRow({ training }: { training: DayTraining }) {
         <Title order={4} c={BRAND.textPrimary}>
           {soCardio ? 'Atividades do dia' : 'Treino do dia'}
         </Title>
+        {date && (training.planned_training || training.planned_training_offer) && (
+          <PlannedTrainingSection date={date} training={training} />
+        )}
         {training.tdee_basis_note && (
           <Text size="sm" c="yellow" data-testid="gasto-fallback" role="status">
             {training.tdee_basis_note}
+          </Text>
+        )}
+        {training.late_activity && (
+          <Text size="xs" c="dimmed" data-testid="atividade-tardia">
+            {training.late_activity.label}
           </Text>
         )}
         {temExtra && total && (

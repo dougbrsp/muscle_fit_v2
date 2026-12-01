@@ -1111,6 +1111,7 @@ PADROES: tuple[Padrao, ...] = (
             r"(?<![\d.,])[0-3](?:[.,]\d+)?\s*g\s*(?:/|por)\s*kg\b|\b\w*PROTEIN\w*_G_PER_KG\w*\s*(?::[^=\n]+)?=\s*[(\[\d]"
             r"|\b(?:protein_g_per_kg|fat_kcal_share|surplus_share|weekly_rate_share|carb_min_g_per_kg|max_deficit_share"
             r"""|min_intake_bmr_multiple)\w*["']?\s*[:=]\s*[\d(\[]"""
+            r"|\bCUT_TRACKING_WEEKLY_RATE_SHARE_RANGE\s*(?::[^=\n]+)?=\s*[\d(\[]"
         ),
         # `manual_targets.py` (N1, D6) é dono dos limites de BLOQUEIO das gramas manuais, com fonte.
         donos=(
@@ -1140,6 +1141,19 @@ PADROES: tuple[Padrao, ...] = (
         donos=("api/app/domain/nutrition/phases.py",),
         inventario="NUTRICAO-L1",
         linguagens=frozenset({"py", "ts", "md"}),
+        escopo=ESCOPO_NUTRICAO,
+    ),
+    Padrao(
+        chave="teto_periodo_fase",
+        regra="teto de dias de refeed ou de duração de período com data escrito à mão "
+        "(`MAX_REFEED_WEEKDAYS`/`MAX_REFEED_PERIOD_DAYS`/`MAX_DIET_BREAK_PERIOD_DAYS`/`MAX_PERIOD_DAYS` = <número>)",
+        # #385 L93c2: os tetos são do dono `phases.py`; rótulos, rotas e telas leem `phases.MAX_*` ou `constants.max_days`.
+        regex=re.compile(
+            r"(?i)\bmax_?(?:refeed_?weekdays|refeed_?period_?days|diet_?break_?period_?days|period_?days)\b"
+            r"\s*(?:(?::[^=\n]+)?=|:)\s*\d"
+        ),
+        donos=("api/app/domain/nutrition/phases.py",),
+        inventario="NUT-L93c2",
         escopo=ESCOPO_NUTRICAO,
     ),
     Padrao(
@@ -1520,7 +1534,7 @@ PADROES: tuple[Padrao, ...] = (
             r"|CORRECTION_FRACTION|MAX_KCAL_STEP_SHARE|MIN_KCAL_STEP|BIA_CORRECTION_FRACTION|LEAN_LOSS_LIMIT_SHARE_PER_WEEK"
             r"|BULK_FAT_SHARE_OF_GAIN_LIMIT|BULK_FAT_GAIN_NOISE_FLOOR_KG_PER_WEEK|PROPOSAL_VALIDITY_DAYS|DEFAULT_CHECKIN_WEEKDAY"
             r"|HISTORY_LIMIT_DEFAULT|HISTORY_LIMIT_MAX|CHECKIN_WEEKDAY_RANGE|RATE_DECIMALS|MIN_DAYS_UNDER_CURRENT_PLAN"
-            r"|EXPIRY_TIME_OF_DAY)\s*(?::[^=\n]+)?=\s*(?:[\d(\[]|time\()"
+            r"|EXPIRY_TIME_OF_DAY|ADAPTIVE_REVIEW_MIN_QUALITY)\s*(?::[^=\n]+)?=\s*(?:[\d(\[]|time\()"
         ),
         donos=("api/app/domain/nutrition/weekly_checkin.py",),
         inventario="NUT-N7",
@@ -2183,8 +2197,11 @@ PADROES: tuple[Padrao, ...] = (
     Padrao(
         chave="gasto_adaptativo_sombra",
         regra="constante do gasto adaptativo (suavização 0,20 e passo de 75 kcal, ajuste diário 0,60 com limites -250/+300, "
-        "confiança 7/14 dias, mínimo de dias completos, fração 0,70 da TMB, limites de plausibilidade, horizonte do replay, "
-        "piso e idade máxima do ajuste provisório, códigos do estado do ajuste) "
+        "mínimo de dias completos, fração 0,70 da TMB, limites de plausibilidade, horizonte do replay, "
+        "piso e idade máxima do ajuste provisório, códigos do estado do ajuste; v3: janela ampliada de 42 dias e limiar "
+        "de precisão da inclinação, cobertura mínima de consumo, rampas da qualidade 0–1 = menor componente (dias "
+        "completos 7→21, pesagens 1→3/semana, maior lacuna, EP da inclinação, diferença 28×42) e fatores da massa gorda "
+        "da sensibilidade da composição) "
         "ou a conta (`× 0,60` na atividade ou na atividade provisória, `anterior ± 75`, `TMB × 1,20`) redefinidas fora do dono",
         # 2026-11-05 (nutrição adaptativa, lote A, §94): dono `adaptive_energy` (estimador com estado, em sombra). O serviço
         # só monta as entradas e lê `to_public_dict`; a tela só exibe `confidence_level` e os kcal prontos. Defaults de
@@ -2198,7 +2215,16 @@ PADROES: tuple[Padrao, ...] = (
             r"|EXPENDITURE_MAX_STEP_KCAL|ACTIVITY_ADJUSTMENT_COEFFICIENT|ACTIVITY_ADJUSTMENT_MIN_KCAL"
             r"|ACTIVITY_ADJUSTMENT_MAX_KCAL|CONFIDENCE_FLOOR_DAYS|CONFIDENCE_RAMP_DAYS|MIN_COMPLETE_DAYS_IN_WINDOW"
             r"|COMPLETE_MIN_INTAKE_BMR_SHARE|MAX_PLAUSIBLE_WEEKLY_CHANGE_KG|OBSERVED_BMR_SHARE_RANGE|SUSPENDED_CONFIDENCE_CAP"
-            r"|CONFIDENCE_MEDIUM_FROM|CONFIDENCE_HIGH_FROM|REPLAY_HISTORY_DAYS|BOOTSTRAP_ACTIVITY_FACTOR)"
+            r"|CONFIDENCE_MEDIUM_FROM|CONFIDENCE_HIGH_FROM|REPLAY_HISTORY_DAYS|BOOTSTRAP_ACTIVITY_FACTOR"
+            # adaptive-v3 (#385): janelas, cobertura de consumo, rampas da qualidade e faixa da composição.
+            r"|EXTENDED_WINDOW_DAYS|WINDOW_EXTEND_SLOPE_SE_KCAL|MIN_INTAKE_COVERAGE_SHARE|QUALITY_\w+_RAMP"
+            r"|COMPOSITION_FAT_MASS_FACTOR_RANGE"
+            # adaptive-v3 (#385 L92): passo máximo diário do peso da mistura (base) rumo à qualidade.
+            r"|MIX_WEIGHT_MAX_DAILY_STEP"
+            # adaptive-v4 (#385 L93): eventos conhecidos do plano (janela da meta, limiar, espaçamento, transição).
+            r"|EVENT_TARGET_WINDOW_DAYS|EVENT_TARGET_CHANGE_KCAL|EVENT_MIN_SPACING_DAYS|EVENT_TRANSITION_DAYS"
+            # adaptive-v5 (#385 L93c1): dias depois da fase (refeed/diet break) fora do cálculo.
+            r"|PHASE_WASHOUT_DAYS_REFEED|PHASE_WASHOUT_DAYS_DIET_BREAK)"
             r"\s*(?::[^=\n]+)?=\s*[\d(\[\-]"
             r"""|\bADJUSTMENT_STATE_\w+\s*(?::[^=\n]+)?=\s*["']"""
             r"|\b\w*(?:provisional|provisorio|provisório)\w*\s*\*\s*0[.,]60?\b"
@@ -2286,13 +2312,14 @@ PADROES: tuple[Padrao, ...] = (
     Padrao(
         chave="peso_tendencia",
         regra="constante do peso de tendência (meia-vida de 7 dias, janela de 21, histórico mínimo/ideal, pesagens por semana, "
-        "faixa plausível, outlier) ou o alfa da EMA (`1 - exp(...)`) redefinidos fora do dono",
+        "faixa plausível, outlier, mínimo de pesagens do erro-padrão da inclinação) ou o alfa da EMA (`1 - exp(...)`) redefinidos fora do dono",
         # 2026-11-05 (nutrição adaptativa, lote A, §93): dono `weight_trend`. O alfa é DERIVADO da meia-vida; ninguém
         # repete o 0,0943 nem refaz a EMA. `adaptive_tdee.py` (inclinação por mínimos quadrados) segue o dono da regressão.
         regex=re.compile(
             r"\b(?:WEIGHT_HALF_LIFE_DAYS|WEIGHT_ALPHA|TREND_WINDOW_DAYS|MIN_HISTORY_DAYS|IDEAL_HISTORY_DAYS"
             r"|RECOMMENDED_WEIGHINS_PER_WEEK|MIN_WEIGHINS_PER_WEEK|OUTLIER_DEVIATION_KG|OUTLIER_ACCEPT_STREAK"
-            r"|WEIGHT_PLAUSIBLE_RANGE_KG)\s*(?::[^=\n]+)?=\s*[\d(\[]"
+            r"|WEIGHT_PLAUSIBLE_RANGE_KG"
+            r"|SLOPE_SE_MIN_READINGS|EVENT_MIN_READINGS_EACH_SIDE)\s*(?::[^=\n]+)?=\s*[\d(\[]"
             r"|\b1(?:\.0)?\s*-\s*(?:Math|math)\.exp\("
             r"|\b(?:half_?life|halfLife)\w*\s*(?::[^=\n]+)?=\s*7\b"
         ),
@@ -2811,6 +2838,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "faixa_proteina": {},  # HYP-031/032 (RAG geral) conferidos: sem g/kg
     "ffmi_normalizado": {},
     "pausa_dieta": {},
+    "teto_periodo_fase": {},
     # 2026-10-17 (§50): nasce vazia. As 4 cópias do FE (fallbacks e o título do
     # bloco da aba admin) passaram a ler `UNCLASSIFIED_VOLUME_CLASS_LABEL`
     # (`volume-counting-mode.ts`, do JSON gerado) e o relatório importa do dono.
@@ -3696,7 +3724,8 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          # inteiro e chaves das faixas do formulário (revisão do #557)
          "2 g/kg", "mínimo de 3 g por kg", "protein_g_per_kg: 2.6,", '"fat_kcal_share": [0.15, 0.3]',
          "surplus_share_default = 0.1", "weekly_rate_share=(0.005, 0.01)", "carb_min_g_per_kg: 3",
-         "max_deficit_share: 0.25", "min_intake_bmr_multiple = 1.0"),
+         "max_deficit_share: 0.25", "min_intake_bmr_multiple = 1.0",
+         "CUT_TRACKING_WEEKLY_RATE_SHARE_RANGE = (0.0025, 0.005)"),
         ("params.protein_g_per_kg * base_kg", "4.5 g/kg", "1.5 kg", "MIN_LOW_CARB_G_PER_KG = 1.0",
          "st.CUT_PROTEIN_G_PER_KG_RANGE", "5 g/kg", "12 g/kg", "protein_g_per_kg: Optional[float] = None",
          '"protein_g_per_kg": _range(st.CUT_PROTEIN_G_PER_KG_RANGE),', "weekly_rate_share=CUT_WEEKLY_RATE_SHARE_DEFAULT",
@@ -3711,6 +3740,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "3 semanas on e 1 semana off", "MATADOR_ON_WEEKS = 2", "icecap_off_weeks = 1"),
         ("propose_calendar(Strategy.CUTTING, inicio, 12, BreakProtocol.MATADOR)", "a cada 3 semanas",
          "3 + 10", "13:15", "ph.MATADOR_ON_WEEKS"),
+    ),
+    "teto_periodo_fase": (
+        ("MAX_REFEED_PERIOD_DAYS = 3", "MAX_DIET_BREAK_PERIOD_DAYS: Final[int] = 28", "MAX_REFEED_WEEKDAYS = 2",
+         "const MAX_PERIOD_DAYS = 28", "maxRefeedPeriodDays: 3"),
+        ("phases.MAX_PERIOD_DAYS[kind]", "MAX_REFEED_WEEKDAYS: Final[int] = REFEED_DAYS_PER_WEEK_DEFAULT",
+         "dias > phases.MAX_DIET_BREAK_PERIOD_DAYS", "constants.max_days.refeed", "MAX_DAYS = 3"),
     ),
     "rotulo_estrategia": (
         ("label: 'Cutting'", 'STRATEGY = "Manutenção"', "`Dia alto em carbo`", "'Pausa de dieta'", '"Bulking"',
@@ -3948,7 +3983,17 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          # #364: ajuste provisório do dia
          "ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL: Final[float] = 0.0", "ACTIVITY_PROVISIONAL_MAX_AGE_DAYS = 1",
          "const ACTIVITY_PROVISIONAL_MAX_AGE_DAYS = 2;", 'ADJUSTMENT_STATE_PROVISIONAL: Final[str] = "provisional"',
-         "ADJUSTMENT_STATE_NO_DATA = 'no_data'", "ajuste = provisorio_kcal * 0.6", "const adj = 0.6 * provisionalKcal;"),
+         "ADJUSTMENT_STATE_NO_DATA = 'no_data'", "ajuste = provisorio_kcal * 0.6", "const adj = 0.6 * provisionalKcal;",
+         # adaptive-v3 (#385 L92)
+         "EXTENDED_WINDOW_DAYS: Final[int] = 42", "QUALITY_SLOPE_SE_KCAL_RAMP: Final[tuple[float, float]] = (400.0, 100.0)",
+         "MIX_WEIGHT_MAX_DAILY_STEP = 0.05", "WINDOW_EXTEND_SLOPE_SE_KCAL: Final[float] = 100.0",
+         "MIN_INTAKE_COVERAGE_SHARE: Final[float] = 0.5",
+         "COMPOSITION_FAT_MASS_FACTOR_RANGE: Final[tuple[float, float]] = (0.5, 2.0)",
+         # adaptive-v4 (#385 L93)
+         "EVENT_TARGET_WINDOW_DAYS: Final[int] = 7", "EVENT_TARGET_CHANGE_KCAL = 300.0",
+         "EVENT_MIN_SPACING_DAYS: Final[int] = 7", "const EVENT_TRANSITION_DAYS = 5;",
+         # adaptive-v5 (#385 L93c1)
+         "PHASE_WASHOUT_DAYS_REFEED: Final[int] = 1", "PHASE_WASHOUT_DAYS_DIET_BREAK: Final[int] = 3"),
         ("opacity: 0.6", "const alpha = 0.2;", "from .adaptive_energy import EXPENDITURE_ALPHA", "EXPENDITURE_ALPHA * observado_kcal",
          "BOOTSTRAP_ACTIVITY_FACTOR = NON_EXERCISE_ACTIVITY_FACTORS[x]", "margin: 0.6em", "adaptive_kcal + estimate",
          "from .adaptive_energy import ACTIVITY_PROVISIONAL_MAX_AGE_DAYS", "(today - day).days <= adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS",
@@ -4002,7 +4047,8 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "COUNT(es.id) AS sets_count", "avg_rpe BETWEEN 1 AND 10", "rpe_sum = sum(to_float(row.get('rpe_sum')) or 0.0 for row in rows)", "MAX(es.rpe) AS max_rpe"),
     ),
     "peso_tendencia": (
-        ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 21", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",
+        ("WEIGHT_HALF_LIFE_DAYS: Final[float] = 7.0", "TREND_WINDOW_DAYS = 28", "OUTLIER_DEVIATION_KG: Final[float] = 3.0",
+         "SLOPE_SE_MIN_READINGS: Final[int] = 5", "EVENT_MIN_READINGS_EACH_SIDE: Final[int] = 3",
          "alpha = 1 - math.exp(math.log(0.5) / 7)", "const alpha = 1 - Math.exp(x);", "half_life_days = 7"),
         ("from .weight_trend import TREND_WINDOW_DAYS", "WEIGHT_ALPHA * medida", "const w = 21;", "half_life = days"),
     ),
@@ -4064,9 +4110,9 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("MAX_KCAL_STEP_SHARE = 0.05", "const PROPOSAL_VALIDITY_DAYS = 3;", "MIN_COMPLETE_DAYS: Final[int] = 5",
          "LEAN_LOSS_LIMIT_SHARE_PER_WEEK = 0.0025", "DEFAULT_CHECKIN_WEEKDAY: Final[int] = 0",
          "CHECKIN_WEEKDAY_RANGE: Final[tuple[int, int]] = (0, 6)", "RATE_DECIMALS = 4",
-         "EXPIRY_TIME_OF_DAY: Final[time] = time(23, 59, 59)"),
+         "EXPIRY_TIME_OF_DAY: Final[time] = time(23, 59, 59)", "ADAPTIVE_REVIEW_MIN_QUALITY = 0.4"),
         ("wc.evaluate_week(inputs)", "wc.PROPOSAL_VALIDITY_DAYS", "from .domain.nutrition.weekly_checkin import MIN_COMPLETE_DAYS",
-         "const dia = checkin.settings.weekday;"),
+         "const dia = checkin.settings.weekday;", "wc.adaptive_week("),
     ),
     "dashboard_nutricao": (
         ("DASHBOARD_DEFAULT_DAYS = 28", "const WINDOW_CHOICES_DAYS = [7, 28];", "ADAPTIVE_WINDOW_DAYS: Final[int] = 28", "DASHBOARD_MAX_DAYS: Final[int] = 90",

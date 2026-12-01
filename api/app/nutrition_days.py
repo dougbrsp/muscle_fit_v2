@@ -37,7 +37,13 @@ from .db import get_conn
 from .db_helpers import connect_or_503
 from .domain.calories_source import calories_source_label, resolve_calories_source
 from .domain.nutrition import labels as nutrition_labels
-from .domain.nutrition.daily_target import day_context_for, diary_target_notice
+from .domain.nutrition.daily_target import (
+    day_context_for,
+    diary_target_notice,
+    is_target_frozen,
+    late_activity_kcal,
+    late_adaptive_activity_kcal,
+)
 from .domain.nutrition.energy_expenditure import (
     NO_EXTRA_ACTIVITY_KCAL,
     TdeeBasis,
@@ -52,6 +58,7 @@ from .domain.nutrition.weekly_budget import complete_energy_kcal, day_balance, t
 from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
 from . import nutrition_adjustments as adjustments
+from . import nutrition_planned_training as planned
 from .nutrition_energy_service import (
     DEFAULT_BMR_FORMULA_VALUE,
     DEFAULT_CALORIE_MODE,
@@ -66,6 +73,7 @@ from .nutrition_targets_service import (
     history_key_for_day,
     ensure_diary_targets,
     UserInputs,
+    load_published_plans,
     load_user_inputs,
     read_stored_tdee,
 )
@@ -78,6 +86,8 @@ logger = logging.getLogger(__name__)
 DAYS = "nutrition_days"
 # Chave interna de `energy_detail`: a origem da completude sobe para o topo do dia (`completeness_source`).
 COMPLETENESS_KEY = "completeness_source"
+# Chave interna de `energy_detail`: a atividade tardia do adaptativo sobe para `training.late_activity` (#385 L95b).
+LATE_ACTIVITY_KEY = "late_activity"
 DAY_LOG_SQL = f"SELECT local_date, notes, updated_by, updated_at FROM {DAYS} WHERE user_id = %s AND local_date = %s"
 UPSERT_DAY_LOG_SQL = (
     f"INSERT INTO {DAYS} (user_id, local_date, notes, updated_by) VALUES (%s, %s, %s, %s) "
@@ -162,9 +172,11 @@ def _session_public(row: dict[str, Any]) -> dict[str, Any]:
 def _training(
     cur: Any, user_id: int, day: date, today: date, extra: Optional[dict[str, Any]] = None, basis: Optional[str] = None,
     entradas: Optional[UserInputs] = None, bmr_kcal: Optional[float] = None,
+    planned_kcal: Optional[float] = None,
 ) -> dict[str, Any]:
     """Linha "informado × estimado": sessões concluídas (com a proveniência do
-    dono), contexto do dia e a comparação de naturezas do motor."""
+    dono), contexto do dia e a comparação de naturezas do motor. `planned_kcal` = a parcela que a meta gravada somou
+    pelo treino previsto (`DailyTarget.planned_training_kcal`; None quando a meta não somou)."""
     cur.execute(SESSIONS_OF_DAY_SQL, (int(user_id), day))
     sessoes = list(cur.fetchall() or [])
     entradas = entradas if entradas is not None else load_user_inputs(cur, user_id, day, day, today)
@@ -181,13 +193,19 @@ def _training(
     # mostram nada além do treino.
     extra = extra or NO_EXTRA_ACTIVITY_KCAL.to_dict()
     treino_kcal = comparacao.used.kcal if comparacao is not None else None
+    previsto, oferta = planned.day_public(cur, user_id, day, today, contexto.is_training_day)
     return {
+        # Treino previsto de hoje (#385 L95a): o retrato que vale (slot, minutos, origem) com a kcal que a META somou
+        # (fonte única; `null` quando não somou) e a oferta do botão "Vou treinar hoje" (só slot e minutos do próximo
+        # treino); `null` fora de hoje, com sessão concluída ou sem a 129.
+        "planned_training": None if previsto is None else {**previsto, "kcal": planned_kcal},
+        "planned_training_offer": oferta,
         "is_training_day": contexto.is_training_day,
         "training_known": contexto.training_known,
         "sessions": [_session_public(sessao) for sessao in sessoes],
         "comparison": comparacao.to_dict() if comparacao is not None else None,
         # Treino de força do dia, valores prontos do motor (`TrainingKcal.block`): `kcal` líquido usado, bruto e desconto
-        # (0 no embutido, fallback e adaptativo). `null` fora de dia de treino.
+        # (0 no embutido, fallback e adaptativo; no adaptativo a atividade entra pelo ajuste do dia). `null` fora de dia de treino.
         "training_block": comparacao.used.block() if comparacao is not None else None,
         # Como o gasto do dia foi montado (o motor gravou): no fallback do automático a tela avisa que treino e cardio
         # NÃO foram somados.
@@ -202,6 +220,29 @@ def _training(
             "total_kcal": activity_total_kcal(treino_kcal if contexto.is_training_day else 0.0, extra["kcal"]),
         },
     }
+
+
+def _late_activity(cur: Any, user_id: int, day: date, today: date, meta: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Atividade que chegou depois do congelamento (#385 L95b; a meta NÃO reabre): o motor
+    (`daily_target.late_activity_kcal`) recalcula o extra com as atividades e correções ATUAIS do plano do dia e a TMB
+    gravada. Dia não congelado, plano que não soma extras ou diferença de ruído: `None`. Seção aditiva: falha vira `None`
+    (log só com o tipo). Custo só em dia congelado: planos publicados + `load_user_inputs` do dia com o plano."""
+    if not is_target_frozen(day, today):
+        return None
+    try:
+        em_vigor = load_published_plans(cur, user_id).for_day(day)
+        if em_vigor is None or not em_vigor[1].sums_extra_activities:
+            return None
+        atual = load_user_inputs(cur, user_id, day, day, today, plans=(em_vigor[1],))
+        sessoes = day_context_for(day, today, atual.sessions.get(day, ())).training_sessions
+        kcal = late_activity_kcal(
+            day, today, (meta.get("extra_activity") or {}).get("kcal"), atual.extra_activities.get(day, ()),
+            meta.get("bmr_kcal"), sessoes,
+        )
+        return nutrition_labels.late_activity_public(kcal)
+    except Exception as erro:  # noqa: BLE001 - seção aditiva: o diário não cai por causa dela
+        logger.warning("nutrition.day_late_activity_failed error=%s", type(erro).__name__)
+        return None
 
 
 _NOT_READ: Any = object()  # `energy_detail`: o `tdee` gravado ainda não foi lido por quem chama
@@ -221,7 +262,9 @@ def energy_detail(
     da composição; sem Intervals +1 (plano) +1 (prova de sincronização); com Intervals, além disso, a carga do histórico
     SEM perfil/medidas (reaproveita `entradas`, já lidas pela rota): refeições, TMB gravada, atividades do horizonte,
     execuções e fuso."""
-    detalhe: dict[str, Any] = {"breakdown": None, "activities": None, "energy": None, COMPLETENESS_KEY: None}
+    detalhe: dict[str, Any] = {
+        "breakdown": None, "activities": None, "energy": None, COMPLETENESS_KEY: None, LATE_ACTIVITY_KEY: None,
+    }
     if meta is None:
         return detalhe
     detalhe["energy"] = meta.get("energy")
@@ -250,6 +293,10 @@ def energy_detail(
         detalhe["activities"] = activity_day_public(visao.activity, today) if visao.activity is not None else None
         if meta.get("energy") is not None:  # só plano adaptativo: no legado a origem da completude não existe
             detalhe[COMPLETENESS_KEY] = visao.completeness_source
+            # Atividade tardia do adaptativo (#385 L95b): ajuste de hoje do dono − ajuste gravado, do MESMO histórico.
+            detalhe[LATE_ACTIVITY_KEY] = nutrition_labels.late_activity_public(
+                late_adaptive_activity_kcal(day, today, meta.get("energy"), visao.estimate)
+            )
     except Exception as erro:  # noqa: BLE001
         logger.warning("nutrition.day_activities_failed error=%s", type(erro).__name__)
     return detalhe
@@ -301,11 +348,17 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
                 logger.warning("nutrition.day_stored_tdee_failed error=%s", type(erro).__name__)
         treino = _training(
             cur, aluno, local_date, hoje, (meta or {}).get("extra_activity"), (meta or {}).get("tdee_basis"), entradas,
-            (meta or {}).get("bmr_kcal") if desconta else None,
+            (meta or {}).get("bmr_kcal") if desconta else None, (meta or {}).get("planned_training_kcal"),
         )
+        tardia = _late_activity(cur, aluno, local_date, hoje, meta) if desconta else None
         detalhe_gasto = energy_detail(cur, aluno, local_date, hoje, meta, entradas, gravado)
         fechamento = adjustments.read_closure(cur, aluno, local_date)
     origem = detalhe_gasto.pop(COMPLETENESS_KEY, None)
+    # Um só caminho, pelo modo da meta gravada: explícito → `late_activity_kcal`; adaptativo → `late_adaptive_activity_kcal`.
+    tardia_adaptativa = detalhe_gasto.pop(LATE_ACTIVITY_KEY, None)
+    tardia = tardia if desconta else tardia_adaptativa
+    if tardia is not None:
+        treino["late_activity"] = tardia
     totais = day_totals(linhas)
     balanco = day_balance(target_of(meta), totais, meta.get("tdee_kcal") if meta else None)
     return {
@@ -380,6 +433,52 @@ def _set_closure(
             raise _error(422, "day_outside_window", "Esse dia está fora da janela em que o fechamento vale.")
         with conn.cursor() as cur:
             (adjustments.close_day if closed else adjustments.reopen_day)(cur, aluno, local_date)
+        return build_day(conn, aluno, local_date)
+
+
+@router.post("/days/{local_date}/planned-training")
+def mark_planned_training(
+    request: Request,
+    local_date: date,
+    user_id: Optional[int] = Query(default=None),
+    identity: Identity = Depends(require_permission("nutricao.diario", "editar")),
+):
+    """"Vou treinar hoje" (#385 L95a): grava o retrato do próximo treino do Modelo ativo. Só hoje; idempotente."""
+    return _set_planned(local_date, user_id, identity, permissions_for_request(request, identity), "editar", marked=True)
+
+
+@router.delete("/days/{local_date}/planned-training")
+def unmark_planned_training(
+    request: Request,
+    local_date: date,
+    user_id: Optional[int] = Query(default=None),
+    identity: Identity = Depends(require_permission("nutricao.diario", "excluir")),
+):
+    """Desfaz o treino previsto de hoje (cancela o retrato, sem apagar). Idempotente."""
+    return _set_planned(local_date, user_id, identity, permissions_for_request(request, identity), "excluir", marked=False)
+
+
+def _set_planned(
+    local_date: date, user_id: Optional[int], identity: Identity, permissoes: Any, acao: str, *, marked: bool
+) -> dict[str, Any]:
+    aluno = resolve_target_user(identity, permissoes, "nutricao.diario", acao, user_id)
+    with _connect() as conn:
+        with conn.cursor() as cur:
+            _require_tables(cur)
+            planned.require_table(cur)
+            fetch_target_user(cur, aluno)
+        if local_date != _today_for(conn, aluno):
+            code = planned.dt.ERR_PLANNED_TRAINING_NOT_TODAY
+            raise _error(422, code, nutrition_labels.limitation_label(code))
+        with conn.cursor() as cur:
+            if not marked:
+                planned.cancel(cur, aluno, local_date)
+            else:
+                try:
+                    sugestao = planned.resolve_suggestion(cur, aluno, local_date)
+                except planned.PlannedTrainingUnavailable as erro:
+                    raise _error(422, erro.code, nutrition_labels.limitation_label(erro.code)) from None
+                planned.record(cur, aluno, local_date, sugestao, planned.SOURCE_BUTTON)
         return build_day(conn, aluno, local_date)
 
 

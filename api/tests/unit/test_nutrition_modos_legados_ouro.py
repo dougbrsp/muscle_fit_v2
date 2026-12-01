@@ -25,6 +25,10 @@ gordura da estratégia. Nenhum cenário daqui tem ciclo; só o hash de TODOS mud
 Exceção documentada (L54, `nutrition-v8`, 2026-11-25): gramas manuais + ciclo usam `vary_kcal` e a manutenção respeita o
 piso de TMB com gasto estimado menor. Nenhum cenário daqui tem ciclo ou gasto abaixo da TMB; só o hash de TODOS mudou.
 
+Exceção documentada (#385 §8, L94, `nutrition-v9`, 2026-11-30): teto diário de déficit de 20% e de superávit do bulking na
+meta final, com o ciclo reduzindo a amplitude até caber. Nenhum cenário daqui é cutting nem tem ciclo, e o superávit
+padrão do bulking (10%) fica abaixo do teto: gasto, meta e macros ficam iguais; só o hash de TODOS mudou (versão no hash).
+
 Não há regra nesta suíte: só literais. O dono dos cálculos segue sendo `energy_expenditure.py`/`daily_target.py`
 (mapa `docs/motores/FONTES_DA_VERDADE.md` §3.7)."""
 
@@ -60,36 +64,36 @@ EXTRAS = [
 _CENARIOS = {
     "maintenance/explicit_treino": (("maintenance", "explicit_training", FORCA, [], False),
         # ADR 0016 (nutrition-v5): kcal informada entra ativa, sem o desconto de 74,17 (TMB/1440 × 60).
-        (2920.0, 428.0, 1.4, 2920.0, 160.0, 387.5, 81.11111111111111, "d637b4faef0ab8695046720f5fc8cf85e1ba013ae3515da680f558b8485d46ae")),
+        (2920.0, 428.0, 1.4, 2920.0, 160.0, 387.5, 81.11111111111111, "44fb755a6fd4624a61aa3bc6731a6f58e691b1efe080ad29e2574edea998fd15")),
     "maintenance/explicit_descanso": (("maintenance", "explicit_training", [], [], False),
-        (2492.0, 0.0, 1.4, 2492.0, 160.0, 307.25, 69.22222222222223, "8486732d3e0add8c77fc7b36cbe2d9c9c8e6992835a6b70a24e7b326fd0a45da")),
+        (2492.0, 0.0, 1.4, 2492.0, 160.0, 307.25, 69.22222222222223, "cb5328bf2b3fcd77ce2b231b0d652467a7af72c3a11ece67e10e17457c8e8264")),
     "maintenance/embutido_treino": (("maintenance", "included_in_factor", FORCA, [], False),
-        (2759.0, None, 1.55, 2759.0, 160.0, 357.3125, 76.63888888888889, "15a84f431ca5d1ddcc71715f537b9d6282624a48ea5211a79a3cb17f1e671309")),
+        (2759.0, None, 1.55, 2759.0, 160.0, 357.3125, 76.63888888888889, "4ff02b4c2983b17c7626bfb18e25e34f3e45bb5ef3ca2865b061819e0e89de8a")),
     "maintenance/embutido_descanso": (("maintenance", "included_in_factor", [], [], False),
-        (2759.0, None, 1.55, 2759.0, 160.0, 357.3125, 76.63888888888889, "e32f74936d4170c842626868102a3b0ae26d9c638f8f2ebeffcc1d18c211d95b")),
+        (2759.0, None, 1.55, 2759.0, 160.0, 357.3125, 76.63888888888889, "728db2df699d4ab5f87da38cc181592ef466ec1dd96c39c7338acc5e927a9c0e")),
     "maintenance/auto_sync_extras": (("maintenance", "auto_intervals", FORCA, EXTRAS, True),
         # ADR 0016 (nutrition-v5): kcal informada entra ativa, sem o desconto de 74,17 (TMB/1440 × 60).
-        (3240.0, 748.0, 1.4, 3240.0, 160.0, 447.5, 90.0, "7e479b80e0409334543536e577e9f9ab1eb52d8152ebeb0e41d8ce2706b27da2")),
+        (3240.0, 748.0, 1.4, 3240.0, 160.0, 447.5, 90.0, "557e160d188696b6edab85305c1efba4ed371c2ef94d9d53bee8545bf21eeb68")),
     "maintenance/auto_sync_descanso": (("maintenance", "auto_intervals", [], [], True),
-        (2492.0, 0.0, 1.4, 2492.0, 160.0, 307.25, 69.22222222222223, "ccb3b0b9a13037cfa475328726be8c454e174aa24145da8aabf9216bffe53a4b")),
+        (2492.0, 0.0, 1.4, 2492.0, 160.0, 307.25, 69.22222222222223, "9700c21ac2e85ffdee4b86b5ed2c368301f1814b4c597270ca3a5283e6540e90")),
     "maintenance/auto_fallback": (("maintenance", "auto_intervals", FORCA, EXTRAS, False),
-        (3070.5, None, 1.725, 3070.5, 160.0, 415.71875, 85.29166666666667, "29de262213f0e5039ff6925ef975c3c15a27493b123bbf2d70403b96b0251938")),
+        (3070.5, None, 1.725, 3070.5, 160.0, 415.71875, 85.29166666666667, "4a257bf28e5f1095cb42545545a98d260698f7a30faabeed0f917840108494d0")),
     "bulking/explicit_treino": (("bulking", "explicit_training", FORCA, [], False),
         # ADR 0016 (nutrition-v5): kcal informada entra ativa, sem o desconto de 74,17 (TMB/1440 × 60).
-        (2920.0, 428.0, 1.4, 3212.0, 160.0, 442.25, 89.22222222222223, "991a34bf7450fd151ca5748833fe0e942c8785b6e280110a6de6475aab120f9b")),
+        (2920.0, 428.0, 1.4, 3212.0, 160.0, 442.25, 89.22222222222223, "dc9c44186410bfcf4f7ae90fb62fb4ff9bd51df24bf02b36106a3e0f0ee1cc05")),
     "bulking/explicit_descanso": (("bulking", "explicit_training", [], [], False),
-        (2492.0, 0.0, 1.4, 2741.2, 160.0, 353.97499999999997, 76.14444444444445, "6caa95a9220a0917a34b014f05c2eedbac9880cd8e3b936120c06af26d50d0a6")),
+        (2492.0, 0.0, 1.4, 2741.2, 160.0, 353.97499999999997, 76.14444444444445, "70e7ac1c4a32b52dc7fe8de9fed24c99072edc712b57efa0fff3e8f881e5759f")),
     "bulking/embutido_treino": (("bulking", "included_in_factor", FORCA, [], False),
-        (2759.0, None, 1.55, 3034.9, 160.0, 409.04375000000005, 84.30277777777778, "1b0fdd2db11fe02ec5559734ee94822876edb6cd08e06ee55f0615ea28bbf051")),
+        (2759.0, None, 1.55, 3034.9, 160.0, 409.04375000000005, 84.30277777777778, "4540fbb2237d461431af2b7f7a87ac4058dbffb3c2047aea6b2eef3c64820336")),
     "bulking/embutido_descanso": (("bulking", "included_in_factor", [], [], False),
-        (2759.0, None, 1.55, 3034.9, 160.0, 409.04375000000005, 84.30277777777778, "338971e69d3982524f692f67f72c2debea604d58b250d0c1d68670109a7ed272")),
+        (2759.0, None, 1.55, 3034.9, 160.0, 409.04375000000005, 84.30277777777778, "4ada92a0403b04f16baee17698d516fed87966f5dd97231e2ea1c9538f131395")),
     "bulking/auto_sync_extras": (("bulking", "auto_intervals", FORCA, EXTRAS, True),
         # ADR 0016 (nutrition-v5): kcal informada entra ativa, sem o desconto de 74,17 (TMB/1440 × 60).
-        (3240.0, 748.0, 1.4, 3564.0, 160.0, 508.25, 99.0, "d63d03f00984c50d850de359ded098b44e0c328736a8c692473712eddc63a1b7")),
+        (3240.0, 748.0, 1.4, 3564.0, 160.0, 508.25, 99.0, "966a41b58104c390045673e91d086ce6631c50e3cc381f90f5007d2003275dad")),
     "bulking/auto_sync_descanso": (("bulking", "auto_intervals", [], [], True),
-        (2492.0, 0.0, 1.4, 2741.2, 160.0, 353.97499999999997, 76.14444444444445, "d7c96961699ba4d900eb60f4bf003c5a37156f63f546a46e339c5976f32244de")),
+        (2492.0, 0.0, 1.4, 2741.2, 160.0, 353.97499999999997, 76.14444444444445, "a38c03a468acd2f286213d1db7c4be8c8fdf38949aa6cf7cf79c6ac935247e8e")),
     "bulking/auto_fallback": (("bulking", "auto_intervals", FORCA, EXTRAS, False),
-        (3070.5, None, 1.725, 3377.55, 160.0, 473.29062500000003, 93.82083333333334, "4b0f0cf82000a6ecd7f5a4f51d1278c09c1475928244d6e776ea801f041f7d8e")),
+        (3070.5, None, 1.725, 3377.55, 160.0, 473.29062500000003, 93.82083333333334, "8d1ed6c2813da334938a1298d1f12bbc6875f4e9c19f71f6135091507dcc1061")),
 }
 
 
@@ -120,7 +124,7 @@ def test_modo_legado_mantem_gasto_meta_macros_e_hash(nome):
     assert alvo.macros.fat_g == pytest.approx(gordura, rel=1e-12)
     # Trava do hash: `inputs_fingerprint` só olha as ENTRADAS (sujeito, plano, contexto do dia) e a versão do motor.
     assert svc.inputs_fingerprint(PLANO_ID, comp) == hash_esperado
-    assert alvo.engine_version == "nutrition-v8"
+    assert alvo.engine_version == "nutrition-v9"
 
 
 def test_embutido_tmb_2020_fator_1725_da_3485_sem_somar_o_treino_de_novo():

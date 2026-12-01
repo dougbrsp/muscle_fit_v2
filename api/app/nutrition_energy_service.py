@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
@@ -49,11 +49,18 @@ from .domain.nutrition import bmr as bmr_mod
 from .domain.nutrition import dashboard as dash
 from .domain.nutrition import energy_expenditure as ee_mod
 from .domain.nutrition import labels as nutrition_labels
+from .domain.nutrition import phases as phases_mod
 from .domain.nutrition.activity_energy import RawActivity
 from .domain.nutrition.adaptive_energy import DayInput
 from .domain.nutrition.body_composition import resolved_fat_mass_kg
 from .domain.nutrition.bmr import BmrFormula
-from .domain.nutrition.plan import DEFAULT_WATCH_CALORIE_MODE, PlanSettings, history_bmr_formula
+from .domain.nutrition.plan import (
+    DEFAULT_WATCH_CALORIE_MODE,
+    PlanSettings,
+    PublishedPlanRef,
+    history_bmr_formula,
+    plan_in_force,
+)
 from .domain.nutrition.subject import SubjectSeries, resolve_subject
 from .domain.nutrition.weekly_budget import complete_energy_kcal, intake_macros
 from .domain.session_status import SESSION_STATUS_DONE
@@ -62,6 +69,7 @@ from .intervals_activity_kind import classify
 from .intervals_store import SYNC_RUN_STATUS_OK
 from .nutrition_adjustments import load_closures, load_corrections
 from .nutrition_meals import MEALS, NUTRIENTS, day_totals
+from .nutrition_phase_periods import load_phase_periods
 from .nutrition_schema import SYNC_RUNS_TABLE, has_adjustment_tables, has_sync_runs_table
 from .timezones import normalize_timezone
 
@@ -78,9 +86,9 @@ MEAL_TOTALS_SQL = (
     f"SELECT id, local_date, {', '.join(NUTRIENTS)}, totals_incomplete_json, totals_nature, item_count "
     f"FROM {MEALS} WHERE user_id = %s AND local_date BETWEEN %s AND %s ORDER BY local_date, id"
 )
-# TMB gravada na meta do dia: duas colunas por dia, sem `inputs_json`.
+# TMB e meta de kcal gravadas na meta do dia (a meta alimenta os eventos do v4): colunas por dia, sem `inputs_json`.
 TARGET_BMR_SQL = (
-    f"SELECT local_date, bmr_kcal FROM {TARGETS_TABLE} "
+    f"SELECT local_date, bmr_kcal, kcal_target FROM {TARGETS_TABLE} "
     "WHERE user_id = %s AND local_date BETWEEN %s AND %s ORDER BY local_date"
 )
 # Prova de sincronização e início do acompanhamento: uma linha. Sem atividade, as duas colunas voltam NULL.
@@ -163,6 +171,13 @@ class ShadowRows:
     corrections: tuple[activity_mod.ActivityCorrection, ...] = ()
     # Sessões concluídas do app nos dias do provisório (#364), por dia local; vazio = nenhuma.
     app_sessions: dict[date, tuple[ee_mod.SessionKcal, ...]] = field(default_factory=dict)
+    # Eventos do plano (v4, #385 L93): meta de kcal gravada por dia, planos publicados e a estratégia de cada plano (por
+    # `plan_id`). Vazios = sem eventos (regra anterior); a detecção é do dono (`adaptive_energy.detect_plan_events`).
+    target_kcal: dict[date, float] = field(default_factory=dict)
+    plans: tuple[PublishedPlanRef, ...] = ()
+    plan_strategies: dict[int, str] = field(default_factory=dict)
+    # Padrão de refeed/diet break de cada plano (#385 L93c2), da MESMA leitura dos planos; entra em `phases.PhaseInputs`.
+    phase_patterns: dict[int, phases_mod.PhasePattern] = field(default_factory=dict)
 
 
 def app_sessions_of(linhas: Sequence[dict[str, Any]]) -> dict[date, tuple[ee_mod.SessionKcal, ...]]:
@@ -261,19 +276,26 @@ def load_shadow_rows(
 ) -> ShadowRows:
     """Consultas de leitura da sombra (todas escopadas pelo `user_id` do alvo). Em regime (tabelas 107 e 108 já detectadas
     e com cache), SELECTs por carga: refeições (1), TMB gravada (1), prova de sincronização (1, se quem chama não a
-    entregou), execuções do sync (1), fechamentos (1), correções (1), sessões do app dos dias do provisório (1, #364) e,
-    só se há atividade importada, as atividades (1): 7 sem Intervals e 8 com Intervals. Até a tabela aparecer, cada detecção custa +1 (2 consultas de schema), e a das
+    entregou), execuções do sync (1), fechamentos (1), correções (1), sessões do app dos dias do provisório (1, #364), planos
+    publicados (1, eventos do v4; detecção das colunas com cache só do positivo) e, só se há atividade importada, as
+    atividades (1): 8 sem Intervals e 9 com Intervals. Até a tabela aparecer, cada detecção custa +1 (2 consultas de schema), e a das
     duas tabelas da 108 é UMA por carga."""
     uid = int(user_id)
     cur.execute(MEAL_TOTALS_SQL, (uid, first_day, today))
     refeicoes = tuple(cur.fetchall() or [])
     cur.execute(TARGET_BMR_SQL, (uid, first_day, today))
-    # Valor cru gravado; a validade e a precedência são do dono (`adaptive_energy.resolve_day_bmr`).
-    tmbs = {
-        dia: valor
-        for dia, valor in ((_as_date(r.get("local_date")), _float(r.get("bmr_kcal"))) for r in cur.fetchall() or [])
-        if dia is not None
-    }
+    # Valores crus gravados; a validade e a precedência são do dono (`adaptive_energy.resolve_day_bmr`, `detect_plan_events`).
+    tmbs: dict[date, Optional[float]] = {}
+    metas: dict[date, float] = {}
+    for r in cur.fetchall() or []:
+        dia = _as_date(r.get("local_date"))
+        if dia is None:
+            continue
+        tmbs[dia] = _float(r.get("bmr_kcal"))
+        meta = _float(r.get("kcal_target"))
+        if meta is not None:
+            metas[dia] = meta
+    refs, estrategias, padroes = _load_plan_strategies(cur, uid)
     if sync_row is None:  # quem já leu a prova de sincronização (a rota do dia) a entrega e poupa o SELECT
         cur.execute(INTERVALS_SYNC_SQL, (uid,))
         sync_row = cur.fetchone() or {}
@@ -292,6 +314,23 @@ def load_shadow_rows(
         sync_runs=load_sync_runs(cur, uid, first_day),
         closed_days=frozenset(load_closures(cur, uid, first_day, today, tabelas_108)),
         corrections=corrections_of(load_corrections(cur, uid, tabelas_108)),
+        target_kcal=metas, plans=refs, plan_strategies=estrategias, phase_patterns=padroes,
+    )
+
+
+def _load_plan_strategies(
+    cur: Any, uid: int
+) -> tuple[tuple[PublishedPlanRef, ...], dict[int, str], dict[int, phases_mod.PhasePattern]]:
+    """Planos publicados (`nutrition_targets_service.load_published_plans`, a leitura única) e a estratégia de cada um.
+    Sem `try`: a tabela dos planos chega na mesma migração da de metas, já lida sem proteção pelo `TARGET_BMR_SQL`, e as
+    colunas opcionais (106, 123) são detectadas pelo `load_published_plans`. Erro de dado (ex.: estratégia inválida)
+    propaga."""
+    from .nutrition_targets_service import load_published_plans  # local: o módulo importa este no topo (ciclo)
+
+    planos = load_published_plans(cur, uid)
+    return (
+        planos.refs, {pid: s.strategy.value for pid, s in planos.settings.items()},
+        {pid: s.phase_pattern() for pid, s in planos.settings.items()},
     )
 
 
@@ -325,6 +364,9 @@ class EnergyHistory:
     bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE
     # Atividade provisória de hoje e do dia anterior (#364), pronta para o dono; vazio = sem provisório (saída anterior).
     provisional: Mapping[date, adaptive_mod.ProvisionalActivity] = field(default_factory=dict)
+    # Treino previsto de hoje (#385 L95a): os dias com sessão concluída no horizonte, só quando há retrato ativo hoje e o
+    # dono diz que ele vale (`adaptive_energy.planned_training_applies`); None = sem previsto (saída anterior).
+    planned_training_days: Optional[frozenset[date]] = None
 
     @property
     def state_today(self) -> Optional[adaptive_mod.AdaptiveEnergyState]:
@@ -340,15 +382,19 @@ class EnergyHistory:
 
     def estimate_for_day(self, day: date, today: date) -> Optional[adaptive_mod.DayEnergyEstimate]:
         """Estimativa do dia pelo dono (`adaptive_energy.estimate_for_day`); `None` sem estado (a meta cai na estimativa inicial)."""
-        return adaptive_mod.estimate_for_day(self.states, day, today, self.provisional or None)
+        return adaptive_mod.estimate_for_day(
+            self.states, day, today, self.provisional or None, planned_training_days=self.planned_training_days
+        )
 
 
 def compute_history(
     rows: ShadowRows, series: SubjectSeries, today: date, timezone_name: str,
     calorie_mode: str = DEFAULT_CALORIE_MODE, bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE,
+    phase_inputs: Optional[phases_mod.PhaseInputs] = None,
 ) -> EnergyHistory:
     """Roda o estimador sobre o horizonte (`REPLAY_HISTORY_DAYS` dias terminando hoje). `bmr_formula` é a TMB do plano em
-    jogo (`plan.history_bmr_formula`) quando o dia não tem TMB gravada: a mesma da estimativa inicial."""
+    jogo (`plan.history_bmr_formula`) quando o dia não tem TMB gravada: a mesma da estimativa inicial. `phase_inputs`
+    (#385 L93c2): a fase de cada dia vem do dono `phases.phase_kind_for` (None = sem fase), o MESMO objeto da meta."""
     formula = BmrFormula(bmr_formula)
     dias = horizon_days(today)
     totais = [
@@ -381,6 +427,7 @@ def compute_history(
     for dia, total in zip(dias, totais):
         resumo = por_dia[dia]
         fechado = dia in rows.closed_days
+        plano = plan_in_force(rows.plans, dia)  # vigência pelo dono (plan.plan_in_force)
         entradas.append(
             DayInput(
                 day=dia,
@@ -395,6 +442,10 @@ def compute_history(
                 active_kcal=resumo.active_kcal,
                 activity_confirmed=resumo.confirmed,
                 manually_closed=fechado,
+                strategy=None if plano is None else rows.plan_strategies.get(plano.plan_id),
+                kcal_target=rows.target_kcal.get(dia),
+                plan_id=None if plano is None else plano.plan_id,
+                phase_kind=phases_mod.phase_kind_for(dia, phase_inputs),
             )
         )
     estados = adaptive_mod.replay(entradas)
@@ -436,12 +487,28 @@ def load_history(
     cur: Any, user_id: int, today: date, series: SubjectSeries,
     calorie_mode: str = DEFAULT_CALORIE_MODE, timezone_name: Optional[str] = None,
     bmr_formula: str = DEFAULT_BMR_FORMULA_VALUE, sync_row: Optional[dict[str, Any]] = None,
+    phase_inputs: Optional[phases_mod.PhaseInputs] = None,
+    planned_training: Optional[Any] = None,
 ) -> EnergyHistory:
     """Lê o histórico (3 a 4 SELECTs, mais 1 do fuso se `timezone_name` não vier) e processa. Só leitura, escopado pelo
-    `user_id`. `sync_row` = a prova de sincronização já lida por quem chama (poupa 1 SELECT)."""
+    `user_id`. `sync_row` = a prova de sincronização já lida por quem chama (poupa 1 SELECT). `phase_inputs` = as entradas da fase
+    já carregadas pela meta (`load_user_inputs`, o MESMO objeto); sem elas, montadas da MESMA leitura dos planos mais os
+    períodos (`load_phase_periods`, 1 a 2 SELECTs). `planned_training` (#385 L95a) = o retrato de hoje já lido pela meta
+    (`load_user_inputs`, `daily_target.PlannedTraining`); este serviço nunca o lê, e sem ele a contagem não muda."""
     fuso = timezone_name if timezone_name is not None else user_timezone_name(cur, user_id)
     linhas = load_shadow_rows(cur, user_id, horizon_days(today)[0], today, calorie_mode, sync_row)
-    return compute_history(linhas, series, today, fuso, calorie_mode, bmr_formula)
+    if phase_inputs is None:
+        phase_inputs = phases_mod.PhaseInputs(linhas.plans, linhas.phase_patterns, load_phase_periods(cur, user_id))
+    historico = compute_history(linhas, series, today, fuso, calorie_mode, bmr_formula, phase_inputs)
+    # Treino previsto (#385 L95a): com retrato ativo hoje e sem sessão concluída hoje, os dias de treino do horizonte
+    # (mesma consulta das sessões do app, outra janela; +1 SELECT só nesse caso) vão para o dono do ajuste.
+    if planned_training is not None and adaptive_mod.planned_training_applies(
+        today, today, bool(linhas.app_sessions.get(today))
+    ):
+        cur.execute(APP_SESSIONS_SQL, (int(user_id), horizon_days(today)[0], today))
+        dias = frozenset(d for d in (_as_date(r.get("local_date")) for r in cur.fetchall() or []) if d is not None)
+        historico = replace(historico, planned_training_days=dias)
+    return historico
 
 
 @dataclass(frozen=True)
@@ -451,6 +518,9 @@ class DayEnergyView:
 
     activity: Optional[activity_mod.DayActivity] = None
     completeness_source: Optional[str] = None
+    # Estimativa do dia pelo dono (`EnergyHistory.estimate_for_day`, a mesma da meta), só com histórico com dado: base
+    # da atividade tardia do adaptativo (#385 L95b, `daily_target.late_adaptive_activity_kcal`).
+    estimate: Optional[adaptive_mod.DayEnergyEstimate] = None
 
 
 def load_day_energy(
@@ -477,6 +547,7 @@ def load_day_energy(
     return DayEnergyView(
         activity=atividade if _as_datetime(prova.get("last_sync_at")) is not None else None,
         completeness_source=historico.completeness_source_on(day) if historico.has_data else None,
+        estimate=historico.estimate_for_day(day, today) if need_history and historico.has_data else None,
     )
 
 

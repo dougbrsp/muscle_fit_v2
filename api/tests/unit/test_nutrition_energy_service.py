@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -22,11 +23,13 @@ from app import nutrition_days as days_mod
 from app import nutrition_energy_service as svc_energy
 from app import nutrition_meals as meals_mod
 from app import nutrition_plans as plans_mod
+from app import nutrition_phase_periods as phase_mod
 from app import nutrition_targets_service as svc
 from app.domain.nutrition import activity_energy as ae
 from app.load_conventions import _CURRENT_SCHEMA_SQL
 from app.domain.nutrition import adaptive_energy as adaptive
 from app.domain.nutrition import labels as nutrition_labels
+from app.domain.nutrition import phases as ph
 from app.domain.nutrition.subject import Reading, SubjectSeries
 from app.security import Identity, get_current_identity
 from tests.support.nutrition_dashboard_fake import FakeDashboardDB
@@ -164,7 +167,11 @@ def test_usa_so_as_linhas_do_aluno_alvo(db):
 def _sem_registro_do_sync(consultas: list[str]) -> list[str]:
     """Tira as consultas da 107 e da 108 (tabelas, schema, execuções do sync, fechamentos e correções): o núcleo não muda."""
     return [c for c in consultas if c != svc_energy.SYNC_RUNS_SQL and "information_schema" not in c
-            and c != _CURRENT_SCHEMA_SQL and c not in (adj.CLOSURES_SQL, adj.CORRECTIONS_SQL)]
+            and c != _CURRENT_SCHEMA_SQL and c not in (adj.CLOSURES_SQL, adj.CORRECTIONS_SQL)
+            and c not in _PLANOS_SQL and c != phase_mod.ACTIVE_SQL]
+
+
+_PLANOS_SQL = (svc._PUBLISHED_PLANS_SQL, svc._PUBLISHED_PLANS_WITHOUT_POLICY_SQL, svc._PUBLISHED_PLANS_WITHOUT_ENERGY_SQL)
 
 
 def test_sem_atividade_importada_o_dia_nao_e_confirmado_e_so_ha_quatro_selects(db):
@@ -181,6 +188,8 @@ def test_sem_atividade_importada_o_dia_nao_e_confirmado_e_so_ha_quatro_selects(d
     assert sum(1 for c in consultas if c == svc_energy.SYNC_RUNS_SQL) == 1
     # Lote G (108): 1 SELECT de fechamentos e 1 de correções por carga do histórico
     assert [consultas.count(adj.CLOSURES_SQL), consultas.count(adj.CORRECTIONS_SQL)] == [1, 1]
+    assert sum(consultas.count(s) for s in _PLANOS_SQL) == 1  # eventos do v4: planos publicados, 1 SELECT
+    assert consultas.count(phase_mod.ACTIVE_SQL) == 1  # L93c2: períodos com data, 1 SELECT (a fase reusa os planos)
     assert all(not d["confirmed"] for d in bloco["days"])
     assert svc_energy.SHADOW_ACTIVITIES_SQL not in consultas
 
@@ -246,6 +255,10 @@ def test_todo_codigo_do_dono_tem_rotulo():
         v for k, v in vars(weight_trend).items() if k.startswith("FLAG_") and isinstance(v, str)
     }
     assert razoes == set(nutrition_labels.SUSPENSION_REASON_LABELS)
+    janelas = {v for k, v in vars(adaptive).items() if k.startswith("WINDOW_REASON_") and isinstance(v, str)}
+    assert janelas == set(nutrition_labels.WINDOW_SELECTION_REASON_LABELS)
+    qualidade = {v for k, v in vars(adaptive).items() if k.startswith("QUALITY_") and isinstance(v, str)}
+    assert qualidade == set(nutrition_labels.QUALITY_COMPONENT_LABELS)
     assert marcas == set(nutrition_labels.DATA_QUALITY_FLAG_LABELS)
     assert set(nutrition_labels.CONFIDENCE_LEVEL_LABELS) == set(adaptive.ConfidenceLevel)
     assert set(nutrition_labels.CALORIE_MODE_LABELS) == set(ae.CalorieMode)
@@ -265,7 +278,7 @@ def test_export_para_o_frontend_traz_os_rotulos_por_grupo_e_codigo():
                             "completeness_source", "activity_correction_action", "activity_correction_energy_kind",
                             "report_adaptive_basis", "activity_kcal_classification", "activity_source",
                             "adjustment_state", "provisional_origin", "provisional_kcal_nature", "adjustment_usage",
-                            "provisional_text"}
+                            "provisional_text", "quality_component", "window_selection_reason", "plan_event_kind"}
     assert rotulos["confidence_level"]["high"] == "Alta"
     assert set(rotulos["activity_kcal_classification"]) == {ae.KCAL_CLASSIFICATION_AUTO, ae.KCAL_CLASSIFICATION_MANUAL}
     assert set(rotulos["activity_source"]) == {ae.FINGERPRINT_SOURCE_DEFAULT}
@@ -496,3 +509,214 @@ def test_dias_do_bloco_marcam_provisional_eligible_pela_regra_do_dono():
     # aditivo: nenhum campo existente mudou
     assert all({k: v for k, v in d.items() if k != "provisional_eligible"} == item.to_dict()
                for d, item in zip(bloco["days"], reversed(dias)))
+
+
+# ---------------------------------------------------------------------------
+# Eventos do plano (v4, #385 L93): o serviço só entrega estratégia e meta por dia; a regra é do dono
+# ---------------------------------------------------------------------------
+
+_TROCA = HOJE - timedelta(days=21)
+_TDEE_REAL = 2540.0  # 2000 kcal + 0,066 kg/dia x 7700 kcal/kg, aproximado
+
+
+def _rows_e_serie_com_troca(*, com_plano: bool, estrategia_depois: str = "maintenance"):
+    """60 dias: corte (2000 kcal, peso caindo) até a véspera da troca; depois manutenção (2540 kcal, peso estável com um
+    degrau de água de +1 kg no dia da troca)."""
+    from app.domain.nutrition.plan import PublishedPlanRef
+
+    refeicoes, pesos, metas = [], [], {}
+    for i in range(1, 61):
+        dia = HOJE - timedelta(days=i)
+        depois = dia >= _TROCA
+        kcal = _TDEE_REAL if depois else 2000.0
+        linha = {c: Decimal("0") for c in meals_mod.NUTRIENTS}
+        linha.update(energy_kcal=Decimal(str(kcal)), protein_g=Decimal("150"), carbohydrates_g=Decimal("250"),
+                     total_fat_g=Decimal("70"), fiber_g=Decimal("30"))
+        linha.update(local_date=dia, totals_incomplete_json="[]", totals_nature="derived", item_count=1)
+        refeicoes.append(linha)
+        dias_ate_troca = (min(dia, _TROCA - timedelta(days=1)) - (HOJE - timedelta(days=60))).days
+        peso = 85.0 - 0.066 * dias_ate_troca + (1.0 if depois else 0.0)
+        pesos.append(Reading(peso, dia))
+        metas[dia] = kcal
+    serie = SubjectSeries(sex="male", birth_date=date(1990, 1, 1), height_cm=180, weight=tuple(pesos),
+                          bioimpedance_body_fat=tuple(Reading(20.0, r.local_date) for r in pesos))
+    planos: dict = {}
+    if com_plano:
+        planos = dict(
+            target_kcal=metas,
+            plans=(PublishedPlanRef(plan_id=1, effective_from=HOJE - timedelta(days=200), published_at=None),
+                   PublishedPlanRef(plan_id=2, effective_from=_TROCA, published_at=None)),
+            plan_strategies={1: "cutting", 2: estrategia_depois},
+        )
+    return svc_energy.ShadowRows(meals=tuple(refeicoes), **planos), serie
+
+
+def test_troca_de_estrategia_registra_o_evento_e_o_observado_nao_cai_bruscamente():
+    rows, serie = _rows_e_serie_com_troca(com_plano=True)
+    com = svc_energy.compute_history(rows, serie, HOJE, FUSO).state_today
+    sem_rows, _ = _rows_e_serie_com_troca(com_plano=False)
+    sem = svc_energy.compute_history(sem_rows, serie, HOJE, FUSO).state_today
+    assert (_TROCA, adaptive.EVENT_KIND_STRATEGY) in com.plan_events
+    assert sem.plan_events == ()
+    assert com.observed_kcal is not None and sem.observed_kcal is not None
+    # Sem o evento o degrau de água vira ganho de peso e derruba o observado; com ele, fica perto do gasto real.
+    assert abs(com.observed_kcal - _TDEE_REAL) < abs(sem.observed_kcal - _TDEE_REAL)
+
+
+def test_plano_constante_e_igual_a_sem_plano():
+    from app.domain.nutrition.plan import PublishedPlanRef
+
+    rows, serie = _rows_e_serie_com_troca(com_plano=False)
+    constante = svc_energy.ShadowRows(
+        meals=rows.meals, plans=(PublishedPlanRef(plan_id=1, effective_from=HOJE - timedelta(days=200), published_at=None),),
+        plan_strategies={1: "cutting"}, target_kcal={d: 2000.0 for d in svc_energy.horizon_days(HOJE)},
+    )
+    com = svc_energy.compute_history(constante, serie, HOJE, FUSO).state_today
+    sem = svc_energy.compute_history(rows, serie, HOJE, FUSO).state_today
+    assert com.plan_events == () and com.to_dict() == sem.to_dict()
+
+
+def test_meta_que_deriva_no_mesmo_plano_nao_e_evento():
+    # No adaptativo a meta gravada segue a própria estimativa: deriva de 500 kcal sem troca de plano não é evento.
+    from app.domain.nutrition.plan import PublishedPlanRef
+
+    rows, serie = _rows_e_serie_com_troca(com_plano=False)
+    meio = HOJE - timedelta(days=30)
+    um_plano = svc_energy.ShadowRows(
+        meals=rows.meals, plans=(PublishedPlanRef(plan_id=1, effective_from=HOJE - timedelta(days=200), published_at=None),),
+        plan_strategies={1: "cutting"},
+        target_kcal={d: 2000.0 if d < meio else 2500.0 for d in svc_energy.horizon_days(HOJE)},
+    )
+    assert svc_energy.compute_history(um_plano, serie, HOJE, FUSO).state_today.plan_events == ()
+    dois_planos = replace(um_plano, plans=um_plano.plans + (PublishedPlanRef(plan_id=2, effective_from=meio, published_at=None),),
+                          plan_strategies={1: "cutting", 2: "cutting"})
+    assert svc_energy.compute_history(dois_planos, serie, HOJE, FUSO).state_today.plan_events == (
+        (meio, adaptive.EVENT_KIND_TARGET),
+    )
+
+
+class _CursorComMetas:
+    """Repassa ao cursor do fake, mas responde o `TARGET_BMR_SQL` com linhas próprias (o fake não projeta `kcal_target`)."""
+
+    def __init__(self, cur, linhas):
+        self._cur, self._linhas, self._meta = cur, linhas, False
+
+    def execute(self, sql, params=None):
+        self._meta = sql == svc_energy.TARGET_BMR_SQL
+        return None if self._meta else self._cur.execute(sql, params)
+
+    def fetchall(self):
+        return self._linhas if self._meta else self._cur.fetchall()
+
+    def __getattr__(self, nome):
+        return getattr(self._cur, nome)
+
+
+def test_load_shadow_rows_mapeia_kcal_target_do_sql(db):
+    ontem = HOJE - timedelta(days=1)
+    linhas = [
+        {"local_date": ontem, "bmr_kcal": 1700.0, "kcal_target": Decimal("2100")},
+        {"local_date": HOJE, "bmr_kcal": 1710.0, "kcal_target": None},
+    ]
+    rows = svc_energy.load_shadow_rows(_CursorComMetas(db.conn().cursor(), linhas), ALUNO, HOJE - timedelta(days=89), HOJE)
+    assert rows.target_kcal == {ontem: 2100.0}
+    assert rows.target_bmr == {ontem: 1700.0, HOJE: 1710.0}
+
+
+def test_load_shadow_rows_entrega_meta_e_estrategia_de_cada_plano(db):
+    plano = db.add_plan(ALUNO, status="published", strategy="cutting", effective_from=HOJE - timedelta(days=30))
+    rows = svc_energy.load_shadow_rows(db.conn().cursor(), ALUNO, HOJE - timedelta(days=89), HOJE)
+    assert [r.plan_id for r in rows.plans] == [plano] and rows.plan_strategies == {plano: "cutting"}
+    assert rows.target_kcal == {}  # o fake não projeta `kcal_target`: sem meta, sem evento de meta
+
+
+def test_erro_de_dado_dos_planos_propaga(monkeypatch):
+    # Só a falta de colunas opcionais degrada (detectada no `load_published_plans`); erro de dado não é engolido.
+    from app import nutrition_targets_service as targets
+
+    def _carrega(cur, uid):
+        raise ValueError("estrategia invalida")
+
+    monkeypatch.setattr(targets, "load_published_plans", _carrega)
+    with pytest.raises(ValueError):
+        svc_energy._load_plan_strategies(object(), ALUNO)
+
+
+# --- #385 L93c2: a meta e o estimador veem a MESMA fase do dia -----------------------------------------------------------
+
+def _plano_adaptativo_cutting(db, **extra) -> int:
+    return db.add_plan(ALUNO, status="published", strategy="cutting", effective_from=HOJE - timedelta(days=60),
+                       training_kcal_mode="adaptive_balance", **extra)
+
+
+def _fases_da_meta_e_do_estimador(db):
+    cur = db.conn().cursor()
+    planos = svc.load_published_plans(cur, ALUNO)
+    _, settings = planos.for_day(HOJE)
+    assert settings.is_adaptive
+    inicio = svc_energy.horizon_days(HOJE)[0]
+    entradas = svc.load_user_inputs(cur, ALUNO, inicio, HOJE, HOJE, [settings])
+    historico = entradas.energy[svc_energy.energy_key(settings)]
+    estimador = {w.day: w.phase_kind for e in historico.states for w in e.window}
+    meta = {dia: svc.compute_day(entradas, settings, dia, HOJE).context.phase_kind for dia in estimador}
+    return entradas, meta, estimador, historico
+
+
+def test_meta_e_estimador_veem_a_mesma_fase_de_cada_dia(db):
+    _historico(db)
+    _plano_adaptativo_cutting(db, refeed_weekdays="5")  # sábado
+    periodo = (HOJE - timedelta(days=10), HOJE - timedelta(days=9))
+    db.phase_periods.append({"id": 1, "user_id": ALUNO, "kind": "diet_break", "starts_on": periodo[0], "ends_on": periodo[1],
+                             "created_at": None, "cancelled_at": None})
+    entradas, meta, estimador, _ = _fases_da_meta_e_do_estimador(db)
+    assert meta == estimador
+    assert meta[periodo[0]] == ph.PhaseKind.DIET_BREAK
+    sabado = next(d for d in meta if d.weekday() == 5 and d >= HOJE - timedelta(days=30))
+    assert meta[sabado] == ph.PhaseKind.REFEED
+    assert meta[HOJE - timedelta(days=61)] is None  # antes do plano: sem fase
+    # o caminho do diário (`load_history` sem as entradas) monta a MESMA fase da mesma leitura
+    direto = svc_energy.load_history(db.conn().cursor(), ALUNO, HOJE, entradas.series)
+    assert {w.day: w.phase_kind for e in direto.states for w in e.window} == estimador
+
+
+def test_sem_padrao_nem_periodo_metas_e_estados_iguais_a_sem_fase(db):
+    _historico(db)
+    _plano_adaptativo_cutting(db)
+    entradas, meta, _, historico = _fases_da_meta_e_do_estimador(db)
+    assert entradas.phase_inputs is not None and set(meta.values()) == {None}
+    sem_fase = replace(entradas, phase_inputs=None)
+    _, settings = svc.load_published_plans(db.conn().cursor(), ALUNO).for_day(HOJE)
+    for dia in meta:
+        com, sem = svc.compute_day(entradas, settings, dia, HOJE), svc.compute_day(sem_fase, settings, dia, HOJE)
+        assert com.target.to_dict() == sem.target.to_dict()
+        assert svc.inputs_fingerprint(1, com) == svc.inputs_fingerprint(1, sem)
+    linhas = svc_energy.load_shadow_rows(db.conn().cursor(), ALUNO, svc_energy.horizon_days(HOJE)[0], HOJE)
+    sem_estados = svc_energy.compute_history(linhas, entradas.series, HOJE, FUSO, historico.calorie_mode, historico.bmr_formula)
+    assert sem_estados.states == historico.states
+
+
+def test_plano_legado_nao_paga_as_consultas_da_fase(db):
+    _historico(db)
+    db.add_plan(ALUNO, status="published", strategy="maintenance", effective_from=HOJE - timedelta(days=60))
+    cur = db.conn().cursor()
+    _, settings = svc.load_published_plans(cur, ALUNO).for_day(HOJE)
+    assert svc.load_user_inputs(cur, ALUNO, HOJE, HOJE, HOJE, [settings]).phase_inputs is None
+
+
+def test_refeed_de_periodo_com_data_trava_a_revisao_adaptativa_pelo_servico_do_checkin(db):
+    """Convivência L93c2 x L93d: o check-in lê o estado do estimador por `load_history` (sem passar a fase), que monta a
+    fase dos períodos com data; um dia de refeed na semana trava a revisão adaptativa."""
+    from app import nutrition_checkins as chk
+
+    _historico(db)
+    _plano_adaptativo_cutting(db)  # sem padrão: a fase vem só do período
+    cur = db.conn().cursor()
+    _, settings = svc.load_published_plans(cur, ALUNO).for_day(HOJE)
+    inicio = HOJE - timedelta(days=HOJE.weekday() + 7)  # segunda da semana passada
+    antes = chk._adaptive_week(cur, ALUNO, settings, inicio, HOJE)
+    assert antes is not None and antes.phase_in_week is False
+    dia = inicio + timedelta(days=2)
+    db.phase_periods.append({"id": 1, "user_id": ALUNO, "kind": "refeed", "starts_on": dia, "ends_on": dia,
+                             "created_at": None, "cancelled_at": None})
+    depois = chk._adaptive_week(db.conn().cursor(), ALUNO, settings, inicio, HOJE)
+    assert depois is not None and depois.phase_in_week is True

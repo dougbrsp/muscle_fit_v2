@@ -30,6 +30,7 @@ from app.domain.nutrition import daily_target as _dt
 from app.domain.nutrition import energy_expenditure as _ee
 from app.domain.nutrition import external_sources as _ext
 from app.domain.nutrition import label_photo as _lp
+from app.domain.nutrition import phases as _phases
 from app.domain.nutrition import plan_suggestion as _ps
 from app.domain.nutrition import macros as _macros
 from app.domain.nutrition import manual_targets as _mt
@@ -212,6 +213,10 @@ _PREFIXADOS = {
     _ps.ERR_SUGGESTION_FIELD_INVALID,
     _diary.ERR_QUICK_ABOVE_WEIGHT,
     _diary.ERR_QUICK_VALUE_TOO_HIGH,
+    # #385 L93c2: dias de refeed do plano (`<código>:<campo>`).
+    _phases.ERR_REFEED_WEEKDAY_INVALID,
+    _phases.ERR_REFEED_WEEKDAY_REPEATED,
+    _phases.ERR_REFEED_WEEKDAYS_TOO_MANY,
     # L37: receita (`<código>:<índice ou campo>`).
     _recipe.ERR_INVALID_INGREDIENT_AMOUNT,
     _recipe.ERR_OVERRIDE_VALUE,

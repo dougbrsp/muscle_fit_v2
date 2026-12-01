@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, Stri
 from .domain.equipment_context import MANUFACTURER_MAX_LENGTH
 from .domain.resistance_profile import SUGGEST_MAX_PAIRS_PER_REQUEST
 from .domain.nutrition import activity_energy as _activity_energy
+from .domain.nutrition.phases import DAYS_PER_WEEK as _DAYS_PER_WEEK
 from .domain.nutrition.plan_suggestion import CURRENT_NUMBER_MAX
 from .domain.nutrition.catalog import PER_100_FIELDS as _PER_100_FIELDS
 from .domain.nutrition.recipe import RECIPE_FINAL_WEIGHT_MAX_G as _RECIPE_FINAL_WEIGHT_MAX_G
@@ -200,6 +201,12 @@ class NutritionPlanSettingsIn(_StrictIn):
     # #242: política do ciclo (`vary_kcal` | `fat_compensation`); o motor valida. Na criação ausente/null = padrão; na edição
     # ausente herda a gravada, null volta ao padrão (`nutrition_plans._validate_payload`).
     carb_cycle_policy: Optional[str] = Field(default=None, max_length=24)
+    # #385 L93c2: padrão de fases (só no cutting): protocolo de diet break (`none` | `matador` | `icecap`) e dias da semana
+    # de refeed (0 = segunda). O motor valida (`plan.build_plan_settings`); na edição, ausente herda o gravado, como a política.
+    break_protocol: Optional[str] = Field(default=None, max_length=24)
+    # Teto só do tamanho do payload (uma semana, do dono); a regra (dias válidos, repetidos, máximo) é de
+    # `phases.parse_refeed_weekdays`, que devolve o código rotulado.
+    refeed_weekdays: Optional[List[Any]] = Field(default=None, max_length=_DAYS_PER_WEEK)
     # N7: kcal/dia da manutencao (inteiro; faixa e regra do motor `strategy.MAINT_KCAL_ADJUST_RANGE`).
     maintenance_kcal_adjust: Optional[int] = None
     # Lote C: parâmetros do modelo de gasto (hoje `{"watch_calorie_mode": "active" | "gross" | "unknown"}`, padrão `active` pela ADR 0016), só no modo

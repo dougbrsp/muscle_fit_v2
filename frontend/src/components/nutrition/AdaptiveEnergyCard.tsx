@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { Badge, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { ActivityDayList } from './ActivityDayList';
+import { AdaptiveQualityDetails } from './AdaptiveQualityDetails';
 import { fmtDate, fmtDecimal, fmtInt } from '@/lib/dashboard-format';
 import { adaptiveLabel, ADAPTIVE_CODES, type AdaptiveEnergy, type AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
 import { formatKcal } from '@/lib/nutrition-format';
@@ -85,6 +86,7 @@ export function AdaptiveEnergyStatus({ state: s }: { state: AdaptiveEnergyState 
           testId="adaptativo-confianca"
         />
         <Linha label="Última atualização" value={fmtDate(s.last_update_date)} />
+        <AdaptiveQualityDetails state={s} />
       {(pendencias.length > 0 || avisos.length > 0) && (
           <Stack gap={2} data-testid="adaptativo-falta">
             <Text size="sm" fw={600} c={BRAND.textPrimary}>

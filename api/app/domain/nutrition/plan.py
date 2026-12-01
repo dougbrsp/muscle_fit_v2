@@ -47,6 +47,8 @@ from .bmr import DEFAULT_BMR_FORMULA, BmrFormula
 from ..cardio_envelope import slots_have_weekdays
 from .carb_cycling import (
     DEFAULT_CARB_CYCLE_POLICY,
+    LIMIT_CYCLE_AMPLITUDE_REDUCED,
+    LIMIT_DAILY_LIMIT_CONFLICT,
     LIMIT_FAT_COMPENSATION_IGNORED_MANUAL,
     LIMIT_FAT_COMPENSATION_INFEASIBLE,
     LIMIT_FAT_COMPENSATION_TARGET_NOT_CLOSED,
@@ -82,7 +84,11 @@ from .manual_targets import (
     check_manual_targets,
 )
 from .phases import (
+    BreakProtocol,
     GoalProjection,
+    PhasePattern,
+    format_refeed_weekdays,
+    parse_refeed_weekdays,
     ProjectionStatus,
     REASON_INVALID_TARGET,
     REASON_MISSING_BODY_FAT,
@@ -168,6 +174,12 @@ FIELD_MANUAL_TRAINING_MODE = "manual_training_mode"
 FIELD_MACRO_PRIORITY = "macro_priority"
 FIELD_ENERGY_PARAMS = "energy_params"
 FIELD_CARB_CYCLE_POLICY = "carb_cycle_policy"
+# Padrão de fases do plano (#385 L93c2): protocolo de diet break e dias de refeed. Só têm efeito no CUTTING; fora dele são
+# aceitos e normalizados para o padrão (não gravam nem entram no hash): trocar a estratégia com o campo omitido (herdado
+# do rascunho, do check-in ou da sugestão) não pode virar 400 para um cliente que nem conhece o campo.
+FIELD_BREAK_PROTOCOL = "break_protocol"
+FIELD_REFEED_WEEKDAYS = "refeed_weekdays"
+DEFAULT_BREAK_PROTOCOL: Final[BreakProtocol] = BreakProtocol.NONE
 # Chaves das gramas manuais no payload e no JSON gravado.
 MANUAL_KEYS: Final[tuple[str, str, str]] = ("protein_g", "carb_g", "fat_g")
 # Chave do modo do treino das gramas manuais (`ManualTrainingMode`) no mesmo JSON.
@@ -344,6 +356,22 @@ class PlanSettings:
     energy_params: EnergyParams = EnergyParams()  # Lote C: só entra no to_dict/hash quando sai do padrão
     carb_cycle_policy: CarbCyclePolicy = DEFAULT_CARB_CYCLE_POLICY  # #242: idem (só entra fora do padrão)
     calorie_balance: Optional[CalorieBalance] = None  # #372: só entra no to_dict/hash quando ligado
+    break_protocol: BreakProtocol = DEFAULT_BREAK_PROTOCOL  # #385 L93c2: só no cutting; só entra fora do padrão
+    refeed_weekdays: tuple[int, ...] = ()  # #385 L93c2: 0 = segunda; ordenados; só no cutting; só entra fora do padrão
+
+    @property
+    def refeed_weekdays_stored(self) -> Optional[str]:
+        """O que grava em `nutrition_plans.refeed_weekdays` (128): "5,6" ou NULL."""
+        return format_refeed_weekdays(self.refeed_weekdays)
+
+    @property
+    def break_protocol_stored(self) -> Optional[str]:
+        """O que grava em `nutrition_plans.diet_break_pattern` (078): o código, ou NULL no padrão (como os planos antigos)."""
+        return None if self.break_protocol == DEFAULT_BREAK_PROTOCOL else self.break_protocol.value
+
+    def phase_pattern(self) -> PhasePattern:
+        """Padrão para `phases.phase_kind_for_day` (fora do cutting o resolvedor já não aplica nada)."""
+        return PhasePattern(strategy=self.strategy, protocol=self.break_protocol, refeed_weekdays=self.refeed_weekdays)
 
     def manual_targets_json(self) -> Optional[dict[str, Any]]:
         """O que grava em `nutrition_plans.manual_targets_json`: as gramas (com o modo) e/ou `calorie_balance`; `None`
@@ -468,6 +496,8 @@ class PlanSettings:
             **({} if self.energy_params.is_default else {FIELD_ENERGY_PARAMS: self.energy_params.to_dict()}),
             **({} if self.carb_cycle_policy == DEFAULT_CARB_CYCLE_POLICY else {FIELD_CARB_CYCLE_POLICY: self.carb_cycle_policy.value}),
             **({} if self.calorie_balance is None else {CALORIE_BALANCE_KEY: self.calorie_balance.to_dict()}),
+            **({} if self.break_protocol == DEFAULT_BREAK_PROTOCOL else {FIELD_BREAK_PROTOCOL: self.break_protocol.value}),
+            **({} if not self.refeed_weekdays else {FIELD_REFEED_WEEKDAYS: list(self.refeed_weekdays)}),
         }
 
 
@@ -567,6 +597,8 @@ def build_plan_settings(
     maintenance_kcal_adjust: Any = None,
     energy_params: Any = None,
     cycle_policy: Any = None,
+    break_protocol: Any = None,
+    refeed_weekdays: Any = None,
 ) -> PlanValidation:
     """Normaliza e valida o plano. Campo ausente (None) recebe o default da
     estratégia; valor fora da faixa da fonte vira `param_out_of_range:<campo>`.
@@ -700,6 +732,12 @@ def build_plan_settings(
         CarbCyclePolicy, cycle_policy, DEFAULT_CARB_CYCLE_POLICY, FIELD_CARB_CYCLE_POLICY, erros
     )
     # A política é lembrada mesmo sem ciclo (#248): sem ciclo ela não entra na conta nem na impressão digital.
+    protocolo = _enum_or_error(BreakProtocol, break_protocol, DEFAULT_BREAK_PROTOCOL, FIELD_BREAK_PROTOCOL, erros)
+    dias_refeed, erro_refeed = parse_refeed_weekdays(refeed_weekdays)
+    if erro_refeed is not None:
+        erros.append(_code(erro_refeed, FIELD_REFEED_WEEKDAYS))
+    if estrategia != Strategy.CUTTING:  # sem efeito fora do cutting: normaliza (ver FIELD_BREAK_PROTOCOL)
+        protocolo, dias_refeed = DEFAULT_BREAK_PROTOCOL, ()
 
     settings = PlanSettings(
         strategy=estrategia,
@@ -722,6 +760,8 @@ def build_plan_settings(
         energy_params=parametros_energia or EnergyParams(),
         carb_cycle_policy=politica_ciclo,
         calorie_balance=balanco,
+        break_protocol=protocolo,
+        refeed_weekdays=dias_refeed,
     )
     for codigo in settings.strategy_params().out_of_range():
         if codigo not in erros and codigo not in _BALANCE_RANGE_WARNINGS:
@@ -1106,6 +1146,11 @@ def check_cycle_floors(
                             codigo = f"{_CYCLE_FAT_CODES[prefixo]}:{tipo.value}:{arredonda(campo.metric_value * 100)}"
                         if codigo not in destino:
                             destino.append(codigo)
+        # Teto diário (#385 §8): o dia baixo estouraria o déficit (ou o alto o superávit) e o ciclo foi reduzido, ou nem
+        # assim cabe nas gramas configuradas: avisa ao salvar.
+        for teto in (LIMIT_CYCLE_AMPLITUDE_REDUCED, LIMIT_DAILY_LIMIT_CONFLICT):
+            if teto in meta.limitations and teto not in avisos:
+                avisos.append(teto)
         kcal = meta.macros.kcal
         if kcal is None:
             continue

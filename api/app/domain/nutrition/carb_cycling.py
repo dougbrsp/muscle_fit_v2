@@ -72,8 +72,15 @@ LIMIT_FAT_COMPENSATION_TARGET_NOT_CLOSED = "fat_compensation_target_not_closed"
 LIMIT_FAT_COMPENSATION_CARB_LIMITED = "fat_compensation_carb_limited"
 LIMIT_FAT_COMPENSATION_IGNORED_MANUAL = "fat_compensation_ignored_manual"  # gramas manuais: gordura fixa, ciclo varia as kcal
 LIMIT_FAT_COMPENSATION_CYCLE_SKIPPED = "fat_compensation_cycle_skipped"  # gordura base já fora da faixa: delta 0
+# Tetos diários (#385 §8; `strategy.daily_kcal_limits`): o dia baixo (cutting) ou o alto (bulking) estouraria o teto, então
+# a amplitude do ciclo da SEMANA cai por um fator único até caber (média semanal preservada).
+LIMIT_CYCLE_AMPLITUDE_REDUCED = "cycle_amplitude_reduced"
+# Nem sem ciclo (amplitude 0) o dia cabe no teto, ou caberia só mexendo em proteína/gordura configuradas: conflito explícito.
+LIMIT_DAILY_LIMIT_CONFLICT = "daily_limit_conflict"
 # Diferença (g de carbo) abaixo da qual o delta limitado conta como igual ao pedido (sem aviso de limitação).
 CARB_LIMIT_SIGNIFICANT_G = 1e-6
+# Fator de amplitude abaixo de 1 por menos que isto conta como amplitude cheia (ruído de ponto flutuante, sem aviso).
+SWING_SCALE_TOLERANCE: Final[float] = 1e-9
 ERR_INVALID_DAY_MAP = "invalid_day_map"
 ERR_INVALID_WEEKDAY = "invalid_weekday"  # `invalid_weekday:<chave>`
 ERR_DUPLICATE_WEEKDAY = "duplicate_weekday"  # `duplicate_weekday:<dia>`
@@ -256,14 +263,56 @@ def distribute_week(target: MacroTargets, kinds: Sequence[DayKind], weight_kg: A
     return WeekDistribution(days=dias, kinds=tipos, multipliers=mult, limitations=mult.limitations)
 
 
+KcalLimits = tuple[Optional[float], Optional[float]]
+NO_KCAL_LIMITS: Final[KcalLimits] = (None, None)
+
+
+def cycle_swing_scale(
+    base: MacroTargets, mult: WeekMultipliers, kinds: Sequence[DayKind], kcal_limits: KcalLimits = NO_KCAL_LIMITS,
+    kind: Optional[DayKind] = None,
+) -> tuple[float, tuple[str, ...]]:
+    """Fator único da semana (0 a 1) que encolhe a amplitude do ciclo até todo tipo de dia caber nos tetos diários.
+
+    `kcal_limits` = (mínimo, máximo) de kcal da BASE (gasto da base × (1 ∓ teto), `strategy.daily_kcal_limits`). A kcal de
+    um dia do tipo `k` é Atwater(base) + 4 × carbo(base) × (mult[k] − 1) × fator; o dia mais baixo não desce do mínimo
+    e o mais alto não passa do máximo (bulking). Como todo tipo usa o mesmo fator e os `(mult − 1)` da semana somam zero,
+    a média semanal se preserva (com a mesma base em todos os dias). Base já fora do teto -> fator 0 (sem ciclo; a meta
+    final corrige o dia em `macros.apply_daily_kcal_limits`). `LIMIT_CYCLE_AMPLITUDE_REDUCED` só quando o fator < 1 e o
+    dia `kind` (se dado) é um dos que o ciclo mexe (multiplicador ≠ 1)."""
+    minimo, maximo = kcal_limits
+    if minimo is None and maximo is None:
+        return 1.0, ()
+    from .strategy import above_daily_max, below_daily_min  # import local: `strategy` não depende deste módulo
+
+    energia = kcal_from_macros(base.protein_g, base.carb_g, base.fat_g)
+    carbo = positive_number(base.carb_g)
+    if energia is None or carbo is None:
+        return 1.0, ()
+    fator = 1.0
+    if below_daily_min(energia, minimo) or above_daily_max(energia, maximo):
+        fator = 0.0
+    for tipo in set(kinds):
+        delta_kcal = KCAL_PER_G_CARB * carbo * (mult.by_kind[tipo] - 1.0)
+        if delta_kcal < 0 and minimo is not None:
+            fator = min(fator, (energia - minimo) / -delta_kcal)
+        elif delta_kcal > 0 and maximo is not None:
+            fator = min(fator, (maximo - energia) / delta_kcal)
+    fator = min(max(fator, 0.0), 1.0)
+    mexe = kind is None or abs(mult.by_kind[kind] - 1.0) > SWING_SCALE_TOLERANCE
+    return fator, ((LIMIT_CYCLE_AMPLITUDE_REDUCED,) if mexe and fator < 1.0 - SWING_SCALE_TOLERANCE else ())
+
+
 def apply_cycle(
-    target: MacroTargets, kind: DayKind, kinds: Sequence[DayKind], weight_kg: Any = None
+    target: MacroTargets, kind: DayKind, kinds: Sequence[DayKind], weight_kg: Any = None,
+    kcal_limits: KcalLimits = NO_KCAL_LIMITS,
 ) -> tuple[MacroTargets, tuple[str, ...]]:
-    """Meta de UM dia do tipo `kind` dentro da semana `kinds`."""
+    """Meta de UM dia do tipo `kind` dentro da semana `kinds`. `kcal_limits`: tetos diários do próprio dia
+    (`cycle_swing_scale`, com `target` como base)."""
     if not target.computable:
         return target, (LIMIT_TARGET_NOT_COMPUTABLE,)
     mult = week_multipliers(tuple(kinds), target.carb_g, weight_kg)
-    return _day_target(target, mult.by_kind[kind]), mult.limitations
+    fator, lim = cycle_swing_scale(target, mult, kinds, kcal_limits, kind)
+    return _day_target(target, 1.0 + (mult.by_kind[kind] - 1.0) * fator), mult.limitations + lim
 
 
 def weekly_carb_total(distribution: WeekDistribution) -> Optional[float]:
@@ -419,8 +468,13 @@ def apply_cycle_over_base(
     keep_fat_share: bool = False,
     policy: CarbCyclePolicy = DEFAULT_CARB_CYCLE_POLICY,
     fat_share_range: Optional[tuple[float, float]] = None,
+    kcal_limits: KcalLimits = NO_KCAL_LIMITS,
 ) -> tuple[MacroTargets, tuple[str, ...]]:
     """Meta de UM dia do tipo `kind` quando o ciclo é aplicado dia a dia (a materialização).
+
+    `kcal_limits` (#385 §8): tetos diários de kcal da `base` (gasto SEM o treino × (1 ∓ teto)). Fora de
+    `FAT_COMPENSATION` (que não muda a energia do dia), o delta é multiplicado pelo fator de `cycle_swing_scale`, o
+    mesmo para a semana toda (depende só da base), então a média semanal continua preservada.
 
     `policy=FAT_COMPENSATION` (opcional, #242): mesmo delta de carbo, mas a energia e a proteína do `target` ficam e a
     gordura compensa (`_day_with_fat_compensation`); `keep_fat_share` não vale nesse modo. `fat_share_range` (só nesse
@@ -454,6 +508,9 @@ def apply_cycle_over_base(
     if policy == CarbCyclePolicy.FAT_COMPENSATION:
         dia, lim_comp = _day_with_fat_compensation(target, delta_carbo, fat_share_range)
         return dia, mult.limitations + lim_comp
+    fator, lim_teto = cycle_swing_scale(base, mult, kinds, kcal_limits, kind)
+    delta_carbo *= fator
+    mult = replace(mult, limitations=mult.limitations + lim_teto)
     if keep_fat_share:
         dia, cortou = _day_with_fat_share(target, delta_carbo)
         lim = mult.limitations + ((LIMIT_CARB_FLOOR_PREVENTS_CYCLE,) if cortou and LIMIT_CARB_FLOOR_PREVENTS_CYCLE not in mult.limitations else ())

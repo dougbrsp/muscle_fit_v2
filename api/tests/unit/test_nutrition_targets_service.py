@@ -18,7 +18,7 @@ import pytest
 
 from app import nutrition_targets_service as svc
 from app.domain.nutrition import energy_expenditure as ee
-from app.domain.nutrition.daily_target import LIMIT_TRAINING_UNKNOWN_FUTURE_DAY, TargetWindow
+from app.domain.nutrition.daily_target import ENGINE_VERSION, LIMIT_TRAINING_UNKNOWN_FUTURE_DAY, TargetWindow
 from app.domain.nutrition.plan import build_plan_settings
 from tests.support.nutrition_fake import FakeNutritionDB
 
@@ -152,7 +152,7 @@ def test_gravacao_copia_o_motor_e_guarda_as_entradas():
     assert entradas["subject"]["sex"] == "male" and entradas["subject"]["weight_kg"] == 80.0
     assert entradas["plan"]["strategy"] == "maintenance"
     assert entradas["day_context"]["training_known"] is True
-    assert linha["engine_version"] == "nutrition-v8" and linha["training_known"] == 1
+    assert linha["engine_version"] == ENGINE_VERSION and linha["training_known"] == 1
     assert len(linha["inputs_hash"]) == 64
     assert json.loads(linha["limitations_json"]) == []
 
@@ -213,6 +213,14 @@ def test_impressao_muda_com_plano_entradas_ou_plano_id():
     assert base != svc.inputs_fingerprint(2, comp)
     outro = build_plan_settings(strategy="bulking").settings
     assert base != svc.inputs_fingerprint(1, svc.compute_day(entradas, outro, HOJE, HOJE))
+
+
+@pytest.mark.parametrize(("coluna", "presente", "valor"), [(None, False, None), ("null", True, None), ("123.5", True, 123.5)])
+def test_target_row_public_planned_training_kcal_tres_casos(coluna, presente, valor):
+    publico = svc.target_row_public({"local_date": HOJE.isoformat(), "planned_training_kcal_json": coluna}, HOJE)
+    assert ("planned_training_kcal" in publico) is presente
+    if presente:
+        assert publico["planned_training_kcal"] == valor
 
 
 def test_semana_alinhada_aos_dias():

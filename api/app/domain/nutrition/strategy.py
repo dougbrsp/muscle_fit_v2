@@ -74,7 +74,13 @@ DEFAULT_MACRO_PRIORITY: Final[MacroPriority] = MacroPriority.BALANCED
 # --- Cutting (Helms 2014; Garthe 2011) ---------------------------------------
 CUT_WEEKLY_RATE_SHARE_RANGE: Final[tuple[float, float]] = (0.005, 0.010)  # % do PC por semana
 CUT_WEEKLY_RATE_SHARE_DEFAULT: Final[float] = 0.007
-CUT_MAX_DEFICIT_SHARE: Final[float] = 0.25  # do TDEE
+# Faixa de ACOMPANHAMENTO da perda no cutting em modo percentual (#385 §6, desenho: 0,25–0,5 % do peso por semana). Não é
+# parâmetro energético (o percentual é): só julga o ritmo real na revisão semanal do plano adaptativo (`weekly_checkin`).
+CUT_TRACKING_WEEKLY_RATE_SHARE_RANGE: Final[tuple[float, float]] = (0.0025, 0.005)
+# Teto ÚNICO do déficit, fração do gasto (issue #385 §8 + decisão do usuário 30/11; antes 0,25): vale na meta-base (clamp
+# `max_deficit_share`), na meta FINAL de todo dia de toda estratégia (`daily_kcal_limits`), no percentual, na revisão
+# semanal e na projeção de ritmo. Plano salvo acima disso continua calculando, no teto.
+CUT_MAX_DEFICIT_SHARE: Final[float] = 0.20
 CUT_MIN_INTAKE_BMR_MULTIPLE: Final[float] = 1.0
 # Proteína no corte: g/kg de PESO CORPORAL TOTAL (decisão do usuário, 2026-11-08; antes era g/kg de massa livre de gordura,
 # 2,3 a 3,1). Faixa de peso total em déficit (Phillips & Van Loon 2011; Helms 2014: 1,8 a 2,7 g/kg). Padrão 2,6 mantido.
@@ -121,6 +127,10 @@ MAINT_KCAL_ADJUST_DEFAULT: Final[int] = 0
 
 # Modo percentual (#372): teto do superávit = teto da faixa do bulking (o do déficit é `CUT_MAX_DEFICIT_SHARE`).
 BALANCE_SURPLUS_MAX_SHARE: Final[float] = BULK_SURPLUS_SHARE_RANGE[1]
+# Tolerância relativa da comparação com os tetos diários: meta exatamente no teto não gera aviso por 1 ulp.
+DAILY_CAP_REL_TOL: Final[float] = 1e-9
+# Meta FINAL do dia elevada ao teto do déficit (`macros.apply_daily_kcal_limits`).
+LIMIT_DAILY_DEFICIT_CAPPED = "daily_deficit_capped"
 
 # Códigos de clamp e de limitação (estáveis).
 CLAMP_MAX_DEFICIT_SHARE = "max_deficit_share"
@@ -196,7 +206,10 @@ def weekly_rate_share_for(
         kg_semana = weekly_kg_for_daily_kcal(_balance_share_applied(params)[0] * tdee, fat_mass_kg)
         return kg_semana / peso if kg_semana is not None and kg_semana > 0 else None
     if params.strategy == Strategy.CUTTING:
-        return params.weekly_rate_share if params.weekly_rate_share is not None else CUT_WEEKLY_RATE_SHARE_DEFAULT
+        ritmo = params.weekly_rate_share if params.weekly_rate_share is not None else CUT_WEEKLY_RATE_SHARE_DEFAULT
+        tdee, peso = positive_number(tdee_kcal), positive_number(weight_kg)
+        teto_kg = weekly_kg_for_daily_kcal(CUT_MAX_DEFICIT_SHARE * tdee, fat_mass_kg) if tdee and peso else None
+        return min(ritmo, teto_kg / peso) if teto_kg and peso else ritmo  # o mesmo teto do clamp da meta-base
     if params.strategy == Strategy.BULKING:
         tdee, peso = positive_number(tdee_kcal), positive_number(weight_kg)
         if params.surplus_share is not None and tdee is not None and peso is not None:
@@ -420,8 +433,11 @@ def kcal_target(
         superavit = params.surplus_share
         if superavit is None:
             superavit = BULK_SURPLUS_SHARE_DEFAULT_ADVANCED if params.advanced else BULK_SURPLUS_SHARE_DEFAULT
+        clamps = ()
+        if superavit > BALANCE_SURPLUS_MAX_SHARE:  # teto diário do superávit (#385 §8): o da faixa do bulking
+            superavit, clamps = BALANCE_SURPLUS_MAX_SHARE, (CLAMP_MAX_SURPLUS_SHARE,)
         delta = superavit * tdee
-        return KcalTarget(kcal=tdee + delta, delta_kcal=delta, rate_applied=None)
+        return KcalTarget(kcal=tdee + delta, delta_kcal=delta, rate_applied=None, clamped_by=clamps)
     ajuste = float(params.maintenance_kcal_adjust)
     bmr = positive_number(bmr_kcal)
     # Piso de TMB também com gasto estimado menor que a TMB (adaptativo): a ingestão não desce do piso do cutting.
@@ -436,6 +452,25 @@ def _maintenance_with_cut(tdee: float, ajuste: float, bmr_kcal: Optional[float])
     `clamped_by`, como no cutting."""
     ingestao, clamps, limitacoes = _intake_floors(tdee + ajuste, tdee, bmr_kcal)
     return KcalTarget(kcal=ingestao, delta_kcal=ingestao - tdee, rate_applied=None, clamped_by=clamps, limitations=limitacoes)
+
+
+def daily_kcal_limits(strategy: Strategy, tdee_kcal: Any) -> tuple[Optional[float], Optional[float]]:
+    """(mínimo, máximo) de kcal FINAL do dia (#385 §8): mínimo = gasto × (1 − `CUT_MAX_DEFICIT_SHARE`) em TODA estratégia
+    (manutenção com ajuste negativo, refeed e pausa incluídos: nenhum dia passa do déficit); máximo = gasto × (1 +
+    `BALANCE_SURPLUS_MAX_SHARE`) só no bulking. Sem gasto = (None, None)."""
+    tdee = positive_number(tdee_kcal)
+    if tdee is None:
+        return None, None
+    maximo = tdee * (1.0 + BALANCE_SURPLUS_MAX_SHARE) if strategy == Strategy.BULKING else None
+    return tdee * (1.0 - CUT_MAX_DEFICIT_SHARE), maximo
+
+
+def below_daily_min(kcal: float, minimo: Optional[float]) -> bool:
+    return minimo is not None and kcal < minimo * (1.0 - DAILY_CAP_REL_TOL)
+
+
+def above_daily_max(kcal: float, maximo: Optional[float]) -> bool:
+    return maximo is not None and kcal > maximo * (1.0 + DAILY_CAP_REL_TOL)
 
 
 def _intake_floors(

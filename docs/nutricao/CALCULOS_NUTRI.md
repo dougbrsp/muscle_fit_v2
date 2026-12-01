@@ -88,31 +88,40 @@ Este modo é uma escolha de dois caminhos, decidida dia a dia (`effective_tdee_b
 
 Este é o quarto modo, criado pela ADR 0005. Ele não usa fator × TMB. O gasto do dia vem de `adaptive_energy.estimate_for_day`.
 
+Estimador `adaptive-v5` (L92 em sombra, eventos de plano no L93a, fases no L93c1; constantes e critérios): [ADR 0042](../adr/0042-estimador-adaptativo-v3.md), [ADR 0043](../adr/0043-eventos-de-plano-no-estimador-adaptativo.md) e [ADR 0044](../adr/0044-fases-refeed-e-diet-break.md).
+
 - **Sem desconto de repouso do explícito.** O treino do app não entra no gasto confirmado do dia: `compute_daily_target` ignora a kcal da sessão no modo adaptativo e o `training_kcal` gravado fica bruto. O treino lançado só no app entra apenas no ajuste provisório de hoje e do dia anterior não confirmado (seção 108 do mapa dos motores, ADR 0040).
 - O desconto do repouso das atividades é próprio deste modo, pelo `watch_calorie_mode` do plano (`activity_energy`, seção 4).
 - Atividades do Intervals entram pelo histórico (`load_history`, não auditado nesta leitura), com a deduplicação do `activity_energy`.
 
 **Fórmula do dia**: estimativa = base + ajuste.
 
-- **Base**: `base = média_bootstrap + (adaptativo − média_bootstrap) × confiança` (`adaptive_energy._advance`). Sem gasto adaptativo ainda, a base é a estimativa inicial.
+- **Base**: `base = média_bootstrap + (adaptativo − média_bootstrap) × mix_weight` (`adaptive_energy._advance`). `mix_weight` persegue a qualidade com passo máximo de 0,05 por dia (`MIX_WEIGHT_MAX_DAILY_STEP`): com qualidade baixa, a base se aproxima da fórmula aos poucos (até 20 dias para o peso chegar a 1 após o primeiro adaptativo), em vez de congelar no último valor. Sem gasto adaptativo ainda, a base é a estimativa inicial.
 - **Estimativa inicial (bootstrap)**: TMB × `BOOTSTRAP_ACTIVITY_FACTOR` (= fator sedentário 1,2), somada à atividade do dia ou à média da janela.
 - **Gasto observado**: `observado = média da ingestão (dias completos) − inclinação do peso (kg/dia) × densidade (kcal/kg)`.
 - **Densidade**: `tissue_energy_density` (`energy_density.py`). Fração de gordura = MG / (MG + 10,4). Densidade = fração × 9.400 + (1 − fração) × 1.800 (`FAT_TISSUE_KCAL_PER_KG`, `LEAN_TISSUE_KCAL_PER_KG`).
 - **Suavização**: `EXPENDITURE_ALPHA = 0,20`. A variação por atualização é limitada a `EXPENDITURE_MAX_STEP_KCAL = 75` kcal.
 - **Ajuste do dia**: `(atividade ativa do dia − média da atividade ativa da janela) × 0,60`, limitado entre −250 e +300 kcal (`ACTIVITY_ADJUSTMENT_*`). O ajuste confirmado vale em dia passado com atividade confirmada. Hoje e o dia anterior ainda não confirmado (até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`) recebem o ajuste provisório: mesma fórmula, com a atividade já registrada (importadas do Intervals mais treino só do app), contra a média dos dias confirmados, com piso `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL` e o mesmo teto; sem atividade ou sem média, o ajuste é zero. Na confirmação vale só o Intervals. Dia futuro não recebe ajuste (`day_open`). Detalhes na seção 108 do mapa dos motores.
-- **Confiança**: `clamp((dias válidos − 7) / 14, 0, 1)`. Nível baixo abaixo de 0,40, médio de 0,40 a 0,80, alto acima de 0,80 (`confidence_level`).
-- **Peso de tendência**: EMA de meia-vida de 7 dias, `WEIGHT_ALPHA = 1 − 2^(−1/7) ≈ 0,0943` (`weight_trend.py`, L54 e L55). Janela de 21 dias (`TREND_WINDOW_DAYS`). A inclinação vem de regressão sobre a janela (`assess_window`).
+- **Qualidade (`confidence`, v3, #385)**: o menor de cinco componentes em `quality_components`: dias completos do período alinhado ao peso (rampa de 7 a 21 dias, não a fração), pesagens por semana, maior lacuna sem pesagem, precisão da inclinação em kcal (erro-padrão × densidade) e, quando os dois existem, a estabilidade entre a janela de 28 e a de 42 dias. Cada componente é uma rampa linear de 0 a 1 (constantes `QUALITY_*`). Não é probabilidade de acerto; o peso da mistura com a estimativa inicial é `mix_weight` (item Base). Nível público `confidence_level`: baixo abaixo de 0,40, médio de 0,40 a 0,80, alto acima de 0,80.
+- **Peso de tendência**: EMA de meia-vida de 7 dias, `WEIGHT_ALPHA = 1 − 2^(−1/7) ≈ 0,0943`, só para exibição e para a regra do outlier (`weight_trend.py`). A inclinação é OLS sobre as pesagens usadas nas datas reais (`assess_window`), com erro-padrão; dia sem pesagem não entra.
+- **Degrau de patamar (água/glicogênio)**: sem detecção automática (decisão do usuário, 29/11; medição no ADR 0042, decisão k). Um degrau abaixo de 3 kg (`OUTLIER_DEVIATION_KG`) entra como inclinação, salvo quando há evento de plano na janela (passo abaixo). Mudança de patamar aceita pelo caminho do outlier (`OUTLIER_ACCEPT_STREAK`) é corte de segmento. Limitação sem evento (cenário sintético de +2 kg): observado 17% abaixo do real (v2: 12,6%).
+- **Passo dos eventos (`adaptive-v4`, L93a, [ADR 0043](../adr/0043-eventos-de-plano-no-estimador-adaptativo.md))**: eventos vêm do plano, nunca de busca nos pesos. Troca de estratégia do plano vigente, ou mudança da meta média de 7 dias ≥ 300 kcal (`EVENT_TARGET_CHANGE_KCAL`) comparando os 7 dias a partir do dia com os 7 anteriores, ancorado no dia de maior diferença; troca de estratégia descarta mudança de meta a menos de 7 dias dela (antes ou depois); demais eventos a menos de 7 dias do último mantido se fundem; a mudança de meta só vale com troca do plano vigente (`plan_id`) na janela da âncora; a meta do próprio dia não entra na detecção; a mudança de meta é detectada com até 7 dias de atraso. Na regressão do peso, `y ~ a + b·t + Σδ_k·1[t ≥ e_k]`: as pesagens dos 5 dias a partir do evento saem, e o δ só é estimado com pelo menos 3 pesagens de cada lado (`EVENT_MIN_READINGS_EACH_SIDE`; do lado de antes, desde o último evento mantido). Limitação: a inclinação é comum antes e depois do evento; a troca de fase que muda a inclinação real não é separada (replay do cenário 9: observado −3,2%). Sem evento, o cálculo é o da v3.
+- **Passo das fases (`adaptive-v5`, L93c1, [ADR 0044](../adr/0044-fases-refeed-e-diet-break.md))**: a fase do dia (refeed ou diet break) vem de `phases.phase_kind_for_day`: período com data vence o padrão do plano. Na meta, o dia de fase vai para a manutenção pela regra existente (refeed com ciclo de carbo é só um dia em manutenção). No estimador, o dia de fase e o assentamento (1 dia após refeed, 3 após diet break; mapa `PHASE_WASHOUT_DAYS`) saem só das pesagens da regressão (água e glicogênio distorcem o peso); o consumo desses dias continua na média e na cobertura, porque a inclinação já contém a energia comida neles. Sem degrau nem evento; a flag é `phase_days_excluded` ("pesagens ... fora do cálculo"). Tratar a fase como evento com degrau foi recusado (secava a regressão). Sem fase, o cálculo é o da v4. Replay sintético (gasto real 2600, marcado / sem marcar): refeed semanal 2605 / 2612; diet break de 7 dias 2551 / 2491; diet break de 14 dias 2637 / 2538. Limitação: no diet break de 14 dias, com 17 dias sem pesagem válida, a regressão fica mais ruidosa (tolerância de teste 6%, demais 3%).
+- **Como a fase do dia é resolvida (L93c2, [ADR 0045](../adr/0045-registro-de-refeed-e-diet-break.md))**: um único `PhaseInputs` (planos publicados, padrão de cada plano e períodos com data não cancelados) vai à meta e ao estimador; `phases.phase_kind_for(dia, entradas)` faz, nesta ordem: (1) período com data que contém o dia vence tudo; (2) senão, o padrão do plano VIGENTE no dia (`plan_in_force`): protocolo de diet break (bloco de diet break dá `DIET_BREAK`) e dias da semana de refeed dentro de bloco de cutting (`REFEED`), contados a partir da âncora (`phases.strategy_anchor(refs, patterns, dia)`), o início da sequência contínua de planos com a mesma estratégia E o mesmo protocolo de diet break: republicar ou aceitar check-in com o mesmo padrão não reinicia; troca de protocolo reinicia; troca só dos dias de refeed não reinicia; (3) sem padrão, sem âncora ou dia antes dela: dia comum. O padrão só vale no cutting. O rascunho entra como publicado em `effective_from` na publicação e na prévia (formulário não salvo: vigente desde hoje). Checagens do plano e sugestões julgam o dia sem fase (`without_day_phase`). Períodos: refeed até 3 dias e diet break até 28, sem sobreposição entre si (`MAX_PERIOD_DAYS`, `periods_overlap`). Ao criar ou encerrar um período, só as metas dos dias do período são regravadas (`daily_target.phase_period_target_window`); o assentamento não muda a meta. Sem a migração 128 não há dias de refeed nem períodos.
+- **Erro-padrão da inclinação**: só com pelo menos 5 pesagens usadas no segmento (`SLOPE_SE_MIN_READINGS`); abaixo disso o componente de precisão da qualidade vale 0.
+- **Janela**: 28 dias (`TREND_WINDOW_DAYS`). Amplia para 42 (`EXTENDED_WINDOW_DAYS`) só se a de 42 passa na amostragem e (a) a de 28 não passa, ou (b) o erro-padrão da inclinação em kcal é acima de 150 kcal/dia ou ausente (`WINDOW_EXTEND_SLOPE_SE_KCAL`). A de 42 só é candidata e comparadora com cobertura de consumo ≥ 0,5 em cada metade do período (`window_comparator_valid`). Não há histerese: perto do limiar a janela pode alternar (o teste `test_trocas_de_janela_em_cenario_limitrofe_documentam_a_falta_de_histerese` fixa 2 trocas em 20 dias).
+- **Incerteza do observado**: aproximação de 1 erro-padrão (`observed_uncertainty_kcal`), não intervalo de confiança. A sensibilidade à composição (densidade do dono com a massa gorda × 0,5 e × 2, `COMPOSITION_FAT_MASS_FACTOR_RANGE`) sai à parte (`composition_sensitivity`).
 
 **Suficiência e suspensão**: a atualização só ocorre se a janela estiver suficiente. Os critérios estão nas constantes de `adaptive_energy.py`:
 
-- pelo menos 14 dias completos na janela (`MIN_COMPLETE_DAYS_IN_WINDOW`);
+- pelo menos 14 dias completos na janela escolhida (`MIN_COMPLETE_DAYS_IN_WINDOW`) e cobertura de consumo de pelo menos 0,5 do período alinhado ao peso (`MIN_INTAKE_COVERAGE_SHARE`);
 - pelo menos 14 dias de histórico de peso (`MIN_HISTORY_DAYS`, em `weight_trend.py`);
 - pelo menos 2 pesagens por semana (`MIN_WEIGHINS_PER_WEEK`);
 - inclinação plausível: |inclinação| × 7 ≤ 1,5 kg por semana (`MAX_PLAUSIBLE_WEEKLY_CHANGE_KG`);
 - gasto observado entre 0,9 e 3,0 × TMB (`OBSERVED_BMR_SHARE_RANGE`);
 - massa gorda conhecida (senão `fat_mass_missing`).
 
-Quando há suspensão, a confiança é limitada a 0,5 (`SUSPENDED_CONFIDENCE_CAP`) e o gasto adaptativo não muda naquele dia.
+Quando há suspensão, a confiança é limitada a 0,5 (`SUSPENDED_CONFIDENCE_CAP`) e o gasto adaptativo não muda naquele dia; incerteza e composição repetem os últimos valores válidos.
 
 **Ingestão válida**: um dia só conta como completo se a ingestão chega a 70% da TMB (`COMPLETE_MIN_INTAKE_BMR_SHARE`). Dia parcial fica fora da média.
 
@@ -122,6 +131,21 @@ Quando há suspensão, a confiança é limitada a 0,5 (`SUSPENDED_CONFIDENCE_CAP
 
 **Leitura do histórico falhou**: o motor usa a estimativa inicial marcada com `history_unavailable`, e o serviço não sobrescreve a meta já gravada.
 
+### 3.4.1 Treino previsto de hoje (issue #385 §5, ADR 0048)
+
+O botão "Vou treinar hoje" e o início do treino no app gravam um retrato (slot, minutos e origem; a coluna `kcal` fica reservada, sempre NULL) em `nutrition_planned_training`. A meta de HOJE lê só esse retrato; sem ele, nada muda.
+- kcal exibida: o incremento real que a meta somou pelo previsto, `DailyTarget.planned_training_kcal` (fonte única, `daily_target.compute_daily_target`). Explícito: kcal do treino previsto (MET x minutos, líquida do repouso com a TMB da meta). Adaptativo: ajuste com previsto − ajuste sem previsto. `null` quando a meta não somou (provisório venceu ou histórico curto); a tela mostra só slot e minutos. O aviso `training_planned` só aparece quando o previsto somou (ou com histórico curto, junto do aviso próprio).
+- Fórmula (treino explícito): o previsto soma inteiro como treino (MET x minutos, líquido do repouso), com a limitação `training_planned` (`daily_target.compute_daily_target`).
+- Adaptativo: (média de atividade dos dias de treino confirmados − média geral) × `ACTIVITY_ADJUSTMENT_COEFFICIENT`; vale o maior entre ele e o provisório, sem soma. Com menos de `PLANNED_TRAINING_MIN_CONFIRMED_DAYS` dias, não sobe e avisa (`adaptive_energy.planned_training_adjustment`).
+- Sessão do app concluída hoje substitui o previsto (`adaptive_energy.planned_training_applies`); atividade importada não. Nunca vale em dia confirmado, média, replay ou calibração.
+
+### 3.4.2 Atividade fora da meta congelada (issue #385 §5, ADR 0049)
+
+Atividade que chega depois do congelamento (D+2) não reabre a meta; o dia mostra "Atividade que não entrou na meta deste dia: +X kcal" (`training.late_activity`). Só dia congelado, só diferença positiva e ≥ `LATE_ACTIVITY_MIN_KCAL` (20 kcal).
+- Explícito: `daily_target.late_activity_kcal` = extra recalculado por `extra_activity_kcal` (TMB gravada) − extra gravado.
+- Adaptativo: `daily_target.late_adaptive_activity_kcal` = ajuste de atividade de hoje − `inputs_json.energy.activity_adjustment` gravado; sem aviso além de `REPLAY_HISTORY_DAYS − WINDOW_DAYS` dias.
+- Embutido e fallback do automático ficam fora. O texto vem de `labels.late_activity_public`; `nutrition_days.build_day` só consome. Meta, hash e `ENGINE_VERSION` não mudam.
+
 ### 3.5 Meta de kcal (estratégia, ritmo, pisos e tetos)
 
 Dono: `api/app/domain/nutrition/strategy.py`. Entrada: `kcal_target(params, tdee, bmr, peso, massa_gorda)`.
@@ -130,7 +154,7 @@ Dono: `api/app/domain/nutrition/strategy.py`. Entrada: `kcal_target(params, tdee
 
 - Ritmo: `CUT_WEEKLY_RATE_SHARE_DEFAULT = 0,007` do peso por semana (L67). Faixa 0,5% a 1,0% (L66).
 - Déficit diário: `daily_kcal_for_weekly_rate(peso × ritmo, massa gorda)` (`energy_density.py`, L50). Em termos práticos, **déficit (kcal/dia) = peso (kg) × densidade (kcal/kg) ÷ 1.000**, porque 0,007 ÷ 7 = 0,001.
-- Teto do déficit: `CUT_MAX_DEFICIT_SHARE = 0,25` do TDEE (L68). Clamp `max_deficit_share`.
+- Teto do déficit: `CUT_MAX_DEFICIT_SHARE = 0,20` do TDEE (L68; era 0,25 até o L94, ADR 0047). Clamp `max_deficit_share`. O mesmo teto vale para a meta final de cada dia (qualquer estratégia): dono `strategy.daily_kcal_limits`. Se o ciclo de carboidrato levaria um dia acima dele, o fator semanal `carb_cycling.cycle_swing_scale` reduz a amplitude (preserva a média com base fixa; base no teto zera o fator) e `macros.apply_daily_kcal_limits` corrige só o carboidrato. Limitações: `cycle_amplitude_reduced`, `daily_deficit_capped`, `daily_surplus_capped` (só bulking), `weekly_budget_adjusted`, `daily_limit_conflict` (proteína e gordura nunca são alteradas). Planos salvos com parâmetro entre 0,20 e 0,25 seguem com clamp.
 - Piso de ingestão: `CUT_MIN_INTAKE_BMR_MULTIPLE = 1,0` × TMB (L69). Clamp `min_intake_bmr_multiple`.
 - Sem massa gorda, o alvo do cutting não é calculável (`missing_fat_mass`). Não existe densidade fixa de 7.700 kcal/kg (ADR 0005, alternativa 3).
 
@@ -161,7 +185,7 @@ As constantes de kcal por grama são do dono `macros.py` (`KCAL_PER_G_PROTEIN`, 
 
 **Referência.** O gasto é o do modo de gasto do plano, no dia (o mesmo da meta de hoje). O peso é o do sujeito no dia (`subject.weight_kg`; a prévia devolve `weight_date`).
 
-**Tetos.** A fração não passa do teto da estratégia: `CUT_MAX_DEFICIT_SHARE` no déficit e `BALANCE_SURPLUS_MAX_SHARE` no superávit (conferidos em 2026-11-29: 0,25 e 0,20). Na entrada do plano, fração fora de 0 até o teto é recusada (`param_out_of_range:balance_share`). Manutenção não aceita o modo (`param_not_applicable:balance_share`).
+**Tetos.** A fração não passa do teto da estratégia: `CUT_MAX_DEFICIT_SHARE` no déficit e `BALANCE_SURPLUS_MAX_SHARE` no superávit (conferidos em 2026-11-30: 0,20 e 0,20; o teto do déficit era 0,25 antes do L94). Na entrada do plano, fração fora de 0 até o teto é recusada (`param_out_of_range:balance_share`). Manutenção não aceita o modo (`param_not_applicable:balance_share`).
 
 **Pisos.** Os pisos de `_intake_floors` vencem a conta e aparecem em `clamped_by`: `CUT_MIN_INTAKE_BMR_MULTIPLE` × TMB (conferido em 2026-11-29: 1,0) e o bloqueio de energia `KCAL_BLOCK_MIN`, limitado ao gasto. O ritmo semanal que a projeção mostra (`weekly_rate_share_for`) usa só o teto, não os pisos.
 
@@ -175,7 +199,9 @@ As constantes de kcal por grama são do dono `macros.py` (`KCAL_PER_G_PROTEIN`, 
 
 **Faixas.** A faixa de proteína da estratégia impede salvar, como em todo plano (`param_out_of_range:protein_g_per_kg`). A faixa de gordura em g/kg é só aviso e só existe no bulking (`BULK_FAT_G_PER_KG_RANGE`). Os limites de bloqueio de `manual_targets` sobre as gramas do dia bloqueiam a publicação.
 
-**Check-in semanal.** Preserva o modo. Não propõe ajuste automático nesta entrega: o motivo é `calorie_balance_no_auto_proposal` (`REASON_CALORIE_BALANCE_NO_PROPOSAL`), sem proposta de ajuste.
+**Check-in semanal.** Preserva o modo. Desde a L93d ([ADR 0046](../adr/0046-revisao-semanal-no-adaptativo.md)) propõe `balance_share`, a fração do gasto, limitada ao teto da estratégia e, no cutting, ao piso de energia. O motivo `calorie_balance_no_auto_proposal` só existe em linhas gravadas antes.
+
+**Passo da revisão semanal (L93d).** No plano adaptativo o ritmo real é a inclinação do peso do estimador, não `meta − gasto` (circular, porque o gasto gravado é a estimativa). Fora da faixa do modo por 2 semanas seguidas na mesma direção, com qualidade do estimador ao menos média e sem fase nem evento de plano na semana, o passo é `CORRECTION_FRACTION` da diferença, entre `MIN_KCAL_STEP` e `MAX_KCAL_STEP_SHARE` do gasto. O passo vira o parâmetro do plano (ritmo, superávit, percentual ou ajuste da manutenção), nunca kcal direto, e a kcal antes e depois sai da estimativa do estimador. Faixas, travas e limitações: ADR 0046 e bloco "Lote L93d" do mapa.
 
 **Exemplo de aceite (issue #372).** Gasto 2.600 kcal, déficit de 10%, 90 kg, proteína 2 g/kg e gordura 0,8 g/kg:
 
