@@ -1,0 +1,321 @@
+'use client';
+
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Code,
+  CopyButton,
+  Group,
+  Loader,
+  Modal,
+  NumberInput,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from '@mantine/core';
+import { IconAlertTriangle, IconCheck, IconCopy, IconPlugConnected } from '@tabler/icons-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FormEvent, useState } from 'react';
+import { apiFetch, ApiError } from '@/lib/api';
+import { getApiBaseUrl } from '@/lib/config';
+import { formatDateTimeOrDash } from '@/lib/format';
+import { BRAND } from '@/theme';
+
+type McpDomain = 'treino' | 'nutricao' | 'evolucao';
+
+const DOMAIN_OPTIONS: { value: McpDomain; label: string }[] = [
+  { value: 'treino', label: 'Treino' },
+  { value: 'nutricao', label: 'Nutrição' },
+  { value: 'evolucao', label: 'Evolução' },
+];
+
+/** Linha de `GET /mcp-tokens`. */
+export interface McpTokenItem {
+  id: number;
+  name: string;
+  token_prefix: string;
+  domains: string[];
+  created_at: string | null;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked: boolean;
+  expired: boolean;
+}
+
+/** Resposta de `POST /mcp-tokens`: o token cru só vem aqui, uma vez. */
+interface CreatedMcpToken {
+  id: number;
+  name: string;
+  token: string;
+}
+
+const MCP_TOKENS_QUERY_KEY = ['mcp-tokens', 'mine'] as const;
+// Espelha MCP_TOKEN_NAME_MAX_LENGTH de api/app/mcp_tokens.py (limite só de entrada; o backend valida).
+const MCP_TOKEN_NAME_MAX_LENGTH = 120;
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiError ? error.message : fallback;
+}
+
+function domainLabel(domain: string): string {
+  return DOMAIN_OPTIONS.find((option) => option.value === domain)?.label ?? domain;
+}
+
+function CopyField({ value, label }: { value: string; label: string }) {
+  return (
+    <Stack gap={4}>
+      <Text size="sm" fw={600} c={BRAND.textPrimary}>
+        {label}
+      </Text>
+      <Code block style={{ wordBreak: 'break-all', whiteSpace: 'pre-wrap' }}>
+        {value}
+      </Code>
+      <CopyButton value={value}>
+        {({ copied, copy }) => (
+          <Button
+            variant="light"
+            color={copied ? 'green' : 'brand'}
+            leftSection={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
+            onClick={copy}
+            aria-label={`Copiar ${label.toLowerCase()}`}
+          >
+            {copied ? 'Copiado' : 'Copiar'}
+          </Button>
+        )}
+      </CopyButton>
+    </Stack>
+  );
+}
+
+/** Seção "Conexões MCP" do perfil (#417): tokens de leitura para agentes de IA. */
+export function McpTokensCard() {
+  const queryClient = useQueryClient();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [domains, setDomains] = useState<string[]>([]);
+  const [expiresInDays, setExpiresInDays] = useState<number | string>('');
+  const [created, setCreated] = useState<CreatedMcpToken | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<McpTokenItem | null>(null);
+
+  const mcpUrl = `${getApiBaseUrl().replace(/\/+$/, '')}/mcp`;
+
+  const tokensQuery = useQuery({
+    queryKey: MCP_TOKENS_QUERY_KEY,
+    queryFn: () => apiFetch<{ items: McpTokenItem[] }>('/mcp-tokens'),
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (body: { name: string; domains: string[]; expires_in_days?: number }) =>
+      apiFetch<CreatedMcpToken>('/mcp-tokens', { method: 'POST', body: JSON.stringify(body) }),
+    onSuccess: (data) => {
+      setCreated(data);
+      void queryClient.invalidateQueries({ queryKey: MCP_TOKENS_QUERY_KEY });
+    },
+  });
+
+  const revokeMutation = useMutation({
+    mutationFn: (id: number) => apiFetch(`/mcp-tokens/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      setRevokeTarget(null);
+      void queryClient.invalidateQueries({ queryKey: MCP_TOKENS_QUERY_KEY });
+    },
+  });
+
+  function openCreate() {
+    createMutation.reset();
+    setCreated(null);
+    setName('');
+    setDomains([]);
+    setExpiresInDays('');
+    setCreateOpen(true);
+  }
+
+  function closeCreate() {
+    setCreateOpen(false);
+    // O token sai da memória da tela ao fechar: não volta a ser exibido.
+    setCreated(null);
+  }
+
+  function handleCreate(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed || domains.length === 0) return;
+    const days = typeof expiresInDays === 'number' ? expiresInDays : undefined;
+    createMutation.mutate({ name: trimmed, domains, ...(days ? { expires_in_days: days } : {}) });
+  }
+
+  function openRevoke(token: McpTokenItem) {
+    revokeMutation.reset();
+    setRevokeTarget(token);
+  }
+
+  const items = tokensQuery.data?.items ?? [];
+
+  return (
+    <Card withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Stack gap="md">
+        <Group justify="space-between">
+          <Group gap="xs">
+            <IconPlugConnected size={20} color={BRAND.textPrimary} />
+            <Title order={4} c={BRAND.textPrimary}>
+              Conexões MCP (agentes de IA)
+            </Title>
+          </Group>
+          <Button size="xs" color="brand" onClick={openCreate}>
+            Nova conexão
+          </Button>
+        </Group>
+        <Text size="sm" c={BRAND.textMuted}>
+          Tokens para agentes de IA consultarem seus dados. O acesso é somente leitura.
+        </Text>
+
+        {tokensQuery.isLoading && (
+          <Group>
+            <Loader size="sm" color="brand" />
+            <Text c={BRAND.textMuted}>Carregando conexões...</Text>
+          </Group>
+        )}
+        {tokensQuery.isError && (
+          <Alert color="red" icon={<IconAlertTriangle />} title="Erro ao carregar conexões">
+            {errorMessage(tokensQuery.error, 'Não foi possível consultar as conexões MCP.')}
+          </Alert>
+        )}
+        {tokensQuery.data && items.length === 0 && (
+          <Text size="sm" c={BRAND.textMuted}>
+            Nenhuma conexão criada.
+          </Text>
+        )}
+        {items.length > 0 && (
+          <Stack gap="sm">
+            {items.map((token) => (
+              <Card key={token.id} withBorder radius="md" p="sm" style={{ borderColor: BRAND.border }}>
+                <Group justify="space-between" align="flex-start" wrap="nowrap">
+                  <Stack gap={2} style={{ minWidth: 0 }}>
+                    <Group gap="xs">
+                      <Text fw={600} c={BRAND.textPrimary} truncate>
+                        {token.name}
+                      </Text>
+                      <Badge size="sm" variant="light" color={token.revoked ? 'gray' : token.expired ? 'yellow' : 'green'}>
+                        {token.revoked ? 'Revogada' : token.expired ? 'Expirada' : 'Ativa'}
+                      </Badge>
+                    </Group>
+                    <Text size="xs" c={BRAND.textMuted}>
+                      <Code>{token.token_prefix}…</Code> · {token.domains.map(domainLabel).join(', ')}
+                    </Text>
+                    <Text size="xs" c={BRAND.textMuted}>
+                      Criada em {formatDateTimeOrDash(token.created_at)} · Último uso{' '}
+                      {formatDateTimeOrDash(token.last_used_at)}
+                    </Text>
+                    <Text size="xs" c={BRAND.textMuted}>
+                      Validade: {token.expires_at ? formatDateTimeOrDash(token.expires_at) : 'sem validade'}
+                    </Text>
+                  </Stack>
+                  {!token.revoked && !token.expired && (
+                    <Button size="xs" variant="light" color="red" onClick={() => openRevoke(token)}>
+                      Revogar
+                    </Button>
+                  )}
+                </Group>
+              </Card>
+            ))}
+          </Stack>
+        )}
+      </Stack>
+
+      <Modal opened={createOpen} onClose={closeCreate} title="Nova conexão MCP" size="md">
+        {created ? (
+          <Stack gap="sm">
+            <Alert color="yellow" icon={<IconAlertTriangle />} title="Copie o token agora">
+              Este token não será exibido de novo. Se perder, revogue a conexão e crie outra.
+            </Alert>
+            <CopyField label="Token" value={created.token} />
+            <CopyField label="URL do servidor MCP" value={mcpUrl} />
+            <Group justify="flex-end">
+              <Button color="brand" onClick={closeCreate}>
+                Já copiei
+              </Button>
+            </Group>
+          </Stack>
+        ) : (
+          <form onSubmit={handleCreate}>
+            <Stack gap="md">
+              <TextInput
+                label="Nome da conexão"
+                placeholder="ex.: Claude Desktop"
+                value={name}
+                onChange={(event) => setName(event.currentTarget.value)}
+                maxLength={MCP_TOKEN_NAME_MAX_LENGTH}
+                required
+                data-autofocus
+              />
+              <Checkbox.Group label="Domínios" description="Acesso somente leitura." value={domains} onChange={setDomains}>
+                <Group mt="xs">
+                  {DOMAIN_OPTIONS.map((option) => (
+                    <Checkbox key={option.value} value={option.value} label={option.label} />
+                  ))}
+                </Group>
+              </Checkbox.Group>
+              <NumberInput
+                label="Validade em dias (opcional)"
+                description="Vazio = sem validade."
+                value={expiresInDays}
+                onChange={setExpiresInDays}
+                min={1}
+                max={3650}
+                allowDecimal={false}
+                allowNegative={false}
+              />
+              {createMutation.isError && (
+                <Alert color="red" icon={<IconAlertTriangle />}>
+                  {errorMessage(createMutation.error, 'Não foi possível criar a conexão.')}
+                </Alert>
+              )}
+              <Group justify="flex-end">
+                <Button variant="default" onClick={closeCreate}>
+                  Cancelar
+                </Button>
+                <Button
+                  type="submit"
+                  color="brand"
+                  loading={createMutation.isPending}
+                  disabled={!name.trim() || domains.length === 0}
+                >
+                  Gerar token
+                </Button>
+              </Group>
+            </Stack>
+          </form>
+        )}
+      </Modal>
+
+      <Modal opened={revokeTarget !== null} onClose={() => setRevokeTarget(null)} title="Revogar conexão" size="sm">
+        <Stack gap="md">
+          <Text c={BRAND.textPrimary}>
+            Revogar &quot;{revokeTarget?.name}&quot;? O agente deixa de acessar seus dados na hora.
+          </Text>
+          {revokeMutation.isError && (
+            <Alert color="red" icon={<IconAlertTriangle size={16} />}>
+              {errorMessage(revokeMutation.error, 'Não foi possível revogar a conexão.')}
+            </Alert>
+          )}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setRevokeTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              color="red"
+              loading={revokeMutation.isPending}
+              onClick={() => revokeTarget && revokeMutation.mutate(revokeTarget.id)}
+            >
+              Revogar
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </Card>
+  );
+}

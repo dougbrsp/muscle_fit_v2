@@ -1131,6 +1131,22 @@ except Exception as exc:
     )
 # END devices router
 
+# BEGIN mcp router
+# Servidor MCP somente leitura (#417): POST /mcp (token pessoal `mfp_...`) e a
+# gestao dos tokens em /mcp-tokens (sessao). Lambda api-core: o API Gateway
+# manda /mcp* pelo catch-all {proxy+}.
+try:
+    from app.mcp_server import router as mcp_server_router
+    from app.mcp_tokens import router as mcp_tokens_router
+    app.include_router(mcp_tokens_router)
+    app.include_router(mcp_server_router)
+except Exception as exc:
+    import logging
+    logging.getLogger("fitness.mcp").exception(
+        "MCP router não foi carregado. Erro: %s", exc
+    )
+# END mcp router
+
 # BEGIN auth router
 # Multiusuario (Parte 1): login/logout/sessao/troca de senha. MCP/Telegram e
 # o pareamento do relogio Zepp continuam usando o token mestre/token de
