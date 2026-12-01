@@ -2,7 +2,7 @@
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { ErrorState, OfflineState } from '../ui';
-import { isChunkLoadError } from './chunk-error';
+import { isChunkLoadError, reloadOnceOnChunkError } from './chunk-error';
 
 function isNextNavigationError(error: unknown): boolean {
   const digest = (error as { digest?: unknown } | null)?.digest;
@@ -32,6 +32,7 @@ export class ScreenErrorBoundary extends Component<Props, State> {
     if (isNextNavigationError(error)) return;
     // Só o erro técnico; nada do que o usuário digitou entra no log.
     console.error(error);
+    reloadOnceOnChunkError(error);
   }
 
   componentDidUpdate(prev: Props) {

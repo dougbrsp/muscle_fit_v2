@@ -1,10 +1,15 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { MantineProvider } from '@mantine/core';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MEASURE_VALUES } from '@/lib/set-measures';
 import { theme } from '@/theme';
 import { SetLoggerCard } from './SetLoggerCard';
+import { WorkoutActionBar } from './ui/WorkoutActionBar';
 
 type CardProps = Parameters<typeof SetLoggerCard>[0];
 
@@ -323,5 +328,96 @@ describe('SetLoggerCard — encerrar treino entre séries (#213)', () => {
     const html = render({ onFinishWorkout: () => {} });
     expect(html).toContain('data-testid="execution-finish-workout"');
     expect(html).toContain('Encerrar treino');
+  });
+});
+
+describe('reserva da barra de ações (#404)', () => {
+  const read = (file: string) => readFileSync(join(__dirname, file), 'utf-8');
+
+  it('a reserva dos campos segue a altura medida da barra, não um número fixo', () => {
+    expect(read('workout-mode.module.css')).toMatch(
+      /\.setBody input,[\s\S]*?scroll-margin-bottom:\s*calc\(var\(--wm-action-bar-h,/,
+    );
+    expect(read('ui/WorkoutActionBar.tsx')).toContain("setProperty('--wm-action-bar-h'");
+  });
+
+  it('o CSS está íntegro: sem blocos repetidos e com as regras-base', () => {
+    const css = read('workout-mode.module.css');
+    expect(css.split(String.fromCharCode(10)).length).toBeLessThan(2000);
+    for (const base of ['.actionBar {', '.root {', '.screen {', '.card {', '.loggerRoot {']) {
+      expect(css.split(base).length - 1, base).toBe(1);
+    }
+    expect(css.split('scroll-margin-bottom').length - 1).toBe(1);
+  });
+
+  it('o ramo unilateral renderiza a Carga dentro do setBody coberto pela reserva', () => {
+    const html = render({ unilateral: true });
+    expect(html).toContain('data-testid="unilateral-set-fields"');
+    expect(html.indexOf('Direito')).toBeLessThan(html.lastIndexOf('Carga'));
+  });
+});
+
+describe('WorkoutActionBar publica --wm-action-bar-h no pai (#404)', () => {
+  const VAR = '--wm-action-bar-h';
+  let height = 100;
+  let notify: () => void = () => {};
+
+  class FakeResizeObserver {
+    constructor(cb: () => void) {
+      notify = cb;
+    }
+    observe() {}
+    disconnect() {}
+  }
+
+  async function mountBar(parent: HTMLElement) {
+    const root = createRoot(parent); // a barra fica filha direta de `parent`
+    await act(async () => {
+      root.render(
+        createElement(
+          MantineProvider,
+          { theme },
+          createElement(WorkoutActionBar, { primaryLabel: 'Salvar', onPrimary: () => {} }),
+        ),
+      );
+    });
+    const unmount = async () => {
+      await act(async () => root.unmount());
+    };
+    return unmount;
+  }
+
+  function setup() {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    // Mantine (MantineProvider) le matchMedia, ausente no jsdom.
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => height);
+    height = 100;
+    return document.createElement('div');
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('publica a altura medida, atualiza no observer e remove ao desmontar', async () => {
+    const parent = setup();
+    const unmount = await mountBar(parent);
+    expect(parent.style.getPropertyValue(VAR)).toBe('100px');
+    height = 148;
+    await act(async () => notify());
+    expect(parent.style.getPropertyValue(VAR)).toBe('148px');
+    await unmount();
+    expect(parent.style.getPropertyValue(VAR)).toBe('');
+  });
+
+  it('nao remove a propriedade quando o valor atual e de outra barra', async () => {
+    const parent = setup();
+    const unmount = await mountBar(parent);
+    parent.style.setProperty(VAR, '77px');
+    await unmount();
+    expect(parent.style.getPropertyValue(VAR)).toBe('77px');
   });
 });

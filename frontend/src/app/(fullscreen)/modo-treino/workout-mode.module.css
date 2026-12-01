@@ -1036,8 +1036,11 @@
 .pairRow button,
 .sideStack,
 .sideStack input,
-.sideStack button {
-  scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom));
+.sideStack button,
+.setBody input,
+.setBody button {
+  /* Altura REAL da barra (publicada pelo WorkoutActionBar); 96px so como fallback. */
+  scroll-margin-bottom: calc(var(--wm-action-bar-h, calc(96px + env(safe-area-inset-bottom))) + 12px);
 }
 
 @media (max-width: 359px) {

@@ -83,6 +83,7 @@ ROTA_NOVA_TREINO_EQUIP = "POST /workout-plans/equipment-options"  # #179
 ROTA_NOVA_ACADEMIA_FABRICANTE = "PATCH /gym-equipment-catalog/{link_id}"  # #188: fabricante por academia
 ROTA_NOVA_ALIMENTOS_LISTA = "GET /nutrition/foods"  # #195: listagem por letra
 ROTA_NOVA_REGISTRO_EXERCICIO = "POST /exercises/logs"  # #216: exercicio novo em treino encerrado
+ROTA_NOVA_PAINEL_SEM_PROGRESSAO = "GET /analytics/dashboard/exercises/progression-stall"  # #396: painel sem progressao
 ROTA_NOVA_ALIMENTOS_EXCLUIR = "DELETE /nutrition/foods/{food_id}"  # #140: exclusao logica; fora do retrato congelado
 # #286: receitas (`app.nutrition_recipes`), mesma permissao do catalogo de alimentos: `editar` na previa e nas
 # escritas, `ver` nas leituras.
@@ -170,6 +171,8 @@ ROTAS_NOVAS_POS_RETRATO: dict[str, tuple[str, str]] = {
     ROTA_NOVA_COMPARACAO_PLANO: ("nutricao.plano", "editar"),
     **ROTAS_NOVAS_FASES,
     **ROTAS_NOVAS_TREINO_PREVISTO,
+    # #396: painel sem progressao (mesma permissao das irmas de progressao do 2E)
+    ROTA_NOVA_PAINEL_SEM_PROGRESSAO: ("progressao", "ver"),
 }
 
 
@@ -610,10 +613,11 @@ def test_divida_real_tem_teto_0_e_nao_contem_as_rotas_convertidas():
     # #344: + POST /nutrition/plans/{plan_id}/comparison: 389.
     # #385 L93c2: + 3 rotas de periodos de refeed/diet break (ROTAS_NOVAS_FASES): 392 e 408.
     # #385 L95a: + 2 rotas de treino previsto (ROTAS_NOVAS_TREINO_PREVISTO): 394 e 410.
-    assert len(com_permissao) == 394
+    # #396: + GET /analytics/dashboard/exercises/progression-stall: 395 e 411.
+    assert len(com_permissao) == 395
     assert set(ROTAS_NOVAS_POS_RETRATO) <= com_permissao
     assert not com_permissao & set(divida["rotas"])
-    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 410
+    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 411
     assert not com_permissao & {item["rota"] for item in allowlist["publicas"] + allowlist["so_autenticacao"]}
 
 
@@ -628,13 +632,13 @@ def test_com_divida_zerada_toda_rota_viva_esta_em_exatamente_uma_das_tres_catego
     publicas = {item["rota"] for item in allowlist["publicas"]}
     so_autenticacao = {item["rota"] for item in allowlist["so_autenticacao"]}
     assert so_autenticacao == SO_AUTENTICACAO_APROVADAS
-    assert len(publicas) == 6 and len(so_autenticacao) == 10 and len(com_permissao) == 394
+    assert len(publicas) == 6 and len(so_autenticacao) == 10 and len(com_permissao) == 395
     assert not (com_permissao & publicas) and not (com_permissao & so_autenticacao) and not (publicas & so_autenticacao)
     sem_categoria = set(vivas) - com_permissao - publicas - so_autenticacao
     assert sem_categoria == set(), sorted(sem_categoria)
     # e nenhuma categoria lista rota que nao existe mais
     assert (publicas | so_autenticacao) <= set(vivas)
-    assert len(vivas) == 410
+    assert len(vivas) == 411
 
 
 def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_admin_grupos():
@@ -654,12 +658,13 @@ def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_adm
                 vivas[chave] = declared_permissions(route)
     # 14 de access_admin + 2 de treino (#164, #179) + 1 de academia (#188) + 1 de alimentos (#195)  + 1 de registro (#216) + 1 de exclusao de alimento (#140) + 7 de receitas (#286) + 6 de perfis de resistencia (#288)
     # + 3 de periodos de refeed/diet break (#385 L93c2)
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 1  # +1 do #396
     esperadas = set(ROTAS_NOVAS_POS_RETRATO) - {
         ROTA_NOVA_TREINO, ROTA_NOVA_TREINO_EQUIP, ROTA_NOVA_ACADEMIA_FABRICANTE, ROTA_NOVA_ALIMENTOS_LISTA,
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
         *ROTAS_NOVAS_PERFIS_RESISTENCIA, ROTA_NOVA_REDUNDANCIA, ROTA_NOVA_DIAGNOSTICO,
         ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES, *ROTAS_NOVAS_TREINO_PREVISTO,
+        ROTA_NOVA_PAINEL_SEM_PROGRESSAO,
     }
     assert set(vivas) == esperadas, sorted(set(vivas) ^ esperadas)
     acao_por_metodo = {"GET": "ver", "POST": "editar", "PUT": "editar", "PATCH": "editar", "DELETE": "excluir"}
@@ -668,7 +673,7 @@ def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_adm
         assert declaradas == [esperada], (rota, declaradas)
         assert ROTAS_NOVAS_POS_RETRATO[rota] == esperada, rota
     # so existem no app api-core
-    assert not [r for r in enumerate_routes(engines_app) if r in ROTAS_NOVAS_POS_RETRATO]
+    assert not [r for r in enumerate_routes(engines_app) if r in ROTAS_NOVAS_POS_RETRATO and r != ROTA_NOVA_PAINEL_SEM_PROGRESSAO]  # #396 vive no engines tambem
 
 
 def test_pino_so_autenticacao_acusa_rota_nova_removida_e_duplicada():

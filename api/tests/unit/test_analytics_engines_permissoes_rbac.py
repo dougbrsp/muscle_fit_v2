@@ -229,10 +229,10 @@ def test_o_duble_cobre_a_abertura_de_conexao_do_backend_ativo(monkeypatch):
     assert dados.chamadas == 3
 
 
-def test_as_rotas_vivas_dos_9_modulos_nos_dois_apps_somam_as_56_da_tabela():
+def test_as_rotas_vivas_dos_9_modulos_nos_dois_apps_somam_as_57_da_tabela():
     assert len(VIVAS) == len(set(VIVAS))
     assert {CHAVE[v] for v in VIVAS} == set(RECURSO_2E)
-    assert len(RECURSO_2E) == 56
+    assert len(RECURSO_2E) == 57
     assert {v[0] for v in VIVAS} == {"main", "engines"}
 
 

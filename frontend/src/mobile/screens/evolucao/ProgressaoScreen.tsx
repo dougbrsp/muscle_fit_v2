@@ -24,6 +24,7 @@ import {
   fetchProgressionByMuscleGroup,
   fetchProgressionSuggestion,
   fetchProgressionTrend,
+  fetchProgressionStall,
   fetchStrengthPanel,
 } from '@/lib/dashboard-api';
 import { useDashboardFilters } from '@/lib/dashboard-filters';
@@ -46,6 +47,18 @@ import {
   sessionGoalFilterOptions,
 } from '@/lib/training-goal-filter';
 import { useTrainingGoals } from '@/lib/training-goals';
+import {
+  STALL_HELP_TEXT,
+  STALL_MODE_LABELS,
+  STALL_STATUS_LABELS,
+  stallContextText,
+  stallCoverageNotice,
+  stallExecutionText,
+  stallExposuresText,
+  stallGroups,
+  stallProgressionText,
+  type StallMode,
+} from '@/app/(app)/dashboard/progressao/ExerciseStallPanel';
 import { MOBILE_TOKENS } from '../../tokens';
 import {
   BottomSheet,
@@ -76,6 +89,9 @@ export function ProgressaoScreen() {
 
 function ProgressaoContent() {
   const { filters, setFilters, windowQuery, rangeError } = useDashboardFilters();
+  const goals = useTrainingGoals().data;
+  const [goalFilter, setGoalFilter] = useState<string>(ALL_GOALS);
+  const goal = goalQueryParam(goals, goalFilter);
   return (
     <>
       <ScreenHeader title="Progressão" subtitle="Por grupo muscular e, abaixo, por exercício com veredito de tendência." />
@@ -85,14 +101,17 @@ function ProgressaoContent() {
           { id: 'sec-exercicio', label: 'Detalhe por exercício' },
           { id: 'sec-grupos', label: 'Grupos musculares' },
           { id: 'sec-forca', label: 'Força' },
+          { id: 'sec-parada', label: 'Sem progressão' },
         ]}
       />
       <div id="sec-grupos" />
       <GruposSection window={windowQuery} />
       <div id="sec-forca" />
       <ForcaSection window={windowQuery} />
+      <div id="sec-parada" />
+      <ParadaSection goal={goal} />
       <div id="sec-exercicio" />
-      <ExercicioSection />
+      <ExercicioSection goals={goals} goalFilter={goalFilter} setGoalFilter={setGoalFilter} goal={goal} />
     </>
   );
 }
@@ -303,6 +322,77 @@ function GrupoDetalhe({
 }
 
 // ---------------------------------------------------------------------------
+// Onde parei de progredir (#396): ordens e contadores prontos da API
+// ---------------------------------------------------------------------------
+
+function ParadaSection({ goal }: { goal: ReturnType<typeof goalQueryParam> }) {
+  const { filters } = useDashboardFilters();
+  const [mode, setMode] = useState<StallMode>('exposures');
+  const query = useQuery({
+    queryKey: dashboardKeys.progressionStall(goal),
+    queryFn: () => fetchProgressionStall(goal),
+    retry: false, // painel complementar: erro não derruba a tela
+  });
+  return (
+    <QueryGate query={query} title="exercícios sem progressão" rows={3}>
+      {(data) => {
+        const { ranked, insufficient } = stallGroups(data, mode);
+        const notice = stallCoverageNotice(data);
+        const row = (item: (typeof ranked)[number]) => {
+          const context = stallContextText(item);
+          return (
+            <ListBlock key={item.exercise_id}>
+              <Link
+                href={exerciseProgressHref(item.exercise_id, filters)}
+                className={styles.headline}
+                style={{ color: MOBILE_TOKENS.accent, textDecoration: 'none' }}
+              >
+                {item.name ?? `Exercício ${item.exercise_id}`}
+              </Link>
+              <p className={styles.meta}>
+                {STALL_STATUS_LABELS[item.status]}
+                {context ? ` · ${context}` : ''}
+              </p>
+              {item.status !== 'insufficient_data' ? (
+                <>
+                  <p className={styles.meta}>Última progressão: {stallProgressionText(item)}</p>
+                  <p className={styles.meta}>{stallExposuresText(item)}</p>
+                </>
+              ) : null}
+              <p className={styles.meta}>Última execução: {stallExecutionText(item)}</p>
+            </ListBlock>
+          );
+        };
+        return (
+          <>
+            <SegmentedFilter
+              label="Ordenar por"
+              value={mode}
+              onChange={setMode}
+              options={(Object.keys(STALL_MODE_LABELS) as StallMode[]).map((v) => ({ value: v, label: STALL_MODE_LABELS[v] }))}
+            />
+            <ListGroup title="Onde parei de progredir" footer={`${STALL_HELP_TEXT}${notice ? ` ${notice}` : ''}`}>
+              {ranked.length === 0 ? (
+                <ListBlock>
+                  <p className={styles.meta}>
+                    {insufficient.length === 0
+                      ? 'Nenhum exercício com histórico para avaliar.'
+                      : 'Nenhum exercício com histórico suficiente para ranquear.'}
+                  </p>
+                </ListBlock>
+              ) : (
+                ranked.map(row)
+              )}
+            </ListGroup>
+            {insufficient.length > 0 ? <ListGroup title="Dados insuficientes">{insufficient.map(row)}</ListGroup> : null}
+          </>
+        );
+      }}
+    </QueryGate>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Força
 // ---------------------------------------------------------------------------
 
@@ -353,13 +443,20 @@ function ForcaSection({ window }: { window: ReturnType<typeof useDashboardFilter
 // Detalhe por exercício
 // ---------------------------------------------------------------------------
 
-function ExercicioSection() {
+function ExercicioSection({
+  goals,
+  goalFilter,
+  setGoalFilter,
+  goal,
+}: {
+  goals: ReturnType<typeof useTrainingGoals>['data'];
+  goalFilter: string;
+  setGoalFilter: (v: string) => void;
+  goal: ReturnType<typeof goalQueryParam>;
+}) {
   const { filters, setFilters, dayRange } = useDashboardFilters();
   const [picker, { open: openPicker, close: closePicker }] = useDisclosure(false);
   const [sessao, setSessao] = useState<ProgressionSessionItem | null>(null);
-  const goals = useTrainingGoals().data;
-  const [goalFilter, setGoalFilter] = useState<string>(ALL_GOALS);
-  const goal = goalQueryParam(goals, goalFilter);
   const defaultGoal = defaultGoalValue(goals);
   const mappingId = filters.exerciseMappingId;
 

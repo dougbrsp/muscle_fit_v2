@@ -3,6 +3,7 @@ import { MantineProvider } from '@mantine/core';
 import { act, createElement as h, Component, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CHUNK_RELOAD_KEY } from './chunk-error';
 import { ScreenErrorBoundary } from './ScreenErrorBoundary';
 
 let root: Root | null = null;
@@ -47,6 +48,7 @@ afterEach(async () => {
   error = new Error('boom');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  window.sessionStorage.clear();
 });
 
 async function render() {
@@ -89,11 +91,24 @@ describe('ScreenErrorBoundary: navegação e recarga', () => {
     const reload = vi.fn();
     vi.stubGlobal('location', { ...window.location, reload });
     error = Object.assign(new Error('Loading chunk 12 failed'), { name: 'ChunkLoadError' });
+    // Marca recente suprime a recarga automática; sobra só a do clique.
+    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
     await render();
+    expect(reload).not.toHaveBeenCalled();
     await act(async () => {
       retryButton()!.click();
     });
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('erro de chunk sem marca: recarrega sozinho uma vez', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    error = Object.assign(new Error('Loading chunk 12 failed'), { name: 'ChunkLoadError' });
+    await render();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(window.sessionStorage.getItem(CHUNK_RELOAD_KEY)).not.toBeNull();
   });
 
   it('erro comum: "Tentar de novo" não recarrega', async () => {

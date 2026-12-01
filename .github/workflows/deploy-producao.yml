@@ -626,12 +626,44 @@ jobs:
       # min TTL de 1 s da politica). Ficam por ultimo para que o sw.js novo so apareca
       # depois de todos os assets que ele pre-carrega. Sao entradas de primeiro nivel de
       # out/, entao ja entram na invalidacao calculada acima (/s*, /m*).
+      # #406: _next/static/** (chunks com hash, imutaveis) NUNCA e apagado. O --delete
+      # removia os chunks da versao anterior e o cliente com a aba aberta antes do
+      # deploy recebia o index.html do custom_error_response 403/404 no lugar do JS
+      # (ChunkLoadError). Sobe primeiro e sem --delete, para os assets novos existirem
+      # antes do HTML que os referencia; o resto segue com --delete (rotas removidas somem).
+      # shortcut: _next/static acumula sem poda. Medido: o prefixo tem 290 objetos e
+      # 7,75 MB (um build), entao o pior caso e ~7,75 MB por deploy; podar so quando o
+      # bucket pesar. A poda tem de ser um passo que compara com o out/ atual: mantem tudo
+      # que esta no build publicado e apaga do prefixo so o que NAO esta nele e tem
+      # LastModified acima de N dias (30 ou mais, bem acima da vida de uma aba).
+      # Lifecycle por idade NAO serve nesse prefixo: o sync pula objetos identicos, entao
+      # chunks com hash estavel (vendor, framework) mantem o LastModified antigo e seguem
+      # referenciados pelo out/ atual; e o bucket e versionado, entao expirar a versao
+      # corrente cria um delete marker e o objeto some na hora (mesmo ChunkLoadError).
       - name: sync out/ to S3
         run: |
           set -euo pipefail
           OUT="${{ env.FRONTEND_WORKING_DIR }}/out"
+          # #406: prova real de que o --exclude poupa _next/static/ do --delete (so leitura,
+          # ListBucket). Chaves antes do sync; depois, nenhuma pode ter sumido. O CLI pagina
+          # sozinho (uma linha de saida por pagina); tr/grep normalizam e "None" = prefixo vazio.
+          list_static() {
+            aws s3api list-objects-v2 --bucket musclefit-frontend-assets --prefix _next/static/ \
+              --query 'Contents[].Key' --output text | tr '\t' '\n' | { grep -v -x -e 'None' -e '' || true; } | LC_ALL=C sort -u
+          }
+          list_static > "$RUNNER_TEMP/static-before.txt"
+          if [[ -d "$OUT/_next/static" ]]; then
+            aws s3 sync "$OUT/_next/static/" s3://musclefit-frontend-assets/_next/static/
+          fi
           aws s3 sync "$OUT/" s3://musclefit-frontend-assets --delete \
-            --exclude "sw.js" --exclude "manifest.json"
+            --exclude "sw.js" --exclude "manifest.json" --exclude "_next/static/*"
+          list_static > "$RUNNER_TEMP/static-after.txt"
+          LC_ALL=C comm -23 "$RUNNER_TEMP/static-before.txt" "$RUNNER_TEMP/static-after.txt" > "$RUNNER_TEMP/static-missing.txt"
+          if [[ -s "$RUNNER_TEMP/static-missing.txt" ]]; then
+            echo "::error::_next/static perdeu chaves no sync (#406): $(head -n 20 "$RUNNER_TEMP/static-missing.txt" | paste -sd ' ' -)"
+            exit 1
+          fi
+          echo "::notice::_next/static preservado: $(wc -l < "$RUNNER_TEMP/static-before.txt") antes, $(wc -l < "$RUNNER_TEMP/static-after.txt") depois"
           if [[ -f "$OUT/manifest.json" ]]; then
             aws s3 cp "$OUT/manifest.json" s3://musclefit-frontend-assets/manifest.json \
               --cache-control "no-cache" --content-type "application/json"

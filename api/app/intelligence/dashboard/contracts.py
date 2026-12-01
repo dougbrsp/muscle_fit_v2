@@ -459,6 +459,91 @@ class ExerciseProgressResponse(DashboardEnvelope):
 
 
 # ---------------------------------------------------------------------------
+# #396 - `GET /analytics/dashboard/exercises/progression-stall`
+# (painel "ha quanto tempo/exposicoes sem progredir"; regra no dono
+# `comparability.progression_stall`).
+# ---------------------------------------------------------------------------
+
+
+class StallContextOut(_Contract):
+    """Contexto da comparacao (o da exposicao mais recente)."""
+
+    equipment_id: int | None = None
+    gym_id: int | None = None
+    equipment_agnostic: bool = False
+    load_convention: str | None = None
+    fatigue_context: str | None = None
+
+
+class StallValuePairOut(_Contract):
+    previous: float | int | None = None
+    current: float | int | None = None
+
+
+class StallChangeOut(_Contract):
+    """O que caracterizou o ultimo avanco: `load`, `reps`, `both` ou `other`."""
+
+    kind: Literal["load", "reps", "both", "other"]
+    load: StallValuePairOut
+    reps: StallValuePairOut
+
+
+class StallCoverageOut(_Contract):
+    """Base da conta: primeira data e exposicoes do contexto avaliadas, e
+    quantas exposicoes a leitura trouxe. `limited` = a leitura bateu o teto
+    (por exercicio ou do lote): pode haver historico mais antigo nao lido."""
+
+    first_date: date | None = None
+    exposures_evaluated: int = Field(default=0, ge=0)
+    exposures_read: int = Field(default=0, ge=0)
+    limited: bool = False
+
+
+class StallItemOut(_Contract):
+    exercise_id: int
+    name: str | None = None
+    status: Literal["with_progression", "no_progression_in_history", "insufficient_data"]
+    reasons: list[str] = Field(default_factory=list)
+    context: StallContextOut | None = None
+    last_progression_date: date | None = None
+    days_since_progression: int | None = Field(default=None, ge=0)
+    exposures_without_progress: int | None = Field(default=None, ge=0)
+    change: StallChangeOut | None = None
+    last_execution_date: date | None = None
+    days_since_last_execution: int | None = Field(default=None, ge=0)
+    coverage: StallCoverageOut
+
+
+class StallOrdersOut(_Contract):
+    """Ids dos exercicios com base (`with_progression` e
+    `no_progression_in_history`), nas duas ordenacoes do melhor para o pior."""
+
+    exposures: list[int] = Field(default_factory=list)
+    days: list[int] = Field(default_factory=list)
+
+
+class StallOmittedOut(_Contract):
+    """Exercicio executado que a leitura nao trouxe (nunca some em silencio)."""
+
+    exercise_id: int
+    name: str | None = None
+
+
+class ProgressionStallResponse(_Contract):
+    today: date
+    timezone: str
+    items: list[StallItemOut] = Field(default_factory=list)
+    ranked_order: StallOrdersOut
+    #: Ids de `insufficient_data` (grupo separado), por nome.
+    insufficient_order: list[int] = Field(default_factory=list)
+    per_exercise_limit: int = Field(ge=1)
+    #: `True` quando `omitted` nao e vazio.
+    truncated: bool = False
+    omitted: list[StallOmittedOut] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
 # M97 F4 - `GET /analytics/dashboard/strength-panel` (painel de forca)
 # ---------------------------------------------------------------------------
 
