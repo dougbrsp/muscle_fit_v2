@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@mantine/core';
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import styles from '../workout-mode.module.css';
 import { IconAction, type WorkoutIconAction } from './IconAction';
 
@@ -13,6 +13,9 @@ export type WorkoutSecondaryAction = {
   disabled?: boolean;
   testId?: string;
 };
+
+// useLayoutEffect no cliente (sem frame com o fallback); useEffect no prerender, sem aviso.
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /**
  * Rodapé de ação do Modo Treino: CTA primário laranja (52 px) e, NA MESMA
@@ -51,8 +54,29 @@ export function WorkoutActionBar({
   // Ações de texto, numa linha baixa abaixo do CTA.
   secondary?: WorkoutSecondaryAction[];
 }) {
+  const barRef = useRef<HTMLDivElement>(null);
+  // Publica a altura real da barra (inclui linha secundária, aviso e safe area)
+  // no pai, para o `scroll-margin-bottom` dos campos acompanhá-la.
+  useIsoLayoutEffect(() => {
+    const bar = barRef.current;
+    const host = bar?.parentElement;
+    if (!bar || !host || typeof ResizeObserver === 'undefined') return;
+    let mine = '';
+    const publish = () => {
+      mine = `${bar.offsetHeight}px`;
+      host.style.setProperty('--wm-action-bar-h', mine);
+    };
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      // So limpa se o valor ainda for o desta barra (outra barra no mesmo pai pode ter publicado o seu).
+      if (host.style.getPropertyValue('--wm-action-bar-h') === mine) host.style.removeProperty('--wm-action-bar-h');
+    };
+  }, []);
   return (
-    <div className={styles.actionBar} data-testid="workout-action-bar">
+    <div ref={barRef} className={styles.actionBar} data-testid="workout-action-bar">
       {notice && <div className={styles.actionNotice}>{notice}</div>}
       <div className={styles.actionRow}>
         {iconActions.map((action) => (
