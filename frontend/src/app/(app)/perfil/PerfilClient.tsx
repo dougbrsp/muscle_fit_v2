@@ -32,6 +32,7 @@ import { normalizeWeightUnit, type WeightUnit } from '@/lib/weight-units';
 import { usePresentationSlot } from '@/lib/presentation-slots';
 import { BRAND } from '@/theme';
 import { DevicesCard } from './DevicesCard';
+import { McpTokensCard } from './McpTokensCard';
 import { PasswordChangeCard } from './PasswordChangeCard';
 
 /**
@@ -529,6 +530,8 @@ export function PerfilClient() {
           )}
 
           <DevicesCard />
+
+          <McpTokensCard />
 
           <PasswordChangeCard
             cardRef={passwordCardRef}

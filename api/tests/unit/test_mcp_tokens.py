@@ -1,0 +1,220 @@
+"""Tokens MCP pessoais (#417): criacao, listagem, revogacao, resolucao.
+
+Banco falso em memoria que avalia as quatro instrucoes que `app.mcp_tokens` emite.
+Rodar: cd api && python -m pytest tests/unit/test_mcp_tokens.py -q --tb=line
+"""
+
+from __future__ import annotations
+
+import hashlib
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app import mcp_tokens
+from app.security import MCP_TOKEN_SOURCE, AuthBackendUnavailable, Identity, get_current_identity
+
+
+class FakeDb:
+    def __init__(self):
+        self.tokens: list[dict] = []
+        self.users = {1: {"role": "regular", "is_active": 1, "must_change_password": 0},
+                      2: {"role": "regular", "is_active": 1, "must_change_password": 0}}
+        self.fail = False
+
+    @contextmanager
+    def transaction(self):
+        if self.fail:
+            raise RuntimeError("banco fora")
+        yield SimpleNamespace(cursor=lambda: _Cur(self))
+
+
+class _Cur:
+    def __init__(self, db):
+        self.db, self.rowcount, self.lastrowid, self._rows = db, 1, None, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        flat = " ".join(sql.split())
+        t = self.db.tokens
+        if flat.startswith("INSERT"):
+            uid, name, h, prefix, access, domains, exp = params
+            t.append({"id": len(t) + 1, "user_id": uid, "name": name, "token_hash": h, "token_prefix": prefix,
+                      "access": access, "domains": domains, "created_at": datetime.now(), "expires_at": exp,
+                      "last_used_at": None, "revoked_at": None})
+            self.lastrowid = len(t)
+        elif flat.startswith("SELECT COUNT(*)"):
+            self._rows = [{"total": sum(
+                1 for r in t if r["user_id"] == params[0] and r["revoked_at"] is None
+                and (r["expires_at"] is None or r["expires_at"] > datetime.now()))}]
+        elif flat.startswith("SELECT id, name"):
+            self._rows = [{k: r[k] for k in ("id", "name", "token_prefix", "access", "domains", "created_at",
+                                             "expires_at", "last_used_at", "revoked_at")}
+                          for r in t if r["user_id"] == params[0]]
+        elif flat.startswith("UPDATE mcp_tokens SET revoked_at"):
+            hit = [r for r in t if r["id"] == params[0] and r["user_id"] == params[1] and r["revoked_at"] is None]
+            for r in hit:
+                r["revoked_at"] = datetime.now()
+            self.rowcount = len(hit)
+        elif flat.startswith("SELECT t.id"):
+            rows = [r for r in t if r["token_hash"] == params[0] and r["revoked_at"] is None
+                    and (r["expires_at"] is None or r["expires_at"] > datetime.now())]
+            self._rows = [{**r, "role": self.db.users[r["user_id"]]["role"],
+                           "is_active": self.db.users[r["user_id"]]["is_active"],
+                           "must_change_password": self.db.users[r["user_id"]]["must_change_password"]}
+                          for r in rows]
+        elif flat.startswith("UPDATE mcp_tokens SET last_used_at"):
+            for r in t:
+                if r["id"] == params[0]:
+                    r["last_used_at"] = datetime.now()
+        else:
+            raise AssertionError(flat)
+
+    def fetchall(self):
+        return self._rows
+
+    def fetchone(self):
+        return self._rows[0] if self._rows else None
+
+
+@pytest.fixture
+def env(monkeypatch):
+    db = FakeDb()
+    monkeypatch.setattr(mcp_tokens, "transaction", db.transaction)
+    app = FastAPI()
+    app.include_router(mcp_tokens.router)
+    ident = {"v": Identity(user_id=1, role="regular", source="session")}
+    app.dependency_overrides[get_current_identity] = lambda: ident["v"]
+    return db, TestClient(app), ident
+
+
+def _criar(client, **extra):
+    return client.post("/mcp-tokens", json={"name": " Claude ", "domains": ["nutricao", "treino"], **extra})
+
+
+def test_criacao_guarda_so_hash_e_prefixo(env):
+    db, client, _ = env
+    r = _criar(client)
+    assert r.status_code == 200
+    body = r.json()
+    raw = body["token"]
+    assert raw.startswith("mfp_") and body["token_prefix"] == raw[:8]
+    assert body["name"] == "Claude" and body["domains"] == ["treino", "nutricao"] and body["access"] == "read"
+    row = db.tokens[0]
+    assert row["token_hash"] == hashlib.sha256(raw.encode()).hexdigest()
+    assert raw not in str(row)
+
+
+def test_teto_de_tokens_ativos_por_usuario(env):
+    db, client, ident = env
+    for _ in range(mcp_tokens.MCP_TOKEN_MAX_ACTIVE_PER_USER):
+        assert _criar(client).status_code == 200
+    r = _criar(client)
+    assert r.status_code == 409 and "Limite" in r.json()["detail"]
+    # revogado e expirado nao contam; outro usuario tem o proprio teto.
+    db.tokens[0]["revoked_at"] = datetime.now()
+    db.tokens[1]["expires_at"] = datetime.now() - timedelta(days=1)
+    assert _criar(client).status_code == 200
+    assert _criar(client).status_code == 200
+    assert _criar(client).status_code == 409
+    ident["v"] = Identity(user_id=2, role="regular", source="session")
+    assert _criar(client).status_code == 200
+
+
+def test_write_e_dominio_invalido_recusados(env):
+    _, client, _ = env
+    assert _criar(client, access="write").status_code == 422
+    assert client.post("/mcp-tokens", json={"name": "x", "domains": ["admin"]}).status_code == 422
+    assert client.post("/mcp-tokens", json={"name": "x", "domains": []}).status_code == 422
+
+
+def test_listagem_isolada_sem_hash_e_com_flag_revogado(env):
+    db, client, ident = env
+    _criar(client)
+    ident["v"] = Identity(user_id=2, role="regular", source="session")
+    _criar(client)
+    items = client.get("/mcp-tokens").json()["items"]
+    assert len(items) == 1 and "token_hash" not in items[0] and items[0]["revoked"] is False
+    ident["v"] = Identity(user_id=1, role="regular", source="session")
+    client.delete("/mcp-tokens/1")
+    items = client.get("/mcp-tokens").json()["items"]
+    assert items[0]["revoked"] is True and items[0]["domains"] == ["treino", "nutricao"]
+
+
+def test_revogacao_propria_e_alheia(env):
+    _, client, ident = env
+    _criar(client)
+    ident["v"] = Identity(user_id=2, role="regular", source="session")
+    assert client.delete("/mcp-tokens/1").status_code == 404
+    ident["v"] = Identity(user_id=1, role="regular", source="session")
+    assert client.delete("/mcp-tokens/1").status_code == 200
+    assert client.delete("/mcp-tokens/1").status_code == 404
+
+
+def test_listagem_marca_expirado(env):
+    db, client, _ = env
+    _criar(client)
+    _criar(client, expires_in_days=7)
+    _criar(client, expires_in_days=7)
+    db.tokens[2]["expires_at"] = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    items = {i["id"]: i["expired"] for i in client.get("/mcp-tokens").json()["items"]}
+    assert items == {1: False, 2: False, 3: True}
+
+
+@pytest.mark.parametrize("source", ["master_token", "device", MCP_TOKEN_SOURCE])
+def test_credencial_nao_sessao_recusada(env, source):
+    _, client, ident = env
+    ident["v"] = Identity(user_id=1, role="admin", source=source)
+    assert _criar(client).status_code == 403
+    assert client.get("/mcp-tokens").status_code == 403
+    assert client.delete("/mcp-tokens/1").status_code == 403
+
+
+def test_resolve_ok_atualiza_last_used(env):
+    db, client, _ = env
+    raw = _criar(client).json()["token"]
+    rec = mcp_tokens.resolve_mcp_token(raw)
+    assert rec == mcp_tokens.McpTokenRecord(1, 1, "regular", "read", ("treino", "nutricao"))
+    assert db.tokens[0]["last_used_at"] is not None
+
+
+def test_resolve_recusas(env):
+    db, client, _ = env
+    raw = _criar(client).json()["token"]
+    assert mcp_tokens.resolve_mcp_token("abc") is None
+    assert mcp_tokens.resolve_mcp_token("mfp_desconhecido") is None
+    db.users[1]["must_change_password"] = 1
+    assert mcp_tokens.resolve_mcp_token(raw) is None
+    db.users[1]["must_change_password"] = 0
+    db.users[1]["is_active"] = 0
+    assert mcp_tokens.resolve_mcp_token(raw) is None
+    db.users[1]["is_active"] = 1
+    db.tokens[0]["expires_at"] = datetime.now() - timedelta(seconds=1)
+    assert mcp_tokens.resolve_mcp_token(raw) is None
+    db.tokens[0]["expires_at"] = None
+    client.delete("/mcp-tokens/1")
+    assert mcp_tokens.resolve_mcp_token(raw) is None
+
+
+def test_resolve_falha_de_banco_vira_503(env):
+    db, client, _ = env
+    raw = _criar(client).json()["token"]
+    db.fail = True
+    with pytest.raises(AuthBackendUnavailable):
+        mcp_tokens.resolve_mcp_token(raw)
+
+
+def test_expires_in_days_define_expiracao(env):
+    db, client, _ = env
+    _criar(client, expires_in_days=7)
+    assert db.tokens[0]["expires_at"] > datetime.now() + timedelta(days=6)
+    assert _criar(client, expires_in_days=0).status_code == 422
