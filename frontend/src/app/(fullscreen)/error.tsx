@@ -2,6 +2,7 @@
 
 import { Center } from '@mantine/core';
 import { useEffect } from 'react';
+import { reloadOnceOnChunkError } from '@/mobile/screens/chunk-error';
 import { RecoverableError } from '@/components/RecoverableError';
 import { BRAND } from '@/theme';
 
@@ -19,6 +20,7 @@ export default function FullscreenError({
 }) {
   useEffect(() => {
     console.error(error);
+    reloadOnceOnChunkError(error);
   }, [error]);
 
   return (

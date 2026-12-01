@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { LoadingState, OfflineState } from '../ui';
-import { isChunkLoadError } from './chunk-error';
+import { isChunkLoadError, reloadOnceOnChunkError } from './chunk-error';
 
 /**
  * Falha ao baixar o chunk de uma tela (tipicamente sem rede, rota nunca
@@ -26,8 +26,9 @@ class ChunkBoundary extends Component<
     return { error, failed: true };
   }
 
-  componentDidCatch(_error: Error, _info: ErrorInfo) {
-    // o estado de erro ja basta; nada a registrar no cliente
+  componentDidCatch(error: Error, _info: ErrorInfo) {
+    // Deploy novo apaga o chunk antigo: recarrega uma vez; offline ou dentro do prazo devolve false e o OfflineState segue.
+    reloadOnceOnChunkError(error);
   }
 
   render() {
