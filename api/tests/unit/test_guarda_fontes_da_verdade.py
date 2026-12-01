@@ -2497,7 +2497,20 @@ PADROES: tuple[Padrao, ...] = (
             "frontend/src/mobile/screens/telas/ExerciciosScreen.tsx",
             "frontend/src/app/(app)/dashboard/progressao/DashboardProgressaoClient.tsx",
             "frontend/src/mobile/screens/evolucao/ProgressaoScreen.tsx",
+            "frontend/src/app/(app)/dashboard/progressao/ExerciseStallPanel.tsx",
         ),
+    ),
+    Padrao(
+        chave="progressao_painel_parada_fora_do_dono",
+        regra="ordenar, contar ou calcular datas no painel \"sem progressão\" (`.sort(`, `.toSorted(`, `.reduce(`, "
+        "`Date.now`, `new Date(`) em vez de consumir `ranked_order`/`insufficient_order` e os dias prontos",
+        # Issue #396 (rodada 1): as duas ordenações, os dias e a contagem saem prontos do dono
+        # (`comparability.stall_sort_key`/`progression_stall`); o painel só pinta. Fora `ProgressaoScreen.tsx`
+        # (arquivo grande, com outros usos legítimos).
+        regex=re.compile(r"\.(?:sort|toSorted|reduce)\(|Date\.now|new Date\("),
+        donos=("api/app/intelligence/dashboard/comparability.py",),
+        inventario="#396",
+        escopo=("frontend/src/app/(app)/dashboard/progressao/ExerciseStallPanel.tsx",),
     ),
     Padrao(
         chave="volume_calculo_no_frontend",
@@ -2932,6 +2945,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "progressao_comparacao_fora_do_dono": {},  # issue #188 (2026-11-16): nasce vazia
     "progressao_anterior_fora_do_dono": {},  # issue #188 (2026-11-16): nasce vazia
     "progressao_calculo_no_frontend": {},  # issue #188, rodada 1B (2026-11-16): nasce vazia
+    "progressao_painel_parada_fora_do_dono": {},  # issue #396 (2026-12-01): nasce vazia
     "volume_calculo_no_frontend": {},  # issue #188, etapa 3 (2026-11-16): nasce vazia
 }
 
@@ -4372,6 +4386,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "deltaPct == null", "reasons.length > 0", "e1rm_decisive", "Math.max(a, b)",
          "load_convention: \"bodyweight\""),
     ),
+    "progressao_painel_parada_fora_do_dono": (
+        ("items.sort((a, b) => a.days - b.days)", "const ordenados = items.toSorted(cmp)",
+         "items.reduce((n, i) => n + i.days, 0)", "const dias = Date.now() - ts", "new Date(item.last_date)"),
+        ("ranked_order.exposures.map(id => byId[id])", "formatDate(item.last_progression_date)",
+         "const sorted = ordem", "items.filter(Boolean)", "Datelike"),
+    ),
     "volume_calculo_no_frontend": (
         ("const trend = getTrendBadge(item.volume_delta);", "getTrendDirection(current, previous)",
          "const d = sessionDelta(a, b)", "buildWindow(today, 'd7')", "rpe_sum += x", "acc.rpe_count",
@@ -4780,6 +4800,7 @@ def test_a_guarda_enxerga_a_regra_no_dono():
         "deload_filtro_sql",  # o dono monta o fragmento pela constante DELOAD_SOURCE_COLUMN, sem o nome literal
         "aprimoramento_tecnica_chave_literal",  # proibição pura: o dono lê o valor recebido, sem chave literal
         "rpe_medio_sem_regra",  # o dono gera a média e a condição por interpolação (`sql_avg_rpe`, `sql_counts_for_rpe`)
+        "progressao_painel_parada_fora_do_dono",  # proibição pura (só TS): o dono entrega ordens e dias prontos
         "medida_serie",  # o dono Python casa pelo Enum (`DURATION = "duration"`); o espelho TS lê o JSON e compara por `MEASURE_VALUES`, sem literal
     }
     for padrao in PADROES:

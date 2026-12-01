@@ -50,6 +50,7 @@ import {
 import { useTrainingGoals } from '@/lib/training-goals';
 import { BRAND } from '@/theme';
 import { MuscleGroupProgressionPanel } from './MuscleGroupProgressionPanel';
+import { ExerciseStallPanel } from './ExerciseStallPanel';
 import { StrengthPanel } from './StrengthPanel';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
@@ -167,6 +168,8 @@ export function DashboardProgressaoClient() {
       <MuscleGroupProgressionPanel window={windowQuery} />
 
       <StrengthPanel window={windowQuery} filters={filters} />
+
+      <ExerciseStallPanel goal={goal} />
 
       <Title order={3} c={BRAND.textPrimary}>
         Detalhe por exercício
