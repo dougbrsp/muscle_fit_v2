@@ -2,6 +2,7 @@
 
 import { Center } from '@mantine/core';
 import { useEffect } from 'react';
+import { reloadOnceOnChunkError } from '@/mobile/screens/chunk-error';
 import { RecoverableError } from '@/components/RecoverableError';
 
 /**
@@ -19,6 +20,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
   useEffect(() => {
     // Só o erro técnico, para o console do navegador; nada é enviado.
     console.error(error);
+    reloadOnceOnChunkError(error);
   }, [error]);
 
   return (
