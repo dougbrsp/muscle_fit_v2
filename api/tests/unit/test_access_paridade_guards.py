@@ -85,6 +85,7 @@ from tests.unit.test_access_guarda_cobertura_rotas import (
     ROTA_NOVA_ACADEMIA_FABRICANTE,
     ROTA_NOVA_ALIMENTOS_EXCLUIR,
     ROTA_NOVA_ALIMENTOS_LISTA,
+    ROTA_NOVA_PAINEL_SEM_PROGRESSAO,
     ROTAS_NOVAS_PERFIS_RESISTENCIA,
     ROTA_NOVA_COMPARACAO_PLANO,
     ROTA_NOVA_DIAGNOSTICO,
@@ -590,6 +591,7 @@ RECURSO_2E = {
     "GET /analytics/dashboard/data-quality": "dashboards",
     "GET /analytics/dashboard/engine": "dashboards",
     "GET /analytics/dashboard/engine/plans/{plan_id}": "dashboards",
+    "GET /analytics/dashboard/exercises/progression-stall": "progressao",
     "GET /analytics/dashboard/exercises/{exercise_id}/progress": "progressao",
     "GET /analytics/dashboard/insights": "dashboards",
     "GET /analytics/dashboard/intelligence-package": "dashboards",
@@ -862,9 +864,9 @@ def _permitido(rota: str, papel: str, tipo: str = "session") -> bool:
     return decisao_nova(classe, _rotas_convertidas()[0][rota], permissoes_do_papel(papel, tipo), tipo)
 
 
-def test_paridade_cobre_as_379_rotas_com_permissao_352_do_retrato_mais_14_do_3a_e_5a_e_1_do_164():
+def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_e_5a_e_1_do_164():
     com_permissao, _ = _rotas_convertidas()
-    assert len(com_permissao) == 394
+    assert len(com_permissao) == 395
     # + 2 do #385 L95a (ROTAS_NOVAS_TREINO_PREVISTO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 3 do #385 L93c2 (ROTAS_NOVAS_FASES, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #344 (ROTA_NOVA_COMPARACAO_PLANO, so em ROTAS_NOVAS_POS_RETRATO)
@@ -877,12 +879,13 @@ def test_paridade_cobre_as_379_rotas_com_permissao_352_do_retrato_mais_14_do_3a_
     # + 1 do #140 (ROTA_NOVA_ALIMENTOS_EXCLUIR, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #195 (ROTA_NOVA_ALIMENTOS_LISTA, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #216 (ROTA_NOVA_REGISTRO_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
-    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 56 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 == 394
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 42 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
+    # + 1 do #396 (ROTA_NOVA_PAINEL_SEM_PROGRESSAO, no 2E (57 = 56 + 1) e em ROTAS_NOVAS_POS_RETRATO)
+    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 == 395
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 43 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
     assert len(_rotas_2f3()) == 42
     assert len(_rotas_2f2()) == 57
     assert len(_rotas_2f1()) == 29
-    assert len(_rotas_2e()) == 56
+    assert len(_rotas_2e()) == 57
     assert len(_rotas_2d1()) == 39
     assert len(_rotas_2d2()) == 16
     assert ROTAS_2B <= set(com_permissao)
@@ -1104,7 +1107,7 @@ def test_paridade_das_16_rotas_do_2d2_sem_divergencia_de_acesso():
 
 
 # ---------------------------------------------------------------------------
-# Lote 2E: analytics e engines (56 rotas `autenticado` sobre os dados do proprio usuario)
+# Lote 2E: analytics e engines (57 rotas `autenticado` sobre os dados do proprio usuario)
 #
 # A paridade cobre o guard de ENTRADA (classe do retrato x permissao declarada); nao prova o
 # escopo dos dados dentro dos handlers, que continuam filtrando pelo usuario da identidade.
@@ -1113,7 +1116,7 @@ def test_paridade_das_16_rotas_do_2d2_sem_divergencia_de_acesso():
 
 def test_o_conjunto_convertido_no_2e_e_exatamente_o_das_56_rotas_dos_9_modulos():
     rotas = _rotas_2e()
-    assert len(rotas) == 56
+    assert len(rotas) == 57
     assert set(rotas) == set(RECURSO_2E)
     contagem: dict[str, int] = {}
     from app.main import app as main_app
@@ -1132,7 +1135,7 @@ def test_o_conjunto_convertido_no_2e_e_exatamente_o_das_56_rotas_dos_9_modulos()
                 vistas.add((modulo, chave))
                 contagem[modulo] = contagem.get(modulo, 0) + 1
     assert contagem == {
-        "app.analytics": 24, "app.analytics_dashboard": 17, "app.dashboard_modules": 6,
+        "app.analytics": 24, "app.analytics_dashboard": 18, "app.dashboard_modules": 6,
         "app.dashboard_intelligence": 2, "app.engines_extra": 2, "app.progression": 2,
         "app.effort_metrics": 1, "app.reports": 1, "app.workouts_analysis": 1,
     }, contagem
@@ -1142,6 +1145,8 @@ def test_o_conjunto_convertido_no_2e_e_exatamente_o_das_56_rotas_dos_9_modulos()
     assert ROTA_PUT_BODY_MAP_2C1 not in rotas
     retrato = carregar_retrato()["rotas"]
     for rota in rotas:
+        if rota == ROTA_NOVA_PAINEL_SEM_PROGRESSAO:
+            continue  # #396: sem classe no retrato congelado
         assert retrato[rota]["classe"] == "autenticado", rota
         assert rota not in CASOS_MANUAIS, rota  # decisao automatica, sem caso manual
     assert len(CASOS_MANUAIS) == 72
@@ -1151,7 +1156,7 @@ def test_a_tabela_do_2e_tem_os_totais_por_recurso_do_contrato():
     from collections import Counter
 
     assert Counter(RECURSO_2E.values()) == {
-        "dashboards": 20, "volume.grupamentos": 16, "progressao": 12, "cardio": 4,
+        "dashboards": 20, "volume.grupamentos": 16, "progressao": 13, "cardio": 4,
         "corpo.indicadores": 2, "relatorios": 1, "ia.analise_treinos": 1,
     }
     editar = {r for r in RECURSO_2E if r.startswith("POST ")}
@@ -1176,6 +1181,9 @@ def test_paridade_das_56_rotas_do_2e_sem_divergencia_de_acesso():
     retrato = carregar_retrato()["rotas"]
     problemas: list[str] = []
     for rota, declaradas in sorted(_rotas_2e().items()):
+        if rota == ROTA_NOVA_PAINEL_SEM_PROGRESSAO:
+            assert declaradas == [("progressao", "ver")]  # #396: sem classe no retrato; irma de progressao
+            continue
         problemas += divergencias(rota, retrato[rota]["classe"], declaradas)
     assert not problemas, "Divergencia de acesso no 2E:" + chr(10) + chr(10).join(problemas[:30])
 
@@ -1566,7 +1574,7 @@ def test_paridade_das_11_rotas_do_3a_admin_e_token_mestre_permitidos_regular_pt_
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
         *ROTAS_NOVAS_PERFIS_RESISTENCIA, ROTA_NOVA_REDUNDANCIA,
         ROTA_NOVA_DIAGNOSTICO, ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES,
-        *ROTAS_NOVAS_TREINO_PREVISTO}
+        *ROTAS_NOVAS_TREINO_PREVISTO, ROTA_NOVA_PAINEL_SEM_PROGRESSAO}
     ):
         declaradas = vivas[rota]
         assert [(d[0], d[1]) for d in declaradas] == [ROTAS_NOVAS_POS_RETRATO[rota]], rota

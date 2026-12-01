@@ -61,6 +61,7 @@ define constante numerica propria.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from datetime import date
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from ...domain import e1rm as _e1rm
@@ -1021,6 +1022,156 @@ def progression_outcome(
 
 
 # ---------------------------------------------------------------------------
+# Painel "sem progressao" (issue #396): ha quantos dias e quantas exposicoes
+# comparaveis o exercicio esta sem progredir. NENHUMA regra de progresso nova:
+# cada par e decidido por `compare_exposures` (par a par; 40x12, 40x10, 40x12
+# termina em progresso e zera o contador). So o contexto da ULTIMA exposicao
+# conta (`_trailing_comparable_window`), o historico lido INTEIRO (sem a janela
+# do veredito) e uma troca de contexto nunca vira progresso nem regressao.
+# ---------------------------------------------------------------------------
+
+STALL_WITH_PROGRESSION = "with_progression"
+STALL_NO_PROGRESSION = "no_progression_in_history"
+STALL_INSUFFICIENT = "insufficient_data"
+
+#: O que caracterizou o avanco (`ProgressionStall.change["kind"]`).
+CHANGE_LOAD = "load"
+CHANGE_REPS = "reps"
+CHANGE_BOTH = "both"
+#: Progresso decidido por e1RM/esforco (RPE) sem carga nem reps emparelhadas melhores.
+CHANGE_OTHER = "other"
+
+STALL_ORDER_EXPOSURES = "exposures"
+STALL_ORDER_DAYS = "days"
+
+
+@dataclass(frozen=True)
+class ProgressionStall:
+    """Retrato de UM exercicio no painel. `exposures_without_progress` conta
+    exposicoes (sessoes) do contexto depois da ultima progressao; sem
+    progressao no historico lido, todas as posteriores a primeira."""
+
+    status: str
+    reasons: list[str]
+    context: Optional[ComparabilityKey]
+    last_progression_date: Optional[date] = None
+    days_since_progression: Optional[int] = None
+    exposures_without_progress: Optional[int] = None
+    #: `{kind, load: {previous, current}, reps: {previous, current}}` do ultimo avanco.
+    change: Optional[dict[str, Any]] = None
+    last_execution_date: Optional[date] = None
+    days_since_last_execution: Optional[int] = None
+    #: Cobertura da base da conta (exposicoes do contexto avaliadas e a primeira data).
+    first_date: Optional[date] = None
+    exposures_evaluated: int = 0
+    exposures_read: int = 0
+
+
+#: Um par exige duas exposicoes, qualquer que seja o minimo configurado.
+MIN_EXPOSURES_FOR_PAIR = 2
+
+
+def _min_comparable_exposures(thresholds: Mapping[str, Any]) -> int:
+    """Minimo de exposicoes para decidir: o configurado, nunca menos que um par."""
+    return max(int(thresholds["min_comparable_exposures"]), MIN_EXPOSURES_FOR_PAIR)
+
+
+def _days_between(today: date, earlier: date) -> int:
+    return max(0, (today - earlier).days)
+
+
+def _progression_change(previous: ExposureSummary, current: ExposureSummary, thresholds: Mapping[str, Any]) -> dict[str, Any]:
+    """O que mudou num par que `compare_exposures` declarou progresso."""
+    convention = current.load_convention
+    load_delta = metric_change(previous.best_load_kg, current.best_load_kg)["delta"]
+    load_up = metric_outcome(load_delta, metric_better_when("best_load_kg", convention, e1rm_decisive=False)) == OUTCOME_IMPROVED
+    paired = paired_top_reps(previous, current, float(thresholds["same_load_tolerance_pct"]))
+    reps_up = paired is not None and paired.delta > 0
+    kind = CHANGE_BOTH if load_up and reps_up else CHANGE_LOAD if load_up else CHANGE_REPS if reps_up else CHANGE_OTHER
+    return {
+        "kind": kind,
+        "load": {"previous": previous.best_load_kg, "current": current.best_load_kg},
+        "reps": {
+            "previous": sum(paired.previous_reps) if paired else None,
+            "current": sum(paired.current_reps) if paired else None,
+        },
+    }
+
+
+def progression_stall(
+    exposures: Sequence[ExposureSummary],
+    dates: Sequence[date],
+    today: date,
+    *,
+    thresholds: Mapping[str, Any] = THRESHOLDS,
+) -> ProgressionStall:
+    """Ha quanto tempo/exposicoes o exercicio esta sem progredir. `exposures`
+    em ordem cronologica, UMA por sessao do exercicio (as series ja estao
+    agregadas), com a data local de cada uma em `dates`; `today` = data local do
+    usuario. Pura. Sem par comparavel no contexto mais recente - calibracao de
+    maquina (mesma regra de `_decide`), uma so exposicao no contexto, troca
+    fisica - o status e `insufficient_data` com os motivos do veredito."""
+    if len(exposures) != len(dates):
+        raise ValueError("exposures e dates precisam ter o mesmo tamanho")
+    if not exposures:
+        return ProgressionStall(STALL_INSUFFICIENT, [REASON_NOT_ENOUGH_EXPOSURES], None)
+    last = exposures[-1]
+    last_date = dates[-1]
+    base = {
+        "context": last.key,
+        "last_execution_date": last_date,
+        "days_since_last_execution": _days_between(today, last_date),
+        "exposures_read": len(exposures),
+    }
+    # mesma janela do veredito (`_decide`): a calibracao nao pode divergir dele
+    if in_equipment_calibration(exposures[-VERDICT_LOOKBACK_EXPOSURES:]):
+        return ProgressionStall(STALL_INSUFFICIENT, [REASON_EQUIPMENT_CALIBRATING], **base)
+    run = _trailing_comparable_window(exposures).indices
+    min_comparable = _min_comparable_exposures(thresholds)
+    if len(run) < min_comparable:
+        reasons = [REASON_NOT_ENOUGH_EXPOSURES]
+        if len(exposures) >= 2:
+            reasons += physical_switch_reasons(exposures[-2].key, last.key)
+        return ProgressionStall(STALL_INSUFFICIENT, reasons, **base)
+
+    last_progress: Optional[int] = None  # posicao em `run` da exposicao que progrediu
+    for position in range(len(run) - 1, 0, -1):
+        status, _ = compare_exposures(exposures[run[position - 1]], exposures[run[position]], thresholds=thresholds)
+        if status is ExerciseProgressionStatus.PROGRESSING:
+            last_progress = position
+            break
+    coverage = {
+        "first_date": dates[run[0]],
+        "exposures_evaluated": len(run),
+    }
+    if last_progress is None:
+        return ProgressionStall(
+            STALL_NO_PROGRESSION, [], exposures_without_progress=len(run) - 1, **coverage, **base
+        )
+    progressed = run[last_progress]
+    return ProgressionStall(
+        STALL_WITH_PROGRESSION,
+        [],
+        last_progression_date=dates[progressed],
+        days_since_progression=_days_between(today, dates[progressed]),
+        exposures_without_progress=len(run) - 1 - last_progress,
+        change=_progression_change(exposures[run[last_progress - 1]], exposures[progressed], thresholds),
+        **coverage,
+        **base,
+    )
+
+
+def stall_sort_key(order: str, stall: ProgressionStall, name: Optional[str], exercise_id: int) -> tuple:
+    """Ordenacao do painel, do melhor para o pior. Quem tem progressao vem
+    antes de quem nao tem no historico. `exposures`: exposicoes sem progresso,
+    dias, nome. `days`: dias, exposicoes, nome. Desempate final: id."""
+    exposures_count = stall.exposures_without_progress or 0
+    days = stall.days_since_progression or 0
+    primary = (days, exposures_count) if order == STALL_ORDER_DAYS else (exposures_count, days)
+    return (stall.status != STALL_WITH_PROGRESSION, *primary, (name or "").casefold(), exercise_id)
+
+
+# ---------------------------------------------------------------------------
 # Razao de desempenho do par (sinal "Desempenho recente" da recuperacao).
 # Vinda de `exercise_performance.py` (issue #188) SEM mudar a formula: a
 # recuperacao so classifica a razao (limiares 0,95/0,90 do dono dela).
@@ -1198,8 +1349,7 @@ def _decide(
             list(reasons),
         )
 
-    # Um par exige duas exposicoes, qualquer que seja o minimo configurado.
-    min_comparable = max(int(thresholds["min_comparable_exposures"]), 2)
+    min_comparable = _min_comparable_exposures(thresholds)
     plateau_min = int(thresholds["plateau_min_exposures"])
     calibrating = comparable.in_calibration
 

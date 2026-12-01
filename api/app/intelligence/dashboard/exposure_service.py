@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -56,6 +57,9 @@ from ...set_types import sql_is_working, sql_set_confirmed
 from .comparability import (
     PAIR_METRIC_BETTER_WHEN,
     REASON_EQUIPMENT_CALIBRATING,
+    STALL_INSUFFICIENT,
+    STALL_ORDER_DAYS,
+    STALL_ORDER_EXPOSURES,
     ComparabilityKey,
     ExposureSummary,
     LoadConvention,
@@ -73,6 +77,8 @@ from .comparability import (
     normalize_load_convention,
     paired_top_reps as _paired_top_reps,
     progression_outcome,
+    progression_stall,
+    stall_sort_key,
     VERDICT_LOOKBACK_EXPOSURES,
     run_flags,
     trend_metric,
@@ -1701,6 +1707,256 @@ def get_exercises_progression_batch(
         rows, per_exercise_limit=capped, fatigue_by_row=fatigue_by_row, date_from=window.date_from
     )
     return itens, truncated, capped
+
+
+#: Inicio da leitura do painel "sem progressao" (#396): SENTINELA "desde sempre"
+#: (nao e data de negocio); com ela nenhuma exposicao fica antes da janela e o
+#: SQL so aplica o teto por exercicio (`MAX_EXPOSURES`).
+STALL_HISTORY_START = date(2000, 1, 1)
+
+# Teto de 1 MB da Data API no painel (#396). O painel NAO usa o corte global do
+# lote (`MAX_BATCH_EXPOSURES`, pelas mais recentes, que tiraria os exercicios mais
+# parados): le por BLOCOS de exercicios, cada bloco com o teto por exercicio
+# (`MAX_EXPOSURES` passagens). Conta de um bloco: 4 exercicios x 30 passagens =
+# 120 passagens; a 440 B/linha (22 colunas x ~20 B) 1 MB comporta ~2380 linhas,
+# ou seja ~19 series por passagem de folga. O numero de exercicios lidos tem
+# teto proprio (latencia); os que passarem dele saem listados em `omitted`.
+STALL_EXERCISES_PER_QUERY = 4
+# Mantido em 200 (50 blocos): quem protege a latencia e o orcamento de tempo abaixo,
+# nao este teto; usuario com poucos exercicios nao perde nada por ele.
+MAX_STALL_EXERCISES = 200
+# Orcamento da leitura TODA (listagem + blocos; limite de 29 s do API Gateway): estourou,
+# os blocos restantes saem em `omitted` com limitation, em vez de 504. Pior caso =
+# 15 s + 1 bloco em andamento + montagem, abaixo dos 29 s. O orcamento so e conferido ENTRE
+# blocos: o limite real e 15 s + o pior bloco + a fadiga daquele bloco.
+STALL_TIME_BUDGET_S = 15.0
+
+_STALL_EXERCISES_SQL = f"""
+SELECT
+  COALESCE(elm2.canonical_exercise_id, e2.mapping_id) AS canonical_exercise_id,
+  ec.name AS exercise_name,
+  MAX(a2.local_date) AS last_date
+FROM activities a2
+JOIN exercises e2 ON e2.activity_id = a2.id
+LEFT JOIN exercise_legacy_id_map elm2 ON elm2.old_exercise_id = e2.mapping_id
+JOIN exercise_catalog ec ON ec.id = COALESCE(elm2.canonical_exercise_id, e2.mapping_id)
+WHERE a2.user_id = %s
+  AND {sql_goal_is("e2")}
+  AND {sql_not_deload("a2")}
+  AND {sql_counts_for_progression("e2")}
+  AND a2.local_date <= %s
+  AND EXISTS (
+    SELECT 1 FROM exercise_sets es2
+    WHERE es2.exercise_id = e2.id AND {sql_is_working("es2.set_type")} AND {sql_set_confirmed("es2.reps_pending")}
+  )
+GROUP BY COALESCE(elm2.canonical_exercise_id, e2.mapping_id), ec.name
+ORDER BY last_date DESC, canonical_exercise_id ASC
+"""
+
+_STALL_ID_FILTER_ANCHOR = "WHERE cand.local_date <= %s"
+
+
+def _stall_chunk_sql(load_convention: str, n_ids: int) -> str:
+    """O SQL do lote (`_BATCH_SELECTION_SQL`) restrito a `n_ids` exercicios
+    canonicos; o SQL do lote em si nao muda."""
+    if _BATCH_SELECTION_SQL.count(_STALL_ID_FILTER_ANCHOR) != 1:
+        raise RuntimeError("ancora do filtro de exercicios ausente ou duplicada em _BATCH_SELECTION_SQL")
+    selection = _BATCH_SELECTION_SQL.replace(
+        _STALL_ID_FILTER_ANCHOR,
+        f"{_STALL_ID_FILTER_ANCHOR} AND cand.canonical_exercise_id IN ({', '.join(['%s'] * n_ids)})",
+        1,
+    )
+    return (_BATCH_ROWS_HEAD + selection + _BATCH_ROWS_TAIL).format(load_convention=load_convention)
+
+
+def _as_date(value: Any) -> Optional[date]:
+    """Data local da exposicao; `None` se ausente ou ilegivel (nao vira 500)."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def merge_same_session(exposures: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sessao = 1 exposicao (#396): duas passagens do mesmo exercicio na mesma
+    sessao (`activity_id`) e mesma chave viram uma exposicao, com as series
+    juntas e os agregados recalculados por `_summarize_sets` (o dono)."""
+    merged: list[dict[str, Any]] = []
+    for item in exposures:
+        prev = merged[-1] if merged else None
+        if prev is None or item.get("activity_id") is None or prev.get("activity_id") != item["activity_id"] or prev["_key"] != item["_key"]:
+            merged.append(item)
+            continue
+        sets = prev["sets"] + item["sets"]
+        agg = _summarize_sets(sets, LoadConvention(item["load_convention"]))
+        merged[-1] = {
+            **item,
+            "sets": sets,
+            "has_non_rep_sets": has_non_rep_based(s.get("measure") for s in sets),
+            "total_reps": agg["total_reps"],
+            "best_load_kg": agg["best_load_kg"],
+            "avg_rpe": agg["avg_rpe"],
+            "e1rm": agg["e1rm"],
+            "_e1rm_reps": agg["e1rm_reps"],
+            # Demais derivados de `assemble_exposures`: recalculados, nunca herdados da ultima passagem.
+            "_high_rpe_sets": agg["high_rpe_sets"],
+            "tonnage": agg["tonnage"],
+            "_reliable_e1rm": agg["reliable_e1rm"],
+            "_unreliable_e1rm": agg["unreliable_e1rm"],
+        }
+    return merged
+
+
+def build_progression_stall(
+    batch: list[dict[str, Any]],
+    *,
+    today: date,
+    timezone_name: str,
+    per_exercise_limit: int,
+    omitted: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """Itens do lote (`classify_batch`) -> resposta do painel "sem progressao"
+    (#396). Pura: a conta e de `comparability.progression_stall`; aqui so se
+    monta o contrato e se aplicam as duas ordenacoes do dono. `omitted` =
+    exercicios executados que a leitura nao trouxe (`{exercise_id, name}`)."""
+    items: list[dict[str, Any]] = []
+    stalls: dict[int, Any] = {}
+    undated = 0
+    for entry in batch:
+        passes = [item for item in entry["_exposures"] if _as_date(item.get("local_date")) is not None]
+        undated += len(entry["_exposures"]) - len(passes)
+        no_date = len(passes) != len(entry["_exposures"])
+        exposures = merge_same_session(passes)
+        stall = progression_stall(
+            to_summaries(exposures), [_as_date(item["local_date"]) for item in exposures], today
+        )
+        exercise_id = int(entry["exercise_id"])
+        stalls[exercise_id] = (stall, entry.get("name"))
+        key = stall.context
+        items.append(
+            {
+                "exercise_id": exercise_id,
+                "name": entry.get("name"),
+                "status": stall.status,
+                "reasons": stall.reasons,
+                "context": None
+                if key is None
+                else {
+                    "equipment_id": key.equipment_id,
+                    "gym_id": key.gym_id,
+                    "equipment_agnostic": key.equipment_agnostic,
+                    "load_convention": key.load_convention.value,
+                    "fatigue_context": key.fatigue_context,
+                },
+                "last_progression_date": stall.last_progression_date,
+                "days_since_progression": stall.days_since_progression,
+                "exposures_without_progress": stall.exposures_without_progress,
+                "change": stall.change,
+                "last_execution_date": stall.last_execution_date,
+                "days_since_last_execution": stall.days_since_last_execution,
+                "coverage": {
+                    "first_date": stall.first_date,
+                    "exposures_evaluated": stall.exposures_evaluated,
+                    "exposures_read": stall.exposures_read,
+                    # Passagens lidas ANTES do merge (e o que o SQL corta): pode haver
+                    # historico mais antigo nao lido. Passagem sem data tambem limita.
+                    "limited": len(entry["_exposures"]) >= per_exercise_limit or no_date,
+                },
+            }
+        )
+
+    ranked = [i for i, (stall, _) in stalls.items() if stall.status != STALL_INSUFFICIENT]
+    insufficient = [i for i, (stall, _) in stalls.items() if stall.status == STALL_INSUFFICIENT]
+
+    def ordered(ids: list[int], order: str) -> list[int]:
+        return sorted(ids, key=lambda i: stall_sort_key(order, stalls[i][0], stalls[i][1], i))
+
+    insufficient.sort(key=lambda i: ((stalls[i][1] or "").casefold(), i))
+    items.sort(key=lambda item: stall_sort_key(STALL_ORDER_EXPOSURES, stalls[item["exercise_id"]][0], item["name"], item["exercise_id"]))
+    items.sort(key=lambda item: item["status"] == STALL_INSUFFICIENT)  # estavel: sem base no fim
+    limitations: list[str] = []
+    if any(item["coverage"]["limited"] for item in items):
+        limitations.append("Historico lido limitado: exercicios com 'limited' podem ter progressao mais antiga nao lida.")
+    if omitted:
+        limitations.append(f"{len(omitted)} exercicio(s) executado(s) nao couberam na leitura; veja 'omitted'.")
+    if undated:
+        limitations.append(f"{undated} execucao(oes) sem data local foram ignoradas.")
+    return {
+        "today": today,
+        "timezone": timezone_name,
+        "items": items,
+        "ranked_order": {
+            "exposures": ordered(ranked, STALL_ORDER_EXPOSURES),
+            "days": ordered(ranked, STALL_ORDER_DAYS),
+        },
+        "insufficient_order": insufficient,
+        "per_exercise_limit": per_exercise_limit,
+        "truncated": bool(omitted),
+        "omitted": [{"exercise_id": int(o["exercise_id"]), "name": o.get("name")} for o in omitted],
+        "limitations": limitations,
+    }
+
+
+def get_progression_stall(
+    conn: Any, *, user_id: Any, today: date, timezone_name: str, training_goal: Any = None
+) -> dict[str, Any]:
+    """Painel "sem progressao" (#396): TODO o historico (ate `MAX_EXPOSURES`
+    passagens por exercicio), lido em blocos de `STALL_EXERCISES_PER_QUERY`
+    exercicios (teto de 1 MB, ver constantes). Exercicio nao lido (alem de
+    `MAX_STALL_EXERCISES` ou sem linhas) sai em `omitted`, nunca some."""
+    owner = require_user_id(user_id)
+    goal = goal_value(training_goal)
+    batch: list[dict[str, Any]] = []
+    omitted: list[dict[str, Any]] = []
+    started = time.monotonic()  # antes de qualquer consulta: o orcamento cobre a listagem tambem
+    # Falha da listagem ou da fadiga (conexao/Aurora) PROPAGA e vira 500, como nas outras rotas do
+    # dashboard; `omitted` e so para o limite de 1 MB e o timeout de um bloco.
+    with conn.cursor() as cursor:
+        cursor.execute(_STALL_EXERCISES_SQL, (owner, goal, today))
+        listed = [(int(r["canonical_exercise_id"]), r.get("exercise_name")) for r in cursor.fetchall() or []]
+        convention_expr = load_convention_select_expr(cursor)
+    omitted += [{"exercise_id": i, "name": n} for i, n in listed[MAX_STALL_EXERCISES:]]
+    listed = listed[:MAX_STALL_EXERCISES]
+    failed = timed_out = False
+    for start in range(0, len(listed), STALL_EXERCISES_PER_QUERY):
+        chunk = listed[start : start + STALL_EXERCISES_PER_QUERY]
+        if time.monotonic() - started > STALL_TIME_BUDGET_S:
+            timed_out = True
+            omitted += [{"exercise_id": i, "name": n} for i, n in listed[start:]]
+            break
+        ids = [i for i, _ in chunk]
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    _stall_chunk_sql(convention_expr, len(ids)),
+                    (owner, goal, STALL_HISTORY_START, today, *ids, MAX_EXPOSURES, MAX_EXPOSURES * len(ids)),
+                )
+                rows = cursor.fetchall() or []
+        except Exception:  # noqa: BLE001 - um bloco ruim (ex.: 1 MB da Data API) nao derruba o painel
+            failed = True
+            logger.exception("progression_stall: leitura do bloco de %s exercicio(s) falhou", len(ids))
+            omitted += [{"exercise_id": i, "name": n} for i, n in chunk]
+            continue
+        # Fora do try: erro de programacao na fadiga/classificacao tem de aparecer.
+        fatigue_by_row = load_fatigue_contexts(conn, owner, list(rows), None)
+        itens, _ = classify_batch(
+            rows, per_exercise_limit=MAX_EXPOSURES, fatigue_by_row=fatigue_by_row, date_from=STALL_HISTORY_START
+        )
+        batch += itens
+        got = {int(item["exercise_id"]) for item in itens}
+        omitted += [{"exercise_id": i, "name": n} for i, n in chunk if i not in got]
+    out = build_progression_stall(
+        batch, today=today, timezone_name=timezone_name, per_exercise_limit=MAX_EXPOSURES, omitted=omitted
+    )
+    if timed_out:
+        out["limitations"].append("Tempo de leitura esgotado: os exercicios restantes ficaram em 'omitted'.")
+    if failed:
+        out["limitations"].append("A leitura de alguns exercicios falhou; eles ficaram em 'omitted'.")
+    return out
 
 
 def session_progressions_from_rows(

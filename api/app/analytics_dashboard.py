@@ -38,6 +38,7 @@ from .intelligence.dashboard.contracts import (
     MuscleDrilldownResponse,
     MusclesResponse,
     OverviewResponse,
+    ProgressionStallResponse,
     RecoverySignalsResponse,
     StrengthPanelResponse,
     TargetSource,
@@ -64,7 +65,7 @@ from .intelligence.dashboard.engine_service import (
     build_engine_plan,
     build_engine_runs,
 )
-from .intelligence.dashboard.exposure_service import MAX_EXPOSURES, build_exercise_progress
+from .intelligence.dashboard.exposure_service import MAX_EXPOSURES, build_exercise_progress, get_progression_stall
 from .training_goal_query import goal_query
 from .intelligence.dashboard.intelligence_package import (
     PACKAGE_MAX_BYTES,
@@ -142,6 +143,27 @@ def _resolve(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+# ANTES de `/exercises/{exercise_id}/progress`: path literal, sem conflito com o dinamico.
+@router.get("/exercises/progression-stall", response_model=ProgressionStallResponse)
+def exercises_progression_stall(
+    goal: str = Depends(goal_query),
+    identity: Identity = Depends(require_permission("progressao", "ver")),
+) -> ProgressionStallResponse:
+    """Painel "sem progressao" (#396): por exercicio, dias e exposicoes
+    comparaveis desde a ultima progressao (regra no dono
+    `comparability.progression_stall`). `today` = data local do usuario."""
+    with _connect() as conn:
+        timezone_name = _user_timezone(conn, identity.user_id)
+        payload = get_progression_stall(
+            conn,
+            user_id=identity.user_id,
+            today=user_today(timezone_name),
+            timezone_name=timezone_name,
+            training_goal=goal,
+        )
+    return ProgressionStallResponse.model_validate(payload)
 
 
 @router.get("/exercises/{exercise_id}/progress", response_model=ExerciseProgressResponse)

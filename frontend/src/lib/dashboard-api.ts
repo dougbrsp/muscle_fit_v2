@@ -122,6 +122,8 @@ export const dashboardKeys = {
   /** M97 F4: `goal` = objetivo da sugestão (`null` = o default do backend). */
   progressionSuggestion: (mappingId: number | null, goal: TrainingGoalValue | null = null) =>
     ['dashboard', 'progression-suggestion', mappingId, goal] as const,
+  progressionStall: (goal: TrainingGoalValue | null = null) =>
+    ['dashboard', 'progression-stall', goal] as const,
   progressionByMuscleGroup: (window: DashboardWindowQuery) =>
     [
       'dashboard',
@@ -299,6 +301,51 @@ export function fetchExerciseProgress(
       limit,
       goal,
     })}`,
+  );
+}
+
+export type StallStatus = 'with_progression' | 'no_progression_in_history' | 'insufficient_data';
+
+type StallPair = { previous: number | null; current: number | null };
+
+/** Espelho de `ProgressionStallResponse` (contracts.py): tudo pronto da API. */
+export type ProgressionStallItem = {
+  exercise_id: number;
+  name: string | null;
+  status: StallStatus;
+  reasons: string[];
+  context: {
+    equipment_id: number | null;
+    gym_id: number | null;
+    equipment_agnostic: boolean;
+    load_convention: string | null;
+    fatigue_context: string | null;
+  } | null;
+  last_progression_date: string | null;
+  days_since_progression: number | null;
+  exposures_without_progress: number | null;
+  change: { kind: 'load' | 'reps' | 'both' | 'other'; load: StallPair; reps: StallPair } | null;
+  last_execution_date: string | null;
+  days_since_last_execution: number | null;
+  coverage: { first_date: string | null; exposures_evaluated: number; exposures_read: number; limited: boolean };
+};
+
+export type ProgressionStallResponse = {
+  today: string;
+  timezone: string;
+  items: ProgressionStallItem[];
+  ranked_order: { exposures: number[]; days: number[] };
+  insufficient_order: number[];
+  per_exercise_limit: number;
+  truncated: boolean;
+  omitted: { exercise_id: number; name: string | null }[];
+  limitations: string[];
+};
+
+/** "Onde parei de progredir?": ordens e contadores prontos do backend. */
+export function fetchProgressionStall(goal?: TrainingGoalValue | null) {
+  return apiFetch<ProgressionStallResponse>(
+    `/analytics/dashboard/exercises/progression-stall${query({ goal })}`,
   );
 }
 
