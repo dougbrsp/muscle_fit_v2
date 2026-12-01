@@ -333,7 +333,7 @@ def _declaradas_com_escopo() -> dict[str, list[tuple[str, str, str | None]]]:
 
 def test_ha_rotas_com_permissao_e_so_autenticacao_para_verificar():
     com_permissao, so_auth = _rotas_convertidas()
-    assert len(com_permissao) >= 9 and len(so_auth) == 10
+    assert len(com_permissao) >= 9 and len(so_auth) == 13
 
 
 def test_toda_rota_convertida_esta_no_retrato():

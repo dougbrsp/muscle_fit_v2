@@ -590,20 +590,6 @@ async def _tools_call(rpc_id: Any, params: dict[str, Any], record: McpTokenRecor
     return _rpc_result(rpc_id, result, modern)
 
 
-def _method_not_allowed() -> Response:
-    return Response(status_code=405, headers={"Allow": "POST"})
-
-
-@router.get("/mcp", include_in_schema=False)
-def mcp_get() -> Response:
-    return _method_not_allowed()
-
-
-@router.delete("/mcp", include_in_schema=False)
-def mcp_delete() -> Response:
-    return _method_not_allowed()
-
-
 @router.post("/mcp", include_in_schema=False)
 async def mcp_post(request: Request) -> Response:
     origin = request.headers.get("origin")

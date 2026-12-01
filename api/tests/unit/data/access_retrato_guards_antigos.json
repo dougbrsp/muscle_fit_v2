@@ -279,6 +279,19 @@
       "justificativa": "O guard antigo nao esta na arvore de dependencias: resolve identidade no corpo: _require_admin_identity -> resolve_identity_from_credentials. Checagem de papel no handler: identity.role, _require_admin_identity. A paridade desta rota depende dessa leitura e deve ser provada a mao.",
       "modulo": "app.gyms"
     },
+    "DELETE /mcp-tokens/{token_id}": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "autenticado",
+      "dependencias_proprias": [
+        "app.mcp_tokens.require_session_credential"
+      ],
+      "detalhe": [],
+      "guards": [
+        "autenticado"
+      ],
+      "modulo": "app.mcp_tokens"
+    },
     "DELETE /me/equipment-exercise-preferences/{equipment_exercise_id}": {
       "checagem_em_dependencias": [],
       "checagem_no_handler": [],
@@ -1812,6 +1825,19 @@
       ],
       "modulo": "app.exercise_mapping_canonical"
     },
+    "GET /mcp-tokens": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "autenticado",
+      "dependencias_proprias": [
+        "app.mcp_tokens.require_session_credential"
+      ],
+      "detalhe": [],
+      "guards": [
+        "autenticado"
+      ],
+      "modulo": "app.mcp_tokens"
+    },
     "GET /me/equipment-exercise-preferences": {
       "checagem_em_dependencias": [],
       "checagem_no_handler": [],
@@ -3226,6 +3252,30 @@
         "autenticado"
       ],
       "modulo": "app.exercise_mapping_canonical"
+    },
+    "POST /mcp": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [
+        "identity.role"
+      ],
+      "classe": "publica",
+      "dependencias_proprias": [],
+      "detalhe": [],
+      "guards": [],
+      "modulo": "app.mcp_server"
+    },
+    "POST /mcp-tokens": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "autenticado",
+      "dependencias_proprias": [
+        "app.mcp_tokens.require_session_credential"
+      ],
+      "detalhe": [],
+      "guards": [
+        "autenticado"
+      ],
+      "modulo": "app.mcp_tokens"
     },
     "POST /muscle-groups": {
       "checagem_em_dependencias": [],
