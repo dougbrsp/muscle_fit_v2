@@ -226,6 +226,8 @@ class _Cursor:
             self.rowcount = 1
         elif flat.startswith("UPDATE user_sessions"):
             self.rowcount = 0
+        elif flat.startswith("UPDATE mcp_tokens"):
+            self.rowcount = 0
         elif flat.startswith("UPDATE users SET photo_path"):
             if flat == "UPDATE users SET photo_path = NULL WHERE id = %s":
                 db.users[params[0]]["photo_path"] = None
