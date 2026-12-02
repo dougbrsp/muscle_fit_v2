@@ -69,8 +69,8 @@ O lote 1 precisa de uma credencial que o usuário possa criar, limitar e revogar
 ## Consequências
 
 - Um token vazado dá leitura dos domínios marcados, até ser revogado ou expirar. Por isso a interface avisa e a revogação é imediata (`resolve_mcp_token` consulta `revoked_at` a cada chamada).
-- Troca de senha pelo próprio usuário e logout **não revogam** tokens MCP: `auth.py` (`/auth/logout`, `/auth/change-password`) só revoga `user_sessions`. Trocar a senha não é o caminho para cortar um vazamento; a revogação da conexão é.
-- Reset administrativo (`users.py`) liga `must_change_password` e revoga as sessões. `resolve_mcp_token` recusa o token enquanto a flag estiver ligada, mas a flag cai quando o usuário troca a senha, e o token volta a valer sem ação do dono. Risco aceito no lote 1; a documentação manda revogar a conexão se o reset foi feito por suspeita de vazamento. Fechar isso exigiria revogar tokens no reset, o que fica para o lote de escrita.
+- Troca de senha pelo próprio usuário (`auth.py`, `change_password`), recuperação de senha (`password_reset.py`, `confirm_password_reset`) e reset administrativo (`users.py`, `reset_user_password`) revogam **todos** os tokens MCP do usuário (`revoke_all_mcp_tokens`, `mcp_tokens.py`), na mesma transação que revoga as sessões. Um token não volta a valer depois de trocar a senha; é preciso gerar uma conexão nova.
+- Logout de uma sessão **não revoga** tokens MCP: `auth.py` (`logout`) só revoga a sessão corrente. Para cortar o acesso do agente, a revogação da conexão continua sendo o caminho.
 - Usuário inativo bloqueia o token na chamada seguinte, sem revogação.
 - Falha na importação do router MCP não derruba a API: `main.py` registra o erro em log e `/mcp` deixa de existir (404).
 - O limite de 25 s por despacho (`DISPATCH_TIMEOUT_SECONDS`, prazo único que inclui o import preguiçoso das rotas de análise na primeira chamada) fica abaixo dos 29 s do API Gateway; estouro vira 504 de ferramenta.
@@ -79,7 +79,7 @@ O lote 1 precisa de uma credencial que o usuário possa criar, limitar e revogar
 
 ## Impacto em produção
 
-Nova rota `POST /mcp` e rotas `/mcp-tokens`, nova tabela `mcp_tokens` (migração 130, aditiva). Pelos trechos de identidade lidos em `security.py` (`resolve_identity`, `_MCP_IDENTITY`, `mcp_internal_identity`), a mudança acrescenta a recusa de prefixos `mfp_` e `mcpi_` no header e o contexto do despacho interno; nenhuma rota existente muda de resposta para tokens comuns. Nenhum cálculo, meta ou motor muda, e nenhuma `ENGINE_VERSION` é alterada. A promoção exige `RUN_DB_MIGRATIONS` para aplicar a migração 130.
+Nova rota `POST /mcp` e rotas `/mcp-tokens`, nova tabela `mcp_tokens` (migração 130, aditiva). Troca de senha, recuperação e reset administrativo passam a revogar tokens MCP do usuário, sem migração nova. Pelos trechos de identidade lidos em `security.py` (`resolve_identity`, `_MCP_IDENTITY`, `mcp_internal_identity`), a mudança acrescenta a recusa de prefixos `mfp_` e `mcpi_` no header e o contexto do despacho interno; nenhuma rota existente muda de resposta para tokens comuns. Nenhum cálculo, meta ou motor muda, e nenhuma `ENGINE_VERSION` é alterada. A promoção exige `RUN_DB_MIGRATIONS` para aplicar a migração 130.
 
 ## Próximos lotes
 
@@ -93,4 +93,3 @@ Nova rota `POST /mcp` e rotas `/mcp-tokens`, nova tabela `mcp_tokens` (migraçã
 - Não há limite de taxa por token no código do servidor.
 - Os parâmetros `status` (ficha) e `site` (medidas) são validados pela rota, não pelo servidor.
 - O teto de tokens ativos não tem trava: a contagem e o insert não são atômicos (`api/app/mcp_tokens.py`, comentário `shortcut`). Duas criações simultâneas podem passar do teto em 1. Aceito no lote 1; a correção é uma trava por usuário.
-- Sem política de reset de tokens MCP ao trocar senha ou ao resetar por administrador (ver Consequências).

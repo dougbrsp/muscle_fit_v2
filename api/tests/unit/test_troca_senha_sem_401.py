@@ -120,7 +120,7 @@ def test_senha_certa_zera_must_change_e_revoga_as_outras_sessoes(monkeypatch, fa
     assert resp.json() == {"status": "ok"}
     assert falhas["chamadas"] == []
 
-    (troca_sql, troca_params), (revoga_sql, revoga_params) = cur.updates()
+    (troca_sql, troca_params), (revoga_sql, revoga_params), (mcp_sql, mcp_params) = cur.updates()
     assert troca_sql.startswith("UPDATE users SET password_hash")
     assert "must_change_password = 0" in troca_sql
     assert auth.verify_password(NOVA, troca_params[0])
@@ -128,6 +128,9 @@ def test_senha_certa_zera_must_change_e_revoga_as_outras_sessoes(monkeypatch, fa
     assert revoga_sql.startswith("UPDATE user_sessions SET revoked_at")
     assert "token_hash <> %s" in revoga_sql  # a sessao atual sobrevive
     assert revoga_params == (USER_ID, auth._hash_token(TOKEN))
+    assert mcp_sql.startswith("UPDATE mcp_tokens SET revoked_at")
+    assert "user_id = %s AND revoked_at IS NULL" in mcp_sql
+    assert tuple(mcp_params) == (USER_ID,)
 
 
 def test_nenhum_erro_da_troca_e_401(monkeypatch, falhas):

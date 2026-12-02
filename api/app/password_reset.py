@@ -47,6 +47,7 @@ from .auth import MIN_PASSWORD_LENGTH, hash_password
 from .client_ip import client_ip  # SEG-14: IP atras do Lambda Web Adapter
 from .captcha import CaptchaNotConfigured, verify_turnstile
 from .db import transaction
+from .mcp_tokens import revoke_all_mcp_tokens
 from .observability import log_event
 
 router = APIRouter(prefix="/auth/password-reset", tags=["auth"])
@@ -346,6 +347,7 @@ def confirm_password_reset(payload: ResetConfirmIn, request: Request):
                         (user_id,),
                     )
                     revoked_sessions = int(cur.rowcount or 0)
+                    revoke_all_mcp_tokens(cur, user_id)
                     # Demais links pendentes do mesmo usuario deixam de valer.
                     cur.execute(
                         "UPDATE password_reset_tokens SET used_at = %s WHERE user_id = %s AND used_at IS NULL",

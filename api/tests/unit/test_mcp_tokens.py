@@ -15,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app import mcp_tokens
+from app import auth, mcp_tokens
 from app.security import MCP_TOKEN_SOURCE, AuthBackendUnavailable, Identity, get_current_identity
 
 
@@ -60,6 +60,11 @@ class _Cur:
             self._rows = [{k: r[k] for k in ("id", "name", "token_prefix", "access", "domains", "created_at",
                                              "expires_at", "last_used_at", "revoked_at")}
                           for r in t if r["user_id"] == params[0]]
+        elif flat.startswith("UPDATE mcp_tokens SET revoked_at") and "WHERE user_id" in flat:
+            hit = [r for r in t if r["user_id"] == params[0] and r["revoked_at"] is None]
+            for r in hit:
+                r["revoked_at"] = datetime.now()
+            self.rowcount = len(hit)
         elif flat.startswith("UPDATE mcp_tokens SET revoked_at"):
             hit = [r for r in t if r["id"] == params[0] and r["user_id"] == params[1] and r["revoked_at"] is None]
             for r in hit:
@@ -218,3 +223,100 @@ def test_expires_in_days_define_expiracao(env):
     _criar(client, expires_in_days=7)
     assert db.tokens[0]["expires_at"] > datetime.now() + timedelta(days=6)
     assert _criar(client, expires_in_days=0).status_code == 422
+
+
+def test_revoke_all_revoga_so_os_ativos_do_usuario(env):
+    db, client, ident = env
+    for _ in range(2):
+        _criar(client)
+    ident["v"] = Identity(user_id=2, role="regular", source="session")
+    _criar(client)
+    db.tokens[0]["revoked_at"] = datetime(2020, 1, 1)
+    with db.transaction() as conn, conn.cursor() as cur:
+        mcp_tokens.revoke_all_mcp_tokens(cur, 1)
+    assert db.tokens[0]["revoked_at"] == datetime(2020, 1, 1)  # ja revogado: intacto
+    assert db.tokens[1]["revoked_at"] is not None
+    assert db.tokens[2]["revoked_at"] is None  # outro usuario
+
+
+class _Rec:
+    """Cursor permissivo: grava o SQL; todo SELECT devolve uma linha generica."""
+
+    rowcount = 1
+
+    def __init__(self):
+        self.sqls: list[str] = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, params=None):
+        self.sqls.append(" ".join(sql.split()))
+
+    def fetchone(self):
+        return {"id": 7, "user_id": 7, "username": "u", "role": "regular", "is_active": 1,
+                "password_hash": auth.hash_password("SenhaAtual12345"), "locked_until": None}
+
+    def fetchall(self):
+        return []
+
+    def mcp_updates(self):
+        return [q for q in self.sqls if q.startswith("UPDATE mcp_tokens SET revoked_at")]
+
+
+def _spy(monkeypatch, module, cur):
+    chamadas = []
+    monkeypatch.setattr(module, "transaction", lambda: cur)
+    monkeypatch.setattr(module, "revoke_all_mcp_tokens", lambda c, uid: chamadas.append(uid))
+    return chamadas
+
+
+def _req():
+    return SimpleNamespace(headers={}, client=SimpleNamespace(host="1.1.1.1"), cookies={})
+
+
+def test_troca_de_senha_revoga_tokens_mcp(monkeypatch):
+    cur = _Rec()
+    chamadas = _spy(monkeypatch, auth, cur)
+    app = FastAPI()
+    app.include_router(auth.router)
+    app.dependency_overrides[get_current_identity] = lambda: Identity(user_id=7, role="regular", source="session")
+    r = TestClient(app, raise_server_exceptions=False, headers={"X-API-Token": "t"}).post(
+        "/auth/change-password", json={"current_password": "SenhaAtual12345", "new_password": "SenhaNovaDoUsuario9"})
+    assert r.status_code == 200 and chamadas == [7]
+
+
+def test_recuperacao_de_senha_revoga_tokens_mcp(monkeypatch):
+    from app import password_reset
+
+    cur = _Rec()
+    chamadas = _spy(monkeypatch, password_reset, cur)
+    monkeypatch.setattr(password_reset, "_throttle", lambda *a, **k: False)
+    password_reset.confirm_password_reset(
+        password_reset.ResetConfirmIn(token="x" * 40, new_password="SenhaNovaDoUsuario9"), _req())
+    assert chamadas == [7]
+
+
+def test_reset_administrativo_revoga_tokens_mcp(monkeypatch):
+    from app import users
+
+    cur = _Rec()
+    chamadas = _spy(monkeypatch, users, cur)
+    monkeypatch.setattr(users, "require_additional_permission", lambda *a, **k: None)
+    users.reset_user_password(7, _req(), Identity(user_id=1, role="admin", source="session"))
+    assert chamadas == [7]
+
+
+def test_logout_nao_revoga_tokens_mcp(monkeypatch):
+    cur = _Rec()
+    chamadas = _spy(monkeypatch, auth, cur)
+    app = FastAPI()
+    app.include_router(auth.router)
+    r = TestClient(app, raise_server_exceptions=False).post("/auth/logout", headers={"X-API-Token": "t"})
+    assert r.status_code == 200 and chamadas == [] and cur.mcp_updates() == []
