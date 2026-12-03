@@ -1,6 +1,6 @@
 # Conectar um agente de IA aos seus dados (MCP)
 
-Um agente de IA (Claude Code, Claude Desktop ou outro cliente MCP) pode consultar seus dados de treino, nutrição e evolução corporal. Por padrão o acesso é **somente leitura**. Um token pode também ser criado **com escrita** (lote 2, ADR [0052](../adr/0052-mcp-escrita-idempotencia.md)), para registrar e corrigir refeições, medidas, composição corporal e check-in diário. Nada é excluído, nenhum plano é publicado e o check-in nutricional não é aceito por agente. Os tokens são pessoais (ADR [0051](../adr/0051-servidor-mcp-token-pessoal.md)).
+Um agente de IA (Claude Code, Claude Desktop ou outro cliente MCP) pode consultar seus dados de treino, nutrição e evolução corporal. Por padrão o acesso é **somente leitura**. Um token pode também ser criado **com escrita** (lote 2, ADR [0052](../adr/0052-mcp-escrita-idempotencia.md)), para registrar e corrigir refeições, medidas, composição corporal, check-in diário e o treino ao vivo (lote 3, ADR [0053](../adr/0053-mcp-treino-ao-vivo.md)). Nada é excluído, nenhum plano é publicado e o check-in nutricional não é aceito por agente. Os tokens são pessoais (ADR [0051](../adr/0051-servidor-mcp-token-pessoal.md)).
 
 ## 1. Gerar o token
 
@@ -35,7 +35,7 @@ Nunca use o token mestre da API nos clientes MCP. Use só o token pessoal gerado
 
 ## 3. Ferramentas
 
-As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
+As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, e as do treino ao vivo na seção 3.3. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
 
 | Ferramenta | Domínio | Parâmetros | Exemplos de perguntas |
 |---|---|---|---|
@@ -123,9 +123,54 @@ Se o registro não tiver mudado, a correção é gravada. Se tiver mudado depois
 - A chave vale por `MCP_IDEMPOTENCY_TTL_HOURS` horas a partir da primeira tentativa. Depois disso ela devolve 409 `expirada`, e o corpo gravado é descartado. O registro de auditoria permanece.
 - Se a resposta de uma escrita for maior que `MCP_WRITE_LOG_MAX_BODY_BYTES`, ela não é guardada. Repetir a mesma chave, com os mesmos argumentos, devolve o status original com a mensagem "Escrita concluída anteriormente; a resposta não foi guardada." A escrita não é refeita.
 
+### 3.3 Treino ao vivo
+
+Duas leituras e cinco escritas (ADR [0053](../adr/0053-mcp-treino-ao-vivo.md)). Todas agem só sobre o dono do token: não há `user_id` aqui. As leituras pedem `treino.modo_treino` `ver` e as escritas, `editar`, pelas rotas de `api/app/workout_sessions.py`. Escritas exigem token com escrita e `idempotency_key` (seção 3.2).
+
+`*` = obrigatório. Textos têm o limite indicado (`max_length` em `api/app/mcp_server.py`, `_build_workout_tools`).
+
+| Ferramenta | Rota | Argumentos | Efeito |
+|---|---|---|---|
+| `treino_ativo` | `GET /workout-sessions/active` | nenhum | Sessão em andamento, com o `id` dela; `session` é `null` se não houver. |
+| `sessao_treino` | `GET /workout-sessions/{session_id}` | `session_id`\* | Exercícios e séries gravados. Cada série traz `version`, usada só em `corrigir_serie`. |
+| `iniciar_treino` | `POST /workout-sessions/start` | `name` (até 255; sem ele, `Treino (MCP)`), `workout_plan_id`, `gym_id`, `training_type_id`, `local_date`, `deload` (bool), `notes` (até 1000) | Abre uma sessão. Se já houver uma em andamento, nada é criado: 409 `sessao_ativa`. |
+| `adicionar_exercicio` | `POST /workout-sessions/{session_id}/exercises` | `session_id`\*, `original_name`\* (até 255), `mapping_id`, `equipment_id`, `workout_plan_exercise_id`, `sequence`, `notes` (até 1000) | Lança um exercício na sessão. A resposta traz o `exercise_id`. |
+| `registrar_serie` | `POST /workout-sessions/{session_id}/exercises/{exercise_id}/sets` | `session_id`\*, `exercise_id`\*, `set_number` (sem ele, a rota usa o próximo), `set_type` (até 24), `reps`, `weight_kg` (carga **total**, em kg), `rpe`, `rest_seconds`, `measure` (valor de `SetMeasure`, `api/app/domain/set_measures.py`), `duration_seconds`, `technique_code` (até 20), `anchor_set_number`, `muscle_pain`, `joint_pain` (bool), `reps_left`, `reps_right`, `rpe_left`, `rpe_right`, `notes` (até 255) | Registra uma série. Sessão finalizada: 409 da rota. |
+| `corrigir_serie` | `PATCH /workout-sessions/{session_id}/exercises/{exercise_id}/sets/{set_number}` | `session_id`\*, `exercise_id`\*, `set_number`\*, `expected_version`\* (a `version` lida em `sessao_treino`), e só os campos a mudar: `reps`, `weight_kg`, `rpe`, `reps_left`, `reps_right`, `rpe_left`, `rpe_right` | Altera só os campos enviados. Versão divergente: 409 `conflito_versao`, sem gravar. Série inexistente: 404. Sessão finalizada: 409 da rota. |
+| `finalizar_treino` | `POST /workout-sessions/{session_id}/finish` | `session_id`\*, `duration_seconds`, `calories_kcal` (kcal, do relógio), `avg_hr_bpm`, `max_hr_bpm`, `notes` (até 1000) | Finaliza a sessão. Repetir num treino já finalizado devolve `already_finished`, sem reescrever. |
+
+- Os valores de carga e de RPE são os que você envia, sem conversão. Os números de volume, progressão e e1RM vêm dos motores do app.
+- A `version` de uma série é um hash técnico do registro. Não é data nem contador: use-a só como `expected_version`.
+- Não há ferramenta para excluir sessão, exercício ou série, nem para reabrir um treino finalizado. Esses ajustes ficam no app.
+- Campos que o MCP **não** envia: horários de início e fim, frequência cardíaca por série, carga planejada e `reps_pending`. A origem da sessão criada pelo agente é o padrão da rota, o mesmo do relógio.
+
+**Fluxo de exemplo: registrar um treino que está começando.** Chave nova em cada escrita (um UUID com hífens), sem repetir chave para ações diferentes.
+
+1. `treino_ativo` (sem argumentos). Se `session` vier `null`, siga. Se vier uma sessão, continue nela e pule para o passo 3.
+2. `iniciar_treino`: `{"name": "Peito e tríceps", "local_date": "2026-12-03", "idempotency_key": "<uuid 1>"}`. Guarde o `session_id` da resposta.
+3. `adicionar_exercicio`: `{"session_id": 915, "original_name": "Supino reto", "idempotency_key": "<uuid 2>"}`. Guarde o `exercise_id` da resposta.
+4. `registrar_serie`: `{"session_id": 915, "exercise_id": 3301, "reps": 10, "weight_kg": 60, "rpe": 8, "idempotency_key": "<uuid 3>"}`.
+5. `sessao_treino` com `session_id` 915. Anote a `version` da série que vai corrigir.
+6. `corrigir_serie`: `{"session_id": 915, "exercise_id": 3301, "set_number": 1, "expected_version": "<version do passo 5>", "weight_kg": 62.5, "idempotency_key": "<uuid 4>"}`. Se a série tiver mudado, volta 409 `conflito_versao` e nada é gravado.
+7. `finalizar_treino`: `{"session_id": 915, "duration_seconds": 3600, "idempotency_key": "<uuid 5>"}`.
+
+Os ids (`915`, `3301`) são ilustrativos. Use os que as respostas devolvem.
+
+### 3.4 Erros do treino ao vivo
+
+| Código | Ferramenta | Motivo | O que fazer |
+|---|---|---|---|
+| **409** `sessao_ativa` | `iniciar_treino` | Já existe um treino `in_progress`. Nada foi criado; a resposta traz o resumo dessa sessão em `atual`, sem `version`. | Continue nela com `sessao_treino`, ou finalize-a com `finalizar_treino`, e só depois inicie outra. Use chave nova para a nova tentativa. |
+| **409** `conflito_versao` | `corrigir_serie` | A série mudou desde a leitura. Nada foi gravado; a resposta traz a série atual e a `version` nova. | Confira a série atual. Se a correção ainda fizer sentido, repita com a `version` nova e uma chave nova. |
+| **404** (`nao_encontrado`) | `corrigir_serie` | Não há série com esse `set_number` no exercício desta sessão. | Confira `sessao_treino` e use o número correto. |
+| **409** (conflito da rota, "Este treino já foi finalizado.") | `registrar_serie`, `corrigir_serie` | A sessão já foi finalizada. Nada foi gravado. | Não há como reabrir pelo agente. Avise o usuário. |
+| **409** (`resultado_desconhecido`, `em_andamento` etc.) | Todas as escritas | Ver a tabela da seção 4: valem também para o treino. | Leia com `treino_ativo` ou `sessao_treino` antes de repetir com chave nova. |
+
+**Cuidado com a série repetida.** Se `registrar_serie` terminar em `resultado_desconhecido` e você repetir com chave nova sem informar `set_number`, a rota cria outra série com o próximo número. Antes, leia `sessao_treino`; se a série estiver lá, não repita. Informe sempre `set_number` ao repetir.
+
 ## 4. Erros
 
-Há dois níveis. Um erro de **conexão** aparece como código HTTP na resposta do `/mcp`. Um erro de **ferramenta** vem com resposta HTTP 200 e a mensagem `Erro <status> (<categoria>): <detalhe>`.
+Erros do treino ao vivo (`sessao_ativa`, série inexistente, sessão finalizada) estão na seção 3.4. Há dois níveis. Um erro de **conexão** aparece como código HTTP na resposta do `/mcp`. Um erro de **ferramenta** vem com resposta HTTP 200 e a mensagem `Erro <status> (<categoria>): <detalhe>`.
 
 | Código | Onde aparece | O que significa | O que fazer |
 |---|---|---|---|
@@ -133,7 +178,7 @@ Há dois níveis. Um erro de **conexão** aparece como código HTTP na resposta 
 | **403** | Conexão | `Origin` não permitida. Clientes locais normalmente não enviam esse cabeçalho. | Use o cliente MCP diretamente, sem página web intermediária. |
 | **403** | Ferramenta (`permissao`) | O RBAC da rota negou o acesso, por exemplo a um aluno sem vínculo com quem pediu. | Peça acesso pelo fluxo normal do app. |
 | **403** | Ferramenta (`permissao`) | Token **sem escrita** chamou uma ferramenta de escrita. Nada foi gravado nem registrado. | Gere uma conexão nova com **Permitir registrar dados (escrita)** marcado. |
-| **409** | Ferramenta (`conflito`), com o campo `motivo` | `conflito_versao`: o registro mudou desde a sua leitura (`corrigir_refeicao`, `corrigir_medida`, `corrigir_composicao` ou `corrigir_checkin_diario`). Nada foi gravado. | Em refeição, leia `nutricao_dia` de novo e use o `updated_at` novo. Nas demais, use a `version` do campo `version` desta resposta. Depois, uma chave nova. |
+| **409** | Ferramenta (`conflito`), com o campo `motivo` | `conflito_versao`: o registro mudou desde a sua leitura (`corrigir_refeicao`, `corrigir_medida`, `corrigir_composicao`, `corrigir_checkin_diario` ou `corrigir_serie`). Nada foi gravado. | Em refeição, leia `nutricao_dia` de novo e use o `updated_at` novo. Nas demais, use a `version` do campo `version` desta resposta. Depois, uma chave nova. |
 | **409** | Ferramenta (`conflito`), com o campo `motivo` | `ja_existe`: já há registro no dia (e no local, para medida) e a criação não substitui. Nada foi gravado. A resposta traz o registro atual (`atual`) e a `version`. | Use a ferramenta `corrigir_*` correspondente, com o `id` de `atual` e a `version`, e uma chave nova. |
 | **409** | Ferramenta (`conflito`), com o campo `motivo` | `nao_verificavel`: em `registrar_composicao`, ou ao mudar o dia em `corrigir_composicao`, a lista de composições (500 mais recentes) está cheia e o dia pedido é mais antigo que ela, então o servidor não consegue conferir se já existe registro. Nada foi gravado. | Localize o registro desse dia e use `corrigir_composicao` com o `id` e a `version` dele. Se não achar, fale com o usuário. |
 | **409** | Ferramenta (`conflito`) | `argumentos_diferentes`: a chave já foi usada com outros argumentos ou em outra ferramenta. | Use uma chave nova. |
@@ -165,7 +210,7 @@ Ferramenta que não existe ou não está nos domínios do token recebe a mensage
 - Revogar uma conexão não afeta as outras. Use um token por cliente, para revogar só o que precisar.
 - Dê apenas os domínios que o agente precisa. Use validade quando a conexão for temporária.
 - **Auditoria.** Cada chamada gera o log `mcp.tool_call` com token, usuário dono, aluno alvo (`target_user_id`, quando a ferramenta recebe `user_id`), ferramenta, status e duração. Nas escritas, o log traz `write` e um prefixo curto da chave. Cada escrita também fica em `mcp_write_log` (token, dono, alvo, ferramenta, chave, status e o corpo da resposta até o prazo de `MCP_IDEMPOTENCY_TTL_HOURS` horas). Nessa tabela, o alvo passa a ser o dono real do dado quando a resposta o informa. O log `mcp.tool_call` nunca registra o token nem o conteúdo. As linhas somem se o usuário ou o token for excluído.
-- **Escrita sem confirmação por ação.** Quem gera um token com escrita autoriza o agente a registrar e corrigir os dados dos domínios marcados. Não há aprovação a cada gravação. Revise o que o agente gravou (diário de nutrição, medidas, composição e check-in) e revogue a conexão se preciso.
+- **Escrita sem confirmação por ação.** Quem gera um token com escrita autoriza o agente a registrar e corrigir os dados dos domínios marcados. Não há aprovação a cada gravação. Revise o que o agente gravou (diário de nutrição, medidas, composição, check-in e treinos) e revogue a conexão se preciso.
 - **Sem exclusão.** Nenhuma ferramenta apaga dados; a exclusão continua só no app.
 - **Token de personal ou admin alcança outros alunos.** Nas ferramentas `nutricao_hoje` e `nutricao_dia`, o parâmetro `user_id` consulta os alunos que o RBAC do papel do dono do token permite; o acesso é recusado para quem não tem vínculo. O papel é lido a cada chamada (`resolve_mcp_token`, em `api/app/mcp_tokens.py`), então uma mudança de papel ou de vínculo vale na próxima chamada, sem trocar o token. Gere e distribua token de personal ou admin só para quem precisa desse alcance.
 - **Trocar a senha, recuperar a senha ou ter a senha resetada por um administrador revoga todos os tokens MCP do usuário.** O agente perde o acesso na hora e é preciso gerar uma conexão nova no Perfil.

@@ -72,5 +72,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0050](0050-resumo-explicavel-do-estimador.md) | Resumo explicável do estimador: `labels.adaptive_explanation` como contrato único de check-in (`estimator` congelado), relatório e tela; só exibição, sem mudar cálculo, meta nem hash (issue #385 §9 e §3, L96a) | Aceita | 2026-11-30 |
 | [0051](0051-servidor-mcp-token-pessoal.md) | Servidor MCP somente leitura com token pessoal, revogado na troca de senha e no reset (issue #417, lote 1) | Aceita | 2026-12-01 |
 | [0052](0052-mcp-escrita-idempotencia.md) | Escrita pelo servidor MCP com token de escrita, chave de idempotência obrigatória, criação que só cria e correção com versão, e auditoria em `mcp_write_log` (issue #417, lote 2) | Aceita | 2026-12-02 |
+| [0053](0053-mcp-treino-ao-vivo.md) | Treino ao vivo pelo servidor MCP: leitura da sessão ativa e por id, sessão ativa única pelo MCP, série com versão técnica (hash) e `client_key` derivado da chave (issue #417, lote 3) | Aceita | 2026-12-03 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

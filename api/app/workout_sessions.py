@@ -714,6 +714,106 @@ def _refresh_deload_targets(conn, cur, session_id: int, deload_source: Optional[
     return changed
 
 
+_SESSION_READ_SQL = (
+    f"SELECT a.id, a.external_id, a.session_status, a.started_at, a.ended_at, a.local_date, a.workout_plan_id, "
+    f"a.name, a.{DELOAD_SOURCE_COLUMN} AS deload_source FROM activities a WHERE a.user_id = %s"
+)
+_SESSION_EXERCISES_READ_SQL = (
+    "SELECT id, client_key, original_name, mapping_id, equipment_id, sequence "
+    "FROM exercises WHERE activity_id = %s ORDER BY sequence, id"
+)
+_SESSION_SETS_READ_SQL = (
+    "SELECT s.exercise_id, s.set_number, s.set_type, s.reps, s.weight_kg, s.rpe, "
+    f"{', '.join('s.' + f for f in SIDE_FIELDS)}, s.measure, s.duration_seconds, s.client_key, "
+    "s.technique_code, s.anchor_set_number "
+    "FROM exercise_sets s JOIN exercises e ON e.id = s.exercise_id WHERE e.activity_id = %s "
+    "ORDER BY s.exercise_id, s.set_number"
+)
+
+
+def _session_read_summary(cur, row: dict[str, Any], user_id: int) -> dict[str, Any]:
+    """Leitura pura do GRAVADO (sem regra nova): a sessao e o bloco `deload` do dono."""
+    source = deload_source_value(row.get("deload_source"))
+    return {
+        "id": row["id"],
+        "external_id": row.get("external_id"),
+        "session_status": row.get("session_status"),
+        "started_at": _iso_or_none(row.get("started_at")),
+        "ended_at": _iso_or_none(row.get("ended_at")),
+        "local_date": _iso_or_none(row.get("local_date")),
+        "workout_plan_id": row.get("workout_plan_id"),
+        "name": row.get("name"),
+        "deload": _session_deload_status(cur, user_id, row, source, can_edit=False),
+    }
+
+
+@router.get("/workout-sessions/active")
+def get_active_session(identity: Identity = Depends(require_permission("treino.modo_treino", "ver"))):
+    """Sessao `in_progress` mais recente do usuario (`{"session": null}` sem nenhuma)."""
+    with transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                _SESSION_READ_SQL + " AND a.session_status = 'in_progress' "
+                "ORDER BY a.started_at DESC, a.id DESC LIMIT 1",
+                (identity.user_id,),
+            )
+            row = cur.fetchone()
+            return {"session": _session_read_summary(cur, row, identity.user_id) if row else None}
+
+
+@router.get("/workout-sessions/{session_id}")
+def get_session_detail(
+    session_id: int,
+    identity: Identity = Depends(require_permission("treino.modo_treino", "ver")),
+):
+    """Sessao do dono com exercicios e series gravados (404 se for de outro usuario)."""
+    with transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute(_SESSION_READ_SQL + " AND a.id = %s", (identity.user_id, session_id))
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Sessão de treino não encontrada.")
+            session = _session_read_summary(cur, row, identity.user_id)
+            cur.execute(_SESSION_EXERCISES_READ_SQL, (session_id,))
+            exercises = [
+                {
+                    "id": ex["id"],
+                    "client_key": ex.get("client_key"),
+                    "original_name": ex.get("original_name"),
+                    "mapping_id": ex.get("mapping_id"),
+                    "equipment_id": ex.get("equipment_id"),
+                    "sequence": ex.get("sequence"),
+                    "sets": [],
+                }
+                for ex in (cur.fetchall() or [])
+            ]
+            by_id = {ex["id"]: ex for ex in exercises}
+            cur.execute(_SESSION_SETS_READ_SQL, (session_id,))
+            for st in cur.fetchall() or []:
+                target = by_id.get(st["exercise_id"])
+                if target is None:
+                    continue
+                target["sets"].append(
+                    {
+                        "set_number": st["set_number"],
+                        "set_type": st.get("set_type"),
+                        "reps": st.get("reps"),
+                        "weight_kg": _plain_number(st.get("weight_kg")),
+                        "rpe": _plain_number(st.get("rpe")),
+                        "reps_left": st.get("reps_left"),
+                        "reps_right": st.get("reps_right"),
+                        "rpe_left": _plain_number(st.get("rpe_left")),
+                        "rpe_right": _plain_number(st.get("rpe_right")),
+                        "measure": st.get("measure"),
+                        "duration_seconds": st.get("duration_seconds"),
+                        "client_key": st.get("client_key"),
+                        "technique_code": st.get("technique_code"),
+                        "anchor_set_number": st.get("anchor_set_number"),
+                    }
+                )
+            return {**session, "exercises": exercises}
+
+
 @router.get("/workout-sessions/{session_id}/deload")
 def get_session_deload(
     session_id: int,
