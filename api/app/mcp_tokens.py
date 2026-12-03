@@ -65,6 +65,16 @@ def _hash(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def count_active_mcp_tokens(cur, user_id: int) -> int:
+    """Tokens pessoais e conexões OAuth ativos do usuário: o teto é um só."""
+    cur.execute(
+        "SELECT COUNT(*) AS total FROM mcp_tokens WHERE user_id = %s AND revoked_at IS NULL "
+        "AND (expires_at IS NULL OR expires_at > NOW())",
+        (user_id,),
+    )
+    return (cur.fetchone() or {}).get("total", 0)
+
+
 def require_session_credential(identity: Identity = Depends(get_current_identity)) -> Identity:
     if identity.source != "session":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MCP_TOKEN_SESSION_ONLY_DETAIL)
@@ -83,13 +93,8 @@ def create_mcp_token(payload: McpTokenIn, identity: Identity = Depends(require_s
     )
     with transaction() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT COUNT(*) AS total FROM mcp_tokens WHERE user_id = %s AND revoked_at IS NULL "
-                "AND (expires_at IS NULL OR expires_at > NOW())",
-                (identity.user_id,),
-            )
             # shortcut: contagem e insert sem trava; duas criações simultâneas podem passar do teto por 1.
-            if (cur.fetchone() or {}).get("total", 0) >= MCP_TOKEN_MAX_ACTIVE_PER_USER:
+            if count_active_mcp_tokens(cur, identity.user_id) >= MCP_TOKEN_MAX_ACTIVE_PER_USER:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MCP_TOKEN_LIMIT_DETAIL)
             cur.execute(
                 "INSERT INTO mcp_tokens (user_id, name, token_hash, token_prefix, access, domains, expires_at) "
@@ -115,7 +120,8 @@ def list_mcp_tokens(identity: Identity = Depends(require_session_credential)):
     with transaction() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, name, token_prefix, access, domains, created_at, expires_at, last_used_at, revoked_at "
+                "SELECT id, name, token_prefix, access, domains, kind, client_name, "
+                "created_at, expires_at, last_used_at, revoked_at "
                 "FROM mcp_tokens WHERE user_id = %s ORDER BY created_at DESC, id DESC",
                 (identity.user_id,),
             )
@@ -150,7 +156,8 @@ def revoke_mcp_token(token_id: int, identity: Identity = Depends(require_session
 
 
 def revoke_all_mcp_tokens(cur, user_id: int) -> None:
-    """Revoga todos os tokens MCP ativos do usuario no cursor (e transacao) do chamador."""
+    """Revoga todos os tokens MCP ativos do usuario (pessoais e conexoes OAuth) no cursor (e
+    transacao) do chamador. Os tokens OAuth morrem junto: access e refresh checam a conexao."""
     cur.execute(
         "UPDATE mcp_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = %s AND revoked_at IS NULL",
         (user_id,),
@@ -171,7 +178,7 @@ def resolve_mcp_token(raw: str) -> McpTokenRecord | None:
                     SELECT t.id, t.user_id, t.access, t.domains, u.role, u.is_active, u.must_change_password
                     FROM mcp_tokens t
                     JOIN users u ON u.id = t.user_id
-                    WHERE t.token_hash = %s AND t.revoked_at IS NULL
+                    WHERE t.token_hash = %s AND t.kind = 'pessoal' AND t.revoked_at IS NULL
                       AND (t.expires_at IS NULL OR t.expires_at > NOW())
                     LIMIT 1
                     """,

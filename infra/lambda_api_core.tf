@@ -266,6 +266,8 @@ resource "aws_lambda_function" "musclefit_api_core" {
       EXERCISE_CARD_MAX_IN_FLIGHT           = "2"
       EXERCISE_CARD_STALE_MINUTES           = "10"
       PUBLIC_ASSETS_BASE_URL                = local.public_assets_base_url
+      # O servidor OAuth do MCP usa como issuer e resource canonico, sem depender do cabecalho Host.
+      MCP_PUBLIC_BASE_URL = "https://${aws_api_gateway_domain_name.api.domain_name}"
       # Provedor LLM por feature + ARN da chave da Anthropic: infra/llm_providers.tf.
     }, local.exercise_card_image_env, local.deterministic_engines_env, local.llm_provider_env)
   }

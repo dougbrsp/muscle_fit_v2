@@ -186,7 +186,51 @@ def test_user_id_de_terceiro_negado_pelo_rbac_da_rota(client):
 def test_sem_token_ou_revogado_da_401_com_www_authenticate(client):
     for token in (None, "mfp_revogado", "outro-prefixo"):
         r = rpc(client, "tools/list", token=token)
-        assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
+        assert r.status_code == 401
+        challenge = r.headers["www-authenticate"]
+        assert challenge.startswith("Bearer ") and 'scope="mcp:read"' in challenge
+        assert 'resource_metadata="http://testserver/.well-known/oauth-protected-resource/mcp"' in challenge
+
+
+def test_401_em_lambda_sem_base_publica_omite_resource_metadata(client, monkeypatch):
+    monkeypatch.delenv("MCP_PUBLIC_BASE_URL", raising=False)
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "musclefit-api-core")
+    r = rpc(client, "tools/list", token=None, headers={"X-Forwarded-Host": "evil.com"})
+    assert r.status_code == 401 and r.headers["www-authenticate"] == 'Bearer scope="mcp:read"'
+
+
+def test_401_usa_a_base_publica_configurada(client, monkeypatch):
+    monkeypatch.setenv("MCP_PUBLIC_BASE_URL", "https://api.exemplo.com/")
+    r = rpc(client, "tools/list", token=None)
+    assert 'resource_metadata="https://api.exemplo.com/.well-known/oauth-protected-resource/mcp"' in r.headers["www-authenticate"]
+
+
+def test_token_oauth_mfa_autentica_igual_ao_pessoal(client, monkeypatch):
+    oauth = {"mfa_valido": McpTokenRecord(9, 7, "regular", "read", ("nutricao",))}
+    vistos = []
+
+    def fake_oauth(raw):
+        vistos.append(raw)
+        return oauth.get(raw)
+
+    monkeypatch.setattr(mcp_server, "resolve_oauth_access_token", fake_oauth)
+    ok = call(client, "nutricao_hoje", token="mfa_valido").json()["result"]
+    assert not ok["isError"] and ok["structuredContent"]["user"] == 7
+    # dominio fora do token OAuth: a ferramenta nem aparece, como no token pessoal
+    nomes = [t["name"] for t in rpc(client, "tools/list", token="mfa_valido").json()["result"]["tools"]]
+    todas = rpc(client, "tools/list").json()["result"]["tools"]
+    assert "nutricao_hoje" in nomes and len(nomes) < len(todas)
+    assert rpc(client, "tools/list", token="mfa_invalido").status_code == 401
+    assert vistos and all(v.startswith("mfa_") for v in vistos)  # mfp_ nunca vai ao resolver OAuth
+    assert call(client, "nutricao_hoje").json()["result"]["isError"] is False  # mfp_ inalterado
+
+
+def test_token_oauth_na_rest_da_401(client, monkeypatch):
+    monkeypatch.setattr(security, "_device_identity", lambda raw: None)
+    monkeypatch.setattr(security, "_session_identity", lambda raw: None)
+    stub = TestClient(client.stub)
+    for raw in ("mfa_qualquer", "mfr_qualquer"):
+        assert stub.get("/workout-plans", headers={"X-API-Token": raw}).status_code == 401
 
 
 def test_falha_de_banco_na_autenticacao_e_503(client):

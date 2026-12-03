@@ -32,6 +32,30 @@
     {
       "rota": "POST /auth/password-reset/request",
       "motivo": "esqueci a senha: o usuario nao consegue logar (captcha + e-mail)"
+    },
+    {
+      "rota": "GET /.well-known/oauth-protected-resource",
+      "motivo": "Descoberta OAuth do MCP (RFC 9728/8414, #417 lote 4): metadados publicos, sem dado de usuario."
+    },
+    {
+      "rota": "GET /.well-known/oauth-protected-resource/mcp",
+      "motivo": "Descoberta OAuth do MCP (RFC 9728/8414, #417 lote 4): metadados publicos, sem dado de usuario."
+    },
+    {
+      "rota": "GET /.well-known/oauth-authorization-server",
+      "motivo": "Descoberta OAuth do MCP (RFC 9728/8414, #417 lote 4): metadados publicos, sem dado de usuario."
+    },
+    {
+      "rota": "POST /oauth/register",
+      "motivo": "Registro dinamico de cliente OAuth do MCP (RFC 7591): ainda nao ha identidade; limite por IP; nao concede acesso sem consentimento logado."
+    },
+    {
+      "rota": "GET /oauth/authorize",
+      "motivo": "Inicio da autorizacao OAuth do MCP: so valida e grava o pedido e redireciona para a tela de consentimento logada; nao concede acesso."
+    },
+    {
+      "rota": "POST /oauth/token",
+      "motivo": "Troca de codigo/refresh OAuth do MCP com PKCE: a credencial e o proprio codigo/refresh; limite de falhas por IP."
     }
   ],
   "so_autenticacao": [
@@ -86,6 +110,14 @@
     {
       "rota": "DELETE /mcp-tokens/{token_id}",
       "motivo": "Gestao do token MCP pessoal: so sessao (source == 'session'), filtrada pelo user_id da identidade; sem recurso de catalogo adequado."
+    },
+    {
+      "rota": "GET /oauth/authorize/requests/{request_id}",
+      "motivo": "Consentimento OAuth do MCP (#417 lote 4): so sessao (source == 'session'); a conexao nasce no user_id da identidade; sem recurso de catalogo adequado."
+    },
+    {
+      "rota": "POST /oauth/authorize/requests/{request_id}/decisao",
+      "motivo": "Consentimento OAuth do MCP (#417 lote 4): so sessao (source == 'session'); a conexao nasce no user_id da identidade; sem recurso de catalogo adequado."
     }
   ]
 }
