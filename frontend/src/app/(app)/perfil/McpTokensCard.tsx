@@ -304,7 +304,7 @@ export function McpTokensCard() {
               />
               {allowWrite && (
                 <Alert color="yellow" icon={<IconAlertTriangle />}>
-                  O agente poderá registrar e corrigir refeições, medidas, composição corporal e check-ins diários.
+                  O agente poderá registrar e corrigir refeições, medidas, composição corporal, check-ins diários e treinos (iniciar, registrar séries e finalizar).
                   Nunca poderá excluir.
                 </Alert>
               )}

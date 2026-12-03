@@ -260,7 +260,7 @@ def test_log_marca_escrita_e_prefixo_da_chave_sem_conteudo(ctx, caplog):
 
 def test_nenhuma_ferramenta_de_exclusao():
     for tool in mcp_server.all_tools():
-        assert tool.method in ("GET", "POST", "PUT"), tool.name
+        assert tool.method in ("GET", "POST", "PUT", "PATCH"), tool.name
         assert not any(p in tool.name for p in ("excluir", "apagar", "remover", "deletar", "publicar", "aceitar"))
 
 

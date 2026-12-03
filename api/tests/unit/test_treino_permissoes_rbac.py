@@ -1,7 +1,7 @@
-"""RBAC do treino (ADR 0011, lote 2F-2), por HTTP: as 57 rotas do contrato `CONTRATO_2F2` de
+"""RBAC do treino (ADR 0011, lote 2F-2), por HTTP: as 59 rotas do contrato `CONTRATO_2F2` de
 `test_access_paridade_guards` (11 modulos, com so as 15 de `app.main` da tabela), sem escopo minimo.
 
-Recursos: treino.planos (17), treino.registro (11), treino.modo_treino (7), treino.preferencias (7),
+Recursos: treino.planos (17), treino.registro (11), treino.modo_treino (9), treino.preferencias (7),
 exercicios.catalogo (5, so ver), volume.grupamentos (4, so ver) e 5 POST de IA (editar) que criam job.
 
 O resolvedor REAL de permissoes roda sobre um banco falso de concessoes (`access_service._db`), com
@@ -254,10 +254,10 @@ def test_o_duble_cobre_a_abertura_de_conexao_do_backend_ativo(monkeypatch):
     assert dados.chamadas == 3
 
 
-def test_as_rotas_vivas_sao_exatamente_as_57_do_contrato():
+def test_as_rotas_vivas_sao_exatamente_as_59_do_contrato():
     assert len(VIVAS) == len(set(VIVAS))
     assert {CHAVE[v] for v in VIVAS} == set(CONTRATO_2F2)
-    assert len(VIVAS) == len(CONTRATO_2F2) == 57
+    assert len(VIVAS) == len(CONTRATO_2F2) == 59
     assert len(POST_IA) == 5 and {CHAVE[v] for v in POST_IA} == set(ROTAS_IA)
     assert all(v[1] == "POST" for v in POST_IA)
     assert len(RECURSOS) == 10
@@ -329,7 +329,7 @@ def test_so_ver_passa_na_get_de_amostra_de_cada_recurso(ctx, rota):
 def test_so_ver_passa_em_todas_as_get(ctx):
     clients, state, _, dados = ctx
     _como(state, SINT_SO_VER)
-    assert len(GETS) == 57 - len(ESCRITAS)
+    assert len(GETS) == 59 - len(ESCRITAS)
     for rota in GETS:
         dados.chamadas = 0
         resp = _chamar(clients, rota)

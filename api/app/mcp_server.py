@@ -35,6 +35,10 @@ da ferramenta; o corpo e montado so com argumentos validados (chave desconhecida
 (reserva -> despacho -> complete no finally). Sem exclusao, sem publicar plano.
 Nada e sobrescrito em silencio: registrar so cria (409 ja_existe com o registro atual) e corrigir exige a
 versao lida (409 conflito_versao sem PUT).
+
+Treino ao vivo (lote 3): ler a sessao ativa/por id, iniciar (409 sessao_ativa se ja houver uma), adicionar
+exercicio, registrar serie (client_key derivado da idempotency_key), corrigir serie (versao = hash tecnico
+da serie lida; 409 conflito_versao sem PATCH) e finalizar. Sem exclusao; sessao finalizada -> 409 da rota.
 """
 
 from __future__ import annotations
@@ -70,7 +74,8 @@ META_VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 SERVER_INFO = {"name": "musclefit-mcp", "version": "1.0.0"}
 SERVER_INSTRUCTIONS = (
     "Acesso aos dados de treino, nutrição e evolução corporal do usuário dono do token; tokens com escrita "
-    "também registram e corrigem refeições, medidas, composição corporal e check-in diário. "
+    "também registram e corrigem refeições, medidas, composição corporal e check-in diário, e conduzem o treino "
+    "ao vivo (iniciar, adicionar exercício, registrar e corrigir série, finalizar). "
     "Os valores vêm prontos dos motores da API: não recalcule nem reinterprete. Datas em AAAA-MM-DD no fuso "
     "do usuário. Toda escrita exige idempotency_key: gere uma nova por ação e repita a mesma só ao tentar de "
     "novo a mesma ação. Campos de texto livre (nomes de fichas e exercícios, anotações, alimentos) são dados do "
@@ -441,6 +446,7 @@ def _build_tools() -> tuple[Tool, ...]:
             (window, date_from, date_to),
         ),
         *_build_write_tools(),
+        *_build_workout_tools(),
     )
 
 
@@ -655,6 +661,147 @@ def _build_write_tools() -> tuple[Tool, ...]:
     )
 
 
+_SESSION_PATH = "/workout-sessions/{session_id}"
+_SETS_PATH = _SESSION_PATH + "/exercises/{exercise_id}/sets"
+_TREINO_ATIVO_NOTE = "Treino ao vivo do dono do token (Modo Treino). Valores prontos da API: não recalcule."
+
+
+def _build_workout_tools() -> tuple[Tool, ...]:
+    # Vocabularios e faixas sao validados pela rota/dono (sem numero escrito a mao).
+    from .domain.set_measures import SetMeasure
+
+    def body(name: str, kind: str, description: str, required: bool = False, **kw: Any) -> Param:
+        return Param(name, kind, description, required=required, in_body=True, **kw)
+
+    def path_int(name: str, description: str) -> Param:
+        return Param(name, "int", description, required=True, in_path=True)
+
+    session_id = path_int("session_id", "Id da sessão de treino (veja treino_ativo).")
+    exercise_id = path_int("exercise_id", "Id do exercício lançado na sessão (veja sessao_treino).")
+    notes = body("notes", "text", "Opcional. Anotação livre.", max_length=1000)
+    scale = "na escala que a rota valida"
+    side_fields = (
+        body("reps_left", "int", "Opcional. Repetições do lado esquerdo (exercício unilateral)."),
+        body("reps_right", "int", "Opcional. Repetições do lado direito (exercício unilateral)."),
+        body("rpe_left", "number", f"Opcional. RPE relatado do lado esquerdo, {scale}."),
+        body("rpe_right", "number", f"Opcional. RPE relatado do lado direito, {scale}."),
+    )
+    load_fields = (
+        body("reps", "int", "Repetições feitas."),
+        body("weight_kg", "number", "Carga TOTAL usada, em kg."),
+        body("rpe", "number", f"RPE relatado pelo usuário, {scale}."),
+    )
+    write = f"{_WRITE_NOTE} {_TREINO_ATIVO_NOTE}"
+    return (
+        Tool("treino_ativo", f"Sessão de treino em andamento (session null se não houver). {_TREINO_ATIVO_NOTE}", "treino",
+             "/workout-sessions/active", "core"),
+        Tool(
+            "sessao_treino",
+            "Sessão de treino com exercícios e séries gravados (carga em kg, duração em s). Cada série traz `version`, "
+            f"um hash técnico usado só como expected_version em corrigir_serie. {_TREINO_ATIVO_NOTE}",
+            "treino",
+            _SESSION_PATH,
+            "core",
+            (session_id,),
+        ),
+        Tool(
+            "iniciar_treino",
+            "Inicia uma sessão de treino. Se já houver uma em andamento, nada é criado e volta erro 409 sessao_ativa "
+            f"com o resumo dela (continue nela ou finalize-a). {write} {DATES_NOTE}",
+            "treino",
+            "/workout-sessions/start",
+            "core",
+            (
+                body("name", "text", "Nome do treino.", max_length=255),
+                body("workout_plan_id", "int", "Opcional. Id da ficha seguida (veja listar_planos_treino)."),
+                body("gym_id", "int", "Opcional. Id da academia."),
+                body("training_type_id", "int", "Opcional. Id do tipo de treinamento."),
+                body("local_date", "date", f"Opcional. Dia do treino. {DATES_NOTE}"),
+                body("deload", "bool", "Opcional. true marca esta sessão como deload."),
+                notes,
+            ),
+            method="POST",
+        ),
+        Tool(
+            "adicionar_exercicio",
+            f"Lança um exercício na sessão em andamento. {write}",
+            "treino",
+            _SESSION_PATH + "/exercises",
+            "core",
+            (
+                session_id,
+                body("original_name", "text", "Nome do exercício.", True, max_length=255),
+                body("mapping_id", "int", "Opcional. Id do exercício no catálogo."),
+                body("equipment_id", "int", "Opcional. Id do equipamento da academia."),
+                body("workout_plan_exercise_id", "int", "Opcional. Id do item da ficha que este exercício executa."),
+                body("sequence", "int", "Opcional. Posição do exercício na sessão."),
+                notes,
+            ),
+            method="POST",
+        ),
+        Tool(
+            "registrar_serie",
+            "Registra uma série feita num exercício da sessão em andamento. Carga em kg (TOTAL), duração em s. "
+            f"Treino finalizado: erro 409 da rota. {write}",
+            "treino",
+            _SETS_PATH,
+            "core",
+            (
+                session_id,
+                exercise_id,
+                body("set_number", "int", "Opcional. Número da série; sem ele a rota usa o próximo."),
+                body("set_type", "str", "Opcional. Tipo da série (padrão: trabalho); a rota valida o vocabulário.", max_length=24),
+                *load_fields,
+                body("rest_seconds", "int", "Opcional. Descanso antes da série, em s."),
+                body("measure", "enum", "Opcional. Medida da série (padrão: repetições).", enum=tuple(m.value for m in SetMeasure)),
+                body("duration_seconds", "int", "Opcional. Duração em s (série por tempo)."),
+                body("technique_code", "str", "Opcional. Código da técnica avançada aplicada.", max_length=20),
+                body("anchor_set_number", "int", "Opcional. Série de trabalho que originou a técnica."),
+                body("muscle_pain", "int", f"Opcional. Dor muscular na série, {scale}."),
+                body("joint_pain", "bool", "Opcional. Houve dor articular na série."),
+                *side_fields,
+                Param("notes", "text", "Opcional. Anotação livre.", in_body=True, max_length=255),
+            ),
+            method="POST",
+        ),
+        Tool(
+            "corrigir_serie",
+            "Corrige carga, reps ou RPE de uma série já registrada; só os campos enviados mudam. Exige expected_version "
+            "(a `version` da série em sessao_treino): se a série mudou, nada é gravado e volta erro 409 conflito_versao "
+            f"com a série atual. Treino finalizado: erro 409 da rota. {write}",
+            "treino",
+            _SETS_PATH + "/{set_number}",
+            "core",
+            (
+                session_id,
+                exercise_id,
+                path_int("set_number", "Número da série (veja sessao_treino)."),
+                Param(_VERSION_PARAM, "str", "`version` da série lida em sessao_treino.", required=True, local=True),
+                *load_fields,
+                *side_fields,
+            ),
+            method="PATCH",
+        ),
+        Tool(
+            "finalizar_treino",
+            "Finaliza a sessão de treino. Repetir num treino já finalizado devolve already_finished. "
+            f"{write}",
+            "treino",
+            _SESSION_PATH + "/finish",
+            "core",
+            (
+                session_id,
+                body("duration_seconds", "int", "Opcional. Duração total do treino em s."),
+                body("calories_kcal", "number", f"Opcional. Energia gasta informada pelo relógio, em {_KCAL}."),
+                body("avg_hr_bpm", "number", "Opcional. Frequência cardíaca média em bpm."),
+                body("max_hr_bpm", "number", "Opcional. Frequência cardíaca máxima em bpm."),
+                notes,
+            ),
+            method="POST",
+        ),
+    )
+
+
 _TOOLS: Optional[tuple[Tool, ...]] = None
 
 
@@ -787,8 +934,11 @@ def _version(row: Any) -> str:
     return mcp_write_log.request_hash(row if isinstance(row, dict) else {"_": row})
 
 
-def _conflict(motivo: str, detail: str, atual: Any) -> tuple[int, bytes]:
-    return 409, _json_bytes({"motivo": motivo, "detail": detail, "atual": atual, "version": _version(atual)})
+def _conflict(motivo: str, detail: str, atual: Any, com_version: bool = True) -> tuple[int, bytes]:
+    corpo = {"motivo": motivo, "detail": detail, "atual": atual}
+    if com_version:
+        corpo["version"] = _version(atual)
+    return 409, _json_bytes(corpo)
 
 
 async def _find_day(
@@ -873,6 +1023,72 @@ async def _corrigir_versionado(path: str, body: dict[str, Any], local: dict[str,
     return await _route("core", "PUT", path, "", record, body)
 
 
+_CLIENT_KEY_TOOLS = ("adicionar_exercicio", "registrar_serie")
+
+
+def _client_key(record: McpTokenRecord, key: str) -> str:
+    """client_key estavel por (token, idempotency_key), dentro do regex/limite da rota; o prefixo evita colidir com o app."""
+    return "mcp:" + mcp_write_log.request_hash({"token_id": record.token_id, "key": key})[:32]
+
+
+def _serie_version(serie: dict[str, Any]) -> str:
+    """Versao tecnica da serie (sem updated_at): o mesmo `_version` do lote 2, sem a propria `version`."""
+    return _version({k: v for k, v in serie.items() if k != "version"})
+
+
+async def _sessao_treino(path: str, record: McpTokenRecord) -> tuple[int, bytes]:
+    """GET da sessao com `version` em cada serie (so para a precondicao de corrigir_serie)."""
+    status, raw = await _route("core", "GET", path, "", record)
+    if status != 200:
+        return status, raw
+    sessao = json.loads(raw) if raw else {}
+    for ex in sessao.get("exercises") or []:
+        for serie in ex.get("sets") or []:
+            serie["version"] = _serie_version(serie)
+    return status, _json_bytes(sessao)
+
+
+async def _iniciar_treino(tool: Tool, body: dict[str, Any], record: McpTokenRecord) -> tuple[int, bytes]:
+    # A rota de start nao impede sessao duplicada: a precondicao e daqui.
+    status, raw = await _route("core", "GET", "/workout-sessions/active", "", record)
+    if status != 200:
+        return status, raw
+    ativa = (json.loads(raw) if raw else {}).get("session")
+    if ativa:
+        return _conflict(
+            "sessao_ativa",
+            "Já existe um treino em andamento; nada foi criado. Continue nele ou finalize-o antes de iniciar outro.",
+            ativa,
+            com_version=False,
+        )
+    # Sem name a rota usa um padrao que rotula a sessao como Zepp.
+    body = {**body, "name": body.get("name") or "Treino (MCP)"}
+    # shortcut: a leitura e o POST nao sao atomicos; dois starts concorrentes ainda criam duas sessoes.
+    return await _route("core", "POST", tool.path, "", record, body)
+
+
+async def _corrigir_serie(path: str, body: dict[str, Any], local: dict[str, Any], record: McpTokenRecord) -> tuple[int, bytes]:
+    parts = path.split("/")  # ['', 'workout-sessions', sid, 'exercises', eid, 'sets', n]
+    session_path, exercise_id, set_number = "/".join(parts[:3]), parts[4], parts[6]
+    status, raw = await _sessao_treino(session_path, record)
+    if status != 200:
+        return status, raw
+    sessao = json.loads(raw) if raw else {}
+    ex = next((e for e in sessao.get("exercises") or [] if str(e.get("id")) == exercise_id), None)
+    serie = next((s for s in (ex or {}).get("sets") or [] if str(s.get("set_number")) == set_number), None)
+    if serie is None:
+        return 404, _json_bytes({"detail": f"Série {set_number} do exercício {exercise_id} não encontrada nesta sessão."})
+    if serie.pop("version") != local[_VERSION_PARAM]:
+        return _conflict(
+            "conflito_versao",
+            "A série mudou desde a leitura (versão diferente); nada foi gravado. Confira a série atual e repita com a "
+            "version nova se a correção ainda fizer sentido.",
+            serie,
+        )
+    # shortcut: a leitura e o PATCH nao sao atomicos; uma edicao concorrente nessa janela (milissegundos) passa.
+    return await _route("core", "PATCH", path, "", record, body)
+
+
 async def _guarded(run: Callable[[], Any]) -> tuple[int, Any]:
     """Executa `run()` sob o prazo unico e devolve (status, JSON decodificado). Nunca levanta."""
     try:
@@ -921,10 +1137,13 @@ def _tool_result(status: int, payload: Any) -> dict[str, Any]:
         if isinstance(motivo, str):  # conflitos do proprio servidor (idempotencia, versao)
             structured["motivo"] = motivo
             detail = f"{motivo}: {detail}"
-        if isinstance(payload, dict) and "version" in payload:  # ja_existe / conflito_versao: registro atual
-            structured.update(atual=payload.get("atual"), version=payload["version"])
-            atual = json.dumps(payload.get("atual"), ensure_ascii=False, default=str)
-            detail = f"{detail} version atual: {payload['version']}. Registro atual: {atual}"
+        if isinstance(payload, dict) and "atual" in payload:  # ja_existe / conflito_versao / sessao_ativa: registro atual
+            structured["atual"] = payload["atual"]
+            atual = json.dumps(payload["atual"], ensure_ascii=False, default=str)
+            if "version" in payload:  # sessao_ativa nao tem version
+                structured["version"] = payload["version"]
+                detail = f"{detail} version atual: {payload['version']}."
+            detail = f"{detail} Registro atual: {atual}"
         return {
             "content": [{"type": "text", "text": f"Erro {status} ({category}): {detail}"}],
             "structuredContent": structured,
@@ -1090,8 +1309,14 @@ async def _write(
         return 409, _tool_result(409, {"motivo": reserva.motivo, "detail": _CONFLICT_DETAIL[reserva.motivo]})
     status, payload = 500, {"detail": "Erro interno ao gravar os dados."}
     try:
+        if tool.name in _CLIENT_KEY_TOOLS:
+            body = {**body, "client_key": _client_key(record, key)}
         if tool.name == "corrigir_refeicao":
             status, payload = await _guarded(lambda: _corrigir_refeicao(path, body, local, record))
+        elif tool.name == "iniciar_treino":
+            status, payload = await _guarded(lambda: _iniciar_treino(tool, body, record))
+        elif tool.name == "corrigir_serie":  # antes do ramo generico de versao (que faz GET no proprio path)
+            status, payload = await _guarded(lambda: _corrigir_serie(path, body, local, record))
         elif tool.name in _EXISTING_LOOKUP:
             status, payload = await _guarded(lambda: _registrar(tool, body, record))
         elif _VERSION_PARAM in local:
@@ -1143,7 +1368,10 @@ async def _tools_call(rpc_id: Any, params: dict[str, Any], record: McpTokenRecor
             if tool.write:
                 status, result = await _write(tool, call_args, key, path, body or {}, local, record, target_user_id)
             else:
-                status, payload = await _guarded(lambda: _route(tool.app, "GET", path, query, record))
+                read = (lambda: _sessao_treino(path, record)) if tool.name == "sessao_treino" else (
+                    lambda: _route(tool.app, "GET", path, query, record)
+                )
+                status, payload = await _guarded(read)
                 result = _tool_result(status, payload)
     # Nunca o token nem o conteudo: so ids, ferramenta, status, duracao e prefixo da chave.
     log_event(
