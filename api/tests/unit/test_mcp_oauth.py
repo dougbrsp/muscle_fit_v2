@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import socket
+import ssl
 import threading
 import time
 from contextlib import contextmanager
@@ -483,9 +485,10 @@ def test_limite_por_ip_registra_antes_de_contar(monkeypatch):
         yield SimpleNamespace(cursor=Cur)
 
     monkeypatch.setattr(mcp_oauth, "transaction", tx)
+    monkeypatch.setattr(mcp_oauth.random, "randrange", lambda n: 0)  # determinístico: sempre limpa
     teto = mcp_oauth.THROTTLE_MAX_PER_IP
     assert [mcp_oauth._ip_attempt("1.2.3.4", mcp_oauth.THROTTLE_SCOPE_TOKEN) for _ in range(teto)] == [False] * teto
-    assert ordem[:2] == ["INSERT", "SELECT"]
+    assert ordem[:3] == ["INSERT", "DELETE", "SELECT"]  # limpeza oportunista entre o INSERT e o COUNT
     assert mcp_oauth._ip_attempt("1.2.3.4", mcp_oauth.THROTTLE_SCOPE_TOKEN) is True
     # corrida: com teto-1 gravadas, outra requisicao concorrente grava entre o INSERT e o COUNT
     # desta; a contagem ja ve as duas e esta e recusada (no check-then-insert antigo, ambas passavam).
@@ -547,6 +550,89 @@ def test_cimd_prazo_ou_rede_sem_cache_negativo_e_com_fallback(client, fake, monk
     fake.clients[CIMD_ID]["metadata_fetched_at"] = datetime.utcnow() - timedelta(hours=mcp_oauth.CIMD_MAX_AGE_HOURS + 1)
     assert _authorize(client, client_id=CIMD_ID).status_code == 302  # linha vencida serve de fallback
     assert CIMD_ID not in mcp_oauth._cimd_negative
+
+
+def test_cimd_fallback_velho_demais_e_recusado(client, fake, monkeypatch):
+    def cai(url):
+        raise mcp_oauth.CimdTransientError("rede")
+
+    monkeypatch.setattr(mcp_oauth, "_fetch_json", cai)
+    fake.save_client(CIMD_ID, "cimd", "Claude", None, [REDIRECT])
+    fake.clients[CIMD_ID]["metadata_fetched_at"] = datetime.utcnow() - timedelta(days=mcp_oauth.CIMD_STALE_FALLBACK_MAX_DAYS, hours=1)
+    assert _authorize(client, client_id=CIMD_ID).status_code == 400
+    fake.clients[CIMD_ID]["metadata_fetched_at"] = datetime.utcnow() - timedelta(days=mcp_oauth.CIMD_STALE_FALLBACK_MAX_DAYS - 1)
+    assert _authorize(client, client_id=CIMD_ID).status_code == 302
+
+
+def test_cimd_dns_temporario_e_transitorio_com_fallback(client, fake, monkeypatch):
+    def cai(host, path, deadline, opened):
+        raise socket.gaierror(socket.EAI_AGAIN, "temporario")
+
+    monkeypatch.setattr(mcp_oauth, "_fetch_blocking", cai)
+    with pytest.raises(mcp_oauth.CimdTransientError):
+        mcp_oauth._fetch_json(CIMD_ID)
+    fake.save_client(CIMD_ID, "cimd", "Claude", None, [REDIRECT])
+    fake.clients[CIMD_ID]["metadata_fetched_at"] = datetime.utcnow() - timedelta(hours=mcp_oauth.CIMD_MAX_AGE_HOURS + 1)
+    assert _authorize(client, client_id=CIMD_ID).status_code == 302  # fallback no cache velho
+    assert CIMD_ID not in mcp_oauth._cimd_negative
+
+
+@pytest.mark.parametrize("erro", [ssl.SSLCertVerificationError("bad cert"), socket.gaierror(socket.EAI_NONAME, "nxdomain")])
+def test_cimd_certificado_invalido_e_nxdomain_sao_definitivos(client, fake, monkeypatch, erro):
+    def cai(host, path, deadline, opened):
+        raise erro
+
+    monkeypatch.setattr(mcp_oauth, "_fetch_blocking", cai)
+    with pytest.raises(mcp_oauth.CimdError):
+        mcp_oauth._fetch_json(CIMD_ID)
+    fake.save_client(CIMD_ID, "cimd", "Claude", None, [REDIRECT])
+    fake.clients[CIMD_ID]["metadata_fetched_at"] = datetime.utcnow() - timedelta(hours=mcp_oauth.CIMD_MAX_AGE_HOURS + 1)
+    assert _authorize(client, client_id=CIMD_ID).status_code == 400  # sem fallback
+    assert CIMD_ID in mcp_oauth._cimd_negative  # entra no cache negativo
+
+
+def test_limpeza_de_tentativas_e_chamada_e_falha_dela_nao_bloqueia(monkeypatch):
+    sqls: list[str] = []
+    delete_params: list = []
+    falha = {"limpeza": False}
+    monkeypatch.setattr(mcp_oauth.random, "randrange", lambda n: 0)  # determinístico: sempre limpa
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params):
+            sqls.append(sql)
+            if sql.startswith("DELETE"):
+                delete_params.append(params)
+            if sql.startswith("DELETE") and falha["limpeza"]:
+                raise RuntimeError("segredo")
+
+        def fetchone(self):
+            return {"n": 1}
+
+    @contextmanager
+    def tx():
+        yield SimpleNamespace(cursor=Cur)
+
+    monkeypatch.setattr(mcp_oauth, "transaction", tx)
+    assert mcp_oauth._ip_attempt("1.2.3.4", mcp_oauth.THROTTLE_SCOPE_TOKEN) is False
+    apagou = next(s for s in sqls if s.startswith("DELETE"))
+    assert f"LIMIT {mcp_oauth.THROTTLE_CLEANUP_LIMIT}" in apagou and "scope IN (%s, %s, %s)" in apagou
+    assert set(delete_params[0][:3]) == {
+        mcp_oauth.THROTTLE_SCOPE_REGISTER, mcp_oauth.THROTTLE_SCOPE_AUTHORIZE, mcp_oauth.THROTTLE_SCOPE_TOKEN}
+    monkeypatch.setattr(mcp_oauth.random, "randrange", lambda n: 1)  # fora da amostra: nao limpa
+    sqls.clear()
+    mcp_oauth._ip_attempt("1.2.3.4", mcp_oauth.THROTTLE_SCOPE_TOKEN)
+    assert not any(s.startswith("DELETE") for s in sqls)
+    monkeypatch.setattr(mcp_oauth.random, "randrange", lambda n: 0)
+    falha["limpeza"] = True
+    sqls.clear()
+    assert mcp_oauth._ip_attempt("1.2.3.4", mcp_oauth.THROTTLE_SCOPE_TOKEN) is False  # a tentativa segue
+    assert any(s.startswith("SELECT") for s in sqls)
 
 
 def test_redirect_uri_loopback_e_fragmento():

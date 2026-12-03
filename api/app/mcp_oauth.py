@@ -8,8 +8,8 @@ Conferido em https://modelcontextprotocol.io/specification/2026-07-28/basic/auth
 - `iss` na resposta de autorizacao, inclusive de erro (RFC 9207).
 
 Base publica: env `MCP_PUBLIC_BASE_URL`. Em Lambda (`AWS_LAMBDA_FUNCTION_NAME`) ela e obrigatoria:
-sem ela as rotas OAuth e o 401 do /mcp respondem 503 (o Host recebido pode ser falsificado ou ser
-o do API Gateway). Fora da Lambda (DEV) deriva de X-Forwarded-Proto/X-Forwarded-Host.
+sem ela /oauth/* e /.well-known/* respondem 503 e o /mcp responde 401 sem `resource_metadata` (o
+Host recebido pode ser falsificado ou ser o do API Gateway). Fora da Lambda (DEV) deriva de X-Forwarded-Proto/X-Forwarded-Host.
 
 CORS: o CORSMiddleware do app so libera as origens de `CORS_ALLOWED_ORIGINS` (com credenciais).
 Descoberta e token respondem `Access-Control-Allow-Origin: *` no proprio handler: GET e POST
@@ -24,7 +24,9 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import logging
 import os
+import random
 import secrets
 import socket
 import ssl
@@ -62,6 +64,8 @@ DCR_MAX_REDIRECT_URIS = 10
 URI_MAX_LENGTH = 2048
 CLIENT_ID_MAX_LENGTH = 512
 CIMD_MAX_AGE_HOURS = 24
+CIMD_STALE_FALLBACK_MAX_DAYS = 7  # linha CIMD vencida so serve de fallback se buscada ha menos que isso
+THROTTLE_CLEANUP_LIMIT = 500  # linhas apagadas por limpeza oportunista de password_reset_attempts
 CIMD_TIMEOUT_SECONDS = 3.0  # por operacao de socket
 CIMD_TOTAL_DEADLINE_SECONDS = 4.0  # relogio total da busca (DNS + conexao + leitura)
 CIMD_MAX_BYTES = 32 * 1024
@@ -70,7 +74,9 @@ CIMD_FETCH_WORKERS = 4
 CIMD_NEGATIVE_CACHE_SECONDS = 300
 CIMD_NEGATIVE_CACHE_MAX = 1000
 # Um balde por rota (scope e VARCHAR(16) de password_reset_attempts): authorize nao bloqueia o token.
-THROTTLE_SCOPE_REGISTER = "mcp_oauth_reg"
+THROTTLE_CLEANUP_EVERY = 20  # a limpeza roda em ~1 de cada N tentativas
+_DNS_DEFINITIVO = {socket.EAI_NONAME, *([socket.EAI_NODATA] if hasattr(socket, "EAI_NODATA") else [])}
+THROTTLE_SCOPE_REGISTER ="mcp_oauth_reg"
 THROTTLE_SCOPE_AUTHORIZE = "mcp_oauth_auth"  # authorize e busca CIMD
 THROTTLE_SCOPE_TOKEN = "mcp_oauth_tok"  # so falhas do /oauth/token
 THROTTLE_WINDOW_MINUTES = 15
@@ -79,6 +85,8 @@ THROTTLE_MAX_PER_IP = 30
 BLOCKED_IPV6_NETWORKS = tuple(
     ipaddress.ip_network(n) for n in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16")
 )
+
+logger = logging.getLogger(__name__)
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 CORS_PUBLIC = {"Access-Control-Allow-Origin": "*"}
@@ -145,7 +153,24 @@ def _ip_attempt(ip: str, scope: str) -> bool:
                 "INSERT INTO password_reset_attempts (scope, subject_hash, created_at) VALUES (%s, %s, %s)",
                 (scope, _throttle_hash(ip, scope), _utcnow()),
             )
+    if random.randrange(THROTTLE_CLEANUP_EVERY) == 0:  # limpeza amostrada: poupa idas ao banco
+        _cleanup_attempts()
     return _ip_count(ip, scope) > THROTTLE_MAX_PER_IP
+
+
+def _cleanup_attempts() -> None:
+    """Best-effort: apaga tentativas OAuth fora da janela; nunca bloqueia a requisicao."""
+    try:
+        since = _utcnow() - timedelta(minutes=THROTTLE_WINDOW_MINUTES)
+        with transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM password_reset_attempts WHERE scope IN (%s, %s, %s) "
+                    f"AND created_at < %s LIMIT {THROTTLE_CLEANUP_LIMIT}",
+                    (THROTTLE_SCOPE_REGISTER, THROTTLE_SCOPE_AUTHORIZE, THROTTLE_SCOPE_TOKEN, since),
+                )
+    except Exception as exc:
+        logger.warning("mcp_oauth: limpeza de tentativas falhou (%s)", type(exc).__name__)
 
 
 def _too_many() -> JSONResponse:
@@ -371,6 +396,12 @@ def _fetch_json(url: str) -> Any:
         for conn in opened:
             conn.abort()
         raise CimdTransientError("prazo total esgotado") from exc
+    except ssl.SSLCertVerificationError as exc:  # certificado ruim: definitivo
+        raise CimdError("certificado invalido") from exc
+    except socket.gaierror as exc:
+        if exc.errno in _DNS_DEFINITIVO:  # NXDOMAIN: definitivo; EAI_AGAIN/EAI_FAIL sao temporarios
+            raise CimdError("host inexistente") from exc
+        raise CimdTransientError("dns") from exc
     except (OSError, http.client.HTTPException) as exc:
         raise CimdTransientError("rede") from exc
     try:
@@ -436,8 +467,9 @@ def _client_for_authorize(client_id: str) -> Optional[dict]:
         return None
     try:
         loaded = _load_cimd(client_id)
-    except CimdTransientError:  # sem cache negativo; a linha CIMD antiga (vencida) serve de fallback
-        return client if client and client.get("registration") == "cimd" else None
+    except CimdTransientError:  # sem cache negativo; a linha CIMD vencida so serve de fallback se recente
+        recent = isinstance(fetched, datetime) and fetched > _utcnow() - timedelta(days=CIMD_STALE_FALLBACK_MAX_DAYS)
+        return client if client and client.get("registration") == "cimd" and recent else None
     if loaded is None:
         _cimd_remember_failure(client_id)
     return loaded
