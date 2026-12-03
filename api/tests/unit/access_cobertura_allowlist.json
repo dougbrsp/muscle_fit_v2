@@ -18,6 +18,10 @@
       "motivo": "ainda nao ha identidade: e a rota que a cria"
     },
     {
+      "rota": "POST /mcp",
+      "motivo": "Autenticacao por token MCP (Bearer mfp_) dentro do handler; o RBAC e aplicado nas rotas despachadas."
+    },
+    {
       "rota": "POST /auth/logout",
       "motivo": "encerra a propria sessao pelo cookie; nao acessa recurso do catalogo"
     },
@@ -70,6 +74,18 @@
     {
       "rota": "GET /access/my-students",
       "motivo": "Alunos com vinculo ativo do proprio usuario (filtro pelo user_id da identidade); sem alvo de terceiro."
+    },
+    {
+      "rota": "GET /mcp-tokens",
+      "motivo": "Gestao do token MCP pessoal: so sessao (source == 'session'), filtrada pelo user_id da identidade; sem recurso de catalogo adequado."
+    },
+    {
+      "rota": "POST /mcp-tokens",
+      "motivo": "Gestao do token MCP pessoal: so sessao (source == 'session'), filtrada pelo user_id da identidade; sem recurso de catalogo adequado."
+    },
+    {
+      "rota": "DELETE /mcp-tokens/{token_id}",
+      "motivo": "Gestao do token MCP pessoal: so sessao (source == 'session'), filtrada pelo user_id da identidade; sem recurso de catalogo adequado."
     }
   ]
 }

@@ -228,6 +228,8 @@ REFERENCED_ONLY_TABLES: tuple[ChildSpec, ...] = (
 # migrações, que é do próprio banco local e fica intocado.
 EXCLUDED_TABLES: dict[str, str] = {
     "user_sessions": "sessões de login (tokens) - fica vazia",
+    "mcp_tokens": "tokens MCP pessoais (credenciais) - fica vazia",
+    "mcp_write_log": "log de escritas MCP (referencia tokens MCP, que ficam vazios) - fica vazia",
     "password_reset_tokens": "tokens de redefinição de senha - fica vazia",
     "password_reset_attempts": "rate limit de reset (hash de e-mail/IP de terceiros) - fica vazia",
     "ai_usage_log": "log de uso/cota da IA (085: job_id, tokens, custo): sem valor no DEV e consumiria a cota; fica vazia",
@@ -300,6 +302,7 @@ SENSITIVE_COLUMNS: dict[str, str] = {
     "users.locked_until": "NULL",
     "devices.token_hash": "trocado por hash aleatório (o token real do relógio não autentica no DEV)",
     "user_sessions.token_hash": "tabela não copiada e esvaziada",
+    "mcp_tokens.token_hash": "tabela não copiada e esvaziada",
     "password_reset_tokens.token_hash": "tabela não copiada e esvaziada",
     "password_reset_tokens.created_ip": "tabela não copiada e esvaziada",
     "password_reset_attempts.subject_hash": "tabela não copiada e esvaziada",

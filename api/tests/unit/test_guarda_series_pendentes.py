@@ -74,6 +74,11 @@ EXCECOES: dict[tuple[str, str], tuple[int, str]] = {
         "regravar o esperado das confirmadas seguintes; a pendente não é regravada, só ocupa posição",
     ),
     ("workout_sessions.py", "update_session_set"): (1, "o PATCH lê justamente a série a confirmar/corrigir"),
+    ("workout_sessions.py", "_SESSION_SETS_READ_SQL"): (
+        1,
+        "#417: leitura operacional da sessao ao vivo (MCP) que mostra ao dono as series pendentes do "
+        "Modo Intensivo para completa-las ou corrigi-las; nao alimenta nenhum motor",
+    ),
     ("workout_sessions.py", "_SESSION_SETS_TARGET_SQL"): (
         1,
         "regrava `rpe_target_effective` da linha gravada quando o deload da sessao encerrada muda: a pendente "

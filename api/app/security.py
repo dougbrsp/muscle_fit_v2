@@ -3,6 +3,9 @@ import hmac
 import logging
 import math
 import os
+import secrets
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Optional
 
@@ -312,12 +315,48 @@ def _session_identity(x_api_token: str) -> Optional["Identity"]:
         raise _auth_backend_unavailable("session", exc) from exc
 
 
+# #417: identidade de token MCP (`mfp_...`). Só vale DENTRO do despacho interno do
+# servidor MCP (app/mcp_server.py): o /mcp autentica o token, publica a identidade
+# neste contextvar e a requisição interna leva o marcador abaixo (aleatório por
+# processo, nunca exposto) no X-API-Token. Fora do despacho o contextvar é None e
+# um `mfp_` enviado à API REST (header ou cookie) não autentica (401).
+MCP_TOKEN_SOURCE = "mcp_token"
+MCP_TOKEN_PREFIX = "mfp_"
+_MCP_INTERNAL_MARKER = "mcpi_" + secrets.token_urlsafe(32)
+_MCP_IDENTITY: ContextVar[Optional["Identity"]] = ContextVar("mcp_identity", default=None)
+# Lote 2: só o despacho de ESCRITA de um token write publica True; sem a marca,
+# a identidade MCP só atende GET (defesa em profundidade em `get_current_identity`).
+_MCP_WRITE: ContextVar[bool] = ContextVar("mcp_write", default=False)
+MCP_READ_ONLY_DETAIL = "Token MCP sem escrita: só leitura."
+
+
+@contextmanager
+def mcp_internal_identity(user_id: int, role: str, write: bool = False):
+    """Publica a identidade do token MCP durante o despacho interno; entrega o
+    valor a enviar em X-API-Token na requisição interna."""
+    reset = _MCP_IDENTITY.set(Identity(user_id=user_id, role=role, source=MCP_TOKEN_SOURCE))
+    reset_write = _MCP_WRITE.set(bool(write))
+    try:
+        yield _MCP_INTERNAL_MARKER
+    finally:
+        _MCP_WRITE.reset(reset_write)
+        _MCP_IDENTITY.reset(reset)
+
+
 def resolve_identity(x_api_token: Optional[str]) -> Identity:
     """Resolve o token recebido em X-API-Token para uma identidade, na ordem:
     token mestre -> token de dispositivo pareado -> sessão de usuário válida.
     Levanta 401 se nenhuma dessas bater, e 503 (`AuthBackendUnavailable`) se
     não foi possível consultar o banco para decidir."""
     if not x_api_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido.")
+
+    mcp_identity = _MCP_IDENTITY.get()
+    if mcp_identity is not None and hmac.compare_digest(
+        x_api_token.encode("utf-8"), _MCP_INTERNAL_MARKER.encode("utf-8")
+    ):
+        return mcp_identity
+    if x_api_token.startswith((MCP_TOKEN_PREFIX, "mcpi_")):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido.")
 
     expected_master = os.environ.get("API_TOKEN", "")
@@ -415,6 +454,8 @@ def resolve_identity_from_credentials(
     `get_current_identity` ou nao exigem identidade), o que e travado por
     teste. Token mestre e dispositivo nunca tem a flag e seguem iguais."""
     identity = resolve_identity(x_api_token or musclefit_session)
+    if identity.source == MCP_TOKEN_SOURCE:  # sem o Request não há como ver o método: o MCP não usa este caminho
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MCP_READ_ONLY_DETAIL)
     if identity.must_change_password:
         raise MustChangePasswordRequired()
     return identity
@@ -435,6 +476,8 @@ def get_current_identity(
     SEG-06: sessão de usuário com troca de senha pendente só acessa as rotas
     de `_MUST_CHANGE_EXEMPT`; as demais recebem 403 `must_change_password`."""
     identity = resolve_identity(x_api_token or musclefit_session)
+    if identity.source == MCP_TOKEN_SOURCE and request.method.upper() != "GET" and not _MCP_WRITE.get():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MCP_READ_ONLY_DETAIL)
     if identity.must_change_password and not _is_must_change_exempt(request):
         raise MustChangePasswordRequired()
     return identity
