@@ -212,7 +212,15 @@ def approve_request(
     code = secrets.token_urlsafe(MCP_OAUTH_RANDOM_BYTES)
     with transaction() as conn:
         with conn.cursor() as cur:
-            if count_active_mcp_tokens(cur, user_id) >= MCP_TOKEN_MAX_ACTIVE_PER_USER:
+            # A conexao ativa do mesmo app sera revogada na troca: nao ocupa vaga (reconectar no teto).
+            cur.execute(
+                "SELECT COUNT(*) AS total FROM mcp_tokens WHERE user_id = %s AND kind = 'oauth' "
+                "AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > NOW()) "
+                "AND oauth_client_id = (SELECT client_id FROM mcp_oauth_requests WHERE id = %s)",
+                (user_id, request_id),
+            )
+            replaced = (cur.fetchone() or {}).get("total", 0)
+            if count_active_mcp_tokens(cur, user_id) - replaced >= MCP_TOKEN_MAX_ACTIVE_PER_USER:
                 raise McpOAuthLimitError
             # Reserva atomica: dois envios do consentimento nao geram dois codigos.
             cur.execute(
@@ -300,6 +308,7 @@ def _lookup_token(cur, raw: str) -> dict | None:
     cur.execute(
         "SELECT o.id, o.kind, o.connection_id, o.expires_at, o.revoked_at, o.replaced_by, t.user_id, t.access, "
         "t.domains, t.kind AS connection_kind, t.oauth_client_id, t.revoked_at AS connection_revoked_at, "
+        "t.expires_at AS connection_expires_at, "
         "u.role, u.is_active, u.must_change_password FROM mcp_oauth_tokens o "
         "JOIN mcp_tokens t ON t.id = o.connection_id JOIN users u ON u.id = t.user_id WHERE o.token_hash = %s",
         (_hash(raw),),
@@ -311,6 +320,7 @@ def _connection_usable(row: dict) -> bool:
     return (
         row["connection_kind"] == "oauth"
         and row["connection_revoked_at"] is None
+        and (row["connection_expires_at"] is None or row["connection_expires_at"] > _now())
         and bool(row["is_active"])
         and not row.get("must_change_password")
     )

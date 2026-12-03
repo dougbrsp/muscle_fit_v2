@@ -146,6 +146,8 @@ class _Cur:
                 )
             self.rowcount = int(bool(ok))
         elif q.startswith("SELECT COUNT(*)"):
+            # com "oauth_client_id": conexao ativa do mesmo app do pedido (params = user, pedido)
+            same = db.requests[params[1]]["client_id"] if "oauth_client_id" in q else None
             self._rows = [
                 {
                     "total": sum(
@@ -154,6 +156,7 @@ class _Cur:
                         if t["user_id"] == params[0]
                         and t["revoked_at"] is None
                         and (t["expires_at"] is None or t["expires_at"] > now)
+                        and (same is None or (t["kind"] == "oauth" and t["oauth_client_id"] == same))
                     )
                 }
             ]
@@ -225,6 +228,7 @@ class _Cur:
                         "connection_kind": t["kind"],
                         "oauth_client_id": t["oauth_client_id"],
                         "connection_revoked_at": t["revoked_at"],
+                        "connection_expires_at": t["expires_at"],
                         **u,
                     }
                 ]
@@ -375,6 +379,24 @@ def test_teto_no_aprovar_e_de_novo_na_troca(db):
     assert db.requests[rid]["user_id"] is None
     db.tokens[0]["revoked_at"] = datetime.now()
     assert store.approve_request(rid, 1, ["treino"], "read")
+
+
+def test_no_teto_reconecta_o_mesmo_app_mas_nao_conecta_app_novo(db):
+    teto = mcp_tokens.MCP_TOKEN_MAX_ACTIVE_PER_USER
+    clientes = [f"{CLIENT}?app={i}" for i in range(teto)]
+    for c in clientes:
+        assert store.exchange_code(store.approve_request(_pedido(db, client=c), 1, ["treino"], "read"), c, REDIRECT, VERIFIER)
+    with pytest.raises(store.McpOAuthLimitError):
+        store.approve_request(_pedido(db, client=CLIENT), 1, ["treino"], "read")
+    code = store.approve_request(_pedido(db, client=clientes[0]), 1, ["treino"], "read")
+    assert code and store.exchange_code(code, clientes[0], REDIRECT, VERIFIER)
+
+
+def test_conexao_vencida_recusa_access_e_refresh_com_token_valido(db):
+    t = _tokens(db)
+    assert store.resolve_oauth_access_token(t.access_token)
+    db.tokens[0]["expires_at"] = store._now() - timedelta(seconds=1)  # tokens em si ainda validos
+    _recusa_access_e_refresh(t)
 
 
 def test_reconectar_o_mesmo_app_revoga_a_conexao_anterior(db):
