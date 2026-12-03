@@ -497,6 +497,33 @@
       ],
       "modulo": "app.workout_plans"
     },
+    "GET /.well-known/oauth-authorization-server": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "publica",
+      "dependencias_proprias": [],
+      "detalhe": [],
+      "guards": [],
+      "modulo": "app.mcp_oauth"
+    },
+    "GET /.well-known/oauth-protected-resource": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "publica",
+      "dependencias_proprias": [],
+      "detalhe": [],
+      "guards": [],
+      "modulo": "app.mcp_oauth"
+    },
+    "GET /.well-known/oauth-protected-resource/mcp": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "publica",
+      "dependencias_proprias": [],
+      "detalhe": [],
+      "guards": [],
+      "modulo": "app.mcp_oauth"
+    },
     "GET /activities": {
       "checagem_em_dependencias": [],
       "checagem_no_handler": [],
@@ -2212,6 +2239,28 @@
       ],
       "modulo": "app.nutrition_days"
     },
+    "GET /oauth/authorize": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "publica",
+      "dependencias_proprias": [],
+      "detalhe": [],
+      "guards": [],
+      "modulo": "app.mcp_oauth"
+    },
+    "GET /oauth/authorize/requests/{request_id}": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "autenticado",
+      "dependencias_proprias": [
+        "app.mcp_tokens.require_session_credential"
+      ],
+      "detalhe": [],
+      "guards": [
+        "autenticado"
+      ],
+      "modulo": "app.mcp_oauth"
+    },
     "GET /progression/tracks": {
       "checagem_em_dependencias": [],
       "checagem_no_handler": [],
@@ -3611,6 +3660,37 @@
         "autenticado"
       ],
       "modulo": "app.nutrition_plans"
+    },
+    "POST /oauth/authorize/requests/{request_id}/decisao": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "autenticado",
+      "dependencias_proprias": [
+        "app.mcp_tokens.require_session_credential"
+      ],
+      "detalhe": [],
+      "guards": [
+        "autenticado"
+      ],
+      "modulo": "app.mcp_oauth"
+    },
+    "POST /oauth/register": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "publica",
+      "dependencias_proprias": [],
+      "detalhe": [],
+      "guards": [],
+      "modulo": "app.mcp_oauth"
+    },
+    "POST /oauth/token": {
+      "checagem_em_dependencias": [],
+      "checagem_no_handler": [],
+      "classe": "publica",
+      "dependencias_proprias": [],
+      "detalhe": [],
+      "guards": [],
+      "modulo": "app.mcp_oauth"
     },
     "POST /sleep-metrics": {
       "checagem_em_dependencias": [],

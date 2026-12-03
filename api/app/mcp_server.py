@@ -21,7 +21,7 @@ streaming). GET/DELETE -> 405. Notificacao -> 202 sem corpo. Lote JSON-RPC -> 40
 
 Seguranca: `Origin` presente so passa se estiver em `CORS_ALLOWED_ORIGINS`
 (app/cors_config.py) ou em `MCP_ALLOWED_ORIGINS` (virgula); ausente e aceito.
-Autenticacao por `Authorization: Bearer mfp_...` (app/mcp_tokens.py).
+Autenticacao por `Authorization: Bearer mfp_...` (app/mcp_tokens.py) ou `mfa_...` (OAuth, app/mcp_oauth.py).
 
 Execucao: o servidor NAO calcula nada. Cada ferramenta tem metodo e rota FIXOS
 (o agente nunca escolhe o path; parametros de path sao int/data ISO validados) e
@@ -53,13 +53,15 @@ from datetime import date
 from typing import Any, Callable, Optional
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from . import mcp_write_log
 from .cors_config import cors_allowed_origins
 from .domain.nutrition.diary import MEAL_MAX_ITEMS
+from .mcp_oauth import resource_metadata_url
+from .mcp_oauth_store import MCP_OAUTH_ACCESS_PREFIX, resolve_oauth_access_token
 from .mcp_tokens import McpTokenRecord, resolve_mcp_token
 from .observability import log_event
 from .security import mcp_internal_identity
@@ -1202,11 +1204,22 @@ def _bearer(request: Request) -> Optional[str]:
     return value.strip() if scheme.lower() == "bearer" and value.strip() else None
 
 
-def _unauthorized() -> JSONResponse:
+def _resolve_bearer(raw: str) -> Optional[McpTokenRecord]:
+    """`mfa_` (OAuth, lote 4) ou `mfp_` (token pessoal): o mesmo registro, os mesmos domínios e escrita."""
+    if raw.startswith(MCP_OAUTH_ACCESS_PREFIX):
+        return resolve_oauth_access_token(raw)
+    return resolve_mcp_token(raw)
+
+
+def _unauthorized(request: Request) -> JSONResponse:
+    try:
+        challenge = f'Bearer resource_metadata="{resource_metadata_url(request)}", scope="mcp:read"'
+    except HTTPException:  # Lambda sem MCP_PUBLIC_BASE_URL: 401 sem descoberta; o 503 fica so no /oauth e /.well-known
+        challenge = 'Bearer scope="mcp:read"'
     return JSONResponse(
         {"detail": "Token MCP inválido, revogado ou expirado."},
         status_code=401,
-        headers={"WWW-Authenticate": "Bearer"},
+        headers={"WWW-Authenticate": challenge},
     )
 
 
@@ -1394,9 +1407,9 @@ async def mcp_post(request: Request) -> Response:
     if origin is not None and not _origin_allowed(origin):
         return _rpc_error(None, ERR_INVALID_REQUEST, "Origin não permitida.", 403)
     raw_token = _bearer(request)
-    record = await run_in_threadpool(resolve_mcp_token, raw_token) if raw_token else None  # 503 propaga
+    record = await run_in_threadpool(_resolve_bearer, raw_token) if raw_token else None  # 503 propaga
     if record is None:
-        return _unauthorized()
+        return _unauthorized(request)
 
     too_big = JSONResponse({"detail": "Corpo grande demais."}, status_code=413)
     declared = request.headers.get("content-length", "")

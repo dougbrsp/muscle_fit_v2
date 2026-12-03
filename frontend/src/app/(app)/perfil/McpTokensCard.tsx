@@ -45,6 +45,13 @@ export interface McpTokenItem {
   revoked: boolean;
   expired: boolean;
   access: string;
+  kind?: 'pessoal' | 'oauth';
+  client_name?: string | null;
+}
+
+/** Título da conexão; OAuth mostra o app, sem prefixo de token. */
+export function mcpConnectionLabel(token: Pick<McpTokenItem, 'name' | 'kind' | 'client_name'>): string {
+  return token.kind === 'oauth' ? `${token.client_name || token.name} · via OAuth` : token.name;
 }
 
 /** Rótulo do acesso do token; qualquer valor diferente de 'write' é leitura. */
@@ -235,14 +242,19 @@ export function McpTokensCard() {
                   <Stack gap={2} style={{ minWidth: 0 }}>
                     <Group gap="xs">
                       <Text fw={600} c={BRAND.textPrimary} truncate>
-                        {token.name}
+                        {mcpConnectionLabel(token)}
                       </Text>
                       <Badge size="sm" variant="light" color={MCP_STATUS_COLOR[mcpTokenStatus(token)]}>
                         {mcpTokenStatus(token)}
                       </Badge>
                     </Group>
                     <Text size="xs" c={BRAND.textMuted}>
-                      <Code>{token.token_prefix}…</Code> · {token.domains.map(domainLabel).join(', ')} · {mcpAccessLabel(token.access)}
+                      {token.kind !== 'oauth' && (
+                        <>
+                          <Code>{token.token_prefix}…</Code> ·{' '}
+                        </>
+                      )}
+                      {token.domains.map(domainLabel).join(', ')} · {mcpAccessLabel(token.access)}
                     </Text>
                     <Text size="xs" c={BRAND.textMuted}>
                       Criada em {formatDateTimeOrDash(token.created_at)} · Último uso{' '}
@@ -344,7 +356,7 @@ export function McpTokensCard() {
       <Modal opened={revokeTarget !== null} onClose={() => setRevokeTarget(null)} title="Revogar conexão" size="sm">
         <Stack gap="md">
           <Text c={BRAND.textPrimary}>
-            Revogar &quot;{revokeTarget?.name}&quot;? O agente deixa de acessar seus dados na hora.
+            Revogar &quot;{revokeTarget && mcpConnectionLabel(revokeTarget)}&quot;? O agente deixa de acessar seus dados na hora.
           </Text>
           {revokeMutation.isError && (
             <Alert color="red" icon={<IconAlertTriangle size={16} />}>

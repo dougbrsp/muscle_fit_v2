@@ -1137,9 +1137,12 @@ except Exception as exc:
 # manda /mcp* pelo catch-all {proxy+}.
 try:
     from app.mcp_server import router as mcp_server_router
+    from app.mcp_oauth import router as mcp_oauth_router
     from app.mcp_tokens import router as mcp_tokens_router
     app.include_router(mcp_tokens_router)
     app.include_router(mcp_server_router)
+    # Lote 4: OAuth 2.1 do MCP (descoberta, registro, autorizacao, consentimento e token).
+    app.include_router(mcp_oauth_router)
 except Exception as exc:
     import logging
     logging.getLogger("fitness.mcp").exception(
