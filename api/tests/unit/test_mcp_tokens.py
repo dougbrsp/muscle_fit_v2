@@ -135,9 +135,18 @@ def test_teto_de_tokens_ativos_por_usuario(env):
     assert _criar(client).status_code == 200
 
 
-def test_write_e_dominio_invalido_recusados(env):
+def test_criacao_write_e_listagem_devolve_access(env):
+    db, client, _ = env
+    r = _criar(client, access="write")
+    assert r.status_code == 200 and r.json()["access"] == "write"
+    assert db.tokens[0]["access"] == "write"
+    assert _criar(client).json()["access"] == "read"
+    assert {i["access"] for i in client.get("/mcp-tokens").json()["items"]} == {"read", "write"}
+
+
+def test_acesso_e_dominio_invalido_recusados(env):
     _, client, _ = env
-    assert _criar(client, access="write").status_code == 422
+    assert _criar(client, access="admin").status_code == 422
     assert client.post("/mcp-tokens", json={"name": "x", "domains": ["admin"]}).status_code == 422
     assert client.post("/mcp-tokens", json={"name": "x", "domains": []}).status_code == 422
 

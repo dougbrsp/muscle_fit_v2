@@ -1,4 +1,4 @@
-"""Tokens pessoais do servidor MCP (#417, lote 1: somente leitura).
+"""Tokens pessoais do servidor MCP (#417, leitura e escrita).
 
 O token cru (`mfp_...`) e devolvido uma unica vez na criacao; so o hash SHA-256
 e persistido. Gestao (criar, listar, revogar) exige sessao de usuario: token
@@ -41,8 +41,7 @@ class McpTokenIn(BaseModel):
     name: str = Field(..., max_length=MCP_TOKEN_NAME_MAX_LENGTH)
     domains: list[Literal["treino", "nutricao", "evolucao"]] = Field(..., min_length=1)
     expires_in_days: int | None = Field(default=None, ge=1, le=MCP_TOKEN_MAX_EXPIRES_DAYS)
-    # Lote 1 e so leitura: qualquer outro valor (inclusive 'write') vira 422.
-    access: Literal["read"] = MCP_ACCESS_READ
+    access: Literal["read", "write"] = MCP_ACCESS_READ
 
     @field_validator("name")
     @classmethod

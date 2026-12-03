@@ -229,6 +229,7 @@ REFERENCED_ONLY_TABLES: tuple[ChildSpec, ...] = (
 EXCLUDED_TABLES: dict[str, str] = {
     "user_sessions": "sessões de login (tokens) - fica vazia",
     "mcp_tokens": "tokens MCP pessoais (credenciais) - fica vazia",
+    "mcp_write_log": "log de escritas MCP (referencia tokens MCP, que ficam vazios) - fica vazia",
     "password_reset_tokens": "tokens de redefinição de senha - fica vazia",
     "password_reset_attempts": "rate limit de reset (hash de e-mail/IP de terceiros) - fica vazia",
     "ai_usage_log": "log de uso/cota da IA (085: job_id, tokens, custo): sem valor no DEV e consumiria a cota; fica vazia",
