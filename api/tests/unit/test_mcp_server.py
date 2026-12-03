@@ -132,7 +132,7 @@ def test_tools_list_filtrado_por_dominio(client):
     todos = {t["name"] for t in rpc(client, "tools/list").json()["result"]["tools"]}
     assert {"listar_planos_treino", "nutricao_hoje", "painel_corporal"} <= todos
     so_nutricao = rpc(client, "tools/list", token=RAW_NUTRICAO).json()["result"]["tools"]
-    assert {t["name"] for t in so_nutricao} == {"nutricao_hoje", "nutricao_dia", "plano_alimentar"}
+    assert {t["name"] for t in so_nutricao} == {"nutricao_hoje", "nutricao_dia", "plano_alimentar", "buscar_alimentos"}
     assert all(t["annotations"]["readOnlyHint"] for t in so_nutricao)
 
 
@@ -234,13 +234,15 @@ def test_log_tem_ids_e_nunca_token_nem_conteudo(client, caplog):
     assert json.loads(linha)["target_user_id"] == 7
 
 
-def test_toda_ferramenta_aponta_para_rota_get_real_com_os_mesmos_parametros():
+def test_toda_ferramenta_de_leitura_aponta_para_rota_get_real_com_os_mesmos_parametros():
     from app import main, main_engines
 
     apps = {"core": main.app, "engines": main_engines.app}
     # FastAPI novo agrupa routers em _IncludedRouter (sem path_regex): o OpenAPI do app real e a fonte.
     paths = {nome: a.openapi()["paths"] for nome, a in apps.items()}
     for tool in mcp_server.all_tools():
+        if tool.write:
+            continue  # escrita: conferida em test_mcp_write_tools.py (corpo e parâmetros)
         op = paths[tool.app].get(tool.path, {}).get("get")
         assert op is not None, f"{tool.name}: GET {tool.path} não existe em {tool.app}"
         reais = {p["name"] for p in op.get("parameters", []) if p["in"] == "query"}

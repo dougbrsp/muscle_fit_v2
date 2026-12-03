@@ -71,5 +71,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0049](0049-atividade-apos-o-congelamento.md) | Atividade fora da meta congelada: a meta não reabre; o dia mostra "Atividade que não entrou na meta deste dia: +X kcal" (explícito e adaptativo, limiar `LATE_ACTIVITY_MIN_KCAL`), sem mudar meta, hash nem `ENGINE_VERSION` (issue #385 §5, L95b) | Aceita | 2026-11-30 |
 | [0050](0050-resumo-explicavel-do-estimador.md) | Resumo explicável do estimador: `labels.adaptive_explanation` como contrato único de check-in (`estimator` congelado), relatório e tela; só exibição, sem mudar cálculo, meta nem hash (issue #385 §9 e §3, L96a) | Aceita | 2026-11-30 |
 | [0051](0051-servidor-mcp-token-pessoal.md) | Servidor MCP somente leitura com token pessoal, revogado na troca de senha e no reset (issue #417, lote 1) | Aceita | 2026-12-01 |
+| [0052](0052-mcp-escrita-idempotencia.md) | Escrita pelo servidor MCP com token de escrita, chave de idempotência obrigatória, criação que só cria e correção com versão, e auditoria em `mcp_write_log` (issue #417, lote 2) | Aceita | 2026-12-02 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

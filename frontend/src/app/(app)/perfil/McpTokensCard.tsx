@@ -44,6 +44,12 @@ export interface McpTokenItem {
   expires_at: string | null;
   revoked: boolean;
   expired: boolean;
+  access: string;
+}
+
+/** Rótulo do acesso do token; qualquer valor diferente de 'write' é leitura. */
+export function mcpAccessLabel(access: string): string {
+  return access === 'write' ? 'Leitura e escrita' : 'Leitura';
 }
 
 /** Resposta de `POST /mcp-tokens`: o token cru só vem aqui, uma vez. */
@@ -117,6 +123,7 @@ export function McpTokensCard() {
   const [name, setName] = useState('');
   const [domains, setDomains] = useState<string[]>([]);
   const [expiresInDays, setExpiresInDays] = useState<number | string>('');
+  const [allowWrite, setAllowWrite] = useState(false);
   const [created, setCreated] = useState<CreatedMcpToken | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<McpTokenItem | null>(null);
 
@@ -128,7 +135,7 @@ export function McpTokensCard() {
   });
 
   const createMutation = useMutation({
-    mutationFn: (body: { name: string; domains: string[]; expires_in_days?: number }) =>
+    mutationFn: (body: { name: string; domains: string[]; access: 'read' | 'write'; expires_in_days?: number }) =>
       apiFetch<CreatedMcpToken>('/mcp-tokens', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (data) => {
       setCreated(data);
@@ -150,11 +157,16 @@ export function McpTokensCard() {
     setName('');
     setDomains([]);
     setExpiresInDays('');
+    setAllowWrite(false);
     setCreateOpen(true);
   }
 
   function closeCreate() {
     setCreateOpen(false);
+    setName('');
+    setDomains([]);
+    setExpiresInDays('');
+    setAllowWrite(false);
     // O token sai da memória da tela ao fechar: não volta a ser exibido.
     setCreated(null);
     // Limpa também o cache de mutations, onde o token cru ficaria em `data`.
@@ -166,7 +178,12 @@ export function McpTokensCard() {
     const trimmed = name.trim();
     if (!trimmed || domains.length === 0) return;
     const days = typeof expiresInDays === 'number' ? expiresInDays : undefined;
-    createMutation.mutate({ name: trimmed, domains, ...(days ? { expires_in_days: days } : {}) });
+    createMutation.mutate({
+      name: trimmed,
+      domains,
+      access: allowWrite ? 'write' : 'read',
+      ...(days ? { expires_in_days: days } : {}),
+    });
   }
 
   function openRevoke(token: McpTokenItem) {
@@ -191,7 +208,7 @@ export function McpTokensCard() {
           </Button>
         </Group>
         <Text size="sm" c={BRAND.textMuted}>
-          Tokens para agentes de IA consultarem seus dados. O acesso é somente leitura.
+          Tokens para agentes de IA acessarem seus dados. O acesso é de leitura, e a escrita é opcional.
         </Text>
 
         {tokensQuery.isLoading && (
@@ -225,7 +242,7 @@ export function McpTokensCard() {
                       </Badge>
                     </Group>
                     <Text size="xs" c={BRAND.textMuted}>
-                      <Code>{token.token_prefix}…</Code> · {token.domains.map(domainLabel).join(', ')}
+                      <Code>{token.token_prefix}…</Code> · {token.domains.map(domainLabel).join(', ')} · {mcpAccessLabel(token.access)}
                     </Text>
                     <Text size="xs" c={BRAND.textMuted}>
                       Criada em {formatDateTimeOrDash(token.created_at)} · Último uso{' '}
@@ -273,13 +290,24 @@ export function McpTokensCard() {
                 required
                 data-autofocus
               />
-              <Checkbox.Group label="Domínios" description="Acesso somente leitura." value={domains} onChange={setDomains}>
+              <Checkbox.Group label="Domínios" value={domains} onChange={setDomains}>
                 <Group mt="xs">
                   {DOMAIN_OPTIONS.map((option) => (
                     <Checkbox key={option.value} value={option.value} label={option.label} />
                   ))}
                 </Group>
               </Checkbox.Group>
+              <Checkbox
+                label="Permitir registrar dados (escrita)"
+                checked={allowWrite}
+                onChange={(event) => setAllowWrite(event.currentTarget.checked)}
+              />
+              {allowWrite && (
+                <Alert color="yellow" icon={<IconAlertTriangle />}>
+                  O agente poderá registrar e corrigir refeições, medidas, composição corporal e check-ins diários.
+                  Nunca poderá excluir.
+                </Alert>
+              )}
               <NumberInput
                 label="Validade em dias (opcional)"
                 description="Vazio = sem validade."

@@ -324,16 +324,22 @@ MCP_TOKEN_SOURCE = "mcp_token"
 MCP_TOKEN_PREFIX = "mfp_"
 _MCP_INTERNAL_MARKER = "mcpi_" + secrets.token_urlsafe(32)
 _MCP_IDENTITY: ContextVar[Optional["Identity"]] = ContextVar("mcp_identity", default=None)
+# Lote 2: só o despacho de ESCRITA de um token write publica True; sem a marca,
+# a identidade MCP só atende GET (defesa em profundidade em `get_current_identity`).
+_MCP_WRITE: ContextVar[bool] = ContextVar("mcp_write", default=False)
+MCP_READ_ONLY_DETAIL = "Token MCP sem escrita: só leitura."
 
 
 @contextmanager
-def mcp_internal_identity(user_id: int, role: str):
+def mcp_internal_identity(user_id: int, role: str, write: bool = False):
     """Publica a identidade do token MCP durante o despacho interno; entrega o
     valor a enviar em X-API-Token na requisição interna."""
     reset = _MCP_IDENTITY.set(Identity(user_id=user_id, role=role, source=MCP_TOKEN_SOURCE))
+    reset_write = _MCP_WRITE.set(bool(write))
     try:
         yield _MCP_INTERNAL_MARKER
     finally:
+        _MCP_WRITE.reset(reset_write)
         _MCP_IDENTITY.reset(reset)
 
 
@@ -448,6 +454,8 @@ def resolve_identity_from_credentials(
     `get_current_identity` ou nao exigem identidade), o que e travado por
     teste. Token mestre e dispositivo nunca tem a flag e seguem iguais."""
     identity = resolve_identity(x_api_token or musclefit_session)
+    if identity.source == MCP_TOKEN_SOURCE:  # sem o Request não há como ver o método: o MCP não usa este caminho
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MCP_READ_ONLY_DETAIL)
     if identity.must_change_password:
         raise MustChangePasswordRequired()
     return identity
@@ -468,6 +476,8 @@ def get_current_identity(
     SEG-06: sessão de usuário com troca de senha pendente só acessa as rotas
     de `_MUST_CHANGE_EXEMPT`; as demais recebem 403 `must_change_password`."""
     identity = resolve_identity(x_api_token or musclefit_session)
+    if identity.source == MCP_TOKEN_SOURCE and request.method.upper() != "GET" and not _MCP_WRITE.get():
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MCP_READ_ONLY_DETAIL)
     if identity.must_change_password and not _is_must_change_exempt(request):
         raise MustChangePasswordRequired()
     return identity

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canRevokeMcpToken, mcpServerUrl, mcpTokenStatus } from './McpTokensCard';
+import { canRevokeMcpToken, mcpAccessLabel, mcpServerUrl, mcpTokenStatus } from './McpTokensCard';
 
 /** Funções puras do cartão de tokens MCP (#417). */
 
@@ -22,6 +22,17 @@ describe('canRevokeMcpToken', () => {
     [{ revoked: true, expired: true }, false],
   ] as const)('%j -> %s', (token, can) => {
     expect(canRevokeMcpToken(token)).toBe(can);
+  });
+});
+
+describe('mcpAccessLabel', () => {
+  it.each([
+    ['write', 'Leitura e escrita'],
+    ['read', 'Leitura'],
+    ['', 'Leitura'],
+    ['admin', 'Leitura'],
+  ])('%s -> %s', (access, label) => {
+    expect(mcpAccessLabel(access)).toBe(label);
   });
 });
 
