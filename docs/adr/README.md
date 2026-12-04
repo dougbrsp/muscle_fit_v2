@@ -74,5 +74,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0052](0052-mcp-escrita-idempotencia.md) | Escrita pelo servidor MCP com token de escrita, chave de idempotência obrigatória, criação que só cria e correção com versão, e auditoria em `mcp_write_log` (issue #417, lote 2) | Aceita | 2026-12-02 |
 | [0053](0053-mcp-treino-ao-vivo.md) | Treino ao vivo pelo servidor MCP: leitura da sessão ativa e por id, sessão ativa única pelo MCP, série com versão técnica (hash) e `client_key` derivado da chave (issue #417, lote 3) | Aceita | 2026-12-03 |
 | [0054](0054-mcp-oauth.md) | OAuth 2.1 do servidor MCP para o claude.ai e o app do Claude: servidor de autorização próprio com consentimento, tokens opacos com rotação e detecção de reuso, CIMD com proteção SSRF e limite por IP (issue #417, lote 4) | Aceita | 2026-12-03 |
+| [0055](0055-mcp-resposta-compacta.md) | Resposta do servidor MCP no texto canônico, com formato compacto sem perda, paginação com `next_offset` e teto sem truncar (issue #431) | Aceita | 2026-12-04 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

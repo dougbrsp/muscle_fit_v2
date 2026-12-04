@@ -77,7 +77,7 @@ O token pessoal (`mfp_...`, seções 1 e 2) continua valendo para Claude Code, C
 
 ## 3. Ferramentas
 
-As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, e as do treino ao vivo na seção 3.3. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
+As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, e as do treino ao vivo na seção 3.3. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
 
 | Ferramenta | Domínio | Parâmetros | Exemplos de perguntas |
 |---|---|---|---|
@@ -85,12 +85,14 @@ As ferramentas desta seção são somente leitura. As de escrita estão na seç�
 | `obter_plano_treino` | Treino | `plan_id` (inteiro, obrigatório) | "Mostre os exercícios e as cargas da ficha 12." |
 | `historico_sessoes_treino` | Treino | `days` (inteiro), `limit` (inteiro) | "O que treinei nos últimos 30 dias?" |
 | `progressao_exercicio` | Treino | `exercise_id` (inteiro, obrigatório), `window` (valores do enum `WindowKind`, veja abaixo), `date_from` e `date_to` (datas; obrigatórias com `custom`), `limit` (inteiro) | "Como está a evolução do supino reto nos últimos 90 dias?" |
+| `listar_treinos` | Treino | `window` (mesmos valores de `progressao_exercicio`), `date_from`, `date_to`, `limit`, `offset` | "Quais treinos fiz entre 1 e 7 de dezembro?" |
 | `exercicios_sem_progressao` | Treino | nenhum | "Em quais exercícios estou parado há mais tempo?" |
 | `nutricao_hoje` | Nutrição | `user_id` (opcional) | "Quanto ainda posso comer hoje?" |
 | `nutricao_dia` | Nutrição | `local_date` (data, obrigatória), `user_id` (opcional) | "Como foi meu diário de nutrição em 15/11?" |
 | `plano_alimentar` | Nutrição | nenhum | "Qual é o meu plano alimentar atual?" |
 | `composicao_corporal` | Evolução | `limit` (inteiro) | "Quais foram as últimas bioimpedâncias?" |
 | `medidas_corporais` | Evolução | `site` (texto, opcional), `date_from`, `date_to`, `limit`, `offset` (inteiros) | "Como mudaram minhas medidas de cintura nos últimos meses?" |
+| `checkins_diarios` | Evolução | `date_from`, `date_to`, `limit`, `offset` | "Como estiveram minha energia e meu humor nesta semana?" |
 | `painel_corporal` | Evolução | `window` (mesmos valores de `progressao_exercicio`), `date_from`, `date_to` | "Como está a tendência do meu peso neste ciclo?" |
 
 - `user_id` só faz sentido para personal ou administrador consultando um aluno vinculado. Sem ele, a consulta é sobre o próprio dono do token.
@@ -210,6 +212,26 @@ Os ids (`915`, `3301`) são ilustrativos. Use os que as respostas devolvem.
 
 **Cuidado com a série repetida.** Se `registrar_serie` terminar em `resultado_desconhecido` e você repetir com chave nova sem informar `set_number`, a rota cria outra série com o próximo número. Antes, leia `sessao_treino`; se a série estiver lá, não repita. Informe sempre `set_number` ao repetir.
 
+### 3.5 Ler os dados: formato, período e paginação
+
+- **Onde ler.** Os dados de uma leitura estão no texto da resposta (`content`, campo `text`). No sucesso de leitura não há `structuredContent`; escritas, replays e erros trazem também `structuredContent` (ADR [0055](../adr/0055-mcp-resposta-compacta.md)). Erros trazem os campos `motivo`, `atual` e `version` quando existem.
+- **Formato compacto.** O servidor envia a forma mais curta entre o JSON comum e a compacta; confira se o texto tem `$cols`. Na forma compacta, uma lista de objetos com as mesmas chaves vem como `{"$cols":[...],"$rows":[[...],...]}`. Cada linha de `$rows` é um registro, com os valores na ordem de `$cols`. Uma chave listada em `$const` tem o mesmo valor em todos os registros e não aparece nas linhas. Um objeto aninhado vem como linha dentro da célula, e `null` é objeto nulo. Exemplo:
+
+```json
+{"$cols":["id","date","status"],"$const":{"status":"done"},"$rows":[[1,"2026-12-01"],[2,"2026-12-02"]]}
+```
+
+  Equivale a `[{"id":1,"date":"2026-12-01","status":"done"},{"id":2,"date":"2026-12-02","status":"done"}]`.
+
+- **Cobrir até 7 dias (D-7).** Use a ferramenta de cada domínio com o período (datas em `AAAA-MM-DD`):
+  - **Treinos:** `listar_treinos` com `window` `custom`, `date_from` e `date_to`. Cada sessão traz o `activity_id`; para exercícios e séries dela, use `sessao_treino` com esse id. `historico_sessoes_treino` usa `days` e não tem deslocamento: para um intervalo completo, use `listar_treinos`.
+  - **Nutrição:** `nutricao_dia` com `local_date`, um dia por chamada. Para sete dias, são até sete chamadas.
+  - **Medidas:** `medidas_corporais` com `date_from` e `date_to`.
+  - **Check-ins:** `checkins_diarios` com `date_from` e `date_to`. Dia sem check-in não aparece na lista.
+- **Paginação com `next_offset`.** `listar_treinos`, `medidas_corporais` e `checkins_diarios` trazem `next_offset`. Para a próxima página, envie esse valor como `offset`, mantendo os demais argumentos. `null` indica que a lista acabou. Uma página vazia com `has_more` verdadeiro também devolve `next_offset` nulo: não há próximo offset a seguir.
+- **Sem paginação em `composicao_corporal`.** A ferramenta não tem filtro de data nem `offset`: devolve até `limit` registros, com o teto da rota, mais recentes primeiro. Para um período específico, ela não resolve sozinha.
+- **Erro 413.** Quando a resposta passa de 3.000.000 bytes, o servidor devolve `Erro 413 (erro): Resposta grande demais; nada foi truncado.` Não há resultado parcial. Pagine com `next_offset` ou reduza `limit`, `days` ou a janela de datas, e tente de novo.
+
 ## 4. Erros
 
 Erros do treino ao vivo (`sessao_ativa`, série inexistente, sessão finalizada) estão na seção 3.4. Há dois níveis. Um erro de **conexão** aparece como código HTTP na resposta do `/mcp`. Um erro de **ferramenta** vem com resposta HTTP 200 e a mensagem `Erro <status> (<categoria>): <detalhe>`.
@@ -238,8 +260,8 @@ Erros do treino ao vivo (`sessao_ativa`, série inexistente, sessão finalizada)
 | **503** | Conexão | O banco não respondeu na checagem do token. A resposta traz `Retry-After: 5`. | Tente de novo em instantes. **O token continua válido.** |
 | **503** | Ferramenta (`indisponivel`) | A rota consultada está temporariamente indisponível. Em escrita, também: o registro de escrita não estava disponível e **nada foi gravado**. | Tente de novo em instantes, com a mesma chave. |
 | **3xx** | Ferramenta (`erro`) | A rota respondeu com redirecionamento (ex.: barra final no caminho). O servidor não segue o redirecionamento; a mensagem sai como `Erro 3xx (erro): A rota respondeu com status N sem detalhe.` (`_detail_text`, `api/app/mcp_server.py`). | Não é falha do token. Avise o suporte, pois indica um caminho de rota fora do previsto. |
-| **413** | Ferramenta (`erro`) | A resposta da rota, ou o envelope JSON-RPC final, passou de `MAX_RPC_RESPONSE_BYTES` (`api/app/mcp_server.py`). Mensagem: "Resposta grande demais; reduza limit, days ou a janela de datas." | Reduza `limit`, `days` ou a janela de datas e tente de novo. |
-| **504** | Ferramenta (`erro`) | A chamada passou de `DISPATCH_TIMEOUT_SECONDS` (prazo único, `api/app/mcp_server.py`). Esse prazo cobre também o carregamento das rotas de análise na primeira chamada depois de um início a frio. Em escrita, a gravação pode ter ocorrido: a chave passa a `resultado_desconhecido`. | Em consulta, tente de novo ou reduza o período pedido. Em escrita, leia o dado antes e use uma chave nova se a escrita não aparecer. |
+| **413** | Ferramenta (`erro`) | A resposta da rota, ou o envelope JSON-RPC final, passou de `MAX_RPC_RESPONSE_BYTES` (`api/app/mcp_server.py`). Mensagem: "Resposta grande demais; nada foi truncado. Pagine com limit/offset (next_offset) ou reduza limit, days ou a janela de datas." | Pagine com `next_offset` ou reduza `limit`, `days` ou a janela de datas, e tente de novo. Seção 3.5. |
+| **504** | Ferramenta (`erro`) | A chamada passou de `DISPATCH_TIMEOUT_SECONDS` (prazo único, `api/app/mcp_server.py`), ou a compactação da resposta passou desse prazo. Esse prazo cobre também o carregamento das rotas de análise na primeira chamada depois de um início a frio. Em escrita, a gravação pode ter ocorrido: a chave passa a `resultado_desconhecido`. | Em consulta, tente de novo ou reduza o período pedido. Em escrita, leia o dado antes e use uma chave nova se a escrita não aparecer. |
 | **500** | Ferramenta (`erro`) | Falha interna na consulta ou na escrita. Nenhum detalhe interno é exibido. Em escrita, a chave passa a `resultado_desconhecido`. | Em consulta, tente de novo. Em escrita, leia o dado antes de repetir com chave nova. Se persistir, avise o suporte. |
 
 Ferramenta que não existe ou não está nos domínios do token recebe a mensagem "Ferramenta desconhecida" (erro JSON-RPC -32602). Não é um 403.

@@ -13,7 +13,7 @@ from app.mcp_tokens import McpTokenRecord
 from app.security import Identity, get_current_identity
 from app.workout_sessions import CLIENT_KEY_MAX_LENGTH, CLIENT_KEY_PATTERN
 from tests.unit import test_mcp_write_tools as lote2
-from tests.unit.test_mcp_write_tools import FakeLog, tool_names, writes
+from tests.unit.test_mcp_write_tools import FakeLog, dados, tool_names, writes
 
 RAW_W = "mfp_treino-escrita"
 RAW_R = "mfp_treino-leitura"
@@ -109,14 +109,14 @@ def test_token_read_ve_so_a_leitura(ctx):
     assert READ <= tool_names(ctx, RAW_R) and not tool_names(ctx, RAW_R) & WRITE
     assert READ | WRITE <= tool_names(ctx, RAW_W)
     r = call(ctx, "registrar_serie", _serie_args(), RAW_R)["result"]
-    assert r["structuredContent"]["status"] == 403 and ctx.calls == []
+    assert dados(r)["status"] == 403 and ctx.calls == []
 
 
 def test_sessao_treino_traz_a_versao_de_cada_serie(ctx):
     r = call(ctx, "sessao_treino", {"session_id": 10}, RAW_R)["result"]
-    serie = r["structuredContent"]["exercises"][0]["sets"][0]
+    serie = dados(r)["exercises"][0]["sets"][0]
     assert serie.pop("version") == mcp_write_log.request_hash(serie) == mcp_write_log.request_hash(SERIE)
-    assert call(ctx, "treino_ativo", {}, RAW_R)["result"]["structuredContent"] == {"session": None}
+    assert dados(call(ctx, "treino_ativo", {}, RAW_R)["result"]) == {"session": None}
 
 
 def test_replay_nao_chama_a_rota_de_novo(ctx):
@@ -128,7 +128,7 @@ def test_replay_nao_chama_a_rota_de_novo(ctx):
 def test_sessao_ativa_impede_iniciar_sem_post(ctx):
     ctx.state["ativa"] = {"id": 33, "name": "Peito"}
     r = call(ctx, "iniciar_treino", {"name": "Costas", "idempotency_key": KEY})["result"]
-    sc = r["structuredContent"]
+    sc = dados(r)
     assert sc["status"] == 409 and sc["motivo"] == "sessao_ativa" and sc["atual"]["id"] == 33
     assert "version" not in sc
     assert writes(ctx) == [] and ctx.log.completed[0][1] == 409
@@ -164,7 +164,7 @@ def test_campo_desconhecido_da_422_sem_reserva(ctx):
         ("corrigir_serie", {**_serie_args(), "set_number": 1, "expected_version": "v", "set_type": "drop"}),
         ("iniciar_treino", {"source_name": "x", "idempotency_key": KEY}),
     ):
-        assert call(ctx, nome, args)["result"]["structuredContent"]["status"] == 422, nome
+        assert dados(call(ctx, nome, args)["result"])["status"] == 422, nome
     assert ctx.calls == [] and ctx.log.rows == {}
 
 
@@ -174,26 +174,26 @@ def _corrigir(version, set_number=1):
 
 
 def test_corrigir_serie_com_versao_divergente_da_409_sem_patch(ctx):
-    r = call(ctx, "corrigir_serie", _corrigir("0" * 64))["result"]["structuredContent"]
+    r = dados(call(ctx, "corrigir_serie", _corrigir("0" * 64))["result"])
     assert r["status"] == 409 and r["motivo"] == "conflito_versao"
     assert r["atual"]["reps"] == 10 and r["version"] == mcp_write_log.request_hash(SERIE)
     assert writes(ctx) == []
 
 
 def test_corrigir_serie_com_versao_certa_faz_o_patch(ctx):
-    version = call(ctx, "sessao_treino", {"session_id": 10})["result"]["structuredContent"]["exercises"][0]["sets"][0]["version"]
+    version = dados(call(ctx, "sessao_treino", {"session_id": 10})["result"])["exercises"][0]["sets"][0]["version"]
     assert call(ctx, "corrigir_serie", _corrigir(version))["result"]["isError"] is False
     assert writes(ctx) == [("PATCH", "/workout-sessions/10/exercises/5/sets/1", {"reps": 9})]
 
 
 def test_corrigir_serie_inexistente_da_404(ctx):
-    r = call(ctx, "corrigir_serie", _corrigir("v", set_number=7))["result"]["structuredContent"]
+    r = dados(call(ctx, "corrigir_serie", _corrigir("v", set_number=7))["result"])
     assert r["status"] == 404 and writes(ctx) == []
 
 
 def test_finalizar_repassa_already_finished(ctx):
     r = call(ctx, "finalizar_treino", {"session_id": 10, "duration_seconds": 3600, "idempotency_key": KEY})["result"]
-    assert r["structuredContent"]["already_finished"] is True
+    assert dados(r)["already_finished"] is True
     assert writes(ctx) == [("POST", "/workout-sessions/10/finish", {"duration_seconds": 3600})]
 
 
@@ -251,7 +251,7 @@ def test_registrar_serie_ponta_a_ponta_contra_o_app_real_com_rbac_real(monkeypat
     assert [s["client_key"] for s in fake.sets] == [mcp_server._client_key(RECORDS[RAW_W], KEY)]
 
     negado = call(c, "registrar_serie", _serie_args(exercise_id=exercise_id), "mfp_so-ver")["result"]
-    assert negado["isError"] and negado["structuredContent"]["category"] == "permissao"
+    assert negado["isError"] and dados(negado)["category"] == "permissao"
     assert len(fake.sets) == 1
 
 
