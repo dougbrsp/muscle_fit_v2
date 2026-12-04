@@ -66,6 +66,11 @@ export function nextServerStateOnCreated(
   return prev && prev.exerciseId === exerciseId ? prev : { exerciseId, marked, locked: false };
 }
 
+/** #429: o botão Técnica aparece se marcado (mostra o estado) ou ainda alternável; travado e desmarcado some. */
+export function showFormPracticeAction(marked: boolean, locked: boolean): boolean {
+  return marked || !locked;
+}
+
 /** Corpo da criação do exercício: marca sempre explícita (vale também `false`). */
 export function formPracticeCreateField(marked: boolean): { form_practice: boolean } {
   return { form_practice: marked };
