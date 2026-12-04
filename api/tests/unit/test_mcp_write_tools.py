@@ -11,9 +11,19 @@ import pytest
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from app import mcp_server, mcp_write_log, security
+from app import mcp_compact, mcp_server, mcp_write_log, security
 from app.mcp_tokens import McpTokenRecord
 from app.security import Identity, get_current_identity
+
+def dados(result: dict) -> dict:
+    """Escrita e erro: dois canais (texto JSON compacto == structuredContent); leitura: só texto, forma compacta (#431)."""
+    if result["isError"]:
+        return result["structuredContent"]
+    if "structuredContent" in result:
+        assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
+        return result["structuredContent"]
+    return mcp_compact.expand(json.loads(result["content"][0]["text"]))
+
 
 RAW_W = "mfp_escrita"
 RAW_R = "mfp_leitura"
@@ -165,7 +175,7 @@ def test_token_read_nao_ve_nem_executa_escrita(ctx):
     assert not tool_names(ctx, RAW_R) & WRITE_TOOLS
     assert "buscar_alimentos" in tool_names(ctx, RAW_R)
     r = call(ctx, "registrar_medida", {**MEDIDA, "idempotency_key": KEY}, RAW_R)["result"]
-    assert r["isError"] and r["structuredContent"]["status"] == 403 and "só leitura" in r["structuredContent"]["detail"]
+    assert r["isError"] and dados(r)["status"] == 403 and "só leitura" in dados(r)["detail"]
     assert ctx.calls == [] and ctx.log.rows == {}
 
 
@@ -183,30 +193,33 @@ def test_replay_nao_chama_a_rota_de_novo(ctx):
     primeira = call(ctx, "registrar_medida", {**MEDIDA, "idempotency_key": KEY})["result"]
     segunda = call(ctx, "registrar_medida", {**MEDIDA, "idempotency_key": KEY})["result"]
     assert primeira["isError"] is False and segunda == primeira
+    for r in (primeira, segunda):  # escrita e replay mantêm os dois canais
+        assert "structuredContent" in r
+        assert json.loads(r["content"][0]["text"]) == r["structuredContent"]
     assert len(writes(ctx)) == 1 and ctx.log.completed[0][1] == 200
 
 
 def test_mesma_chave_com_argumentos_diferentes_da_409(ctx):
     call(ctx, "registrar_medida", {**MEDIDA, "idempotency_key": KEY})
     r = call(ctx, "registrar_medida", {**MEDIDA, "value_cm": 81, "idempotency_key": KEY})["result"]
-    assert r["structuredContent"]["status"] == 409 and r["structuredContent"]["motivo"] == "argumentos_diferentes"
+    assert dados(r)["status"] == 409 and dados(r)["motivo"] == "argumentos_diferentes"
     # Mesma chave em outra ferramenta com argumentos que coincidem: o nome entra no hash.
     r = call(ctx, "registrar_checkin_diario", {"local_date": "2026-12-01", "idempotency_key": "chave-0002", "notes": "a"})
     r = call(ctx, "registrar_composicao", {"local_date": "2026-12-01", "idempotency_key": "chave-0002", "weight_kg": 80})
-    assert r["result"]["structuredContent"]["motivo"] == "argumentos_diferentes"
+    assert dados(r["result"])["motivo"] == "argumentos_diferentes"
     assert [c[1] for c in writes(ctx)] == ["/body-measurements", "/daily-checkins"]
 
 
 def test_em_andamento_da_409_sem_despacho(ctx):
     ctx.log.forced = mcp_write_log.Conflito("em_andamento")
     r = call(ctx, "registrar_medida", {**MEDIDA, "idempotency_key": KEY})["result"]
-    assert r["structuredContent"]["status"] == 409 and r["structuredContent"]["motivo"] == "em_andamento"
+    assert dados(r)["status"] == 409 and dados(r)["motivo"] == "em_andamento"
     assert ctx.calls == []
 
 
 def test_excecao_na_rota_completa_com_500(ctx):
     r = call(ctx, "registrar_medida", {**MEDIDA, "notes": "explode", "idempotency_key": KEY})["result"]
-    assert r["structuredContent"]["status"] == 500
+    assert dados(r)["status"] == 500
     assert [c[1] for c in ctx.log.completed] == [500]
 
 
@@ -219,7 +232,7 @@ def test_chave_invalida_ou_campo_desconhecido_viram_422_sem_reserva(ctx):
         {"local_date": "2026-12-01", "meal_slot": "lunch", "items": [{"quick_entry": {"name": "x", "x": 1}}], "idempotency_key": KEY},
     ):
         nome = "registrar_refeicao" if "items" in args else "registrar_medida"
-        assert call(ctx, nome, args)["result"]["structuredContent"]["status"] == 422, args
+        assert dados(call(ctx, nome, args)["result"])["status"] == 422, args
     assert ctx.calls == [] and ctx.log.rows == {}
 
 
@@ -239,7 +252,7 @@ def _corrigir(expected):
 
 def test_corrigir_refeicao_com_versao_divergente_da_409_sem_put(ctx):
     r = call(ctx, "corrigir_refeicao", _corrigir("2026-11-30T09:00:00"))["result"]
-    assert r["structuredContent"]["status"] == 409 and r["structuredContent"]["motivo"] == "conflito_versao"
+    assert dados(r)["status"] == 409 and dados(r)["motivo"] == "conflito_versao"
     assert [c[0] for c in ctx.calls] == ["GET"] and ctx.calls[0][2] == {"user_id": 7}
     assert ctx.log.completed[0][1] == 409  # o 409 da precondicao tambem completa a reserva
 
@@ -337,11 +350,11 @@ def test_registrar_medida_ponta_a_ponta_contra_o_app_real_com_rbac_real(monkeypa
 
     ok = call(c, "registrar_medida", {**MEDIDA, "idempotency_key": KEY})["result"]
     assert ok["isError"] is False, ok
-    assert ok["structuredContent"]["status"] == "created" and ok["structuredContent"]["item"]["id"] == 5
+    assert dados(ok)["status"] == "created" and dados(ok)["item"]["id"] == 5
     assert any("INSERT INTO" in sql for sql in gravados)
 
     negado = call(c, "registrar_medida", {**MEDIDA, "idempotency_key": KEY}, "mfp_sem-editar")["result"]
-    assert negado["isError"] and negado["structuredContent"]["category"] == "permissao"
+    assert negado["isError"] and dados(negado)["category"] == "permissao"
     assert len([s for s in gravados if "INSERT INTO" in s]) == 1
 
 
@@ -364,7 +377,7 @@ CASOS_CORRECAO = (
 def test_registrar_com_registro_do_dia_da_409_ja_existe_sem_post(ctx, nome, base, row, args):
     ctx.rows[base].append(row)
     r = call(ctx, nome, {**args, "idempotency_key": KEY})["result"]
-    sc = r["structuredContent"]
+    sc = dados(r)
     assert r["isError"] and sc["status"] == 409 and sc["motivo"] == "ja_existe"
     assert sc["atual"] == row and sc["version"] == (row.get("updated_at") or mcp_write_log.request_hash(row))
     assert sc["version"] in r["content"][0]["text"]
@@ -376,7 +389,7 @@ def test_registrar_com_registro_do_dia_da_409_ja_existe_sem_post(ctx, nome, base
 @pytest.mark.parametrize("nome, base, row, args", CASOS_REGISTRO)
 def test_registrar_sem_registro_do_dia_faz_o_post(ctx, nome, base, row, args):
     ctx.rows[base].append({**row, "local_date": "2026-11-30"})  # outro dia nao bloqueia
-    sc = call(ctx, nome, {**args, "idempotency_key": KEY})["result"]["structuredContent"]
+    sc = dados(call(ctx, nome, {**args, "idempotency_key": KEY})["result"])
     assert sc.get("motivo") != "ja_existe" and ctx.calls[0][:2] == ("GET", base)
     assert [c[:2] for c in writes(ctx)] == [("POST", base)]
 
@@ -385,7 +398,7 @@ def test_registrar_sem_registro_do_dia_faz_o_post(ctx, nome, base, row, args):
 def test_corrigir_com_versao_divergente_da_409_sem_put(ctx, nome, base, row, args):
     ctx.rows[base].append(row)
     r = call(ctx, nome, {"entry_id": row["id"], "expected_version": "velha", **args, "idempotency_key": KEY})["result"]
-    sc = r["structuredContent"]
+    sc = dados(r)
     assert sc["status"] == 409 and sc["motivo"] == "conflito_versao" and sc["atual"] == row
     assert writes(ctx) == []
 
@@ -401,21 +414,21 @@ def test_corrigir_com_versao_certa_faz_o_put_sem_campo_local(ctx, nome, base, ro
 
 def test_corrigir_sem_versao_da_422_sem_reserva(ctx):
     r = call(ctx, "corrigir_medida", {"entry_id": 5, "value_cm": 80, "idempotency_key": KEY})["result"]
-    assert r["structuredContent"]["status"] == 422 and ctx.calls == [] and ctx.log.rows == {}
+    assert dados(r)["status"] == 422 and ctx.calls == [] and ctx.log.rows == {}
 
 
 def test_timeout_da_504_e_completa_com_504(ctx, monkeypatch):
     monkeypatch.setattr(mcp_server, "DISPATCH_TIMEOUT_SECONDS", 0.05)
     args = {"local_date": "2026-12-01", "meal_slot": "lunch", "items": [{"food_id": 1}], "notes": "lento"}
     r = call(ctx, "registrar_refeicao", {**args, "idempotency_key": KEY})["result"]
-    assert r["structuredContent"]["status"] == 504
+    assert dados(r)["status"] == 504
     assert [c[1] for c in ctx.log.completed] == [504]
 
 
 def test_resultado_desconhecido_da_409_com_instrucao_de_ler_antes(ctx):
     ctx.log.forced = mcp_write_log.Conflito("resultado_desconhecido")
     r = call(ctx, "registrar_medida", {**MEDIDA, "idempotency_key": KEY})["result"]
-    sc = r["structuredContent"]
+    sc = dados(r)
     assert sc["status"] == 409 and sc["motivo"] == "resultado_desconhecido" and "nutricao_dia" in sc["detail"]
     assert ctx.calls == []
 
@@ -444,7 +457,7 @@ def test_items_da_refeicao_limitados_ao_teto_do_motor(ctx):
     assert tool["inputSchema"]["properties"]["items"]["maxItems"] == diary.MEAL_MAX_ITEMS
     itens = [{"food_id": 1}] * (diary.MEAL_MAX_ITEMS + 1)
     r = call(ctx, "registrar_refeicao", {"local_date": "2026-12-01", "meal_slot": "lunch", "items": itens, "idempotency_key": KEY})
-    assert r["result"]["structuredContent"]["status"] == 422 and ctx.log.rows == {}
+    assert dados(r["result"])["status"] == 422 and ctx.log.rows == {}
 
 
 def test_identidade_mcp_nao_passa_pelo_caminho_sem_request():
@@ -463,10 +476,10 @@ def test_composicao_fronteira_da_janela(ctx):
     linhas = [{"id": i, "local_date": f"2026-12-{(i % 20) + 10:02d}"} for i in range(1, n + 1)]  # mais antigo: 12-10
     ctx.rows["/body-composition"] += linhas
     # dia pedido mais antigo que o mais antigo listado (12-09 < 12-10): pode estar fora da janela -> bloqueia
-    sc = call(ctx, "registrar_composicao", _comp_args(local_date="2026-12-09"))["result"]["structuredContent"]
+    sc = dados(call(ctx, "registrar_composicao", _comp_args(local_date="2026-12-09"))["result"])
     assert sc["motivo"] == "nao_verificavel" and writes(ctx) == []
     # dia pedido igual ao mais antigo e ausente do filtro de chaves nao existe aqui: usa 12-10 presente -> ja_existe
-    sc = call(ctx, "registrar_composicao", _comp_args(local_date="2026-12-10", idempotency_key="chave-0010"))["result"]["structuredContent"]
+    sc = dados(call(ctx, "registrar_composicao", _comp_args(local_date="2026-12-10", idempotency_key="chave-0010"))["result"])
     assert sc["motivo"] == "ja_existe"
     # lista com menos de 500: a janela cobre tudo, o dia ausente grava
     ctx.rows["/body-composition"][:] = linhas[: n - 1]
@@ -496,7 +509,7 @@ def test_corrigir_composicao_para_dia_que_ja_tem_registro_da_409_sem_put(ctx):
     ctx.rows["/body-composition"] += [COMP_ROW, {"id": 7, "local_date": "2026-11-30", "weight_kg": 79}]
     versao = mcp_write_log.request_hash(ctx.rows["/body-composition"][1])
     args = {"entry_id": 7, "expected_version": versao, "local_date": "2026-12-01", "idempotency_key": KEY}
-    sc = call(ctx, "corrigir_composicao", args)["result"]["structuredContent"]
+    sc = dados(call(ctx, "corrigir_composicao", args)["result"])
     assert sc["status"] == 409 and sc["motivo"] == "ja_existe" and sc["atual"]["id"] == 6 and writes(ctx) == []
     # dia livre: o PUT segue
     ok = call(ctx, "corrigir_composicao", {**args, "local_date": "2026-11-29", "idempotency_key": "chave-0020"})["result"]
@@ -506,5 +519,5 @@ def test_corrigir_composicao_para_dia_que_ja_tem_registro_da_409_sem_put(ctx):
 def test_registrar_composicao_so_com_data_da_422_sem_reserva(ctx):
     for extra in ({}, {"notes": "so nota"}):
         r = call(ctx, "registrar_composicao", {"local_date": "2026-12-01", "idempotency_key": KEY, **extra})["result"]
-        assert r["structuredContent"]["status"] == 422
+        assert dados(r)["status"] == 422
     assert ctx.calls == [] and ctx.log.rows == {}
