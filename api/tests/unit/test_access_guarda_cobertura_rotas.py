@@ -56,6 +56,14 @@ PUBLICAS_APROVADAS = frozenset(
         "POST /auth/password-reset/confirm",
         "POST /auth/logout",
         "POST /mcp",  # autenticacao por token MCP dentro do handler; o RBAC e aplicado nas rotas despachadas
+        # OAuth 2.1 do MCP (#417 lote 4): descoberta, registro e troca de codigo ainda nao tem identidade;
+        # o consentimento (so sessao) fica em SO_AUTENTICACAO_APROVADAS.
+        "GET /.well-known/oauth-protected-resource",
+        "GET /.well-known/oauth-protected-resource/mcp",
+        "GET /.well-known/oauth-authorization-server",
+        "POST /oauth/register",
+        "GET /oauth/authorize",
+        "POST /oauth/token",
     }
 )
 
@@ -78,6 +86,9 @@ SO_AUTENTICACAO_APROVADAS = frozenset(
         "GET /mcp-tokens",
         "POST /mcp-tokens",
         "DELETE /mcp-tokens/{token_id}",
+        # Consentimento OAuth do MCP (#417 lote 4): so sessao; a conexao nasce no user_id da identidade.
+        "GET /oauth/authorize/requests/{request_id}",
+        "POST /oauth/authorize/requests/{request_id}/decisao",
     }
 )
 
@@ -531,7 +542,7 @@ def test_json_tem_a_estrutura_esperada(campo):
 
 
 def test_publicas_sao_exatamente_as_sete_aprovadas():
-    assert len(PUBLICAS_APROVADAS) == 7
+    assert len(PUBLICAS_APROVADAS) == 13
     problemas = check_publicas_pinadas(_load_allowlist())
     assert not problemas, "\n".join(problemas)
 
@@ -575,7 +586,7 @@ def test_enumeracao_falha_com_mount_dentro_de_router_incluido():
 
 
 def test_so_autenticacao_sao_exatamente_as_treze_aprovadas():
-    assert len(SO_AUTENTICACAO_APROVADAS) == 13
+    assert len(SO_AUTENTICACAO_APROVADAS) == 15
     problemas = check_so_autenticacao_pinada(_load_allowlist())
     assert not problemas, "\n".join(problemas)
 
@@ -597,7 +608,7 @@ def test_divida_real_tem_teto_0_e_nao_contem_as_rotas_convertidas():
         "GET /users", "POST /devices/pair", "POST /users", "POST /users/{user_id}/reset-password",
         "PUT /users/{user_id}",
     } | SO_AUTENTICACAO_APROVADAS
-    assert len(convertidas) == 22
+    assert len(convertidas) == 24
     assert not convertidas & set(divida["rotas"])
     # Lotes 2C-1 (34 rotas) e 2C-2 (72 rotas de academias e catalogos) saem da divida;
     # 2D-1 (39 rotas de nutricao: plano, check-in, diario e IA) tambem sai da divida:
@@ -628,10 +639,11 @@ def test_divida_real_tem_teto_0_e_nao_contem_as_rotas_convertidas():
     # #385 L95a: + 2 rotas de treino previsto (ROTAS_NOVAS_TREINO_PREVISTO): 394 e 410.
     # #396: + GET /analytics/dashboard/exercises/progression-stall: 395 e 411.
     # #417 lote 3: + 2 leituras do treino ao vivo (ROTAS_NOVAS_TREINO_AO_VIVO): 397 e 417.
+    # #417 lote 4: + 6 publicas e + 2 so-autenticacao do OAuth do MCP (sem permissao): total 425.
     assert len(com_permissao) == 397
     assert set(ROTAS_NOVAS_POS_RETRATO) <= com_permissao
     assert not com_permissao & set(divida["rotas"])
-    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 417
+    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 425
     assert not com_permissao & {item["rota"] for item in allowlist["publicas"] + allowlist["so_autenticacao"]}
 
 
@@ -646,13 +658,13 @@ def test_com_divida_zerada_toda_rota_viva_esta_em_exatamente_uma_das_tres_catego
     publicas = {item["rota"] for item in allowlist["publicas"]}
     so_autenticacao = {item["rota"] for item in allowlist["so_autenticacao"]}
     assert so_autenticacao == SO_AUTENTICACAO_APROVADAS
-    assert len(publicas) == 7 and len(so_autenticacao) == 13 and len(com_permissao) == 397
+    assert len(publicas) == 13 and len(so_autenticacao) == 15 and len(com_permissao) == 397
     assert not (com_permissao & publicas) and not (com_permissao & so_autenticacao) and not (publicas & so_autenticacao)
     sem_categoria = set(vivas) - com_permissao - publicas - so_autenticacao
     assert sem_categoria == set(), sorted(sem_categoria)
     # e nenhuma categoria lista rota que nao existe mais
     assert (publicas | so_autenticacao) <= set(vivas)
-    assert len(vivas) == 417
+    assert len(vivas) == 425
 
 
 def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_admin_grupos():

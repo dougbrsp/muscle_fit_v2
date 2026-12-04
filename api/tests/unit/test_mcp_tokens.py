@@ -22,6 +22,7 @@ from app.security import MCP_TOKEN_SOURCE, AuthBackendUnavailable, Identity, get
 class FakeDb:
     def __init__(self):
         self.tokens: list[dict] = []
+        self.otokens: list[dict] = []  # mcp_oauth_tokens
         self.users = {1: {"role": "regular", "is_active": 1, "must_change_password": 0},
                       2: {"role": "regular", "is_active": 1, "must_change_password": 0}}
         self.fail = False
@@ -50,15 +51,16 @@ class _Cur:
             uid, name, h, prefix, access, domains, exp = params
             t.append({"id": len(t) + 1, "user_id": uid, "name": name, "token_hash": h, "token_prefix": prefix,
                       "access": access, "domains": domains, "created_at": datetime.now(), "expires_at": exp,
-                      "last_used_at": None, "revoked_at": None})
+                      "last_used_at": None, "revoked_at": None, "kind": "pessoal", "client_name": None})
             self.lastrowid = len(t)
         elif flat.startswith("SELECT COUNT(*)"):
             self._rows = [{"total": sum(
                 1 for r in t if r["user_id"] == params[0] and r["revoked_at"] is None
                 and (r["expires_at"] is None or r["expires_at"] > datetime.now()))}]
         elif flat.startswith("SELECT id, name"):
-            self._rows = [{k: r[k] for k in ("id", "name", "token_prefix", "access", "domains", "created_at",
-                                             "expires_at", "last_used_at", "revoked_at")}
+            self._rows = [{k: r[k] for k in ("id", "name", "token_prefix", "access", "domains", "kind",
+                                             "client_name", "created_at", "expires_at", "last_used_at",
+                                             "revoked_at")}
                           for r in t if r["user_id"] == params[0]]
         elif flat.startswith("UPDATE mcp_tokens SET revoked_at") and "WHERE user_id" in flat:
             hit = [r for r in t if r["user_id"] == params[0] and r["revoked_at"] is None]
@@ -71,7 +73,8 @@ class _Cur:
                 r["revoked_at"] = datetime.now()
             self.rowcount = len(hit)
         elif flat.startswith("SELECT t.id"):
-            rows = [r for r in t if r["token_hash"] == params[0] and r["revoked_at"] is None
+            assert "t.kind = 'pessoal'" in flat
+            rows = [r for r in t if r["token_hash"] == params[0] and r["kind"] == "pessoal" and r["revoked_at"] is None
                     and (r["expires_at"] is None or r["expires_at"] > datetime.now())]
             self._rows = [{**r, "role": self.db.users[r["user_id"]]["role"],
                            "is_active": self.db.users[r["user_id"]]["is_active"],
@@ -329,3 +332,48 @@ def test_logout_nao_revoga_tokens_mcp(monkeypatch):
     app.include_router(auth.router)
     r = TestClient(app, raise_server_exceptions=False).post("/auth/logout", headers={"X-API-Token": "t"})
     assert r.status_code == 200 and chamadas == [] and cur.mcp_updates() == []
+
+
+def _conexao_oauth(db, user_id=1):
+    """Linha oauth como `mcp_oauth_store.exchange_code` grava, com um access e um refresh."""
+    cid = len(db.tokens) + 1
+    db.tokens.append({"id": cid, "user_id": user_id, "name": "Cliente", "token_hash": "h" * 64,
+                      "token_prefix": "oauth", "access": "read", "domains": "treino", "created_at": datetime.now(),
+                      "expires_at": None, "last_used_at": None, "revoked_at": None, "kind": "oauth",
+                      "client_name": "Cliente"})
+    db.otokens += [{"connection_id": cid, "revoked_at": None}, {"connection_id": cid, "revoked_at": None}]
+    return cid
+
+
+def test_listagem_devolve_kind_e_client_name(env):
+    db, client, _ = env
+    _criar(client)
+    _conexao_oauth(db)
+    items = {i["kind"]: i["client_name"] for i in client.get("/mcp-tokens").json()["items"]}
+    assert items == {"pessoal": None, "oauth": "Cliente"}
+
+
+def test_linha_oauth_nunca_autentica_como_token_pessoal(env):
+    db, _, _ = env
+    _conexao_oauth(db)
+    raw = "mfp_qualquer"
+    db.tokens[0]["token_hash"] = hashlib.sha256(raw.encode()).hexdigest()  # mesmo com hash coincidente
+    assert mcp_tokens.resolve_mcp_token(raw) is None
+
+
+def test_revogar_conexao_oauth_revoga_a_linha_dela(env):
+    # O efeito sobre access e refresh esta provado em test_mcp_oauth_store.
+    db, client, _ = env
+    _criar(client)
+    cid = _conexao_oauth(db)
+    assert client.delete(f"/mcp-tokens/{cid}").status_code == 200
+    assert db.tokens[cid - 1]["revoked_at"] is not None and db.tokens[0]["revoked_at"] is None
+
+
+def test_revoke_all_revoga_conexoes_oauth(env):
+    db, _, _ = env
+    _conexao_oauth(db, user_id=1)
+    _conexao_oauth(db, user_id=2)
+    with db.transaction() as conn, conn.cursor() as cur:
+        mcp_tokens.revoke_all_mcp_tokens(cur, 1)
+    assert db.tokens[0]["revoked_at"] is not None and db.tokens[1]["revoked_at"] is None

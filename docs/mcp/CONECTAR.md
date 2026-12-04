@@ -29,9 +29,51 @@ Substitua `<URL>` pela URL do servidor e `mfp_...` pelo seu token.
 
 `POST /mcp` é a única rota do servidor. `GET` e `DELETE` recebem 405 (`api/app/mcp_server.py`, `mcp_post`). Um cliente que tente abrir stream por `GET` ou encerrar sessão por `DELETE` vai receber 405; é o esperado, já que o servidor não tem estado.
 
-**Claude Desktop e outros clientes:** use um cliente que aceite servidor MCP remoto por HTTP com cabeçalho `Authorization: Bearer`. **Não testado neste lote:** a forma de configurar o Claude Desktop pode variar conforme a versão, e o conector do claude.ai ainda não funciona, porque depende de OAuth (lote futuro).
+**Claude Desktop e outros clientes:** use um cliente que aceite servidor MCP remoto por HTTP com cabeçalho `Authorization: Bearer`. **Não testado neste lote:** a forma de configurar o Claude Desktop pode variar conforme a versão.
+
+O conector do claude.ai e o app do Claude usam OAuth, sem token colado: veja a seção 2.1.
 
 Nunca use o token mestre da API nos clientes MCP. Use só o token pessoal gerado no Perfil.
+
+### 2.1 Conectar pelo claude.ai ou pelo app do Claude
+
+Esses clientes fazem login por OAuth (ADR [0054](../adr/0054-mcp-oauth.md)) e não precisam de token colado. O caminho exato no menu pode variar conforme a versão do cliente; não testado neste lote.
+
+**Limite atual:** cliente que usa callback local (`http://127.0.0.1` ou `localhost`), como o Claude Code via OAuth, **não conecta por OAuth**: o WAF bloqueia o registro desse cliente com 403. Use o token pessoal (seções 1 e 2). Medido em produção; a decisão é não afrouxar o WAF.
+
+1. Adicione um conector personalizado com a URL `https://api.musclefit.com.br/mcp`.
+2. Clique em **Conectar**. O cliente leva você ao login do app.
+3. Na tela **Conectar aplicativo**, confira antes de permitir:
+   - o nome do aplicativo (ou "Aplicativo sem nome", se ele não informou um);
+   - o **domínio de retorno** ("o retorno será para"): é para onde a conexão vai mandar você de volta. Se não for o domínio do aplicativo que você quer usar, negue;
+   - o site informado pelo aplicativo, quando houver;
+   - o selo de identidade: **Domínio verificado: <domínio>** (o aplicativo publicou um documento de cliente no próprio domínio) ou **Não verificado** (o aplicativo só se declarou na conexão). Domínios com acento aparecem em punycode (`xn--...`).
+   O aviso pede que você só permita se iniciou a conexão agora. Ele aparece sempre.
+4. Escolha os **domínios** que o agente pode ler (Treino, Nutrição e Evolução, todos marcados por padrão). Sem nenhum marcado, **Permitir** fica desabilitado.
+5. A opção **Permitir registrar dados (escrita)** só aparece se o aplicativo pediu escrita. Marque-a só se quiser que o agente registre e corrija dados. O aviso lista o que ele pode gravar; nada é excluído.
+6. **Permitir** devolve você ao aplicativo. **Negar** devolve o erro `access_denied` ao aplicativo.
+
+Depois de conectado, a conexão aparece no Perfil, em **Conexões MCP (agentes de IA)**, com o nome do aplicativo e "via OAuth". Para cortar o acesso, clique em **Revogar** ali. A revogação vale na próxima chamada, e o cliente precisa de uma conexão nova para voltar.
+
+Conectar de novo o mesmo aplicativo revoga a conexão anterior dele. Uma conexão cujo cliente deixa de renovar o acesso por 30 dias (`MCP_OAUTH_REFRESH_TTL_DAYS`, `api/app/mcp_oauth_store.py`) expira: sai da contagem do limite e aparece como expirada no Perfil.
+
+O token pessoal (`mfp_...`, seções 1 e 2) continua valendo para Claude Code, Claude Desktop e outros clientes que aceitam cabeçalho `Authorization`. Conexões OAuth não mostram prefixo na lista.
+
+**Erros comuns**
+
+| Mensagem | Causa | O que fazer |
+|---|---|---|
+| "Pedido inválido ou expirado" | O pedido de consentimento tem prazo curto (`MCP_OAUTH_REQUEST_TTL_SECONDS`, `api/app/mcp_oauth_store.py`). Também aparece se a decisão já foi enviada, por clique duplo. | Volte ao aplicativo e comece a conexão de novo. |
+| "Limite de conexões atingido" | O teto de tokens ativos por usuário foi atingido (`MCP_TOKEN_MAX_ACTIVE_PER_USER`, `api/app/mcp_tokens.py`). Conexões OAuth contam no mesmo teto dos tokens pessoais. Aparece na tela de consentimento (409) ou, se o teto foi atingido depois, na troca do código (`invalid_grant`). | Revogue uma conexão que não usa mais no Perfil e tente de novo. |
+| "Muitas requisições" (429) | Excesso de chamadas do mesmo IP (`THROTTLE_MAX_PER_IP` em `THROTTLE_WINDOW_MINUTES` minutos, `api/app/mcp_oauth.py`). No registro e na troca de token a resposta é 429 `slow_down`; na tela de autorização, uma página 429. Na troca de token só a falha conta; o sucesso não. | Aguarde alguns minutos e tente de novo. |
+| "Cliente desconhecido ou com metadados inválidos" | O cliente não pôde ser lido: `client_id` sem documento válido, ou a busca do documento falhou (falhas definitivas ficam em cache por `CIMD_NEGATIVE_CACHE_SECONDS`, 5 minutos, `api/app/mcp_oauth.py`; prazo esgotado ou erro de rede não ficam em cache, e um cadastro anterior do aplicativo é usado se existir). | Aguarde 5 minutos e tente de novo; se persistir, o aplicativo deve publicar um documento de cliente válido. |
+| "Pedido de conexão inválido" | O aplicativo enviou um pedido que não bate com o cadastro (ex.: `redirect_uri` não registrado). Aplicativo sem domínio verificado recebe esta página, em vez de voltar para ele. | Comece a conexão de novo pelo aplicativo; se persistir, fale com o suporte do aplicativo. |
+| Cadastro do cliente recusado com 403 | O aplicativo usa callback local (`http://127.0.0.1` ou `localhost`). O WAF bloqueia esse registro. | Use o token pessoal (seções 1 e 2). Ver o limite atual na seção 2.1. |
+| `invalid_grant` no cliente | O código de autorização expirou (`MCP_OAUTH_CODE_TTL_SECONDS`, uso único), já foi usado, ou o teto de conexões foi atingido na troca. | Comece a conexão de novo pelo cliente. |
+| Conexão deixou de funcionar e não aparece como ativa no Perfil | O cliente apresentou de novo um refresh token já trocado (inclusive quando a resposta anterior se perdeu). Por segurança, o servidor revoga a conexão inteira. | Conecte de novo. |
+| `401` no `/mcp` depois de um tempo | O token de acesso vale por `MCP_OAUTH_ACCESS_TTL_SECONDS`; o cliente deve renová-lo sozinho com o refresh. Se a renovação falhar (refresh expirado, conexão revogada ou usuário inativo), a conexão não volta. | Conecte de novo. |
+| Escrita não aparece para o agente | O aplicativo não pediu escrita, ou você não marcou a opção no consentimento. | Conecte de novo e marque a escrita, se quiser. |
+| Login leva para "Perfil" com troca de senha | Senha temporária pendente. O retorno ao consentimento não é preservado. | Troque a senha, depois comece a conexão de novo pelo cliente. |
 
 ## 3. Ferramentas
 
