@@ -6,6 +6,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { showFormPracticeAction } from '@/lib/form-practice';
 import { MEASURE_VALUES } from '@/lib/set-measures';
 import { theme } from '@/theme';
 import { SetLoggerCard } from './SetLoggerCard';
@@ -314,11 +315,34 @@ describe('SetLoggerCard — aprimoramento de técnica (#196)', () => {
     expect(render({})).not.toContain('execution-form-practice');
   });
 
-  it('#213: ação de marcar/desmarcar só com o callback; travada fica desabilitada', () => {
+  const toggleTag = (html: string) => html.match(/<button[^>]*data-testid="execution-form-practice-toggle"[^>]*>/)?.[0];
+
+  it('#213: ação de marcar/desmarcar só com o callback; marcada e travada fica desabilitada mostrando o estado', () => {
     expect(render({})).not.toContain('execution-form-practice-toggle');
-    expect(render({ onToggleFormPractice: () => {} })).toContain('data-testid="execution-form-practice-toggle"');
-    const locked = render({ onToggleFormPractice: () => {}, formPracticeLocked: true });
-    expect(locked).toMatch(/data-testid="execution-form-practice-toggle"[^>]*disabled|disabled[^>]*data-testid="execution-form-practice-toggle"/);
+    const open = toggleTag(render({ onToggleFormPractice: () => {} }));
+    expect(open).toContain('aria-pressed="false"');
+    expect(open).not.toContain('disabled');
+    const marked = toggleTag(render({ onToggleFormPractice: () => {}, formPractice: true }));
+    expect(marked).toContain('aria-pressed="true"');
+    expect(marked).not.toContain('disabled');
+    const markedLocked = toggleTag(render({ onToggleFormPractice: () => {}, formPractice: true, formPracticeLocked: true }));
+    expect(markedLocked).toContain('aria-pressed="true"');
+    expect(markedLocked).toContain('disabled');
+  });
+
+  // #429: depois da 1ª série de trabalho (trava do servidor), exercício comum, de lados e de peso
+  // corporal não ganham um botão Técnica desabilitado que parece pressionado.
+  it.each([
+    ['comum', {}],
+    ['de lados (E/D)', { unilateral: true, setType: 'working' }],
+    ['de peso corporal (carga 0)', { defaultWeight: 0 }],
+  ] as const)('#429: exercício %s travado e desmarcado não mostra Técnica pressionada', (_name, extra) => {
+    const before = toggleTag(render({ ...extra, onToggleFormPractice: () => {} }));
+    expect(before).toContain('aria-pressed="false"');
+    expect(showFormPracticeAction(false, true)).toBe(false);
+    const after = render({ ...extra, onToggleFormPractice: () => {}, formPracticeLocked: true });
+    expect(after).not.toContain('execution-form-practice-toggle');
+    expect(after).not.toContain('data-testid="execution-form-practice"');
   });
 });
 

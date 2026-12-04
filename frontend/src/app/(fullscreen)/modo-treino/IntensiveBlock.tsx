@@ -2,7 +2,7 @@
 
 import { IconArrowsExchange, IconPlayerSkipForward, IconPlayerStop, IconTarget } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
-import { FORM_PRACTICE_LABEL } from '@/lib/form-practice';
+import { FORM_PRACTICE_LABEL, showFormPracticeAction } from '@/lib/form-practice';
 import type { WeightUnit } from '@/lib/weight-units';
 import {
   type IntensiveBlockState,
@@ -92,7 +92,7 @@ export function IntensiveBlock({
       ]
     : [];
   // #213: marca/desmarca o aprimoramento de técnica até a 1ª série de trabalho (travado pelo servidor).
-  if (onToggleFormPractice) {
+  if (onToggleFormPractice && showFormPracticeAction(formPractice, formPracticeLocked)) {
     swapAction.push({
       key: 'form-practice',
       label: FORM_PRACTICE_LABEL,

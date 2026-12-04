@@ -7,9 +7,9 @@ import { buildBriefingSections, groupMusclesByRole, parseExecutionDescription } 
 import type { ExerciseBriefingResponse } from '@/lib/exercise-briefing-types';
 import parity from '@/lib/training-goal.parity.json';
 import type { DeloadPrescription } from '@/lib/deload';
-import { exerciseFormPracticeField, formPracticeCreateField } from '@/lib/form-practice';
+import { exerciseFormPracticeField, formPracticeCreateField, showFormPracticeAction } from '@/lib/form-practice';
 import { theme } from '@/theme';
-import { BriefingInstructions, ExerciseBriefingView, resolveFormPracticeState } from './ExerciseBriefingScreen';
+import { BriefingInstructions, ExerciseBriefingView, buildFormPracticeAction, resolveFormPracticeState } from './ExerciseBriefingScreen';
 
 type ViewProps = Parameters<typeof ExerciseBriefingView>[0];
 
@@ -365,6 +365,15 @@ describe('ExerciseBriefingView — aprimoramento de técnica (#196)', () => {
     expect(btn).toContain('disabled');
     expect(btn).toContain('aria-pressed="true"');
     expect(html).toContain('briefing-form-practice-on');
+  });
+
+  it('#429: travada e desmarcada some; buildFormPracticeAction segue showFormPracticeAction', () => {
+    expect(render({ onToggleFormPractice: () => {}, formPracticeLocked: true })).not.toContain('briefing-form-practice');
+    const noop = () => {};
+    for (const [marked, locked] of [[false, false], [true, false], [true, true], [false, true]] as const) {
+      expect(buildFormPracticeAction(marked, locked, noop) !== null).toBe(showFormPracticeAction(marked, locked));
+    }
+    expect(buildFormPracticeAction(true, true, noop)).toMatchObject({ disabled: true, active: true });
   });
 });
 

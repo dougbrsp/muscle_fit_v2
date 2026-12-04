@@ -109,7 +109,7 @@ import {
   type LoggerField,
 } from '@/lib/workout-mode-execution-view';
 import { BRAND } from '@/theme';
-import { FORM_PRACTICE_LABEL } from '@/lib/form-practice';
+import { FORM_PRACTICE_LABEL, showFormPracticeAction } from '@/lib/form-practice';
 import { ExecutionTimer } from './ExecutionTimer';
 import { ClampText } from './ui/ClampText';
 import { ExerciseTitleRow } from './ui/ExerciseTitleRow';
@@ -843,7 +843,9 @@ export function SetLoggerCard({
       testId: 'execution-finish-exercise',
     });
   }
-  if (onToggleFormPractice) {
+  // #429: travada e desmarcada não há o que alternar nem estado a mostrar; desabilitada (opacidade
+  // 0.5) ela aparecia "pressionada" do fim da 1ª série de trabalho até o fim do exercício.
+  if (onToggleFormPractice && showFormPracticeAction(formPractice, formPracticeLocked)) {
     exerciseActions.push({
       key: 'form-practice',
       label: FORM_PRACTICE_LABEL,
