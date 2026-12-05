@@ -123,4 +123,15 @@ describe('PlanSummary: modelo energético', () => {
     expect(host.textContent).toContain('Ajuste calóricoSuperávit de 10% do gasto');
     expect(host.textContent).toContain('Gordura1 g/kg');
   });
+
+  it('gordura em g/kg de nível de plano (#450): mostra g/kg sem o ajuste percentual; sem o campo, % das kcal', async () => {
+    await montar(plano({ fat_g_per_kg: 0.85 }));
+    expect(host.textContent).toContain('Gordura0,85 g/kg');
+    expect(host.textContent).not.toContain('Ajuste calórico');
+    await act(async () => {
+      root?.unmount();
+    });
+    await montar(plano({ fat_g_per_kg: null }));
+    expect(host.textContent).toContain('das kcal');
+  });
 });

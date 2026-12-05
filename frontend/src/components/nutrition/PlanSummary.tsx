@@ -71,7 +71,7 @@ export function PlanSummary({
     },
     {
       label: 'Gordura',
-      value: balanco ? formatGPerKg(balanco.fat_g_per_kg) : `${formatShareAsPercent(plan.fat_kcal_share)} das kcal`,
+      value: balanco ? formatGPerKg(balanco.fat_g_per_kg) : plan.fat_g_per_kg != null ? formatGPerKg(plan.fat_g_per_kg) : `${formatShareAsPercent(plan.fat_kcal_share)} das kcal`,
     },
   ];
   if (balanco) {

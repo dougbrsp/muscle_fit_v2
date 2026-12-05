@@ -55,13 +55,17 @@ export type NutritionPlanSettings = {
   energy_model_version?: string | null;
   /** Ajuste calórico percentual (#372): só vem com o modo ligado. */
   calorie_balance?: NutritionCalorieBalance | null;
+  /** Gordura em g/kg de nível de plano (#450); `null`/ausente = gordura em % das kcal (`fat_kcal_share`). */
+  fat_g_per_kg?: number | null;
 };
 
 /** Ajuste calórico percentual (#372, `plan.CalorieBalance.to_dict`): `share` em fração (0,1 = 10% do gasto). */
 export type NutritionCalorieBalance = { share: number; fat_g_per_kg: number };
 
 /** O que a meta de hoje usou no modo percentual (prévia `calorie_balance`), tudo do motor. */
-export type NutritionCalorieBalanceReference = NutritionCalorieBalance & {
+export type NutritionCalorieBalanceReference = Omit<NutritionCalorieBalance, 'share'> & {
+  /** Ausente/null na gordura em g/kg de nível de plano (#450): não há ajuste percentual. */
+  share?: number | null;
   protein_g_per_kg: number;
   tdee_kcal: number | null;
   weight_kg: number | null;
@@ -70,6 +74,9 @@ export type NutritionCalorieBalanceReference = NutritionCalorieBalance & {
 
 /** `manual_targets` com o modo percentual: só a chave `calorie_balance` (sem gramas). Vazio vai `null`; a API recusa. */
 export type NutritionCalorieBalanceInput = { calorie_balance: { share: number | null; fat_g_per_kg: number | null } };
+
+/** `manual_targets` com a gordura em g/kg de nível de plano (#450): só a chave `fat_g_per_kg`. Vazio vai `null`; a API recusa. */
+export type NutritionFatGPerKgInput = { fat_g_per_kg: number | null };
 
 /** Gramas manuais de proteína, carboidrato e gordura. */
 export type NutritionManualTargets = {
@@ -133,7 +140,7 @@ export type NutritionPlanSettingsPayload = {
   goal_body_fat_percent: number | null;
   goal_weight_kg: number | null;
   macro_priority: NutritionCode;
-  manual_targets: NutritionManualTargetsInput | NutritionCalorieBalanceInput | null;
+  manual_targets: NutritionManualTargetsInput | NutritionCalorieBalanceInput | NutritionFatGPerKgInput | null;
   /** Como as gramas manuais convivem com o treino; null quando não há gramas manuais. */
   manual_training_mode: NutritionCode | null;
   cycle_days: Record<string, NutritionCode> | null;

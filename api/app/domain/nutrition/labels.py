@@ -1052,6 +1052,14 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     plan_mod.ERR_BALANCE_WITH_MANUAL: (
         "O ajuste calórico percentual e as gramas manuais não valem juntos: escolha um dos dois."
     ),
+    plan_mod.ERR_FAT_G_PER_KG_WITH_BALANCE_OR_MANUAL: (
+        "A gordura em g/kg do plano não vale junto com o ajuste calórico percentual (que já traz a gordura em g/kg) "
+        "nem com as gramas manuais: use só um deles."
+    ),
+    plan_mod.ERR_FAT_G_PER_KG_WITH_PRIORITY: (
+        "Com a gordura em g/kg a divisão dos macros fica fixa e a prioridade de macros não se aplica: "
+        "volte a prioridade para a equilibrada."
+    ),
     plan_mod.ERR_BALANCE_WITH_PRIORITY: (
         "Com o ajuste calórico percentual a gordura fica em g/kg e a prioridade de macros não se aplica: "
         "volte a prioridade para a equilibrada."
@@ -1060,7 +1068,7 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "Registre seu peso: sem ele a proteína e a gordura em g/kg não são calculadas e o plano não pode ser publicado."
     ),
     plan_mod.ERR_BALANCE_REQUIRES_TDEE: (
-        "Sem o gasto do dia o ajuste percentual não tem base: complete os dados do gasto para publicar o plano."
+        "Sem o gasto do dia a meta calórica não tem base: complete os dados do gasto para publicar o plano."
     ),
     strategy_mod.LIMIT_BALANCE_SHARE_IGNORED_MAINTENANCE: (
         "Na manutenção o ajuste percentual não se aplica: a meta segue o gasto do dia."
@@ -1463,6 +1471,7 @@ PREFIXED_LIMITATION_LABELS: Final[Mapping[str, str]] = {
     plan_mod.ERR_PARAM_NOT_APPLICABLE: "{field}: não se aplica a esta estratégia.",
     # Ajuste calórico percentual (#372): `<código>:<campo>`.
     plan_mod.ERR_BALANCE_INCOMPLETE: "{field}: obrigatório no ajuste calórico percentual (percentual e gordura em g/kg andam juntos).",
+    plan_mod.ERR_FAT_G_PER_KG_REPLACES_FIELD: "{field}: não vale com a gordura em g/kg, que fixa a divisão dos macros. Retire o campo.",
     plan_mod.ERR_BALANCE_REPLACES_FIELD: "{field}: não vale com o ajuste calórico percentual, que define a meta. Retire o campo.",
     plan_mod.ERR_BALANCE_PROTEIN_FAT_EXCESS: (
         "{field}: proteína e gordura passam da meta calórica do dia. Reduza a proteína ou a gordura em g/kg para publicar."

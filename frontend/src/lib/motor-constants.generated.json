@@ -1412,7 +1412,7 @@
           "calorie_balance_with_manual_targets": "O ajuste calórico percentual e as gramas manuais não valem juntos: escolha um dos dois.",
           "calorie_balance_with_macro_priority": "Com o ajuste calórico percentual a gordura fica em g/kg e a prioridade de macros não se aplica: volte a prioridade para a equilibrada.",
           "calorie_balance_requires_weight": "Registre seu peso: sem ele a proteína e a gordura em g/kg não são calculadas e o plano não pode ser publicado.",
-          "calorie_balance_requires_tdee": "Sem o gasto do dia o ajuste percentual não tem base: complete os dados do gasto para publicar o plano.",
+          "calorie_balance_requires_tdee": "Sem o gasto do dia a meta calórica não tem base: complete os dados do gasto para publicar o plano.",
           "param_not_applicable:balance_share": "Ajuste calórico percentual: não se aplica a esta estratégia.",
           "calorie_balance_incomplete:balance_share": "Ajuste calórico percentual: obrigatório no ajuste calórico percentual (percentual e gordura em g/kg andam juntos).",
           "calorie_balance_incomplete:fat_g_per_kg": "Gordura (g/kg): obrigatório no ajuste calórico percentual (percentual e gordura em g/kg andam juntos).",
@@ -1423,6 +1423,22 @@
           "calorie_balance_protein_fat_above_target_rest_day:protein_g_per_kg": "Proteína (g/kg): num dia sem treino a meta calórica cai e proteína e gordura passam dela. Reduza a proteína ou a gordura em g/kg para publicar.",
           "calorie_balance_protein_fat_above_target_rest_day:fat_g_per_kg": "Gordura (g/kg): num dia sem treino a meta calórica cai e proteína e gordura passam dela. Reduza a proteína ou a gordura em g/kg para publicar.",
           "calorie_balance_with_cycle": "Com o ciclo de carboidratos, os dias alto e baixo variam as calorias em torno da meta do percentual; proteína e gordura seguem em g/kg."
+        }
+      },
+      "fat_g_per_kg": {
+        "key": "fat_g_per_kg",
+        "decimals": 2,
+        "warning_range": {
+          "bulking": [
+            0.5,
+            1.5
+          ]
+        },
+        "labels": {
+          "fat_g_per_kg_with_balance_or_manual_targets": "A gordura em g/kg do plano não vale junto com o ajuste calórico percentual (que já traz a gordura em g/kg) nem com as gramas manuais: use só um deles.",
+          "fat_g_per_kg_with_macro_priority": "Com a gordura em g/kg a divisão dos macros fica fixa e a prioridade de macros não se aplica: volte a prioridade para a equilibrada.",
+          "fat_g_per_kg_replaces_field:carb_min_g_per_kg": "Carboidrato mínimo (g/kg): não vale com a gordura em g/kg, que fixa a divisão dos macros. Retire o campo.",
+          "param_out_of_range:fat_g_per_kg": "Gordura (g/kg): fora da faixa da fonte."
         }
       },
       "refeed_days_per_week_default": 2,

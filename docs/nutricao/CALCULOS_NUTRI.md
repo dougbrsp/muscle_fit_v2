@@ -212,6 +212,16 @@ As constantes de kcal por grama são do dono `macros.py` (`KCAL_PER_G_PROTEIN`, 
 
 O caso existe em `api/tests/unit/test_nutrition_balance_percentual_motor.py` (`test_exemplo_de_aceite_da_issue`). Não foi rodado nesta revisão.
 
+### 3.5.2 Gordura em g/kg em qualquer modo (issue #450, ADR 0057)
+
+Dono: `macros.py` (`macro_split`, `carb_remainder_g`). A gordura do plano é **% das kcal** (padrão, `fat_kcal_share`) ou **g/kg** (`fat_g_per_kg`), em qualquer estratégia, inclusive o Ritmo de perda, sem exigir `calorie_balance`. Em g/kg: gordura (g) = `fat_g_per_kg` × peso do dia (o mesmo peso da proteína), proteína = `protein_g_per_kg` × peso e carboidrato = restante da meta. A meta calórica não muda (ritmo, superávit e manutenção seguem as regras da estratégia).
+
+- Gravação: chave `fat_g_per_kg` em `manual_targets_json` (sem migração). Ausente = percentual, idêntico ao de antes.
+- Exemplo: 2.200 kcal, 90 kg, 2,0 g/kg de proteína e 0,8 g/kg de gordura = 180 g de proteína, 72 g de gordura e 208 g de carboidrato.
+- Inviável (proteína + gordura acima da meta): carboidrato fica 0, e a publicação é bloqueada com `calorie_balance_protein_fat_above_target:<campo>` (também no dia sem treino); o rascunho salva.
+- Não vale junto com `calorie_balance`, gramas manuais ou prioridade de macros diferente da equilibrada (erro de entrada: `fat_g_per_kg_with_balance_or_manual_targets`, `fat_g_per_kg_with_macro_priority`). No bulking, carbo mínimo informado junto é recusado (`fat_g_per_kg_replaces_field:carb_min_g_per_kg`; a tela oculta o campo e envia null). Chave `fat_g_per_kg` presente com null, booleano, texto ou valor ≤ 0 é `param_out_of_range:fat_g_per_kg`; nunca volta a % em silêncio.
+- Ciclo de carboidratos: gordura fixa; FAT_COMPENSATION é ignorada com o aviso `fat_compensation_ignored_fat_g_per_kg`.
+
 ### 3.6 Ciclo de carbo
 
 Dono: `api/app/domain/nutrition/carb_cycling.py`. Vale quando o plano tem `cycle_kinds`, inclusive com gramas manuais. A gordura acompanha a kcal final do dia só sem gramas manuais (regra da ADR 0007).
