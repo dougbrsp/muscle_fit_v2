@@ -288,6 +288,37 @@ describe('TodayTargetCard: composição do gasto (só renderiza `tdee_breakdown`
     expect(publicar?.disabled).toBe(true);
   });
 
+  it('gordura em g/kg de plano (#450): card com meta, peso de referência e os 3 macros, sem linhas do ajuste', async () => {
+    const plano = { id: 9, user_id: 1, updated_at: 't', state: 'current' } as never;
+    const previa = {
+      plan: plano, today: '2026-11-23', publish_days: [], limitations: [], blocking: [], can_publish: true, manual_check: null,
+      subject: {}, goal: {}, projection: { status: 'x', reason_items: [] }, warnings: [], week: [],
+      target: alvo({ kcal: 2111, protein_g: 181, fat_g: 72, carbs_g: 199 }),
+      calorie_balance: { fat_g_per_kg: 0.8, protein_g_per_kg: 2, tdee_kcal: 2600, weight_kg: 90, weight_date: '2026-10-11' },
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(planPreviewQuery(plano).queryKey, previa);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(MantineProvider, { env: 'test' }, createElement(PlanPreview, { plan: plano, currentPlan: null, onPublished: () => {} })),
+        ),
+      );
+    });
+    const conta = (host.querySelector('[data-testid="ajuste-percentual-conta"]')?.textContent ?? '').replace(/ /g, ' ');
+    expect(conta).toContain('Gordura em g/kg');
+    expect(conta).toContain('Meta de calorias2.111 kcal');
+    expect(conta).toContain('Peso de referência90 kg (registro de 11/10/2026)');
+    expect(conta).toContain('Proteína (2 g/kg)181 g');
+    expect(conta).toContain('Gordura (0,8 g/kg)72 g');
+    expect(conta).toContain('Carboidrato199 g');
+    expect(conta).not.toContain('do gasto');
+    expect(conta).not.toContain('Gasto de referência');
+  });
+
   it('sem o modo: nenhum card do ajuste percentual', async () => {
     const plano = { id: 9, user_id: 1, updated_at: 't', state: 'current' } as never;
     const previa = {

@@ -58,6 +58,11 @@ import {
   toggleRefeedDay,
   fieldErrorText,
   withCalorieBalance,
+  withFatGPerKg,
+  fatFormFields,
+  fatGPerKgWarningRange,
+  FAT_G_PER_KG_DECIMALS,
+  FAT_G_PER_KG_LABELS,
   macroPriorityPayload,
   manualTargetsPayload,
   maintenanceAdjustPayload,
@@ -88,6 +93,9 @@ type FormState = {
   advanced: boolean;
   protein: NumberField;
   fatPercent: NumberField;
+  /** Unidade da gordura (#450): % das kcal (padrão) ou g/kg; o valor de cada uma fica guardado ao alternar. */
+  fatUnit: 'percent' | 'gkg';
+  fatGPerKg: NumberField;
   ratePercent: NumberField;
   surplusPercent: NumberField;
   carbMin: NumberField;
@@ -187,6 +195,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
       advanced: plan.advanced,
       protein: asField(plan.protein_g_per_kg),
       fatPercent: asField(shareToPercent(plan.fat_kcal_share)),
+      ...fatFormFields(plan.fat_g_per_kg),
       ratePercent: asField(shareToPercent(plan.weekly_rate_share)),
       surplusPercent: asField(shareToPercent(plan.surplus_share)),
       carbMin: asField(plan.carb_min_g_per_kg),
@@ -218,6 +227,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
     advanced: false,
     protein: '',
     fatPercent: '',
+    ...fatFormFields(null),
     ratePercent: '',
     surplusPercent: '',
     carbMin: '',
@@ -320,9 +330,13 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   const precisaEscolher = usaRitmo && !form.deficitChosen;
   const balanceOn = form.balanceOn && balanceMax != null && !precisaEscolher;
   const direcao = calorieBalanceDirection(form.strategy);
+  // Gordura em g/kg (#450): vale em todos os modos com o campo de gordura; manual e ajuste percentual têm a sua.
+  const fatGkgOn = form.fatUnit === 'gkg' && !form.manualOn && !balanceOn && !precisaEscolher;
+  // g/kg sem valor: o backend recusa null; bloqueia o Salvar e mostra o erro no campo.
+  const gkgVazio = fatGkgOn && form.fatGPerKg === '';
 
   // Prévia do rascunho salvo (mesma chave da prévia da tela): kcal e % por macro vêm da API, sem conta aqui.
-  const previewQuery = useQuery({ ...planPreviewQuery(plan ?? { id: 0, updated_at: null, state: '' }), enabled: plan != null && (form.manualOn || form.cycleOn || balanceOn) });
+  const previewQuery = useQuery({ ...planPreviewQuery(plan ?? { id: 0, updated_at: null, state: '' }), enabled: plan != null && (form.manualOn || form.cycleOn || balanceOn || fatGkgOn) });
   const preview = previewQuery.data;
   // A prévia é do rascunho SALVO: com edição não salva, os números dela não valem para o que está na tela.
   const semSalvar = plan != null && JSON.stringify(form) !== JSON.stringify(initialState(plan));
@@ -347,7 +361,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     update({ advanced, surplusPercent: asField(shareToPercent(superavit ?? null)) });
   }
 
-  const payload: NutritionPlanSettingsPayload = withCalorieBalance({
+  const payload: NutritionPlanSettingsPayload = withCalorieBalance(withFatGPerKg({
     strategy: form.strategy ?? '',
     advanced: usaSuperavit ? form.advanced : false,
     // Com gramas manuais os campos só ficam ocultos: o rascunho mantém os valores (o motor os ignora nas gramas).
@@ -355,7 +369,8 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     fat_kcal_share: percentToShare(form.fatPercent),
     weekly_rate_share: usaRitmo ? percentToShare(form.ratePercent) : null,
     surplus_share: usaSuperavit ? percentToShare(form.surplusPercent) : null,
-    carb_min_g_per_kg: usaCarboMinimo ? inputNumberOrNull(form.carbMin) : null,
+    // Com a gordura em g/kg o motor recusa o carbo mínimo (`fat_g_per_kg_replaces_field:carb_min_g_per_kg`): vai null.
+    carb_min_g_per_kg: usaCarboMinimo && !fatGkgOn ? inputNumberOrNull(form.carbMin) : null,
     bmr_formula: form.bmrFormula,
     tdee_mode: form.tdeeMode,
     activity_level: automatico ? (form.activityLevel ?? DEFAULT_ROUTINE_LEVEL) : form.activityLevel,
@@ -375,7 +390,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     // Só o modo adaptativo envia `energy_params`: o payload dos planos legados não muda.
     ...(adaptativo ? { energy_params: { watch_calorie_mode: form.watchCalorieMode } } : {}),
     notes: form.notes.trim() ? form.notes.trim() : null,
-  }, balanceOn, form.balancePercent, form.balanceFat);
+  }, fatGkgOn, form.fatGPerKg), balanceOn, form.balancePercent, form.balanceFat);
 
   function setSuggestionState(state: { form: FormState; undo: SuggestionFormSlice | null }) {
     setForm(state.form);
@@ -393,7 +408,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
 
   const erro = saveMutation.isError ? nutritionErrorInfo(saveMutation.error, 'Não foi possível salvar o rascunho.') : null;
   // Erros do salvar e bloqueios da prévia do rascunho salvo que apontam um campo (`<código>:<campo>`).
-  const itensDeCampo = [...(erro?.items ?? []), ...(balanceOn && preview && !semSalvar ? (preview.blocking ?? []) : [])];
+  const itensDeCampo = [...(erro?.items ?? []), ...((balanceOn || fatGkgOn) && preview && !semSalvar ? (preview.blocking ?? []) : [])];
   const erroDoCampo = (campo: string) => fieldErrorText(itensDeCampo, campo);
   const proteinBasis = nutritionLabel(PROTEIN_BASIS_OPTIONS, ranges?.protein_basis);
 
@@ -450,17 +465,62 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 />
               )}
               {!form.manualOn && !balanceOn && !precisaEscolher && (
-                <NumberInput
-                  label="Gordura (% das kcal)"
-                  description={rangeHint(ranges.fat_kcal_share, '%', true)}
-                  value={form.fatPercent}
-                  onChange={(fatPercent) => update({ fatPercent })}
-                  {...percentBounds(ranges.fat_kcal_share)}
-                  step={1}
-                  decimalScale={1}
-                  decimalSeparator=","
-                  suffix="%"
-                />
+                <Stack gap={4} data-testid="gordura-campo">
+                  <Select
+                    label="Unidade da gordura"
+                    data={[
+                      { value: 'percent', label: '% das kcal' },
+                      { value: 'gkg', label: 'g/kg' },
+                    ]}
+                    value={form.fatUnit}
+                    onChange={(fatUnit) => update({ fatUnit: fatUnit === 'gkg' ? 'gkg' : 'percent' })}
+                    allowDeselect={false}
+                    data-testid="gordura-unidade"
+                  />
+                  {form.fatUnit === 'gkg' ? (
+                    <NumberInput
+                      label="Gordura (g/kg)"
+                      description={['Por kg do peso corporal total registrado.', rangeHint(fatGPerKgWarningRange(form.strategy), ' g/kg')]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      value={form.fatGPerKg}
+                      onChange={(fatGPerKg) => update({ fatGPerKg })}
+                      min={0}
+                      allowNegative={false}
+                      step={0.1}
+                      decimalScale={FAT_G_PER_KG_DECIMALS}
+                      decimalSeparator=","
+                      error={erroDoCampo('fat_g_per_kg') ?? (gkgVazio ? FAT_G_PER_KG_LABELS['param_out_of_range:fat_g_per_kg'] : undefined)}
+                      data-testid="gordura-gkg"
+                    />
+                  ) : (
+                    <NumberInput
+                      label="Gordura (% das kcal)"
+                      description={rangeHint(ranges.fat_kcal_share, '%', true)}
+                      value={form.fatPercent}
+                      onChange={(fatPercent) => update({ fatPercent })}
+                      {...percentBounds(ranges.fat_kcal_share)}
+                      step={1}
+                      decimalScale={1}
+                      decimalSeparator=","
+                      suffix="%"
+                    />
+                  )}
+                  {fatGkgOn && preview && !semSalvar && (
+                    <Text size="xs" c={BRAND.textMuted} data-testid="gordura-gkg-previa">
+                      Rascunho salvo: {formatKcal(preview.target.kcal)} · proteína {formatNumberOrDash(preview.target.protein_g, 0)} g ·
+                      carboidrato {formatNumberOrDash(preview.target.carbs_g, 0)} g · gordura {formatNumberOrDash(preview.target.fat_g, 0)} g
+                      {preview.calorie_balance?.weight_kg != null
+                        ? ` · peso de referência ${formatNumberOrDash(preview.calorie_balance.weight_kg, 1)} kg`
+                        : ''}
+                    </Text>
+                  )}
+                </Stack>
+              )}
+              {form.fatUnit === 'gkg' && (form.manualOn || balanceOn) && (
+                <Text size="sm" c={BRAND.textMuted} data-testid="gordura-gkg-oculta">
+                  {FAT_G_PER_KG_LABELS.fat_g_per_kg_with_balance_or_manual_targets}
+                </Text>
               )}
               {usaRitmo && !balanceOn && !precisaEscolher && (
                 <NumberInput
@@ -488,7 +548,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   suffix="%"
                 />
               )}
-              {usaCarboMinimo && !balanceOn && !precisaEscolher && (
+              {usaCarboMinimo && !balanceOn && !precisaEscolher && !fatGkgOn && (
                 <NumberInput
                   label="Carboidrato mínimo (g/kg)"
                   description={rangeHint(ranges.carb_min_g_per_kg, ' g/kg')}
@@ -520,12 +580,14 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             description={
               balanceOn
                 ? 'No ajuste calórico percentual a gordura fica em g/kg: a prioridade não se aplica e o plano usa a equilibrada.'
-                : 'Como o motor reparte as calorias que sobram depois da proteína.'
+                : fatGkgOn
+                  ? FAT_G_PER_KG_LABELS.fat_g_per_kg_with_macro_priority
+                  : 'Como o motor reparte as calorias que sobram depois da proteína.'
             }
             data={[...MACRO_PRIORITY_OPTIONS]}
             value={form.macroPriority}
             onChange={(macroPriority) => update({ macroPriority: macroPriority ?? DEFAULT_MACRO_PRIORITY })}
-            disabled={form.manualOn || balanceOn}
+            disabled={form.manualOn || balanceOn || fatGkgOn}
             allowDeselect={false}
           />
 
@@ -812,7 +874,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
           color="brand"
           onClick={() => saveMutation.mutate()}
           loading={saveMutation.isPending}
-          disabled={!form.strategy || precisaEscolher || sugestaoPendente}
+          disabled={!form.strategy || precisaEscolher || sugestaoPendente || gkgVazio}
         >
           Salvar rascunho
         </Button>

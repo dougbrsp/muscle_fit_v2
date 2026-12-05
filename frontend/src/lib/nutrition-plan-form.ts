@@ -7,7 +7,7 @@ import { CALORIE_BALANCE_RANGES, DEFAULT_MACRO_PRIORITY, DEFAULT_MANUAL_TRAINING
 import { diaryKeys, nutritionKeys } from './nutrition-api';
 import { checkinKeys } from './nutrition-checkin';
 import { dashboardKeys } from './nutrition-dashboard';
-import type { NutritionCalorieBalance, NutritionManualTargetsInput, NutritionPlanSettingsPayload } from './nutrition-types';
+import type { NutritionCalorieBalance, NutritionFatGPerKgInput, NutritionManualTargetsInput, NutritionPlanSettingsPayload } from './nutrition-types';
 
 /** Valor de campo numérico do formulário: número, texto digitado ou vazio. */
 export type FormNumber = number | string;
@@ -99,6 +99,35 @@ export function withCalorieBalance<T extends NutritionPlanSettingsPayload>(
     ...substituidos,
     macro_priority: DEFAULT_MACRO_PRIORITY,
     manual_targets: { calorie_balance: { share: balancePercentToShare(percent), fat_g_per_kg: numberOrNull(fatGPerKg) } },
+    manual_training_mode: null,
+  };
+}
+
+/** Gordura em g/kg de nível de plano (#450): chave, casas e faixa de aviso do dono (espelho gerado). */
+const FAT_G_PER_KG = motorConstants.nutrition.form_ranges.fat_g_per_kg;
+export const FAT_G_PER_KG_DECIMALS: number = FAT_G_PER_KG.decimals;
+export const FAT_G_PER_KG_LABELS: Readonly<Record<string, string>> = FAT_G_PER_KG.labels;
+
+/** Faixa de aviso da gordura em g/kg para a estratégia (só onde o motor define); sem faixa, `undefined`. */
+export function fatGPerKgWarningRange(strategy: NutritionCode | null | undefined): ReadonlyArray<number> | undefined {
+  return (FAT_G_PER_KG.warning_range as Readonly<Record<string, ReadonlyArray<number> | undefined>>)[strategy ?? ''];
+}
+
+/** Campos da gordura no formulário a partir do plano gravado (`fat_g_per_kg` do GET): sem o valor, em % das kcal. */
+export function fatFormFields(fatGPerKg: number | null | undefined): { fatUnit: 'percent' | 'gkg'; fatGPerKg: FormNumber } {
+  return fatGPerKg == null ? { fatUnit: 'percent', fatGPerKg: '' } : { fatUnit: 'gkg', fatGPerKg };
+}
+
+/**
+ * Corpo com a gordura em g/kg (#450): `manual_targets` só com a chave `fat_g_per_kg`; o motor recusa a prioridade de
+ * macros fora do padrão e as gramas manuais junto, então vão o padrão/`null`. Desligado, o corpo volta como veio.
+ */
+export function withFatGPerKg<T extends NutritionPlanSettingsPayload>(payload: T, on: boolean, gPerKg: FormNumber): T {
+  if (!on) return payload;
+  return {
+    ...payload,
+    macro_priority: DEFAULT_MACRO_PRIORITY,
+    manual_targets: { [FAT_G_PER_KG.key]: numberOrNull(gPerKg) } as NutritionFatGPerKgInput,
     manual_training_mode: null,
   };
 }
