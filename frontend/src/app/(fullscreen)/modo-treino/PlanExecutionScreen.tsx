@@ -82,6 +82,7 @@ import { useEquipmentLoadCeiling } from './useEquipmentLoadCeiling';
 import { resolveNextSetPreview } from '@/lib/workout-mode-next-set';
 import {
   measureLoggerDefaults,
+  optionalLoadDefault,
   measureSetLabel,
   setMeasureOf,
   setMeasurePayload,
@@ -2799,7 +2800,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   // também sem IA) > carga da última série de trabalho > alvo da prescrição.
   const engineNextLoad =
     lastSavedSet && lastSavedSet.forKey === currentKey ? (lastSavedSet.saved.next_set_load?.load_kg ?? null) : null;
-  // Fora de reps a carga é opcional e sem sugestão: a da última série, se houver.
+  // Fora de reps a carga é opcional e sem IA/motor de progressão (ver `optionalLoadDefault`).
   const repsDefaultWeight =
     suggestion?.suggested_next_load_kg != null
       ? suggestion.suggested_next_load_kg
@@ -2812,7 +2813,11 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
             ((pairChanged ? null : (current.planExercise.load_within_ceiling ?? null)) ??
             parseNumericTarget(effectiveLoadTarget) ??
             SET_LOGGER_FALLBACK_LOAD_KG);
-  const measuredDefaultWeight = lastSet?.weight_kg != null ? Number(lastSet.weight_kg) : null;
+  const measuredDefaultWeight = optionalLoadDefault({
+    measure: measureSpec.measure,
+    lastSetWeightKg: lastSet?.weight_kg != null ? Number(lastSet.weight_kg) : null,
+    loadWithinCeiling: pairChanged ? null : (current.planExercise.load_within_ceiling ?? null),
+  });
   const defaultWeight = measureDefaults.loadOptional ? measuredDefaultWeight : repsDefaultWeight;
   // Sugestão da IA (já clampada no servidor) > RPE da última série desta
   // sessão > alvo da prescrição. `clampRpeSuggestion` garante que nem o RPE

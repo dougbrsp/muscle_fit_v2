@@ -51,7 +51,7 @@ import { fetchWorkoutAiResult } from '@/lib/workout-mode-ai';
 import { resolveNextSetPreview } from '@/lib/workout-mode-next-set';
 import { DEFAULT_MEASURE, MEASURE_OPTIONS } from '@/lib/set-measures';
 import { suggestionCalibrationLabel } from '@/lib/suggested-progression';
-import { measureLoggerDefaults, setMeasurePayload } from '@/lib/workout-mode-measures';
+import { measureLoggerDefaults, optionalLoadDefault, setMeasurePayload } from '@/lib/workout-mode-measures';
 import { selectPreviousSessionRecord } from '@/lib/workout-mode-previous-session';
 import { selectPreviousSessionWorkingSets } from '@/lib/workout-mode-previous-session-sets';
 import { finishWorkoutSession } from '@/lib/workout-session-finish';
@@ -626,7 +626,7 @@ export function FreeformScreen({
     // calculada UMA vez e reusada no descanso (`RestTimer`) para o número do
     // descanso não divergir do número do registro.
     // Lote T5: campos/valores iniciais pela medida escolhida (núcleo). Em
-    // reps, os de sempre; fora, carga opcional sem sugestão.
+    // reps, os de sempre; fora, carga opcional sem IA (só a série da sessão).
     const measureDefaults = measureLoggerDefaults({
       measure: freeMeasure,
       repsTarget: suggested?.reps_target,
@@ -634,7 +634,13 @@ export function FreeformScreen({
       suggestedReps: suggestion?.suggested_next_reps ?? null,
     });
     const nextSetWeightKg = measureDefaults.loadOptional
-      ? (lastSet?.weight_kg ?? null)
+      ? optionalLoadDefault({
+          measure: freeMeasure,
+          lastSetWeightKg: lastSet?.weight_kg ?? null,
+          // `suggested_load_kg`/`load_target` vêm do motor de REPS (sem `measure`):
+          // reps nunca é base de tempo. No livre, só a última série da sessão.
+          // (load_target também não entra na cadeia de tempo do plano.)
+        })
       : suggestion?.suggested_next_load_kg != null
         ? suggestion.suggested_next_load_kg
         : (lastSet?.weight_kg ?? suggested?.suggested_load_kg ?? parseNumericTarget(suggested?.load_target) ?? SET_LOGGER_FALLBACK_LOAD_KG);

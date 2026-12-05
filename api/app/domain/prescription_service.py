@@ -58,7 +58,7 @@ from .progression_engine import (
     session_working_load,
 )
 from .session_loads import load_step
-from .set_measures import is_rep_based, normalize_measure
+from .set_measures import SetMeasure, is_rep_based, normalize_measure
 from .progression_evaluator import goal_tracks
 from .technique_accounting import format_reps_range
 from .training_history import SetRecord
@@ -76,6 +76,9 @@ NO_HISTORY_ON_EQUIPMENT_NOTE = "Sem histórico neste equipamento"
 # #188: máquina sem execução nesta academia - carga de PARTIDA do mesmo
 # aparelho em outra academia (`progression_engine.resolve_track`).
 LOAD_SOURCE_OTHER_GYM_START = "other_gym_start"
+# #422 (decisão do usuário, 04/12): linha prescrita por TEMPO repete a carga da
+# última série de trabalho por tempo no mesmo aparelho; tempo não tem progressão.
+LOAD_SOURCE_KEEP_TIMED = "keep_timed"
 CONTEXT_CALIBRATION_NOTE = (
     "Calibrando a máquina nesta academia: mantenha a última carga executada aqui; "
     "a progressão volta ao fim da calibração."
@@ -108,6 +111,8 @@ class PairQuery:
     # #188: academia da maquina, JA resolvida pelo dono
     # `equipment_context.context_gym_id` (None = peso livre ou sem academia).
     gym_context: Optional[int] = None
+    # #422: medida prescrita da linha (`workout_plan_exercises.measure`; None = reps).
+    measure: Optional[str] = None
 
     @property
     def key(self) -> tuple[int, Optional[int]]:
@@ -227,6 +232,7 @@ def last_execution_from_logs(
     exercise_id: int,
     equipment_id: Optional[int] = None,
     gym_context: Optional[int] = None,
+    measure: Optional[SetMeasure] = None,
 ) -> Optional[LastExecution]:
     """Última execução do exercício em `services.list_exercise_logs` (já em
     ordem do mais recente para o mais antigo, `mapping_id` já canônico).
@@ -237,7 +243,10 @@ def last_execution_from_logs(
     equipamento nunca é carga de partida (decisão de 15/11/2026, #137 B).
     Sem equipamento, a última do exercício. Ocorrência sem série de trabalho com
     carga (só aquecimento, só técnica) é pulada: aquecimento não conta e
-    aplicação de técnica nunca vira carga base (bug G2)."""
+    aplicação de técnica nunca vira carga base (bug G2).
+
+    `measure` (#422): só séries dessa medida exata contam; ausente = só as de
+    repetições (`is_rep_based`). Tempo e reps nunca são base um do outro."""
     candidates = []
     for entry in logs or ():
         if _int_or_none(entry.get("mapping_id")) != int(exercise_id):
@@ -251,7 +260,9 @@ def last_execution_from_logs(
         working = [
             item
             for item in classify_sets(records).working
-            if item.weight_kg is not None and is_rep_based(item.measure)
+            if item.weight_kg is not None
+            and (measure is None or item.weight_kg > 0)  # #422: tempo com 0 kg nao e carga
+            and (is_rep_based(item.measure) if measure is None else item.measure == measure)
         ]
         if not working:
             continue
@@ -475,13 +486,20 @@ def suggest_for_pairs(
         ):
             # Trilha que o avaliador ainda nao calibrou: a calibracao do motor
             # (secao 5.10) adota o minimo das series de trabalho executadas.
-            load = last.working_load_kg
+            load = _executed_load_within_ceiling(last.working_load_kg, ceiling, last.from_other_gym)
             source = LOAD_SOURCE_OTHER_GYM_START if last.from_other_gym else LOAD_SOURCE_LAST_EXECUTION
-            if ceiling is not None:
-                # o teto so limita aumento (a carga e a ultima executada, nunca ha reducao por causa do
-                # teto); a partida de OUTRA academia nao foi executada neste aparelho: corta no teto (17/11)
-                current = ceiling_reference(Decimal(str(load)), from_other_gym=last.from_other_gym)
-                load = float(cap_load_to_ceiling(Decimal(str(load)), ceiling, current=current))
+        timed = (
+            last_execution_from_logs(
+                logs, int(query.exercise_id), equipment_id, request.gym_context, measure=SetMeasure.DURATION
+            )
+            if logs is not None and equipment_id is not None and normalize_measure(query.measure) == SetMeasure.DURATION
+            else None
+        )
+        if timed is not None:
+            # #422: linha por TEMPO repete a ultima carga por tempo do aparelho (sem progressao); sem
+            # historico por tempo, fica o que ja havia
+            load = _executed_load_within_ceiling(timed.last_load_kg, ceiling, timed.from_other_gym)
+            source = LOAD_SOURCE_KEEP_TIMED
         result[query.key] = PairSuggestion(
             exercise_id=int(query.exercise_id),
             equipment_id=equipment_id,
@@ -494,6 +512,15 @@ def suggest_for_pairs(
             max_load_kg=float(ceiling) if ceiling is not None else None,
         )
     return result
+
+
+def _executed_load_within_ceiling(load: float, ceiling: Any, from_other_gym: bool) -> float:
+    # o teto so limita aumento (a carga e a ultima executada, nunca ha reducao por causa do
+    # teto); a partida de OUTRA academia nao foi executada neste aparelho: corta no teto (17/11)
+    if ceiling is None:
+        return load
+    current = ceiling_reference(Decimal(str(load)), from_other_gym=from_other_gym)
+    return float(cap_load_to_ceiling(Decimal(str(load)), ceiling, current=current))
 
 
 def suggest_for_pair(

@@ -19,7 +19,7 @@ from .domain import prescription as prescription_domain
 from .domain import progression_engine, technique_accounting
 from .domain.equipment_pair import is_pair_coherent
 from .domain.recovery_signal_summary import summarize_signals
-from .domain.set_measures import normalize_measure
+from .domain.set_measures import SetMeasure, normalize_measure
 from .domain.set_sides import SIDE_FIELDS, apply_canonical, attach_sides_text
 from .domain.deload import DELOAD_SOURCE_COLUMN, sql_not_deload
 from .domain.session_status import is_closed_session, reevaluates_progression
@@ -3112,15 +3112,24 @@ def attach_current_calibration(conn, exercises: list[dict[str, Any]], *, user_id
     """#188: so na ficha pedida PARA UMA SESSAO (Modo Treino), cada exercicio
     ganha `calibrating`/`calibration_code` ATUAIS do motor
     (`domain/prescription_service.suggest_for_pairs`, uma chamada em lote).
-    Aditivo: a prescricao congelada, a carga e o status nao mudam. Sem vinculo
+    Aditivo: a prescricao congelada e o status nao mudam; so a linha por TEMPO
+    com historico por tempo no aparelho troca `load_within_ceiling` pela carga
+    do dono (`LOAD_SOURCE_KEEP_TIMED`, #422). Sem vinculo
     de equipamento, cardio ou item livre: False/None."""
     from .domain.cardio_prescription import is_cardio_item
-    from .domain.prescription_service import SUGGESTION_LOG_LIMIT, PairQuery, suggest_for_pairs
+    from .domain.prescription_service import (
+        LOAD_SOURCE_KEEP_TIMED,
+        SUGGESTION_LOG_LIMIT,
+        PairQuery,
+        suggest_for_pairs,
+    )
     from .generation.deterministic_prescription import gym_contexts_by_gym_equipment
     from .generation.freeze_mode_b import equipment_by_gym_equipment
 
     for ex in exercises:
         ex["calibrating"], ex["calibration_code"] = False, None
+        if normalize_measure(ex.get("measure")) == SetMeasure.DURATION:
+            ex["load_within_ceiling"] = None  # #422: linha por tempo so recebe KEEP_TIMED (abaixo)
     linked = [
         ex
         for ex in exercises
@@ -3141,6 +3150,7 @@ def attach_current_calibration(conn, exercises: list[dict[str, Any]], *, user_id
                     rpe_target=ex.get("rpe_target"),
                     training_goal=goal_value(ex.get("training_goal")),
                     gym_context=gym_contexts.get(int(ex["preferred_equipment_id"])),
+                    measure=ex.get("measure"),
                 ),
             )
             for ex in linked
@@ -3155,11 +3165,19 @@ def attach_current_calibration(conn, exercises: list[dict[str, Any]], *, user_id
             suggestion = found.get(query.key)
             if suggestion is not None:
                 ex["calibrating"], ex["calibration_code"] = bool(suggestion.calibrating), suggestion.calibration_code
+                if normalize_measure(ex.get("measure")) == SetMeasure.DURATION:
+                    # #422: serie por tempo abre com a ultima carga por tempo (ja cortada pelo teto no dono);
+                    # sem historico por tempo, None: nunca a carga do motor de reps (a da ficha segue em load_target)
+                    ex["load_within_ceiling"] = (
+                        suggestion.suggested_load_kg if suggestion.load_source == LOAD_SOURCE_KEEP_TIMED else None
+                    )
     except Exception:
         # Abrir o treino e caminho critico: sem o aviso, a ficha abre igual.
         logger.exception("Falha ao calcular a calibracao atual da ficha para a sessao")
         for ex in exercises:
             ex["calibrating"], ex["calibration_code"] = False, None
+            if normalize_measure(ex.get("measure")) == SetMeasure.DURATION:
+                ex["load_within_ceiling"] = None
 
 
 def _manual_rows_snapshots(
