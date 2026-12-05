@@ -866,6 +866,7 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     recipe_mod.ERR_NO_INGREDIENTS: "A receita precisa de ao menos um ingrediente.",
     recipe_mod.ERR_TOO_MANY_INGREDIENTS: "Ingredientes demais na receita.",
     recipe_mod.ERR_INVALID_FINAL_WEIGHT: "Peso final da receita inválido.",
+    recipe_mod.ERR_FINAL_WEIGHT_REQUIRED_ML: "Informe o peso final pronto: há ingrediente em ml e a soma em gramas não vale como peso.",
     recipe_mod.ERR_YIELD_IMPLAUSIBLE: "Rendimento implausível: confira o peso final e os ingredientes.",
     recipe_mod.LIMIT_RAW_WEIGHT_EXCLUDES_ML: "Há ingrediente em ml: o rendimento (peso cru) não foi calculado.",
     recipe_mod.ERR_OVERRIDE_FIELD: "Há nutriente que não pode ser editado na receita.",

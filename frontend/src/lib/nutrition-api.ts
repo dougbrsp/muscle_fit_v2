@@ -596,11 +596,42 @@ export function nutritionErrorCode(error: unknown): string | null {
   return structuredDetail(error)?.error ?? null;
 }
 
+const VALIDATION_FIELD_LABEL: Record<string, string> = {
+  name: 'Nome da receita',
+  final_weight_g: 'Peso final pronto',
+  overrides: 'Ajuste por 100 g',
+};
+const VALIDATION_INGREDIENT_PROBLEM: Record<string, string> = {
+  quantity: 'quantidade inválida',
+  unit: 'unidade inválida',
+  portion_id: 'porção inválida',
+  food_id: 'alimento inválido',
+};
+const VALIDATION_MAX_ITEMS = 3;
+
+/** 422 do Pydantic (`detail` em lista): "Peso final pronto: valor inválido", "Ingrediente 2: quantidade inválida". */
+function validationMessage(detail: unknown[]): string {
+  return detail
+    .slice(0, VALIDATION_MAX_ITEMS)
+    .map((d) => {
+      const loc = ((d as { loc?: unknown[] } | null)?.loc ?? []).filter((p) => p !== 'body');
+      const i = loc.indexOf('ingredients');
+      if (i >= 0 && typeof loc[i + 1] === 'number') {
+        return `Ingrediente ${(loc[i + 1] as number) + 1}: ${VALIDATION_INGREDIENT_PROBLEM[String(loc[i + 2])] ?? 'valor inválido'}`;
+      }
+      return `${VALIDATION_FIELD_LABEL[String(loc[0])] ?? 'Receita'}: valor inválido`;
+    })
+    .join('; ');
+}
+
 /** Mensagem + itens (códigos do motor já rotulados) de um erro da API de nutrição. */
 export function nutritionErrorInfo(
   error: unknown,
   fallback: string,
 ): { message: string; items: NutritionLimitation[] } {
+  if (error instanceof ApiError && Array.isArray(error.detail)) {
+    return { message: validationMessage(error.detail) || fallback, items: [] };
+  }
   const detail = structuredDetail(error);
   if (detail) {
     return { message: detail.message || fallback, items: detail.errors ?? detail.missing ?? [] };

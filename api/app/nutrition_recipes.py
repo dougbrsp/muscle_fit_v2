@@ -254,11 +254,13 @@ def _resolve_ingredients(
 
 
 def _compute(
-    cur: Any, identity: Identity, payload: RecipePreviewIn, reuse: Optional[dict[Any, dict[str, Any]]] = None
+    cur: Any, identity: Identity, payload: RecipePreviewIn, reuse: Optional[dict[Any, dict[str, Any]]] = None,
+    auto_weight: bool = False,
 ) -> tuple[list[_Resolved], recipe_engine.RecipeResult, recipe_engine.RecipeEffective]:
     resolvidos = _resolve_ingredients(cur, identity, payload, reuse)
     try:
-        resultado = recipe_engine.calculate_recipe([r.ingredient for r in resolvidos], payload.final_weight_g)
+        resultado = recipe_engine.calculate_recipe(
+            [r.ingredient for r in resolvidos], payload.final_weight_g, allow_auto_weight=auto_weight)
         efetivo = recipe_engine.apply_overrides(resultado.per_100_g, payload.overrides)
     except recipe_engine.RecipeError as exc:
         raise _error(422, exc.code) from exc
@@ -289,6 +291,7 @@ def _preview_public(
         "overridden_fields": list(efetivo.overridden_fields),
         "raw_weight_g": resultado.raw_weight_g,
         "final_weight_g": resultado.final_weight_g,
+        "final_weight_source": resultado.final_weight_source,
         "yield_percent": resultado.yield_percent,
         "incomplete_fields": list(resultado.incomplete_fields),
         "missing_by_field": {c: list(r) for c, r in resultado.missing_by_field.items()},
@@ -469,7 +472,7 @@ def preview_recipe(
     with _connect() as conn:
         with conn.cursor() as cur:
             require_food_tables(cur)
-            return _preview_public(*_compute(cur, identity, payload))
+            return _preview_public(*_compute(cur, identity, payload, auto_weight=True))
 
 
 @router.post("", status_code=201)

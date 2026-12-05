@@ -367,7 +367,8 @@ class RecipePreviewIn(_StrictIn):
 
     name: Optional[str] = Field(default=None, max_length=_RECIPE_NAME_MAX_CHARS)
     ingredients: List[RecipeIngredientIn] = Field(max_length=_RECIPE_MAX_INGREDIENTS)
-    final_weight_g: _RecipeNumber = Field(gt=0, allow_inf_nan=False, le=_RECIPE_FINAL_WEIGHT_MAX_G)
+    # Opcional só na prévia (o motor usa o peso cru); o salvar redeclara obrigatório em `RecipeSaveIn`.
+    final_weight_g: Optional[_RecipeNumber] = Field(default=None, gt=0, allow_inf_nan=False, le=_RECIPE_FINAL_WEIGHT_MAX_G)
     overrides: Optional[dict[Annotated[str, StringConstraints(max_length=64)], Optional[Annotated[_RecipeNumber, Field(allow_inf_nan=False)]]]] = Field(
         default=None, max_length=len(_PER_100_FIELDS))
     serving_size: Optional[_RecipeNumber] = Field(default=None, gt=0, allow_inf_nan=False, le=_RECIPE_FINAL_WEIGHT_MAX_G)
@@ -377,6 +378,7 @@ class RecipeSaveIn(RecipePreviewIn):
     """POST e PUT /nutrition/recipes: o nome é obrigatório; `instructions` é privado do dono."""
 
     name: str = Field(min_length=1, max_length=_RECIPE_NAME_MAX_CHARS)
+    final_weight_g: _RecipeNumber = Field(gt=0, allow_inf_nan=False, le=_RECIPE_FINAL_WEIGHT_MAX_G)
     instructions: Optional[str] = Field(default=None, max_length=20000)
     # PUT: true = todos os ingredientes resolvem do catálogo atual; false = os iguais aos da versão atual
     # reaproveitam o snapshot gravado. Ignorado no POST.

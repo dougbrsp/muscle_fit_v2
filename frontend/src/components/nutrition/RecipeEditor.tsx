@@ -8,14 +8,16 @@ import { FoodSearch } from './FoodSearch';
 import { FoodRegistrationFlow } from './FoodRegistrationFlow';
 import { NutritionLimitations } from './NutritionLimitations';
 import { RDC429_FIELDS, UNIT_OPTIONS } from '@/lib/nutrition-constants';
-import { createRecipe, fetchFood, fetchRecipeVersions, foodKeys, nutritionErrorInfo, previewRecipe, promoteFood, RECIPE_DRAFT_PREFIX, recipeKeys, updateRecipe } from '@/lib/nutrition-api';
+import { createRecipe, fetchFood, fetchRecipeVersions, foodKeys, nutritionErrorCode, nutritionErrorInfo, previewRecipe, promoteFood, RECIPE_DRAFT_PREFIX, recipeKeys, updateRecipe } from '@/lib/nutrition-api';
 import { unitUsesPortion } from '@/lib/nutrition-meal-form';
 import type {
   RecipeCatalogStatus,
   RecipeDetail,
   RecipeIngredientPayload,
   RecipePreview,
+  RecipePreviewPayload,
   RecipeSavePayload,
+  RecipeVersion,
 } from '@/lib/nutrition-types';
 import { ApiError, isLoggingOut } from '@/lib/api';
 import { BRAND } from '@/theme';
@@ -39,11 +41,16 @@ type Props = {
   duplicating?: boolean;
   /** Depois de "Publicar" com sucesso. */
   onPublished?: () => void;
+  /** Abre em visualização (ação "Visualizar" da lista), mesmo para receita que o usuário pode editar. */
+  readOnly?: boolean;
 };
 
 // `version`: versão da receita quando o rascunho nasceu (null = receita nova); rascunhos antigos não a têm.
 type Draft = { name: string; instructions: string; finalWeight: string; overrides: Record<string, string>; rows: Row[]; version?: number | null };
 const DRAFT_DEBOUNCE_MS = 600;
+const AUTO_WEIGHT_DEBOUNCE_MS = 600;
+// Código do motor: sem peso final e com ingrediente em ml (a soma em gramas não vale).
+const ERR_WEIGHT_REQUIRED_ML = 'recipe_final_weight_required_ml';
 const draftKey = (userId: number, recipe: RecipeDetail | null) => `${RECIPE_DRAFT_PREFIX}${userId}:${recipe?.id ?? 'new'}`;
 // Storage indisponível ou cheio não pode quebrar a tela: toda operação engole o erro.
 function readDraft(key: string): Draft | null {
@@ -117,10 +124,43 @@ function initialState(recipe: RecipeDetail | null) {
   };
 }
 
-export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, duplicating, onPublished }: Props) {
+/** Valores gravados na versão (total e por 100 g efetivo), como vêm da API: sem cálculo na tela. */
+function SavedValues({ recipe }: { recipe: RecipeVersion }) {
+  const totals = (recipe.calculation as { totals?: Record<string, number | null> } | null)?.totals ?? {};
+  const per100 = (recipe.effective as { effective?: Record<string, number | null> } | null)?.effective ?? {};
+  const fields = RDC429_FIELDS.filter((f) => f.code in per100 || f.code in totals);
+  if (fields.length === 0) return null;
+  return (
+    <Table verticalSpacing="xs" data-testid="valores-salvos">
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>Nutriente</Table.Th>
+          <Table.Th>Total</Table.Th>
+          <Table.Th>Por 100 g</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {fields.map((f) => (
+          <Table.Tr key={f.code}>
+            <Table.Td>{f.label}</Table.Td>
+            <Table.Td>
+              {fmt(totals[f.code])} {f.unit}
+            </Table.Td>
+            <Table.Td>
+              {fmt(per100[f.code])} {f.unit}
+            </Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
+  );
+}
+
+export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, duplicating, onPublished, readOnly: readOnlyProp }: Props) {
   const initial = useMemo(() => initialState(recipe), [recipe]);
   // Permissão vem da API (`permissions.can_edit`); sem o campo, edita como antes.
-  const readOnly = recipe != null && recipe.permissions?.can_edit === false;
+  const permissionReadOnly = recipe != null && recipe.permissions?.can_edit === false;
+  const readOnly = permissionReadOnly || (readOnlyProp === true && recipe != null);
   const canPublish = recipe != null && !recipe.is_public && recipe.permissions?.can_promote === true;
   const storageKey = userId != null && !readOnly ? draftKey(userId, recipe) : null;
   const [draft, setDraft] = useState<Draft | null>(() => (storageKey ? readDraft(storageKey) : null));
@@ -129,6 +169,12 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
   const [name, setName] = useState(initial.name);
   const [instructions, setInstructions] = useState(initial.instructions);
   const [finalWeight, setFinalWeight] = useState(initial.finalWeight);
+  // Automático: receita nova ou sem peso salvo; o campo recebe a sugestão do motor (preview sem peso) até o usuário digitar.
+  const [weightAuto, setWeightAuto] = useState(initial.finalWeight === '');
+  const [weightHint, setWeightHint] = useState<string | null>(null);
+  const autoReq = useRef(0);
+  const calcReq = useRef(0);
+  const [pesoInvalido, setPesoInvalido] = useState(false);
   const [overrides, setOverrides] = useState(initial.overrides);
   const [rows, setRows] = useState<Row[]>(initial.rows);
   const [preview, setPreview] = useState<RecipePreview | null>(null);
@@ -172,6 +218,7 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
     setName(draft.name);
     setInstructions(draft.instructions ?? '');
     setFinalWeight(draft.finalWeight ?? '');
+    setWeightAuto((draft.finalWeight ?? '') === '');
     setOverrides(draft.overrides);
     setRows(draft.rows);
     nextKey.current = Math.max(nextKey.current, ...draft.rows.map((r) => r.key + 1));
@@ -231,28 +278,40 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
   }
 
   function payload(): RecipeSavePayload {
+    return { ...previewPayload(), name: name.trim(), instructions: instructions.trim() === '' ? null : instructions.trim(), final_weight_g: toNumber(finalWeight) };
+  }
+  // Só os campos do contrato da prévia (`RecipePreviewIn` é estrito: `instructions` daria 422). Em modo automático o peso vai
+  // ausente e o motor decide.
+  function previewPayload(withWeight = !weightAuto): RecipePreviewPayload {
     const ov: Record<string, number | null> = {};
     for (const [campo, valor] of Object.entries(overrides)) if (valor.trim() !== '') ov[campo] = toNumber(valor);
     return {
       name: name.trim(),
-      instructions: instructions.trim() === '' ? null : instructions.trim(),
       ingredients: rows.map((r): RecipeIngredientPayload => ({
         food_id: r.food_id,
         quantity: toNumber(r.quantity),
         unit: r.unit,
         portion_id: unitUsesPortion(r.unit) ? r.portion_id : null,
       })),
-      final_weight_g: toNumber(finalWeight),
+      final_weight_g: withWeight ? toNumber(finalWeight) : null,
       overrides: Object.keys(ov).length > 0 ? ov : null,
     };
   }
 
   const previewMutation = useMutation({
-    mutationFn: () => previewRecipe(payload()),
+    mutationFn: () => {
+      calcReq.current = autoReq.current;
+      return previewRecipe(previewPayload());
+    },
+    onError: (e) => {
+      if (nutritionErrorCode(e) === ERR_WEIGHT_REQUIRED_ML) setWeightHint(nutritionErrorInfo(e, '').message);
+    },
     onSuccess: (data) => {
       setPreview(data);
       setStale(false);
       saveMutation.reset();
+      // Digitou durante a chamada: autoReq mudou, não sobrescreve o peso.
+      if (weightAuto && calcReq.current === autoReq.current && data.final_weight_g != null) setFinalWeight(text(data.final_weight_g));
     },
   });
   const saveMutation = useMutation({
@@ -264,9 +323,41 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
     },
   });
 
-  const error = saveMutation.error ?? previewMutation.error;
+  const rawError = saveMutation.error ?? previewMutation.error;
+  // Peso obrigatório por ingrediente em ml é dica no campo, não erro de tela.
+  const weightMlError = rawError != null && nutritionErrorCode(rawError) === ERR_WEIGHT_REQUIRED_ML;
+  const error = weightMlError ? null : rawError;
   const errorIndex = error ? ingredientIndex(error) : null;
   const errorInfo = error ? nutritionErrorInfo(error, 'Não foi possível processar a receita.') : null;
+
+  // Sugestão do peso final: preview SEM peso (a soma é do motor), com debounce e só com todos os itens válidos.
+  const rowsSig = JSON.stringify(rows.map((r) => [r.food_id, r.quantity, r.unit, r.portion_id]));
+  useEffect(() => {
+    if (readOnly || !weightAuto) return;
+    // Invalida resposta em voo antes de qualquer return (itens que ficaram inválidos).
+    const req = ++autoReq.current;
+    if (rows.length === 0) return;
+    const itensValidos = rows.every((r) => toNumber(r.quantity) > 0 && (!unitUsesPortion(r.unit) || r.portion_id != null));
+    if (!itensValidos) return;
+    const t = setTimeout(() => {
+      previewRecipe({ ingredients: previewPayload(false).ingredients, final_weight_g: null }).then(
+        (data) => {
+          if (req !== autoReq.current) return;
+          setWeightHint(null);
+          setFinalWeight(text(data.final_weight_g));
+        },
+        (e) => {
+          if (req !== autoReq.current) return;
+          if (nutritionErrorCode(e) === ERR_WEIGHT_REQUIRED_ML) {
+            setFinalWeight('');
+            setWeightHint(nutritionErrorInfo(e, '').message);
+          }
+        },
+      );
+    }, AUTO_WEIGHT_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só a assinatura dos itens e o modo disparam a sugestão
+  }, [rowsSig, weightAuto, readOnly]);
 
   function updateRow(i: number, patch: Partial<Row>) {
     // Mudou quantidade/unidade/porção: o salvar resolve do catálogo, o aviso gravado deixa de valer.
@@ -324,12 +415,14 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
     <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated}>
       <Stack gap="md">
         <Title order={3} c={BRAND.textPrimary}>
-          {readOnly ? 'Receita pública' : recipe ? 'Editar receita' : 'Nova receita'}
+          {permissionReadOnly ? 'Receita pública' : readOnly ? 'Visualizar receita' : recipe ? 'Editar receita' : 'Nova receita'}
         </Title>
 
         {readOnly && (
           <Alert color="blue" data-testid="modo-leitura">
-            Esta receita é do catálogo e está em modo leitura. Duplique para ter a sua própria cópia editável.
+            {permissionReadOnly
+              ? 'Esta receita é do catálogo e está em modo leitura. Duplique para ter a sua própria cópia editável.'
+              : 'Modo leitura: use Editar na lista para alterar esta receita.'}
           </Alert>
         )}
 
@@ -528,16 +621,28 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
 
         <TextInput
           label="Peso final pronto (g)"
-          description="Quanto a receita pesa depois de pronta."
+          description={weightHint ?? (weightAuto && finalWeight !== '' ? 'Sugerido: soma dos ingredientes' : 'Quanto a receita pesa depois de pronta.')}
           inputMode="decimal"
           value={finalWeight}
-          onChange={(e) => edit(setFinalWeight)(e.currentTarget.value)}
+          onChange={(e) => {
+            autoReq.current++;
+            setWeightAuto(false);
+            setWeightHint(null);
+            setPesoInvalido(false);
+            edit(setFinalWeight)(e.currentTarget.value);
+          }}
+          error={pesoInvalido ? 'Peso final pronto: valor inválido' : undefined}
           w={220}
         />
 
         {!readOnly && (
           <Group>
-            <Button variant="light" onClick={() => run(previewMutation, saveMutation)} loading={previewMutation.isPending}>
+            <Button variant="light" onClick={() => {
+                // Manual com peso vazio/inválido viraria null e o backend o trataria como automático.
+                const invalido = !weightAuto && !Number.isFinite(toNumber(finalWeight));
+                setPesoInvalido(invalido);
+                if (!invalido) run(previewMutation, saveMutation);
+              }} loading={previewMutation.isPending}>
               Calcular
             </Button>
           </Group>
@@ -640,6 +745,8 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
             <NutritionLimitations items={preview.limitations} title="Limitações do cálculo" tone="info" />
           </Stack>
         )}
+
+        {readOnly && recipe && <SavedValues recipe={recipe.recipe} />}
 
         {recipe && versions.data && versions.data.items.length > 0 && (
           <Stack gap={4} data-testid="historico-versoes">
