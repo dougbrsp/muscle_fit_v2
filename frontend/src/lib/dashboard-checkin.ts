@@ -1,10 +1,13 @@
 import type {
+  CheckinInfoField,
   CheckinScoreField,
   DailyCheckin,
   DailyCheckinInput,
   DailyCheckinsListResponse,
 } from './dashboard-checkin-types';
 import {
+  CHECKIN_INFO_FIELDS,
+  CHECKIN_INFO_SCALE_ENDS,
   CHECKIN_SCALE_ENDS,
   CHECKIN_SCORE_FIELDS,
   CHECKIN_SCORE_LABELS,
@@ -41,13 +44,14 @@ export type CheckinFormState = {
   soreness: CheckinScoreValue;
   stress: CheckinScoreValue;
   mood: CheckinScoreValue;
+  libido: CheckinScoreValue;
   notes: string;
 };
 
 export type CheckinFormErrors = Partial<Record<keyof CheckinFormState, string>>;
 
 export function emptyCheckinForm(localDate: string): CheckinFormState {
-  return { local_date: localDate, energy: '', soreness: '', stress: '', mood: '', notes: '' };
+  return { local_date: localDate, energy: '', soreness: '', stress: '', mood: '', libido: '', notes: '' };
 }
 
 /** Pré-carrega o formulário com o check-in já gravado do dia (corrigir, não duplicar). */
@@ -58,6 +62,7 @@ export function formFromCheckin(checkin: DailyCheckin): CheckinFormState {
     soreness: checkin.soreness ?? '',
     stress: checkin.stress ?? '',
     mood: checkin.mood ?? '',
+    libido: checkin.libido ?? '',
     notes: checkin.notes ?? '',
   };
 }
@@ -77,8 +82,8 @@ export function shouldResetCheckinForm(prev: CheckinFormSource | null, next: Che
 }
 
 /** "1 = sem dor, 5 = muita dor" — a escala sem âncora não quer dizer nada. */
-export function scaleHint(field: CheckinScoreField): string {
-  const ends = CHECKIN_SCALE_ENDS[field];
+export function scaleHint(field: CheckinScoreField | CheckinInfoField): string {
+  const ends = field === 'libido' ? CHECKIN_INFO_SCALE_ENDS[field] : CHECKIN_SCALE_ENDS[field];
   return `${CHECKIN_SCORE_MIN} = ${ends.low}, ${CHECKIN_SCORE_MAX} = ${ends.high}`;
 }
 
@@ -94,13 +99,13 @@ export function answeredFields(form: CheckinFormState): CheckinScoreField[] {
 export function validateCheckinForm(form: CheckinFormState): CheckinFormErrors {
   const errors: CheckinFormErrors = {};
   if (!form.local_date) errors.local_date = 'Informe a data.';
-  for (const field of CHECKIN_SCORE_FIELDS) {
+  for (const field of [...CHECKIN_SCORE_FIELDS, ...CHECKIN_INFO_FIELDS]) {
     if (!isScoreInRange(form[field])) {
       errors[field] = `Use um valor de ${CHECKIN_SCORE_MIN} a ${CHECKIN_SCORE_MAX}, ou deixe em branco.`;
     }
   }
   if (form.notes.length > CHECKIN_NOTES_MAX) errors.notes = `Máximo de ${CHECKIN_NOTES_MAX} caracteres.`;
-  if (answeredFields(form).length === 0 && !form.notes.trim()) {
+  if (answeredFields(form).length === 0 && form.libido === '' && !form.notes.trim()) {
     errors.energy = 'Responda ao menos um item (ou escreva uma nota).';
   }
   return errors;
@@ -111,13 +116,18 @@ export function validateCheckinForm(form: CheckinFormState): CheckinFormErrors {
  * do backend só atualiza as colunas enviadas, então omitir preserva o que já
  * estava gravado (responder só a dor à tarde não apaga a disposição da manhã).
  * Para APAGAR um escore existe o PUT com `null` explícito.
+ *
+ * Libido (#423) é a exceção: se o dia já tinha libido gravado e o campo foi
+ * esvaziado, vai `libido: null` (o upsert grava só o que foi enviado) para remover.
  */
-export function toCheckinInput(form: CheckinFormState): DailyCheckinInput {
+export function toCheckinInput(form: CheckinFormState, previous?: DailyCheckin | null): DailyCheckinInput {
   const payload: DailyCheckinInput = { local_date: form.local_date };
   for (const field of CHECKIN_SCORE_FIELDS) {
     const value = form[field];
     if (value !== '') payload[field] = value;
   }
+  if (form.libido !== '') payload.libido = form.libido;
+  else if (previous?.libido != null) payload.libido = null;
   const notes = form.notes.trim();
   if (notes) payload.notes = notes;
   return payload;

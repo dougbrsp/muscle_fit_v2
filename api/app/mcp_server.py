@@ -494,7 +494,7 @@ _WRITE_NOTE = (
 def _build_write_tools() -> tuple[Tool, ...]:
     # Vocabularios e faixas vem dos donos (sem numero escrito a mao).
     from .body_measurements import MEASUREMENT_SITES
-    from .daily_checkins_schema import SCORE_FIELDS, SCORE_MAX, SCORE_MIN
+    from .daily_checkins_schema import INFO_SCORE_FIELDS, SCORE_FIELDS, SCORE_MAX, SCORE_MIN
 
     def body(name: str, kind: str, description: str, required: bool = False, **kw: Any) -> Param:
         return Param(name, kind, description, required=required, in_body=True, **kw)
@@ -678,7 +678,7 @@ def _build_write_tools() -> tuple[Tool, ...]:
             "core",
             (
                 body("local_date", "date", f"Dia do check-in. {DATES_NOTE}", True),
-                *(body(name, "int", score) for name in SCORE_FIELDS),
+                *(body(name, "int", score) for name in (*SCORE_FIELDS, *INFO_SCORE_FIELDS)),
                 short_notes,
             ),
             method="POST",
@@ -690,7 +690,7 @@ def _build_write_tools() -> tuple[Tool, ...]:
             "evolucao",
             "/daily-checkins/{entry_id}",
             "core",
-            (entry_id, version, *(body(name, "int", score) for name in SCORE_FIELDS), short_notes),
+            (entry_id, version, *(body(name, "int", score) for name in (*SCORE_FIELDS, *INFO_SCORE_FIELDS)), short_notes),
             method="PUT",
         ),
     )

@@ -43,10 +43,13 @@ import {
   type CheckinFormState,
 } from '@/lib/dashboard-checkin';
 import {
+  CHECKIN_ALL_LABELS,
+  CHECKIN_INFO_FIELDS,
   CHECKIN_SCORE_FIELDS,
   CHECKIN_SCORE_LABELS,
   CHECKIN_SCORE_MAX,
   CHECKIN_SCORE_MIN,
+  type CheckinInfoField,
   type CheckinScoreField,
 } from '@/lib/dashboard-checkin-types';
 import { EM_DASH, fmtDate, fmtInt } from '@/lib/dashboard-format';
@@ -68,7 +71,7 @@ import { BRAND } from '@/theme';
  *   ficou em branco não entra em conta nenhuma (nunca vira 0 nem 3);
  * - **um por dia, corrigível.** O POST é upsert: reabrir a tela no mesmo dia
  *   mostra o que você respondeu e salvar de novo CORRIGE, não duplica;
- * - **relato não é veredito.** Os quatro escores aparecem como sinais em
+ * - **relato não é veredito.** Os quatro escores (libido não entra) aparecem como sinais em
  *   `/dashboard/recovery`, mas contam UMA vez na concordância — eles vêm do
  *   mesmo formulário, e um dia ruim marca os quatro de uma vez. Quem decide o
  *   nível da leitura é o backend, com os sinais objetivos ao lado.
@@ -122,7 +125,7 @@ export function DashboardCheckinClient() {
   const tabelaDisponivel = consulta.data?.table_available !== false;
 
   const salvar = useMutation({
-    mutationFn: () => saveDailyCheckin(toCheckinInput(form)),
+    mutationFn: () => saveDailyCheckin(toCheckinInput(form, doDia)),
     onSuccess: (resposta) => {
       notifications.show({
         color: 'green',
@@ -171,7 +174,7 @@ export function DashboardCheckinClient() {
           Check-in diário
         </Title>
         <Text size="sm" c={BRAND.textMuted}>
-          Como você está hoje: disposição, dor muscular, estresse e humor, de 1 a 5. Leva dez segundos e é
+          Como você está hoje: disposição, dor muscular, estresse, humor e libido, de 1 a 5. Leva dez segundos e é
           o único jeito de o hub saber o que nenhum sensor mede.
         </Text>
       </div>
@@ -218,7 +221,7 @@ export function DashboardCheckinClient() {
               </Group>
 
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-                {CHECKIN_SCORE_FIELDS.map((field) => (
+                {[...CHECKIN_SCORE_FIELDS, ...CHECKIN_INFO_FIELDS].map((field) => (
                   <EscalaCampo
                     key={field}
                     field={field}
@@ -264,7 +267,7 @@ export function DashboardCheckinClient() {
           />
 
           <Alert color="gray" variant="light" icon={<IconInfoCircle size={18} />}>
-            Os quatro escores aparecem como sinais em{' '}
+            Os quatro escores (libido não entra) aparecem como sinais em{' '}
             <Text component={Link} href="/dashboard/recovery" fw={600} c={BRAND.orange} span>
               Recuperação
             </Text>
@@ -289,7 +292,7 @@ function EscalaCampo({
   disabled,
   onChange,
 }: {
-  field: CheckinScoreField;
+  field: CheckinScoreField | CheckinInfoField;
   value: number | '';
   error?: string;
   disabled: boolean;
@@ -299,7 +302,7 @@ function EscalaCampo({
     <Stack gap={4}>
       <Group gap="xs" align="baseline">
         <Text size="sm" fw={600} c={BRAND.textPrimary}>
-          {CHECKIN_SCORE_LABELS[field]}
+          {CHECKIN_ALL_LABELS[field]}
         </Text>
         <Text size="xs" c={BRAND.textMuted}>
           {scaleHint(field)}
@@ -320,7 +323,7 @@ function EscalaCampo({
             <ActionIcon
               variant="subtle"
               color="gray"
-              aria-label={`Limpar ${CHECKIN_SCORE_LABELS[field]}`}
+              aria-label={`Limpar ${CHECKIN_ALL_LABELS[field]}`}
               onClick={() => onChange('')}
               disabled={disabled}
             >
@@ -387,8 +390,8 @@ function UltimosDias({
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Dia</Table.Th>
-                {CHECKIN_SCORE_FIELDS.map((field) => (
-                  <Table.Th key={field}>{CHECKIN_SCORE_LABELS[field]}</Table.Th>
+                {[...CHECKIN_SCORE_FIELDS, ...CHECKIN_INFO_FIELDS].map((field) => (
+                  <Table.Th key={field}>{CHECKIN_ALL_LABELS[field]}</Table.Th>
                 ))}
                 <Table.Th>Nota</Table.Th>
                 <Table.Th />
@@ -408,7 +411,7 @@ function UltimosDias({
                       {fmtDate(item.local_date)}
                     </Text>
                   </Table.Td>
-                  {CHECKIN_SCORE_FIELDS.map((field) => (
+                  {[...CHECKIN_SCORE_FIELDS, ...CHECKIN_INFO_FIELDS].map((field) => (
                     <Table.Td key={field}>
                       <Text size="sm" c={item[field] == null ? BRAND.textMuted : BRAND.textPrimary}>
                         {item[field] ?? EM_DASH}

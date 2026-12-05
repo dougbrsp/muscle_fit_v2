@@ -521,3 +521,11 @@ def test_registrar_composicao_so_com_data_da_422_sem_reserva(ctx):
         r = call(ctx, "registrar_composicao", {"local_date": "2026-12-01", "idempotency_key": KEY, **extra})["result"]
         assert dados(r)["status"] == 422
     assert ctx.calls == [] and ctx.log.rows == {}
+
+
+def test_checkin_aceita_e_encaminha_libido(ctx):
+    schema = {t["name"]: t for t in rpc(ctx, "tools/list").json()["result"]["tools"]}
+    for nome in ("registrar_checkin_diario", "corrigir_checkin_diario"):
+        assert "libido" in schema[nome]["inputSchema"]["properties"]
+    call(ctx, "registrar_checkin_diario", {"local_date": "2026-12-02", "libido": 4, "idempotency_key": KEY})
+    assert [c[2]["libido"] for c in writes(ctx) if c[:2] == ("POST", "/daily-checkins")] == [4]

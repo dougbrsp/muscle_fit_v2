@@ -326,3 +326,40 @@ def test_qualidade_do_envelope_nao_e_afetada_por_escore_ausente():
     assert level is Severity.INFO
     assert quality is DataQuality.INSUFFICIENT
     assert negatives == []
+
+
+# ---------------------------------------------------------------------------
+# Libido (#423): informativa, nunca sinal
+# ---------------------------------------------------------------------------
+
+
+def test_libido_escala_1_a_5_e_nulo_e_diferente_de_um():
+    assert DailyCheckinIn(local_date=HOJE, libido=1).libido == 1
+    assert DailyCheckinIn(local_date=HOJE, energy=3).libido is None
+    for ruim in (0, 6):
+        with pytest.raises(ValidationError):
+            DailyCheckinIn(local_date=HOJE, libido=ruim)
+        with pytest.raises(ValidationError):
+            DailyCheckinPatch(libido=ruim)
+
+
+def test_libido_sozinha_e_um_checkin_valido_e_put_null_remove():
+    assert DailyCheckinIn(local_date=HOJE, libido=3).libido == 3
+    assert DailyCheckinPatch(libido=None).model_dump(exclude_unset=True) == {"libido": None}
+
+
+def test_libido_nao_vira_sinal_de_recuperacao_nem_prontidao():
+    from app.daily_checkins_schema import INFO_SCORE_FIELDS, SCORE_HIGHER_IS_BETTER, SCORE_LABELS
+
+    assert INFO_SCORE_FIELDS == ("libido",)
+    assert "libido" not in SCORE_FIELDS
+    assert "libido" not in SCORE_HIGHER_IS_BETTER and "libido" not in SCORE_LABELS
+    assert not any("libido" in spec.code for spec in SIGNAL_SPECS)
+    assert "libido" not in SIGNAL_SPEC_BY_CODE and signal_code("mood") in SIGNAL_SPEC_BY_CODE
+
+
+def test_relatorio_diario_mostra_libido_sem_agregar():
+    from app.intelligence.report import daily_breakdown as daily
+
+    days = daily.build_recovery_days([], [], [{"local_date": HOJE, "energy": 4, "libido": 2}], [])
+    assert days[0]["libido"] == 2.0 and "libido" in daily.RECOVERY_DAY_FIELDS

@@ -580,6 +580,7 @@ def _recovery(data: Mapping[str, Any]) -> str:
                     ("Dor (check-in)", "r", lambda d: fmt_num(d.get("soreness"), 0)),
                     ("Estresse", "r", lambda d: fmt_num(d.get("stress"), 0)),
                     ("Humor", "r", lambda d: fmt_num(d.get("mood"), 0)),
+                    ("Libido", "r", lambda d: fmt_num(d.get("libido"), 0)),
                     ("Dor muscular", "r", lambda d: fmt_num(d.get("muscle_pain"), 0)),
                     ("Dor articular", "r", lambda d: fmt_num(d.get("joint_pain"), 0)),
                 ],

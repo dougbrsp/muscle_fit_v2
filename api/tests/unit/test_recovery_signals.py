@@ -633,3 +633,37 @@ def test_poucos_dias_de_cada_lado_declaram_de_quantos_dias_a_diferenca_e_feita(m
         f"menos que os {service.TRAINING_VS_REST_MIN_DAYS}" in limitacao
         for limitacao in hrv["limitations"]
     )
+
+
+def test_libido_do_checkin_nao_altera_sinais_nem_prontidao(monkeypatch):
+    """#423: `load_checkins` entrega a libido, mas sinais e prontidao saem iguais."""
+    from app.intelligence.dashboard import checkin_service
+
+    monkeypatch.setattr(checkin_service, "has_daily_checkins_table", lambda cursor: True)
+
+    class _ConnCheckin(_Conn):
+        def __init__(self, libido, **kw):
+            super().__init__(**kw)
+            self._libido = libido
+
+        def execute(self, sql, params=()):
+            if "daily_checkins" in sql:
+                self._atual = "daily_checkins"
+                self.executadas.append(sql)
+                self._rows["daily_checkins"] = [
+                    {"local_date": d, "energy": 4, "soreness": 2, "stress": 3, "mood": 4, "libido": self._libido}
+                    for d in _dias(HOJE, 35)
+                ]
+                return
+            super().execute(sql, params)
+
+    wellness = _wellness(40.0, 40.0, 55.0, 55.0)
+    base = _build(monkeypatch, _ConnCheckin(None, wellness=wellness), [_prontidao()])
+    com = _build(monkeypatch, _ConnCheckin(1, wellness=wellness), [_prontidao()])
+
+    assert com == base
+    assert not any("libido" in s["code"] for s in com["signals"])
+    rows, _, _ = checkin_service.load_checkins(
+        _ConnCheckin(1), user_id=7, date_from=HOJE, date_to=HOJE
+    )
+    assert rows[0]["libido"] == 1.0

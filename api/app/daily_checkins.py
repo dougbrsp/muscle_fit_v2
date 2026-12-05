@@ -36,6 +36,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .daily_checkins_schema import (
+    INFO_SCORE_FIELDS,
     MIGRATION,
     NO_CHECKIN_LIMITATION,
     SCORE_FIELDS,
@@ -57,7 +58,7 @@ router = APIRouter(prefix="/daily-checkins", tags=["daily-checkins"])
 DEFAULT_LIMIT = 90
 MAX_LIMIT = 365
 
-_COLUMNS = "id, local_date, " + ", ".join(SCORE_FIELDS) + ", notes, created_at, updated_at"
+_COLUMNS = "id, local_date, " + ", ".join((*SCORE_FIELDS, *INFO_SCORE_FIELDS)) + ", notes, created_at, updated_at"
 
 
 class DailyCheckinIn(BaseModel):
@@ -72,20 +73,21 @@ class DailyCheckinIn(BaseModel):
     soreness: Optional[int] = None
     stress: Optional[int] = None
     mood: Optional[int] = None
+    libido: Optional[int] = None  # informativo (#423): fora de SCORE_FIELDS
     notes: Optional[str] = Field(default=None, max_length=255)
 
-    @field_validator(*SCORE_FIELDS)
+    @field_validator(*SCORE_FIELDS, *INFO_SCORE_FIELDS)
     @classmethod
     def _score_in_range(cls, value: Optional[int], info) -> Optional[int]:
         return normalize_score(value, field=info.field_name)
 
     @model_validator(mode="after")
     def _at_least_one_answer(self) -> "DailyCheckinIn":
-        answered = [name for name in SCORE_FIELDS if getattr(self, name) is not None]
+        answered = [name for name in (*SCORE_FIELDS, *INFO_SCORE_FIELDS) if getattr(self, name) is not None]
         if not answered and not (self.notes or "").strip():
             raise ValueError(
                 "Check-in vazio: responda ao menos um entre "
-                + ", ".join(SCORE_FIELDS)
+                + ", ".join((*SCORE_FIELDS, *INFO_SCORE_FIELDS))
                 + " (ou escreva uma nota)."
             )
         return self
@@ -102,9 +104,10 @@ class DailyCheckinPatch(BaseModel):
     soreness: Optional[int] = None
     stress: Optional[int] = None
     mood: Optional[int] = None
+    libido: Optional[int] = None  # informativo (#423): fora de SCORE_FIELDS
     notes: Optional[str] = Field(default=None, max_length=255)
 
-    @field_validator(*SCORE_FIELDS)
+    @field_validator(*SCORE_FIELDS, *INFO_SCORE_FIELDS)
     @classmethod
     def _score_in_range(cls, value: Optional[int], info) -> Optional[int]:
         return normalize_score(value, field=info.field_name)
@@ -127,7 +130,7 @@ def _table_missing() -> HTTPException:
 
 def _public(row: dict[str, Any]) -> dict[str, Any]:
     out = dict(row)
-    for name in SCORE_FIELDS:
+    for name in (*SCORE_FIELDS, *INFO_SCORE_FIELDS):
         value = out.get(name)
         out[name] = None if value is None else int(value)
     out["answered"] = [name for name in SCORE_FIELDS if out.get(name) is not None]
@@ -209,7 +212,7 @@ def create_daily_checkin(
     manda so `soreness` a tarde nao apaga o `energy` respondido de manha. Para
     APAGAR um escore existe o PUT com `null` explicito."""
     sent = payload.model_dump(exclude_unset=True)
-    columns = [name for name in (*SCORE_FIELDS, "notes") if name in sent]
+    columns = [name for name in (*SCORE_FIELDS, *INFO_SCORE_FIELDS, "notes") if name in sent]
     insert_columns = ["user_id", "local_date", *columns]
     values = [identity.user_id, payload.local_date, *(sent[name] for name in columns)]
     placeholders = ", ".join(["%s"] * len(insert_columns))
