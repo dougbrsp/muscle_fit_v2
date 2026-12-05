@@ -349,6 +349,22 @@ def delete_exercise_log_by_id(
     return {"status": "ok", **result}
 
 
+@app.post("/exercises/{exercise_id}/progression-reset")
+def reset_exercise_progression(
+    exercise_id: int, identity: Identity = Depends(require_permission("progressao", "editar"))
+):
+    """#421: reinicia a progressao do exercicio canonico (todos os aparelhos e academias). Sem desfazer."""
+    from .progression_reset_service import ActiveWorkoutError, reset_progression
+
+    try:
+        result = reset_progression(exercise_id, user_id=identity.user_id)
+    except ActiveWorkoutError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Exercício não encontrado.")
+    return result
+
+
 # GET /exercises/suggested-progression e GET
 # /exercises/suggested-set-count-for-substitution foram MOVIDOS para
 # `musclefit-engines` (ver app/engines_extra.py e

@@ -1992,6 +1992,25 @@ PADROES: tuple[Padrao, ...] = (
         escopo=("api/app/",),
     ),
     Padrao(
+        chave="reinicio_progressao_fora_do_dono",
+        regra=(
+            "tabela `exercise_progression_resets` ou chave literal `progression_reset` fora do dono "
+            "(filtro de reinício da progressão escrito à mão em leitor)"
+        ),
+        # #421 (ADR 0056): o corte nasce em `domain/progression_reset.py` e é composto no predicado-dono
+        # `form_practice.sql_counts_for_progression`/`counts_for_progression`. Leitor SQL herda; leitor Python
+        # projeta `{sql_excluded_by_reset('e')} AS {PROGRESSION_RESET_COLUMN}` e lê pela constante. Quem escreve
+        # usa `PROGRESSION_RESETS_TABLE`. Projetar `AS progression_reset` não é regra e não é acusado.
+        regex=re.compile(
+            r"(?i)\bexercise_progression_resets\b"
+            r"""|\[\s*(["'])progression_reset\1\s*\]|\.get\(\s*(["'])progression_reset\2"""
+        ),
+        donos=("api/app/domain/progression_reset.py",),
+        inventario="#421",
+        linguagens=frozenset({"py"}),
+        escopo=("api/app/",),
+    ),
+    Padrao(
         chave="deload_fator",
         regra="número de deload (fator de carga, RPE-alvo, séries, duração) escrito fora do dono",
         # M97 D (2026-10-25, §67): `DELOAD_LOAD_FACTOR`, `DELOAD_TARGET_RPE`, `DELOAD_SETS_REDUCTION_FRACTION`,
@@ -2697,6 +2716,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "deload_filtro_sql": {},
     "aprimoramento_tecnica_filtro_sql": {},
     "aprimoramento_tecnica_chave_literal": {},  # #196 (§105): nasce vazia
+    "reinicio_progressao_fora_do_dono": {},  # #421: nasce vazia
     "deload_fator": {},
     # M98 C0 (§69): a validação da rota (`<= 0`) e a do editor (`<= 0`), o `minutos x 60` do
     # `time_estimate` e o `* PREMISES.seconds_per_cardio_minute` do espelho TS saíram neste PR.
@@ -3223,6 +3243,15 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "all(is_form_practice(s.get('form_practice')) for s in sets)", "row.get(FORM_PRACTICE_COLUMN)",
          '"form_practice": 1 if is_form_practice(form_practice) else 0,', "e.form_practice AS form_practice",
          'row.get("form_practice_note")', "form_practice=item[FORM_PRACTICE_COLUMN],"),
+    ),
+    "reinicio_progressao_fora_do_dono": (
+        ("SELECT 1 FROM exercise_progression_resets r WHERE r.user_id = %s",
+         "LEFT JOIN Exercise_Progression_Resets epr ON epr.user_id = a.user_id",
+         'if row.get("progression_reset"):', "corte = item['progression_reset']"),
+        ("{sql_excluded_by_reset('e')} AS {PROGRESSION_RESET_COLUMN},", "{progression_reset} AS progression_reset,",
+         "item.get(PROGRESSION_RESET_COLUMN)", "progression_reset: bool = False",
+         "f\"INSERT INTO {PROGRESSION_RESETS_TABLE} (user_id) VALUES (%s)\"",
+         "progression_reset=item[PROGRESSION_RESET_COLUMN],"),
     ),
     "deload_filtro_sql": (
         ("AND a.deload_source IS NULL", "WHERE a2.deload_source is not null", "deload_source IS NOT NULL"),

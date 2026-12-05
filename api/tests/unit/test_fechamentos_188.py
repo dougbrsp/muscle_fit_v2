@@ -227,6 +227,7 @@ def _detalhe(monkeypatch, linhas):
     monkeypatch.setattr(_es, "_all_goal_exposures", lambda *a, **k: [])
     monkeypatch.setattr(_es, "deload_sessions_between", lambda *a, **k: [])
     monkeypatch.setattr(_es, "_fetch_progression_decisions", lambda *a, **k: [])
+    monkeypatch.setattr(_es, "_fetch_latest_reset_at", lambda *a, **k: None)
     janela = SimpleNamespace(kind=SimpleNamespace(value="7d"), date_from=_INICIO_7D, date_to=_date(2026, 11, 16))
     return _es.build_exercise_progress(object(), 7, user_id=1, window=janela), exposicoes
 

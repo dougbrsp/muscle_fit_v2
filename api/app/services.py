@@ -23,6 +23,7 @@ from .domain.set_measures import SetMeasure, normalize_measure
 from .domain.set_sides import SIDE_FIELDS, apply_canonical, attach_sides_text
 from .domain.deload import DELOAD_SOURCE_COLUMN, sql_not_deload
 from .domain.session_status import is_closed_session, reevaluates_progression
+from .domain.progression_reset import PROGRESSION_RESET_COLUMN, sql_excluded_by_reset
 from .domain.form_practice import (
     FORM_PRACTICE_COLUMN,
     is_form_practice,
@@ -1210,7 +1211,9 @@ def list_exercise_logs(
                     e.joint_pain,
                     e.sequence,
                     -- #196: o filtro da referencia de carga (`last_execution_from_logs`) le pelo dono.
-                    e.form_practice AS form_practice
+                    e.form_practice AS form_practice,
+                    -- #421: reinicio da progressao (so a referencia de carga le; o diario nao).
+                    {sql_excluded_by_reset('e')} AS {PROGRESSION_RESET_COLUMN}
                 FROM exercises e
                 JOIN activities a ON a.id = e.activity_id
                 LEFT JOIN exercise_legacy_id_map elm ON elm.old_exercise_id = e.mapping_id

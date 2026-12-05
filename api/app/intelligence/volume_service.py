@@ -12,6 +12,7 @@ from ..domain import e1rm
 from ..domain.technique_accounting import planned_equivalent, realized_recovery_factor
 from ..domain.deload import deload_source_label, deload_source_value
 from ..domain.form_practice import FORM_PRACTICE_COLUMN, counts_for_progression
+from ..domain.progression_reset import PROGRESSION_RESET_COLUMN, sql_excluded_by_reset
 from ..domain.training_goal import goal_value, goals_in, sql_goal_is
 from ..load_conventions import normalize_load_convention, supports_e1rm
 from ..domain.set_measures import dose_reps_for_measure, is_rep_based, sql_if_rep_based
@@ -715,6 +716,7 @@ class VolumeService(IntelligenceServiceBase):
               et_ctx.code AS equipment_type_code,
               e.training_goal AS training_goal,
               e.form_practice AS form_practice,
+              {progression_reset} AS progression_reset,
               a.deload_source AS deload_source,
               CAST(COALESCE(elm.canonical_exercise_id, e.mapping_id) AS SIGNED) AS canonical_exercise_id
     """
@@ -982,7 +984,9 @@ class VolumeService(IntelligenceServiceBase):
         activity_where = " AND ".join(clauses) if clauses else "1 = 1"
 
         rows = self._fetch_sets_dataset(
-            self._FULL_HISTORY_EXERCISE_SELECT.format(trained_at=self._trained_at_sql(user_id)),
+            self._FULL_HISTORY_EXERCISE_SELECT.format(
+                trained_at=self._trained_at_sql(user_id), progression_reset=sql_excluded_by_reset("e")
+            ),
             activity_where,
             tuple(params),
         )
@@ -1275,6 +1279,8 @@ class VolumeService(IntelligenceServiceBase):
                 "deload_source": first_row.get("deload_source"),
                 # #196 (ADR 0017): aprimoramento de tecnica - idem ao deload.
                 FORM_PRACTICE_COLUMN: first_row.get(FORM_PRACTICE_COLUMN),
+                # #421: anterior ao reinicio da progressao - idem.
+                PROGRESSION_RESET_COLUMN: first_row.get(PROGRESSION_RESET_COLUMN),
                 "set_rows": rows,
             }
             for key in _GROUP_ATTRIBUTE_KEYS:
@@ -1414,7 +1420,7 @@ class VolumeService(IntelligenceServiceBase):
             key = (identity, activity_id)
             if float(session_e1rm) > best_e1rm_by_identity_session.get(key, 0.0):
                 best_e1rm_by_identity_session[key] = float(session_e1rm)
-            if counts_for_progression(item.get(FORM_PRACTICE_COLUMN)) and float(session_e1rm) > reference_e1rm_candidates.get(
+            if counts_for_progression(item.get(FORM_PRACTICE_COLUMN), item.get(PROGRESSION_RESET_COLUMN)) and float(session_e1rm) > reference_e1rm_candidates.get(
                 key, 0.0
             ):
                 reference_e1rm_candidates[key] = float(session_e1rm)

@@ -249,7 +249,7 @@ def test_sqls_de_volume_e_recuperacao_nao_filtram_a_marca():
 
 _RECORDE_SCHEMA = """
 CREATE TABLE activities (id INTEGER PRIMARY KEY, user_id INTEGER, local_date TEXT, started_at TEXT,
-                         deload_source TEXT);
+                         deload_source TEXT, ended_at TEXT, created_at TEXT);
 CREATE TABLE exercises (id INTEGER PRIMARY KEY, activity_id INTEGER, mapping_id INTEGER, sequence INTEGER,
                         equipment_id INTEGER, workout_plan_exercise_id INTEGER,
                         form_practice INTEGER NOT NULL DEFAULT 0);
@@ -259,7 +259,10 @@ CREATE TABLE exercise_sets (id INTEGER PRIMARY KEY, exercise_id INTEGER, set_num
 CREATE TABLE exercise_legacy_id_map (old_exercise_id INTEGER, canonical_exercise_id INTEGER);
 CREATE TABLE gym_equipment (id INTEGER PRIMARY KEY, equipment_id INTEGER);
 CREATE TABLE equipment_exercises (equipment_id INTEGER, exercise_id INTEGER, is_active INTEGER);
-CREATE TABLE workout_plan_exercises (id INTEGER PRIMARY KEY, reps_target INTEGER);
+CREATE TABLE workout_plan_exercises (id INTEGER PRIMARY KEY, reps_target INTEGER, mapping_id INTEGER);
+-- #421: o predicado-dono compoe o reinicio da progressao (tabela vazia = nada muda).
+CREATE TABLE exercise_progression_resets (id INTEGER PRIMARY KEY, user_id INTEGER, canonical_exercise_id INTEGER,
+                                          reset_at TEXT);
 """
 
 
@@ -277,7 +280,7 @@ def _historico_real(execucoes, *, marcadas):
     conn.execute("INSERT INTO equipment_exercises VALUES (51, 23, 1)")
     for n, (activity_id, local_date, mapping_id, weight) in enumerate(execucoes, start=1):
         conn.execute(
-            "INSERT OR IGNORE INTO activities VALUES (?, 1, ?, NULL, NULL)", (activity_id, local_date.isoformat())
+            "INSERT OR IGNORE INTO activities (id, user_id, local_date) VALUES (?, 1, ?)", (activity_id, local_date.isoformat())
         )
         conn.execute(
             "INSERT INTO exercises VALUES (?, ?, ?, ?, ?, NULL, ?)",
