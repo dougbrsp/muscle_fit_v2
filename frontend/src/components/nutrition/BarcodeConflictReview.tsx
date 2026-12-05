@@ -95,7 +95,7 @@ export function BarcodeConflictReview({ existingId, payload, onKeep, onReplaced,
         )}
         {confirmando && podeEditar && (
           <Text size="sm" fw={600} data-testid="conflito-confirmar-texto">
-            Substituir os valores de "{food?.name}" pelos novos? O alimento é o mesmo; refeições já registradas não mudam.
+            Substituir os valores de &quot;{food?.name}&quot; pelos novos? O alimento é o mesmo; refeições já registradas não mudam.
           </Text>
         )}
         {erro && (
