@@ -101,6 +101,7 @@ para a data futura. §4 "Recovery" já declara o dono do dado.
 | Fuso nos motores | `time_windows.py` | ver 3.1 | ✅ B10 resolvido no Lote 2b (§12) | 2b | `relogio_sem_fuso`, `trained_at` |
 | Prompt de recuperação | interpolado do modelo | TSB "para ajustar"; "72h obrigatórias" (RAG HAB-004) | ✅ B11 resolvido no Lote 2a (TSB só informativo; HAB-004: 72h é teto; `RECOVERY_MAX_HOURS` nomeado no dono) | 2a | — |
 | Coeficientes de recuperação | `MuscleRecoveryService._get_personal_coefficient` (neutro, `NEUTRAL_PERSONAL_COEFFICIENT = 1,00`) | ler `muscle_recovery_coefficients` | B12: leitura removida no Lote 2c (0 linhas, sem escritor); **pendente: drop da tabela** (migração destrutiva, fora do 2c) | 2c / migração futura | — |
+| Escores do check-in diário só informativos (libido, #423) | `daily_checkins_schema.INFO_SCORE_FIELDS` (+ `INFO_SCORE_LABELS`). Consumidores permitidos: CRUD `/daily-checkins`; MCP (`registrar_checkin_diario`/`corrigir_checkin_diario`, `checkins_diarios`); relatório diário só para exibição (`checkin_service.load_checkins`, `daily_breakdown`, `markdown_renderer`) | incluir em `SCORE_FIELDS`, em sinais de recuperação (`recovery_signals_service`), prontidão, insights, prompts ou qualquer agregado | — | 2026-12-04 | teste `test_libido_do_checkin_nao_altera_sinais_nem_prontidao` (`api/tests/unit/test_recovery_signals.py`) |
 
 ### 3.3 Progressão / prescrição / segurança
 

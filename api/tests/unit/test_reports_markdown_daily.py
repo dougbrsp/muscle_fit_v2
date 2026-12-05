@@ -278,3 +278,27 @@ def test_linha_do_tempo_de_ciclos_com_modelo_vigente_e_dia_do_modelo():
     assert timeline[0]["template_name"] is None and timeline[0]["slot"] is None and timeline[0]["avg_rpe"] is None
     assert timeline[1]["template_name"] == "PPL" and timeline[1]["slot"] == "1 — Push"
     assert timeline[1]["minutes"] == 62 and timeline[1]["avg_rpe"] == 8.25 and timeline[1]["physical_sets"] == 18
+
+
+def test_libido_aparece_no_detalhamento_diario_so_com_valor():
+    def _linha(libido):
+        return daily.build_recovery_days(
+            [], [], [{"local_date": D1, "energy": 4.0, "libido": libido}], []
+        )
+
+    com = _linha(3.0)
+    assert com[0]["libido"] == 3.0
+    sem = _linha(None)
+    assert sem[0]["libido"] is None
+
+    from app.intelligence.report import markdown_renderer as rend
+
+    def _tabela(days):
+        return rend._daily_table(
+            [("Data", "l", lambda d: str(d["local_date"])), ("Libido", "r", lambda d: rend.fmt_num(d.get("libido"), 0))],
+            days,
+            drop_empty=True,
+        )
+
+    assert "Libido" in _tabela(com)
+    assert "Libido" not in _tabela(sem)

@@ -52,6 +52,13 @@ SCORE_HIGHER_IS_BETTER: dict[str, bool] = {
     "mood": True,
 }
 
+# Escores SO INFORMATIVOS (#423): mesma escala 1..5 e mesma validacao, mas FORA de
+# `SCORE_FIELDS` de proposito - quem itera `SCORE_FIELDS` gera sinal de prontidao.
+# Nenhum calculo, prontidao, sinal de recuperacao ou recomendacao le estes campos.
+INFO_SCORE_FIELDS: tuple[str, ...] = ("libido",)
+
+INFO_SCORE_LABELS: dict[str, str] = {"libido": "Libido"}
+
 SCORE_MIN = 1
 SCORE_MAX = 5
 
@@ -90,7 +97,7 @@ def normalize_score(value: Any, *, field: str) -> int | None:
 def score_label(field: Any) -> str:
     """Rotulo em portugues; campo desconhecido devolve o proprio codigo (a tela
     nunca fica em branco por causa de um valor novo no banco)."""
-    return SCORE_LABELS.get(str(field), str(field))
+    return SCORE_LABELS.get(str(field)) or INFO_SCORE_LABELS.get(str(field), str(field))
 
 
 def has_daily_checkins_table(cursor: Any) -> bool:
@@ -113,6 +120,8 @@ def reset_daily_checkins_table_cache() -> None:
 
 
 __all__ = [
+    "INFO_SCORE_FIELDS",
+    "INFO_SCORE_LABELS",
     "MIGRATION",
     "NO_CHECKIN_LIMITATION",
     "SCORE_FIELDS",

@@ -117,6 +117,14 @@ def test_ciclo_completo_identico_nos_dois_backends(usuarios, monkeypatch, fake_r
         pagina = cliente.get("/daily-checkins", params={"limit": 1}).json()
         assert len(pagina["items"]) == 1 and pagina["has_more"] is True
 
+        # Libido (#423): opcional; null != 1; PUT com null remove.
+        assert ontem["libido"] is None
+        com_libido = cliente.post("/daily-checkins", json={"local_date": ONTEM.isoformat(), "libido": 1})
+        assert com_libido.json()["item"]["libido"] == 1 and com_libido.json()["item"]["soreness"] == 4
+        sem_libido = cliente.put(f"/daily-checkins/{ontem['id']}", json={"libido": None})
+        assert sem_libido.status_code == 200 and sem_libido.json()["item"]["libido"] is None
+        assert cliente.post("/daily-checkins", json={"local_date": ONTEM.isoformat(), "libido": 6}).status_code == 422
+
         # PUT: `null` EXPLICITO apaga o escore (volta a "nao respondido").
         editado = cliente.put(f"/daily-checkins/{item['id']}", json={"stress": None, "notes": "dia corrido"})
         assert editado.status_code == 200, editado.text

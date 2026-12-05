@@ -37,6 +37,25 @@ export const CHECKIN_SCALE_ENDS: Record<CheckinScoreField, { low: string; high: 
   mood: { low: 'péssimo', high: 'ótimo' },
 };
 
+/** Campos informativos (#423): mesma escala 1..5, mas fora de `answered`, sinais, médias e alertas. */
+export const CHECKIN_INFO_FIELDS = ['libido'] as const;
+
+export type CheckinInfoField = (typeof CHECKIN_INFO_FIELDS)[number];
+
+export const CHECKIN_INFO_LABELS: Record<CheckinInfoField, string> = {
+  libido: 'Libido',
+};
+
+export const CHECKIN_INFO_SCALE_ENDS: Record<CheckinInfoField, { low: string; high: string }> = {
+  libido: { low: 'muito baixa', high: 'muito alta' },
+};
+
+/** Rótulos de todos os campos exibidos no formulário e no histórico. */
+export const CHECKIN_ALL_LABELS: Record<CheckinScoreField | CheckinInfoField, string> = {
+  ...CHECKIN_SCORE_LABELS,
+  ...CHECKIN_INFO_LABELS,
+};
+
 export type DailyCheckin = {
   id: number;
   local_date: string;
@@ -45,6 +64,8 @@ export type DailyCheckin = {
   soreness: number | null;
   stress: number | null;
   mood: number | null;
+  /** 1..5 ou `null`; ausente em registros antigos. Só exibição. */
+  libido?: number | null;
   notes: string | null;
   created_at: string | null;
   updated_at: string | null;
@@ -70,6 +91,8 @@ export type DailyCheckinInput = {
   soreness?: number | null;
   stress?: number | null;
   mood?: number | null;
+  /** `null` explícito remove o valor gravado. */
+  libido?: number | null;
   notes?: string | null;
 };
 

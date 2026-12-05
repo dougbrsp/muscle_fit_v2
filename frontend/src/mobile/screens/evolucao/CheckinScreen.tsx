@@ -22,10 +22,13 @@ import {
   type CheckinFormState,
 } from '@/lib/dashboard-checkin';
 import {
+  CHECKIN_ALL_LABELS,
+  CHECKIN_INFO_FIELDS,
   CHECKIN_SCORE_FIELDS,
   CHECKIN_SCORE_LABELS,
   CHECKIN_SCORE_MAX,
   CHECKIN_SCORE_MIN,
+  type CheckinInfoField,
   type CheckinScoreField,
   type DailyCheckin,
 } from '@/lib/dashboard-checkin-types';
@@ -83,7 +86,7 @@ export function CheckinScreen() {
 
   const salvar = useMutation({
     networkMode: 'always', // offline falha na hora; nunca dispara sozinha ao voltar a rede
-    mutationFn: () => saveDailyCheckin(toCheckinInput(form)),
+    mutationFn: () => saveDailyCheckin(toCheckinInput(form, doDia)),
     onSuccess: (resposta) => {
       notifications.show({
         color: 'green',
@@ -134,7 +137,7 @@ export function CheckinScreen() {
     <>
       <ScreenHeader
         title="Check-in diário"
-        subtitle="Disposição, dor muscular, estresse e humor, de 1 a 5. Leva dez segundos."
+        subtitle="Disposição, dor muscular, estresse, humor e libido, de 1 a 5. Leva dez segundos."
       />
       <QueryGate query={query} title="check-ins" rows={4}>
         {() => (
@@ -168,7 +171,7 @@ export function CheckinScreen() {
                   {errors.local_date ? <p className={styles.err}>{errors.local_date}</p> : null}
                 </div>
               </ListBlock>
-              {CHECKIN_SCORE_FIELDS.map((field) => (
+              {[...CHECKIN_SCORE_FIELDS, ...CHECKIN_INFO_FIELDS].map((field) => (
                 <ListBlock key={field}>
                   <div id={`checkin-${field}`} />
                   <Escala
@@ -219,7 +222,7 @@ export function CheckinScreen() {
                     <ListRow
                       key={item.id}
                       title={fmtDate(item.local_date)}
-                      subtitle={`${CHECKIN_SCORE_FIELDS.map((f) => `${CHECKIN_SCORE_LABELS[f]} ${item[f] ?? EM_DASH}`).join(' · ')}${item.notes ? ` · ${item.notes}` : ''}`}
+                      subtitle={`${[...CHECKIN_SCORE_FIELDS, ...CHECKIN_INFO_FIELDS].map((f) => `${CHECKIN_ALL_LABELS[f]} ${item[f] ?? EM_DASH}`).join(' · ')}${item.notes ? ` · ${item.notes}` : ''}`}
                       onClick={() => setDia(item.local_date)}
                     />
                   ))}
@@ -235,7 +238,7 @@ export function CheckinScreen() {
               </>
             )}
 
-            <ListGroup footer="Os quatro escores aparecem como sinais em Recuperação, comparados com a SUA mediana dos 28 dias anteriores. Contam uma vez na concordância: vêm do mesmo formulário, e quatro respostas correlacionadas não são quatro observações independentes.">
+            <ListGroup footer="Os quatro escores (libido não entra) aparecem como sinais em Recuperação, comparados com a SUA mediana dos 28 dias anteriores. Contam uma vez na concordância: vêm do mesmo formulário, e quatro respostas correlacionadas não são quatro observações independentes.">
               <ListRow title="Abrir Recuperação" href="/dashboard/recovery" />
             </ListGroup>
           </>
@@ -293,13 +296,13 @@ function Escala({
   disabled,
   onChange,
 }: {
-  field: CheckinScoreField;
+  field: CheckinScoreField | CheckinInfoField;
   value: number | '';
   error?: string;
   disabled: boolean;
   onChange: (value: number | '') => void;
 }) {
-  const label = CHECKIN_SCORE_LABELS[field];
+  const label = CHECKIN_ALL_LABELS[field];
   return (
     <div role="radiogroup" aria-label={label}>
       <p className={styles.headline}>{label}</p>
@@ -332,7 +335,7 @@ function Escala({
           );
         })}
       </div>
-      <p className={styles.meta}>{value === '' ? 'Em branco: este item não é enviado e o que já foi gravado neste dia é preservado.' : 'Toque no mesmo número para tirar a resposta do envio (não apaga o que já foi gravado).'}</p>
+      <p className={styles.meta}>{field === 'libido' ? 'Opcional. Toque no mesmo número para deixar em branco; ao salvar, remove a resposta gravada.' : value === '' ? 'Em branco: este item não é enviado e o que já foi gravado neste dia é preservado.' : 'Toque no mesmo número para tirar a resposta do envio (não apaga o que já foi gravado).'}</p>
       {error ? <p className={styles.err}>{error}</p> : null}
     </div>
   );

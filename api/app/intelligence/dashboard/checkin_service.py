@@ -42,6 +42,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional, Sequence
 
 from ...daily_checkins_schema import (
+    INFO_SCORE_FIELDS,
     NO_CHECKIN_LIMITATION,
     SCORE_FIELDS,
     TABLE,
@@ -63,7 +64,7 @@ CHECKIN_SIGNAL_GROUP = "daily_checkin"
 CHECKIN_SIGNAL_PREFIX = "checkin_"
 
 DAILY_CHECKINS_SQL = f"""
-SELECT local_date, {", ".join(SCORE_FIELDS)}
+SELECT local_date, {", ".join((*SCORE_FIELDS, *INFO_SCORE_FIELDS))}
 FROM {TABLE}
 WHERE user_id = %s AND local_date BETWEEN %s AND %s
 ORDER BY local_date ASC
@@ -112,6 +113,9 @@ def load_checkins(
             continue
         entry: dict[str, Any] = {"local_date": day}
         for field in SCORE_FIELDS:
+            entry[field] = to_float(row.get(field))
+        # Informativo (#423): so exibicao no relatorio; nenhum sinal itera estas chaves.
+        for field in INFO_SCORE_FIELDS:
             entry[field] = to_float(row.get(field))
         normalized.append(entry)
 

@@ -553,6 +553,7 @@ RECOVERY_DAY_FIELDS: tuple[str, ...] = (
     "soreness",
     "stress",
     "mood",
+    "libido",  # informativo (#423): so exibicao, nunca agregado
     "muscle_pain",
     "joint_pain",
 )
@@ -586,7 +587,7 @@ def build_recovery_days(
         _put(row.get("local_date"), "form_tsb", row.get("form_tsb"))
         _put(row.get("local_date"), "readiness", row.get("readiness_score"))
     for row in checkin_rows:
-        for field in ("energy", "soreness", "stress", "mood"):
+        for field in ("energy", "soreness", "stress", "mood", "libido"):
             _put(row.get("local_date"), field, row.get(field))
     for row in pain_rows:
         # `PAIN_DAILY_SQL` faz COALESCE(joint_pain, 0): dia de treino sem dor

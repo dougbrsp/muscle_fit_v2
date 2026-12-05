@@ -132,6 +132,34 @@ describe('payload do POST', () => {
   });
 });
 
+describe('libido (#423)', () => {
+  it('sozinho vale como check-in e fora de answered', () => {
+    expect(validateCheckinForm(form({ libido: 3 }))).toEqual({});
+    expect(answeredFields(form({ libido: 3 }))).toEqual([]);
+  });
+
+  it('recusa fora da escala', () => {
+    expect(validateCheckinForm(form({ libido: 6 })).libido).toBeTruthy();
+    expect(validateCheckinForm(form({ energy: 3, libido: 0 })).libido).toBeTruthy();
+  });
+
+  it('payload com e sem libido', () => {
+    expect(toCheckinInput(form({ libido: 1 }))).toEqual({ local_date: HOJE, libido: 1 });
+    expect('libido' in toCheckinInput(form({ energy: 3 }))).toBe(false);
+    expect('libido' in toCheckinInput(form({ energy: 3 }), checkin())).toBe(false);
+  });
+
+  it('esvaziar libido já gravado envia null', () => {
+    expect(toCheckinInput(form({ energy: 3 }), checkin({ libido: 4 })).libido).toBeNull();
+  });
+
+  it('pré-carrega e trata ausência (registro antigo) como branco', () => {
+    expect(formFromCheckin(checkin({ libido: 2 })).libido).toBe(2);
+    expect(formFromCheckin(checkin()).libido).toBe('');
+    expect(scaleHint('libido')).toBe('1 = muito baixa, 5 = muito alta');
+  });
+});
+
 describe('leitura', () => {
   it('acha o check-in de um dia e devolve null quando não existe', () => {
     const itens = [checkin({ id: 1, local_date: HOJE }), checkin({ id: 2, local_date: '2026-09-24' })];
