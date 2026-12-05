@@ -3,6 +3,12 @@
 // resposta em estado de tela.
 
 import { barcodeConflict, nutritionErrorCode } from './nutrition-api';
+import type { BarcodeLookupResponse, BarcodePreview } from './nutrition-types';
+
+/** Resposta do GET do código de barras que ainda NÃO foi gravada (#444): abre a revisão. */
+export function isBarcodePreview(resposta: BarcodeLookupResponse): resposta is BarcodePreview {
+  return resposta.persisted === false;
+}
 
 /** Respostas da consulta que significam "o código é válido, mas não há produto utilizável". */
 const NOT_FOUND_CODES = ['off_not_found', 'invalid_external_food', 'food_not_found'];

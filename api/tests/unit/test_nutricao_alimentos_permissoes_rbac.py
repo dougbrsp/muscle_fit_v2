@@ -1,5 +1,5 @@
 """RBAC dos alimentos na nutricao (ADR 0011, lote 2D-2), por HTTP: catalogo (`nutrition_foods`),
-fontes externas, preferidos e foto de rotulo (18 rotas).
+fontes externas, preferidos e foto de rotulo (19 rotas).
 
 O resolvedor REAL de permissoes roda sobre um banco falso de concessoes (`access_service._db`). As
 concessoes dos papeis (usuario, personal trainer, admin) vem de `DEFAULT_GRANTS_BY_GROUP`; os
@@ -64,6 +64,8 @@ ROTAS = [
      {"label": "1 colher", "amount": 25}, "nutricao.alimentos", "editar", 201),
     ("promote", "post", "/nutrition/foods/{food_id}/promote", "/nutrition/foods/3/promote", None, "admin.catalogos", "editar", 200),
     ("barcode", "get", "/nutrition/foods/barcode/{ean}", f"/nutrition/foods/barcode/{MOCA}", None, "nutricao.alimentos", "ver", 200),
+    ("barcode-confirm", "post", "/nutrition/foods/barcode/{ean}", f"/nutrition/foods/barcode/{MOCA}", ARROZ,
+     "nutricao.alimentos", "editar", 201),
     ("usda-search", "get", "/nutrition/foods/usda/search", "/nutrition/foods/usda/search?q=rice", None,
      "nutricao.alimentos", "ver", 200),
     ("usda-import", "post", "/nutrition/foods/usda/{fdc_id}/import", "/nutrition/foods/usda/173161/import", None,
@@ -589,14 +591,14 @@ def _rotas_vivas():
     return vivas
 
 
-def test_as_rotas_vivas_dos_4_modulos_sao_18_e_batem_com_a_tabela():
+def test_as_rotas_vivas_dos_4_modulos_sao_19_e_batem_com_a_tabela():
     vivas = _rotas_vivas()
-    assert len(vivas) == 18 and len(set(vivas)) == 18
+    assert len(vivas) == 19 and len(set(vivas)) == 19
     assert set(vivas) == {(r[1], r[2]) for r in ROTAS}
 
 
 @pytest.mark.parametrize("metodo,modelo", _rotas_vivas(), ids=lambda v: v)
-def test_usuario_sem_grupo_e_negado_nas_18_rotas_vivas(ctx, metodo, modelo):
+def test_usuario_sem_grupo_e_negado_nas_19_rotas_vivas(ctx, metodo, modelo):
     client, state, perms, db, quota = ctx
     rota = next(r for r in ROTAS if (r[1], r[2]) == (metodo, modelo))
     _como(state, SEM_GRUPO)

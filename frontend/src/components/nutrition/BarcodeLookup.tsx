@@ -8,11 +8,11 @@ import { BarcodeScanner } from './BarcodeScanner';
 import { NutritionLimitations } from './NutritionLimitations';
 import { editingAfterLookupError } from '@/lib/nutrition-barcode-flow';
 import { lookupBarcode, nutritionErrorInfo } from '@/lib/nutrition-api';
-import type { ExternalFoodResponse } from '@/lib/nutrition-types';
+import type { BarcodeLookupResponse } from '@/lib/nutrition-types';
 import { BRAND } from '@/theme';
 
 type Props = {
-  onFound: (food: ExternalFoodResponse) => void;
+  onFound: (food: BarcodeLookupResponse) => void;
   /**
    * Código sem produto utilizável (Open Food Facts não conhece): abre o cadastro manual com o EAN, direto.
    * Devolve `false` quando não abriu (já há formulário aberto e `force` é falso): a tela oferece o botão.
@@ -137,7 +137,12 @@ export function BarcodeLookup({ onFound, onNotFound, resetSignal = 0 }: Props) {
       )}
       {achado && (
         <Text size="sm" c="green">
-          {achado.from_cache ? 'Produto já estava no catálogo' : 'Produto trazido do Open Food Facts'}: {achado.name}.
+          {achado.persisted === false
+            ? 'Produto do Open Food Facts, ainda não salvo (revise e confirme)'
+            : achado.from_cache
+              ? 'Produto já estava no catálogo'
+              : 'Produto trazido do Open Food Facts'}
+          {`: ${achado.name}.`}
         </Text>
       )}
     </Stack>

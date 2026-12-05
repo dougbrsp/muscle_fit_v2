@@ -50,7 +50,10 @@ export function emptyFoodForm(): FoodFormState {
   };
 }
 
-export function foodFormFromItem(item: FoodItem): FoodFormState {
+export function foodFormFromItem(
+  item: Pick<FoodItem, 'name' | 'brand' | 'category' | 'basis' | 'per_100' | 'serving'> &
+    Partial<Pick<FoodItem, 'per_table_base' | 'table_base_amount'>>,
+): FoodFormState {
   return {
     name: item.name,
     brand: item.brand ?? '',

@@ -11,13 +11,14 @@ import { LabelPhotoUpload } from './LabelPhotoUpload';
 import { NutritionLimitations } from './NutritionLimitations';
 import { UsdaSearch } from './UsdaSearch';
 import { LABEL_LEGIBILITY_OPTIONS, LABEL_PHOTO, nutritionLabel } from '@/lib/nutrition-constants';
-import { foodFormFromPrefill } from '@/lib/nutrition-food-form';
+import { isBarcodePreview } from '@/lib/nutrition-barcode-flow';
+import { foodFormFromItem, foodFormFromPrefill } from '@/lib/nutrition-food-form';
 import {
   manualFormWithName,
   registrationAfterBarcodeNotFound,
   type RegistrationTab,
 } from '@/lib/nutrition-food-registration';
-import type { ExternalFoodResponse, FoodSaveResponse, LabelPhotoReading } from '@/lib/nutrition-types';
+import type { BarcodeLookupResponse, BarcodePreview, ExternalFoodResponse, FoodSaveResponse, LabelPhotoReading } from '@/lib/nutrition-types';
 import { invalidateFoodQueries } from '@/lib/nutrition-food-queries';
 import { BRAND } from '@/theme';
 
@@ -71,6 +72,8 @@ export function FoodRegistrationFlow({
   const [lookupResets, setLookupResets] = useState(0);
   const [labelReading, setLabelReading] = useState<LabelPhotoReading | null>(null);
   const [labelReads, setLabelReads] = useState(0);
+  // Prévia do OFF em revisão (#444): nada foi gravado; só o Salvar do formulário cria o alimento.
+  const [preview, setPreview] = useState<BarcodePreview | null>(null);
   const [unreadable, setUnreadable] = useState<LabelPhotoReading | null>(null);
   const [lastResetSignal, setLastResetSignal] = useState(resetSignal);
   // Etapa final (favoritar/público): no lugar das abas, só depois de o alimento estar salvo/achado.
@@ -82,6 +85,7 @@ export function FoodRegistrationFlow({
     setLookupResets((n) => n + 1);
     setLabelReading(null);
     setUnreadable(null);
+    setPreview(null);
     setFinish(null);
   }
 
@@ -133,7 +137,11 @@ export function FoodRegistrationFlow({
     enterFinish(food, () => onSaved(food), 'Alimento salvo');
   }
 
-  function found(food: ExternalFoodResponse) {
+  function found(food: BarcodeLookupResponse) {
+    if (isBarcodePreview(food)) {
+      setPreview(food);
+      return;
+    }
     enterFinish(food, () => onFound(food), food.from_cache ? 'Alimento encontrado' : 'Alimento salvo');
   }
 
@@ -188,7 +196,35 @@ export function FoodRegistrationFlow({
       </Tabs.Panel>
 
       <Tabs.Panel value="barcode" pt="md">
-        <BarcodeLookup onFound={found} onNotFound={barcodeNotFound} resetSignal={lookupResets} />
+        {/* Montado (só oculto) durante a revisão: cancelar volta ao código digitado. */}
+        <div hidden={preview !== null}>
+          <BarcodeLookup onFound={found} onNotFound={barcodeNotFound} resetSignal={lookupResets} />
+        </div>
+        {preview && (
+          <Stack gap="sm">
+            <Title order={5} c={BRAND.textPrimary}>
+              Revisar produto do Open Food Facts
+            </Title>
+            <Text size="sm" c={BRAND.textMuted}>
+              Confira e corrija os dados com a embalagem. Nada é salvo até você tocar em Salvar alimento; o código{' '}
+              {preview.barcode} fica fixo.
+            </Text>
+            <NutritionLimitations items={preview.warnings} title="Confira" tone="warning" />
+            <FoodForm
+              key={`previa-${preview.barcode}`}
+              food={null}
+              initial={foodFormFromItem(preview)}
+              barcode={preview.barcode ?? undefined}
+              confirmBarcode
+              onUseExisting={(id) => {
+                setPreview(null);
+                onUseExisting(id);
+              }}
+              onSaved={saved}
+              onCancel={() => setPreview(null)}
+            />
+          </Stack>
+        )}
       </Tabs.Panel>
 
       <Tabs.Panel value="label" pt="md">

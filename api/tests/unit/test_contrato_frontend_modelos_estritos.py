@@ -244,6 +244,12 @@ def test_post_e_put_nutrition_foods():
     FoodItemCreateIn.model_validate(_ALIMENTO)
 
 
+def test_post_nutrition_foods_barcode_confirmacao():
+    # ADR 0058: POST /nutrition/foods/barcode/{ean} recebe o corpo do cadastro (FoodItemIn) com os valores
+    # revisados na tela; sem `source`/`barcode` (vêm do motor e da rota).
+    FoodItemIn.model_validate({**_ALIMENTO, "brand": "Marca", "household_measure": "1 colher"})
+
+
 def test_post_nutrition_foods_da_foto_do_rotulo():
     # FoodForm.tsx com `createSource` (AlimentosClient.tsx, leitura da foto do rótulo, L6):
     # createFood({ ...payload, source: LABEL_PHOTO.food_source }). O PUT não aceita `source`.

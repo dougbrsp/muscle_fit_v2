@@ -561,7 +561,23 @@ export type ExternalFoodResponse = FoodSaveResponse & {
   from_cache?: boolean;
   /** Importação do USDA: `false` quando o item já tinha sido importado (idempotente). */
   created?: boolean;
+  /** Código de barras: `true` = alimento salvo (cache ou existente). */
+  persisted?: boolean;
 };
+
+/**
+ * Código de barras, dado novo do OFF (#444): prévia mapeada pelo motor, NÃO gravada (`id: null`). O cadastro só
+ * acontece depois da revisão, em `POST /nutrition/foods/barcode/{ean}`.
+ */
+export type BarcodePreview = Omit<ExternalFoodResponse, 'id' | 'persisted' | 'permissions' | 'per_table_base' | 'table_base_amount'> & {
+  id: null;
+  persisted: false;
+  permissions?: FoodPermissions;
+  per_table_base?: FoodPer100;
+  table_base_amount?: number;
+};
+
+export type BarcodeLookupResponse = ExternalFoodResponse | BarcodePreview;
 
 /** Item de `GET /nutrition/foods/usda/search`: nome em inglês e campos por 100 g já mapeados pelo motor. */
 export type UsdaSearchItem = {

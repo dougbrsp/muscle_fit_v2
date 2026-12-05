@@ -22,10 +22,10 @@ const FOOD = { id: 41, name: 'Iogurte', basis: 'g', default_portion: null, permi
 vi.mock('./FoodForm', async () => {
   const { createElement: h } = await import('react');
   return {
-    FoodForm: (p: { onSaved: (f: unknown) => void; barcode?: string; createSource?: string }) =>
+    FoodForm: (p: { onSaved: (f: unknown) => void; onCancel: () => void; barcode?: string; createSource?: string; confirmBarcode?: boolean; onUseExisting?: (id: number) => void }) =>
       h(
         'button',
-        { type: 'button', 'data-testid': p.createSource ? 'salvar-rotulo' : 'salvar-digitacao', 'data-barcode': p.barcode ?? '', onClick: () => p.onSaved(FOOD) },
+        { type: 'button', 'data-testid': p.confirmBarcode ? 'confirmar-previa' : p.createSource ? 'salvar-rotulo' : 'salvar-digitacao', onContextMenu: p.onCancel, onDoubleClick: () => p.onUseExisting?.(77), 'data-barcode': p.barcode ?? '', onClick: () => p.onSaved(FOOD) },
         'Salvar',
       ),
   };
@@ -34,7 +34,9 @@ vi.mock('./BarcodeLookup', async () => {
   const { createElement: h } = await import('react');
   return {
     BarcodeLookup: (p: { onFound: (f: unknown) => void }) =>
-      h('button', { type: 'button', 'data-testid': 'achar-codigo', onClick: () => p.onFound(FOOD) }, 'Achar'),
+      h('div', null,
+        h('button', { type: 'button', 'data-testid': 'achar-codigo', onClick: () => p.onFound(FOOD) }, 'Achar'),
+        h('button', { type: 'button', 'data-testid': 'achar-previa', onClick: () => p.onFound({ ...FOOD, id: null, persisted: false, barcode: '7891000100103', warnings: [], per_100: {}, serving: {} }) }, 'Previa')),
   };
 });
 vi.mock('./LabelPhotoUpload', async () => {
@@ -151,5 +153,36 @@ describe('FoodRegistrationFlow: etapa final', () => {
     expect(addFavorite).toHaveBeenCalledWith({ food_id: 41 });
     expect(props.onFound).toHaveBeenCalledWith(FOOD);
     expect(props.onPendingDelivery).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('FoodRegistrationFlow: prévia do código de barras (#444)', () => {
+  it('prévia não gravada abre a revisão (sem etapa final); salvar confirma; cancelar não entrega nada', async () => {
+    const props = await montar();
+    const aba = Array.from(host.querySelectorAll('[role="tab"]')).find((t) => t.textContent?.includes('Código de barras')) as HTMLElement;
+    await clicar(aba);
+    await clicar(q('achar-previa'));
+    expect(q('etapa-final')).toBeNull();
+    expect(q('confirmar-previa')).not.toBeNull();
+    expect(q('confirmar-previa')!.getAttribute('data-barcode')).toBe('7891000100103');
+    q('confirmar-previa')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    await esperar();
+    expect(q('confirmar-previa')).toBeNull();
+    expect(props.onSaved).not.toHaveBeenCalled();
+    expect(props.onFound).not.toHaveBeenCalled();
+    await clicar(q('achar-previa'));
+    await clicar(q('confirmar-previa'));
+    expect(q('etapa-final')).not.toBeNull();
+  });
+
+  it('Manter no 409 da confirmação limpa a prévia e delega ao existente', async () => {
+    const props = await montar();
+    const aba = Array.from(host.querySelectorAll('[role="tab"]')).find((t) => t.textContent?.includes('Código de barras')) as HTMLElement;
+    await clicar(aba);
+    await clicar(q('achar-previa'));
+    q('confirmar-previa')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    await esperar();
+    expect(props.onUseExisting).toHaveBeenCalledWith(77);
+    expect(q('confirmar-previa')).toBeNull();
   });
 });
