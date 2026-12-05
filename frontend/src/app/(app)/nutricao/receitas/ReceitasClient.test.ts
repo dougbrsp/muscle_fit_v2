@@ -93,6 +93,12 @@ describe('ReceitasClient', () => {
     expect(host.textContent).toContain('Você ainda não tem receitas');
   });
 
+  it('energia por 100 g com no máximo 1 casa em pt-BR', async () => {
+    fetchRecipes.mockResolvedValue({ items: [item({ per_100: { energy_kcal: 12.345678901234 } })] });
+    await mount();
+    expect(host.textContent).toContain('12,3 kcal por 100 g');
+  });
+
   it('lista nome, energia por 100 g e versão do backend', async () => {
     fetchRecipes.mockResolvedValue({ items: [item()] });
     await mount();

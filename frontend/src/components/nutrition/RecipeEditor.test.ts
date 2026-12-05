@@ -156,6 +156,18 @@ describe('RecipeEditor', () => {
     expect(html).not.toContain('Rendimento');
   });
 
+  it('formata valores com no máximo 1 casa em pt-BR e inteiro sem casa', async () => {
+    previewRecipe.mockResolvedValue(previa({ totals: { energy_kcal: 12.345678901234 }, per_100_effective: { energy_kcal: 100 } }));
+    await mount();
+    await preencher();
+    await click('Calcular');
+    const html = host.querySelector('[data-testid="previa"]')!.textContent!;
+    expect(html).toContain('12,3');
+    expect(html).not.toContain('12,34');
+    expect(html).toContain('100 kcal');
+    expect(html).not.toContain('100,');
+  });
+
   it('mostra o rendimento quando vem e o calculado ao lado do ajustado', async () => {
     previewRecipe.mockResolvedValue(previa({ yield_percent: 80, overridden_fields: ['energy_kcal'], per_100_effective: { energy_kcal: 300 } }));
     await mount();
@@ -164,6 +176,27 @@ describe('RecipeEditor', () => {
     const html = host.querySelector('[data-testid="previa"]')!.textContent!;
     expect(html).toContain('Rendimento: 80%');
     expect(html).toContain('ajustado (calculado: 321)');
+  });
+
+  it('rendimento fracionado sai com 1 casa em pt-BR', async () => {
+    previewRecipe.mockResolvedValue(previa({ yield_percent: 80.333333 }));
+    await mount();
+    await preencher();
+    await click('Calcular');
+    const html = host.querySelector('[data-testid="previa"]')!.textContent!;
+    expect(html).toContain('Rendimento: 80,3%');
+    expect(html).not.toContain('80.333333');
+  });
+
+  it('total ausente na prévia aparece com o traço do fmt, sem undefined nem NaN', async () => {
+    previewRecipe.mockResolvedValue(previa({ totals: {} }));
+    await mount();
+    await preencher();
+    await click('Calcular');
+    const html = host.querySelector('[data-testid="previa"]')!.textContent!;
+    expect(html).toContain('- kcal');
+    expect(html).not.toContain('undefined');
+    expect(html).not.toContain('NaN');
   });
 
   it('envia o ajuste manual em overrides ao salvar', async () => {
