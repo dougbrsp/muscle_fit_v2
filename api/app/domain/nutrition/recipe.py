@@ -65,6 +65,10 @@ ERR_NO_INGREDIENTS = "recipe_no_ingredients"
 ERR_TOO_MANY_INGREDIENTS = "recipe_too_many_ingredients"
 ERR_INVALID_FINAL_WEIGHT = "recipe_invalid_final_weight"
 ERR_INVALID_INGREDIENT_AMOUNT = "recipe_invalid_ingredient_amount"  # `:<índice>`
+ERR_FINAL_WEIGHT_REQUIRED_ML = "recipe_final_weight_required_ml"  # sem peso final e com ingrediente em ml
+MSG_FINAL_WEIGHT_REQUIRED_ML = "Informe o peso final pronto: há ingrediente em ml e a soma em gramas não vale como peso."
+FINAL_WEIGHT_SOURCE_AUTO = "auto"  # peso final = peso cru (todos os ingredientes em g)
+FINAL_WEIGHT_SOURCE_INFORMED = "informed"
 ERR_YIELD_IMPLAUSIBLE = "recipe_yield_implausible"
 ERR_OVERRIDE_FIELD = "recipe_override_field_invalid"  # sem sufixo: a chave recebida não é ecoada
 ERR_OVERRIDE_VALUE = "recipe_override_value_invalid"  # `:<campo>` (campo já validado contra PER_100_FIELDS)
@@ -91,9 +95,10 @@ WARN_ATWATER = catalog.WARN_ATWATER
 class RecipeError(ValueError):
     """Entrada de receita recusada; `code` é estável (a rota o devolve e a tela traduz)."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, message: Optional[str] = None) -> None:
         super().__init__(code)
         self.code = code
+        self.message = message  # texto do dono quando o código não tem rótulo em `labels`
 
 
 @dataclass(frozen=True)
@@ -114,6 +119,7 @@ class RecipeResult:
     per_100_g: Mapping[str, Optional[float]]
     raw_weight_g: float
     final_weight_g: float
+    final_weight_source: str
     yield_percent: Optional[float]
     incomplete_fields: tuple[str, ...]
     missing_by_field: Mapping[str, tuple[str, ...]]  # campo -> rótulos dos ingredientes que não informam
@@ -128,6 +134,7 @@ class RecipeResult:
             "per_100_g": dict(self.per_100_g),
             "raw_weight_g": self.raw_weight_g,
             "final_weight_g": self.final_weight_g,
+            "final_weight_source": self.final_weight_source,
             "yield_percent": self.yield_percent,
             "incomplete_fields": list(self.incomplete_fields),
             "missing_by_field": {campo: list(rotulos) for campo, rotulos in self.missing_by_field.items()},
@@ -146,19 +153,30 @@ def _atwater_of(per_100: Mapping[str, Optional[float]]) -> Optional[AtwaterCheck
     return atwater_check(Macros(kcal=energia, protein_g=proteina, carb_g=carbo, fat_g=gordura))
 
 
-def calculate_recipe(ingredients: Sequence[RecipeIngredient], final_weight_g: Any) -> RecipeResult:
+def calculate_recipe(
+    ingredients: Sequence[RecipeIngredient], final_weight_g: Any, allow_auto_weight: bool = False
+) -> RecipeResult:
+    """`allow_auto_weight` (prévia): sem `final_weight_g`, o peso final é o peso cru se todos os ingredientes estão em g;
+    com ml, `ERR_FINAL_WEIGHT_REQUIRED_ML`. Sem a flag, peso ausente é `ERR_INVALID_FINAL_WEIGHT`."""
     if not ingredients:
         raise RecipeError(ERR_NO_INGREDIENTS)
     if len(ingredients) > RECIPE_MAX_INGREDIENTS:
         raise RecipeError(ERR_TOO_MANY_INGREDIENTS)
-    peso_final = positive_number(final_weight_g)
-    if peso_final is None or peso_final > RECIPE_FINAL_WEIGHT_MAX_G:
+    automatico = allow_auto_weight and final_weight_g is None
+    peso_final = None if automatico else positive_number(final_weight_g)
+    if not automatico and (peso_final is None or peso_final > RECIPE_FINAL_WEIGHT_MAX_G):
         raise RecipeError(ERR_INVALID_FINAL_WEIGHT)
     for indice, ingrediente in enumerate(ingredients):
         if not isinstance(ingrediente.amount, (int, float)) or not math.isfinite(ingrediente.amount) or ingrediente.amount <= 0:
             raise RecipeError(f"{ERR_INVALID_INGREDIENT_AMOUNT}:{indice}")
 
     peso_cru = float(sum(i.amount for i in ingredients if i.basis == Unit.GRAM))
+    if automatico:
+        if any(i.basis == Unit.MILLILITER for i in ingredients):
+            raise RecipeError(ERR_FINAL_WEIGHT_REQUIRED_ML, MSG_FINAL_WEIGHT_REQUIRED_ML)
+        if peso_cru > RECIPE_FINAL_WEIGHT_MAX_G:
+            raise RecipeError(ERR_INVALID_FINAL_WEIGHT)
+        peso_final = peso_cru
     limitacoes: list[str] = []
     tem_ml = any(i.basis == Unit.MILLILITER for i in ingredients)
     if tem_ml:
@@ -186,7 +204,8 @@ def calculate_recipe(ingredients: Sequence[RecipeIngredient], final_weight_g: An
         totals=totais,
         per_100_g=por_100,
         raw_weight_g=peso_cru,
-        final_weight_g=peso_final,
+        final_weight_g=peso_final,  # type: ignore[arg-type]
+        final_weight_source=FINAL_WEIGHT_SOURCE_AUTO if automatico else FINAL_WEIGHT_SOURCE_INFORMED,
         yield_percent=rendimento,
         incomplete_fields=incompletos,
         missing_by_field={campo: tuple(ingredients[i].label for i in faltam[campo]) for campo in incompletos},

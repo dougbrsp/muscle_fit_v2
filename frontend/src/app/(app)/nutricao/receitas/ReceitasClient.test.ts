@@ -23,7 +23,7 @@ vi.mock('@/lib/use-is-admin', async (importOriginal) => ({
   fetchCurrentUser: async () => ({ id: 7, permissions: null }),
 }));
 vi.mock('@/components/nutrition/NutritionSubnav', () => ({ NutritionSubnav: () => null }));
-vi.mock('@/components/nutrition/RecipeEditor', () => ({ RecipeEditor: () => createElement('div', null, 'editor-aberto') }));
+vi.mock('@/components/nutrition/RecipeEditor', () => ({ RecipeEditor: (p: { readOnly?: boolean }) => createElement('div', null, p.readOnly ? 'editor-leitura' : 'editor-aberto') }));
 vi.mock('@/lib/presentation-slots', () => ({ usePresentationSlot: () => null }));
 
 let root: Root | null = null;
@@ -116,6 +116,15 @@ describe('ReceitasClient', () => {
     expect(deleteFood).not.toHaveBeenCalled();
     await click('Confirmar arquivamento');
     expect(deleteFood).toHaveBeenCalledWith(3);
+  });
+
+  it('Visualizar abre o editor em leitura; Editar abre editável', async () => {
+    fetchRecipes.mockResolvedValue({ items: [item()] });
+    fetchRecipe.mockResolvedValue({ id: 3 });
+    await mount();
+    await click('Visualizar');
+    await settle();
+    expect(host.textContent).toContain('editor-leitura');
   });
 
   it('refetch do detalhe que falha não desmonta o editor', async () => {

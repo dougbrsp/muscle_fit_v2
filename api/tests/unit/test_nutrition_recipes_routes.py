@@ -734,3 +734,37 @@ def test_ingrediente_privado_do_autor_so_aparece_pelo_snapshot_e_sem_status_para
     assert "999" not in json.dumps(visto)
     autor = _client(OUTRO).get(f"/nutrition/recipes/{rid}").json()["recipe"]["ingredients"][0]
     assert autor["per_100"]["energy_kcal"] == 50 and autor["catalog_status"] == "outdated"
+
+
+def test_previa_sem_peso_final_usa_o_cru_e_salvar_continua_exigindo(db):
+    corpo = _corpo(db)
+    corpo.pop("final_weight_g")
+    previa = _client().post("/nutrition/recipes/preview", json=corpo).json()
+    assert previa["raw_weight_g"] == 300 and previa["final_weight_g"] == 300 and previa["final_weight_source"] == "auto"
+    informada = _client().post("/nutrition/recipes/preview", json=_corpo(db)).json()
+    assert informada["final_weight_source"] == "informed" and informada["final_weight_g"] == 250
+    assert informada["totals"] == previa["totals"]
+    assert informada["per_100_calculated"]["energy_kcal"] == pytest.approx(informada["totals"]["energy_kcal"] / 2.5)
+    nome = {"name": "R"}
+    assert _client().post("/nutrition/recipes", json={**corpo, **nome}).status_code == 422
+    criada = _client().post("/nutrition/recipes", json=_corpo(db, **nome)).json()
+    assert _client().put(f"/nutrition/recipes/{criada['id']}", json={**corpo, **nome}).status_code == 422
+
+
+def test_previa_ml_sem_peso_422_com_codigo_e_campo_extra_segue_422(db):
+    ml = db.add_food("Leite", basis="ml", energy_kcal=60, carbohydrates_g=5, protein_g=3, total_fat_g=3)
+    corpo = {"ingredients": [{"food_id": ml, "quantity": 200, "unit": "ml"}]}
+    r = _client().post("/nutrition/recipes/preview", json=corpo)
+    assert r.status_code == 422 and _codigo(r) == "recipe_final_weight_required_ml" and r.json()["detail"]["message"]
+    assert _client().post("/nutrition/recipes/preview", json=_corpo(db, instructions="x")).status_code == 422
+
+
+def test_compute_sem_auto_weight_exige_o_peso_final_mesmo_sem_o_pydantic(monkeypatch):
+    from types import SimpleNamespace
+
+    ing = SimpleNamespace(amount=100, basis=engine.Unit.GRAM)
+    monkeypatch.setattr(recipes_mod, "_resolve_ingredients", lambda *a, **k: [SimpleNamespace(ingredient=ing)])
+    payload = recipes_mod.RecipePreviewIn.model_construct(final_weight_g=None, overrides=None)
+    with pytest.raises(HTTPException) as exc:
+        recipes_mod._compute(None, None, payload)
+    assert exc.value.status_code == 422 and exc.value.detail["code"] == engine.ERR_INVALID_FINAL_WEIGHT

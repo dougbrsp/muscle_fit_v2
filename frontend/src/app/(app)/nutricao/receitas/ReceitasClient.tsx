@@ -32,6 +32,8 @@ export function ReceitasClient() {
   const Header = usePresentationSlot('nutritionHeader');
   // `null` = lista; `'new'` = receita nova; número = receita aberta para editar.
   const [editing, setEditing] = useState<'new' | number | null>(null);
+  // Abriu pela ação "Visualizar": editor em modo leitura.
+  const [viewing, setViewing] = useState(false);
   const [archiving, setArchiving] = useState<number | null>(null);
 
   const [scope, setScope] = useState<RecipeScope>('mine');
@@ -68,13 +70,17 @@ export function ReceitasClient() {
     mutationFn: (id: number) => duplicateRecipe(id),
     onSuccess: async (copia) => {
       await refresh();
-      if (copia?.id != null) setEditing(copia.id);
+      if (copia?.id != null) {
+        setViewing(false);
+        setEditing(copia.id);
+      }
     },
   });
 
-  function open(target: 'new' | number) {
+  function open(target: 'new' | number, view = false) {
     archive.reset();
     duplicate.reset();
+    setViewing(view);
     setEditing(target);
   }
 
@@ -110,7 +116,8 @@ export function ReceitasClient() {
           <Loader size="sm" aria-label="Carregando a receita" />
         ) : (
           <RecipeEditor
-            key={editing}
+            key={`${editing}-${viewing}`}
+            readOnly={viewing}
             recipe={typeof editing === 'number' ? (detail.data ?? null) : null}
             userId={me.data?.id}
             onDuplicate={typeof editing === 'number' ? () => duplicate.mutate(editing) : undefined}
@@ -196,6 +203,9 @@ export function ReceitasClient() {
                   </Group>
                 ) : (
                   <Group gap="xs">
+                    <Button variant="default" size="xs" onClick={() => open(r.id, true)} aria-label={`Visualizar ${r.name}`}>
+                      Visualizar
+                    </Button>
                     <Button variant="light" size="xs" onClick={() => open(r.id)} aria-label={`${r.is_own ? 'Editar' : 'Abrir'} ${r.name}`}>
                       {r.is_own ? 'Editar' : 'Abrir'}
                     </Button>
