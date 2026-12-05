@@ -21,7 +21,7 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconAlertTriangle, IconArrowLeft, IconBarbell, IconInfoCircle, IconRefresh } from '@tabler/icons-react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -38,8 +38,21 @@ import {
 import { CHART_COLORS, CHART_LEGEND_STYLE } from '@/components/charts/chartTheme';
 import { ApiError } from '@/lib/api';
 import type { ProgressionResetField } from '@/lib/analytics-types';
+import {
+  RESET_ACTION_LABEL,
+  RESET_CONFIRM_BUTTON,
+  RESET_CONFIRM_TEXT,
+  RESET_CONFIRM_TITLE,
+  RESET_DONE_TEXT,
+  RESET_EMPTY_DESCRIPTION,
+  RESET_EMPTY_TITLE,
+  RESET_ERROR_TITLE,
+  isNoReferenceAfterReset,
+  resetAtText,
+  useResetProgression,
+} from '@/lib/progression-reset';
 import { usePermissions } from '@/lib/use-permissions';
-import { dashboardKeys, fetchExerciseProgress, resetExerciseProgression } from '@/lib/dashboard-api';
+import { dashboardKeys, fetchExerciseProgress } from '@/lib/dashboard-api';
 import { dashboardHref, useDashboardFilters } from '@/lib/dashboard-filters';
 import {
   EM_DASH,
@@ -196,19 +209,12 @@ export function ExerciseProgressClient() {
 
 /** #421: botão discreto + confirmação; o backend decide tudo (409 com treino em andamento). */
 function ResetProgressionAction({ exerciseId }: { exerciseId: number }) {
-  const qc = useQueryClient();
   const [opened, { open, close }] = useDisclosure(false);
   const [done, setDone] = useState(false);
-  const mutation = useMutation({
-    mutationFn: () => resetExerciseProgression(exerciseId),
-    onSuccess: () => {
-      setDone(true);
-      close();
-      qc.invalidateQueries({ queryKey: ['dashboard'] });
-    },
+  const { mutation, errorMessage: erro } = useResetProgression(exerciseId, () => {
+    setDone(true);
+    close();
   });
-  const erro =
-    mutation.error instanceof Error ? mutation.error.message : 'Não foi possível reiniciar a progressão.';
   return (
     <>
       <Button
@@ -222,21 +228,18 @@ function ResetProgressionAction({ exerciseId }: { exerciseId: number }) {
           open();
         }}
       >
-        Reiniciar progressão
+        {RESET_ACTION_LABEL}
       </Button>
       {done && (
         <Alert color="green" mt="xs" withCloseButton onClose={() => setDone(false)} data-testid="reset-ok">
-          Progressão reiniciada.
+          {RESET_DONE_TEXT}
         </Alert>
       )}
-      <Modal opened={opened} onClose={close} title="Reiniciar progressão deste exercício?" centered>
+      <Modal opened={opened} onClose={close} title={RESET_CONFIRM_TITLE} centered>
         <Stack gap="md">
-          <Text size="sm">
-            A sugestão de carga, a progressão, os recordes e o 1RM estimado deste exercício recomeçam do zero em
-            todos os aparelhos e academias. O diário continua com os treinos. Não é possível desfazer.
-          </Text>
+          <Text size="sm">{RESET_CONFIRM_TEXT}</Text>
           {mutation.isError && (
-            <Alert color="red" icon={<IconAlertTriangle />} title="Não foi possível reiniciar" role="alert">
+            <Alert color="red" icon={<IconAlertTriangle />} title={RESET_ERROR_TITLE} role="alert">
               {erro}
             </Alert>
           )}
@@ -245,7 +248,7 @@ function ResetProgressionAction({ exerciseId }: { exerciseId: number }) {
               Cancelar
             </Button>
             <Button color="red" loading={mutation.isPending} onClick={() => mutation.mutate()}>
-              Reiniciar
+              {RESET_CONFIRM_BUTTON}
             </Button>
           </Group>
         </Stack>
@@ -298,7 +301,7 @@ export function ExerciseProgressContent({
             </Title>
             {resetAt && (
               <Text size="xs" c={BRAND.textMuted} data-testid="reset-at">
-                Progressão reiniciada em {fmtDate(resetAt)}
+                {resetAtText(resetAt)}
               </Text>
             )}
             <Group gap="xs" mt={6} wrap="wrap">
@@ -420,11 +423,8 @@ export function ExerciseProgressContent({
 
       <PartialState quality={data.data_quality} limitations={data.limitations} />
 
-      {data.status === 'INSUFFICIENT_DATA' && resetAt && (
-        <EmptyState
-          title="Sem referência desde o reinício"
-          description="A primeira execução válida vira a nova base."
-        />
+      {isNoReferenceAfterReset(data.status, resetAt) && (
+        <EmptyState title={RESET_EMPTY_TITLE} description={RESET_EMPTY_DESCRIPTION} />
       )}
 
       {data.status === 'INSUFFICIENT_DATA' && !resetAt && (
