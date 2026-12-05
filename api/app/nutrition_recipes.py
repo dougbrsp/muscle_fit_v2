@@ -263,7 +263,7 @@ def _compute(
             [r.ingredient for r in resolvidos], payload.final_weight_g, allow_auto_weight=auto_weight)
         efetivo = recipe_engine.apply_overrides(resultado.per_100_g, payload.overrides)
     except recipe_engine.RecipeError as exc:
-        raise _error(422, exc.code, exc.message) from exc
+        raise _error(422, exc.code) from exc
     return resolvidos, resultado, efetivo
 
 

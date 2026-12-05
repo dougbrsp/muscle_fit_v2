@@ -66,7 +66,6 @@ ERR_TOO_MANY_INGREDIENTS = "recipe_too_many_ingredients"
 ERR_INVALID_FINAL_WEIGHT = "recipe_invalid_final_weight"
 ERR_INVALID_INGREDIENT_AMOUNT = "recipe_invalid_ingredient_amount"  # `:<índice>`
 ERR_FINAL_WEIGHT_REQUIRED_ML = "recipe_final_weight_required_ml"  # sem peso final e com ingrediente em ml
-MSG_FINAL_WEIGHT_REQUIRED_ML = "Informe o peso final pronto: há ingrediente em ml e a soma em gramas não vale como peso."
 FINAL_WEIGHT_SOURCE_AUTO = "auto"  # peso final = peso cru (todos os ingredientes em g)
 FINAL_WEIGHT_SOURCE_INFORMED = "informed"
 ERR_YIELD_IMPLAUSIBLE = "recipe_yield_implausible"
@@ -95,10 +94,9 @@ WARN_ATWATER = catalog.WARN_ATWATER
 class RecipeError(ValueError):
     """Entrada de receita recusada; `code` é estável (a rota o devolve e a tela traduz)."""
 
-    def __init__(self, code: str, message: Optional[str] = None) -> None:
+    def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
-        self.message = message  # texto do dono quando o código não tem rótulo em `labels`
 
 
 @dataclass(frozen=True)
@@ -173,7 +171,7 @@ def calculate_recipe(
     peso_cru = float(sum(i.amount for i in ingredients if i.basis == Unit.GRAM))
     if automatico:
         if any(i.basis == Unit.MILLILITER for i in ingredients):
-            raise RecipeError(ERR_FINAL_WEIGHT_REQUIRED_ML, MSG_FINAL_WEIGHT_REQUIRED_ML)
+            raise RecipeError(ERR_FINAL_WEIGHT_REQUIRED_ML)
         if peso_cru > RECIPE_FINAL_WEIGHT_MAX_G:
             raise RecipeError(ERR_INVALID_FINAL_WEIGHT)
         peso_final = peso_cru

@@ -33,7 +33,7 @@ def test_peso_informado_vale_e_totais_nao_mudam():
 def test_ml_sem_peso_pede_o_peso_final():
     with pytest.raises(rc.RecipeError) as erro:
         rc.calculate_recipe([_ing(100), _ing(200, Unit.MILLILITER)], None, allow_auto_weight=True)
-    assert erro.value.code == rc.ERR_FINAL_WEIGHT_REQUIRED_ML and erro.value.message
+    assert erro.value.code == rc.ERR_FINAL_WEIGHT_REQUIRED_ML
 
 
 def test_sem_a_flag_peso_ausente_segue_invalido():
