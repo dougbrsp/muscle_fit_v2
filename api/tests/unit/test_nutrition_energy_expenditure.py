@@ -284,3 +284,11 @@ def test_todo_estado_e_nota_tem_rotulo_e_texto_corrigido():
         assert lb.TDEE_BREAKDOWN_NOTE_LABELS[nota]
     for texto in (lb.TDEE_BREAKDOWN_NOTE_LABELS[ee.BREAKDOWN_NOTE_ADAPTIVE_DAY_OPEN], lb.DATA_QUALITY_FLAG_LABELS[adp.FLAG_DAY_IN_PROGRESS]):
         assert "só entra quando o dia fechar" not in texto
+
+
+def test_app_only_sem_kcal_e_sem_peso_fica_pulada_e_com_peso_entra():
+    sem = ee.app_only_provisional([_sess(kcal=None)], weight_kg=None)
+    assert (sem.sessions, sem.skipped_sessions, sem.kcal) == (0, 1, 0.0)
+    com = ee.app_only_provisional([_sess(kcal=None)], weight_kg=80)
+    assert (com.sessions, com.skipped_sessions) == (1, 0)
+    assert ee.app_only_provisional([_sess(kcal=None, linked=True)]).skipped_sessions == 0

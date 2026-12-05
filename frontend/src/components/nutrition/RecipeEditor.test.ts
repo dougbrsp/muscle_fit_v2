@@ -237,7 +237,7 @@ describe('RecipeEditor', () => {
     expect(host.querySelector('[data-testid="ajuste-invalido"]')).toBeNull();
   });
 
-  it('quantidade não finita não é enviada como número válido e modo de preparo vai com trim', async () => {
+  it('quantidade não finita não é enviada como número válido', async () => {
     previewRecipe.mockResolvedValue(previa());
     await mount();
     await preencher();
@@ -245,7 +245,7 @@ describe('RecipeEditor', () => {
     await type(byLabel('Quantidade'), 'Infinity');
     await click('Calcular');
     expect(previewRecipe).toHaveBeenCalledWith(
-      expect.objectContaining({ instructions: 'misture', ingredients: [expect.objectContaining({ quantity: NaN })] }),
+      expect.objectContaining({ ingredients: [expect.objectContaining({ quantity: NaN })] }),
     );
   });
 
@@ -520,5 +520,136 @@ describe('RecipeEditor', () => {
       await mount({ recipe: publica({ can_edit: true, can_promote: false }, { is_public: false, is_own: true }) });
       expect([...host.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Publicar');
     });
+  });
+});
+
+describe('RecipeEditor: Calcular e peso automático (#438)', () => {
+  const esperaAuto = () => act(async () => { await new Promise((r) => setTimeout(r, 750)); });
+  const salva = (over: Record<string, unknown> = {}) =>
+    ({
+      id: 3,
+      name: 'Bolo',
+      recipe: {
+        instructions: 'Misture',
+        final_weight_g: 90,
+        calculation: { totals: { energy_kcal: 777 } },
+        effective: { effective: { energy_kcal: 321 } },
+        ingredients: [{ position: 0, food_id: 5, portion_id: null, label: 'Farinha', quantity: 100, unit: 'g' }],
+      },
+      ...over,
+    }) as never;
+
+  it('Calcular não envia instructions (criação e edição)', async () => {
+    previewRecipe.mockResolvedValue(previa());
+    await mount();
+    await click('add-farinha');
+    await type(byLabel('Quantidade'), '100');
+    await type(byLabel('Modo de preparo'), 'Misture');
+    await type(byLabel('Peso final pronto'), '90');
+    await click('Calcular');
+    await flush();
+    const corpo = previewRecipe.mock.calls.at(-1)![0];
+    expect(corpo).not.toHaveProperty('instructions');
+    expect(Object.keys(corpo).sort()).toEqual(['final_weight_g', 'ingredients', 'name', 'overrides']);
+    await act(async () => root?.unmount());
+    host.remove();
+    previewRecipe.mockClear();
+    await mount({ recipe: salva() });
+    await click('Calcular');
+    await flush();
+    expect(previewRecipe.mock.calls.at(-1)![0]).not.toHaveProperty('instructions');
+    expect(previewRecipe.mock.calls.at(-1)![0].final_weight_g).toBe(90);
+  });
+
+  it('422 com detail em lista mostra o campo e preserva os valores', async () => {
+    previewRecipe.mockRejectedValue(
+      new ApiError('Unprocessable', 422, [
+        { loc: ['body', 'final_weight_g'], msg: 'x', type: 't' },
+        { loc: ['body', 'ingredients', 1, 'quantity'], msg: 'x', type: 't' },
+      ]),
+    );
+    await mount({ recipe: salva() });
+    await click('Calcular');
+    await flush();
+    expect(host.textContent).toContain('Peso final pronto: valor inválido');
+    expect(host.textContent).toContain('Ingrediente 2: quantidade inválida');
+    expect((byLabel('Peso final pronto') as HTMLInputElement).value).toBe('90');
+  });
+
+  it('receita nova: sugere o peso do motor, marca como sugestão e não sobrescreve o digitado', async () => {
+    previewRecipe.mockResolvedValue(previa({ final_weight_g: 250, final_weight_source: 'auto' }));
+    await mount();
+    await click('add-farinha');
+    await type(byLabel('Quantidade'), '250');
+    await esperaAuto();
+    expect(previewRecipe).toHaveBeenCalledTimes(1);
+    expect(previewRecipe.mock.calls[0][0].final_weight_g).toBeNull();
+    expect((byLabel('Peso final pronto') as HTMLInputElement).value).toBe('250');
+    expect(host.textContent).toContain('Sugerido: soma dos ingredientes');
+    await type(byLabel('Peso final pronto'), '200');
+    expect(host.textContent).not.toContain('Sugerido: soma dos ingredientes');
+    await type(byLabel('Quantidade'), '300');
+    await esperaAuto();
+    expect(previewRecipe).toHaveBeenCalledTimes(1);
+    expect((byLabel('Peso final pronto') as HTMLInputElement).value).toBe('200');
+  });
+
+  it('item inválido não chama o preview automático', async () => {
+    await mount();
+    await click('add-farinha');
+    await esperaAuto();
+    expect(previewRecipe).not.toHaveBeenCalled();
+  });
+
+  it('receita salva abre com o peso salvo em modo manual', async () => {
+    await mount({ recipe: salva() });
+    await type(byLabel('Quantidade'), '120');
+    await esperaAuto();
+    expect(previewRecipe).not.toHaveBeenCalled();
+    expect((byLabel('Peso final pronto') as HTMLInputElement).value).toBe('90');
+    expect(host.textContent).not.toContain('Sugerido');
+  });
+
+  it('ingrediente em ml: mensagem do backend vira dica no campo, sem alerta de erro', async () => {
+    previewRecipe.mockRejectedValue(
+      new ApiError('Informe o peso', 422, { error: 'recipe_final_weight_required_ml', code: 'recipe_final_weight_required_ml', message: 'Informe o peso final pronto: há ingrediente em ml.' }),
+    );
+    await mount();
+    await click('add-farinha');
+    await type(byLabel('Quantidade'), '100');
+    await esperaAuto();
+    expect(host.textContent).toContain('Informe o peso final pronto: há ingrediente em ml.');
+    expect(host.textContent).not.toContain('Não foi possível concluir');
+  });
+
+  it('manual com peso vazio não chama o preview e mostra valor inválido', async () => {
+    await mount({ recipe: salva() });
+    await type(byLabel('Peso final pronto'), '');
+    await click('Calcular');
+    await flush();
+    expect(previewRecipe).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Peso final pronto: valor inválido');
+  });
+
+  it('resposta automática em voo não sobrescreve o peso depois que o item ficou inválido', async () => {
+    let resolve!: (v: unknown) => void;
+    previewRecipe.mockReturnValue(new Promise((r) => { resolve = r; }));
+    await mount();
+    await click('add-farinha');
+    await type(byLabel('Quantidade'), '250');
+    await esperaAuto();
+    await type(byLabel('Quantidade'), '');
+    await act(async () => { resolve(previa({ final_weight_g: 999, final_weight_source: 'auto' })); await Promise.resolve(); });
+    expect((byLabel('Peso final pronto') as HTMLInputElement).value).toBe('');
+  });
+
+  it('prop readOnly abre receita editável em leitura e mostra os valores salvos', async () => {
+    await mount({ recipe: salva(), readOnly: true });
+    expect(host.querySelector('[data-testid="modo-leitura"]')).not.toBeNull();
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Calcular');
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Salvar receita');
+    const salvos = host.querySelector('[data-testid="valores-salvos"]')!.textContent!;
+    expect(salvos).toContain('777');
+    expect(salvos).toContain('321');
   });
 });

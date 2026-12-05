@@ -1154,6 +1154,7 @@
       "data_quality_flag": {
         "activity_pending": "Atividades de hoje ainda não sincronizadas.",
         "planned_training_history_short": "Poucos dias de treino confirmados no histórico: o treino previsto não aumentou o gasto de hoje.",
+        "app_session_without_load": "Treino sem peso nem calorias não entra no ajuste de hoje.",
         "bootstrap_activity_unknown": "Sem atividade confirmada recente para a estimativa inicial.",
         "bmr_missing": "Sem taxa metabólica basal calculável.",
         "partial_days_excluded": "Dias com registro parcial ficaram fora da média.",

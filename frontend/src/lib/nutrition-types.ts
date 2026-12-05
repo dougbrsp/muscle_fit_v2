@@ -1145,7 +1145,8 @@ export type RecipeIngredientPayload = {
 export type RecipePreviewPayload = {
   name?: string | null;
   ingredients: RecipeIngredientPayload[];
-  final_weight_g: number;
+  /** Ausente/nulo só na prévia: o motor usa o peso cru (tudo em gramas) e devolve `final_weight_source: 'auto'`. */
+  final_weight_g?: number | null;
   overrides?: Record<string, number | null> | null;
   serving_size?: number | null;
 };
@@ -1153,6 +1154,8 @@ export type RecipePreviewPayload = {
 /** Corpo de `POST /nutrition/recipes` e `PUT /nutrition/recipes/{id}`: nome obrigatório. */
 export type RecipeSavePayload = RecipePreviewPayload & {
   name: string;
+  /** POST/PUT continuam exigindo o peso. */
+  final_weight_g: number;
   instructions?: string | null;
   /** Só no PUT: true recalcula todos os ingredientes do catálogo atual (padrão da API: false). */
   refresh_ingredients?: boolean;
@@ -1191,6 +1194,8 @@ export type RecipePreview = {
   overridden_fields: string[];
   raw_weight_g: number | null;
   final_weight_g: number | null;
+  /** `auto`: o motor usou o peso cru; `informed`: veio do usuário. */
+  final_weight_source?: 'auto' | 'informed';
   yield_percent: number | null;
   incomplete_fields: string[];
   missing_by_field: Record<string, unknown[]>;

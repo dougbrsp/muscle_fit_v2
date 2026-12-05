@@ -550,3 +550,14 @@ def test_provisorio_nao_altera_replay_nem_calibracao():
     ae.estimate_for_day(estados, HOJE, HOJE, _prov(HOJE, 5000.0))
     assert estados == _estados_hoje_aberto()
     assert estados[-1].activity_today_kcal is None and estados[-1].activity_average_kcal == 600.0
+
+
+def test_flag_treino_sem_peso_so_no_dia_elegivel_e_sem_mudar_ajuste_nem_hash():
+    estados = _estados(1, ativas=lambda i: None, confirmado=lambda i: False)
+    com = ae.estimate_for_day(estados, D0, D0, {D0: ae.ProvisionalActivity(app_only_skipped_sessions=1)})
+    sem = ae.estimate_for_day(estados, D0, D0, {D0: ae.ProvisionalActivity()})
+    assert ae.FLAG_APP_SESSION_WITHOUT_LOAD in com.snapshot["data_quality_flags"]
+    assert ae.FLAG_APP_SESSION_WITHOUT_LOAD not in sem.snapshot["data_quality_flags"]
+    assert (com.adjustment_kcal, com.estimated_kcal, com.to_dict()) == (sem.adjustment_kcal, sem.estimated_kcal, sem.to_dict())
+    velho = ae.estimate_for_day(estados, D0, D0 + timedelta(days=ae.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS + 5), {D0: ae.ProvisionalActivity(app_only_skipped_sessions=1)})
+    assert ae.FLAG_APP_SESSION_WITHOUT_LOAD not in velho.snapshot["data_quality_flags"]

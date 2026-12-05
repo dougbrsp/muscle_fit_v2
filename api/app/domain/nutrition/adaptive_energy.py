@@ -234,6 +234,8 @@ FLAG_ADJUSTMENT_CLAMPED = "activity_adjustment_clamped"
 FLAG_UPDATE_CLAMPED = "adaptive_update_clamped"
 FLAG_PHASE_DAYS_EXCLUDED = "phase_days_excluded"
 FLAG_PLANNED_TRAINING_HISTORY_SHORT = "planned_training_history_short"
+# Treino lançado só no app, sem calorias e sem peso/duração para a MET, ficou fora do ajuste provisório (#370).
+FLAG_APP_SESSION_WITHOUT_LOAD = "app_session_without_load"
 
 # Por que a janela escolhida (v3; rótulos em `labels.WINDOW_SELECTION_REASON_LABELS`).
 WINDOW_REASON_PRIMARY = "window_primary"
@@ -1200,6 +1202,8 @@ class ProvisionalActivity:
     # Sessões do app que entraram em `app_only_kcal` e quantas por estimativa (MET): só exibição (natureza das kcal).
     app_only_sessions: int = 0
     app_only_estimated_sessions: int = 0
+    # Sessões do app que ficaram fora (sem kcal e sem como estimar): só vira a flag `FLAG_APP_SESSION_WITHOUT_LOAD`.
+    app_only_skipped_sessions: int = 0
 
     @property
     def total_kcal(self) -> float:
@@ -1314,6 +1318,8 @@ def estimate_for_day(
         retrato["provisional_app_only_calories"] = _round_kcal(prov.app_only_kcal) if mostrar else None
         retrato["provisional_app_only_sessions"] = prov.app_only_sessions if mostrar else None
         retrato["provisional_app_only_estimated_sessions"] = prov.app_only_estimated_sessions if mostrar else None
+        if elegivel and prov is not None and prov.app_only_skipped_sessions > 0:
+            flags.append(FLAG_APP_SESSION_WITHOUT_LOAD)
     # Treino previsto (#385 L95a; `planned_training_days` só vem quando `planned_training_applies`): parcela provisória
     # SÓ de hoje. Não soma com o provisório (#364): vale o MAIOR dos dois. Nunca entra no `replay` nem na calibração.
     previsto_kcal: Optional[float] = None
