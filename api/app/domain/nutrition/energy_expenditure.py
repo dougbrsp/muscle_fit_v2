@@ -660,6 +660,8 @@ class AppOnlyProvisional:
     kcal: float = 0.0
     sessions: int = 0
     estimated_sessions: int = 0
+    # Sessões livres e não duplicadas que não geraram parte (sem calorias e sem peso/duração para a MET): só aviso (#370).
+    skipped_sessions: int = 0
 
 
 def app_only_provisional(
@@ -687,15 +689,17 @@ def app_only_provisional(
         and (a.is_certain_duplicate or any(not outro.startswith(_SESSION_ID_PREFIX) for outro in a.possible_duplicate_of))
     }
     kcal = 0.0
-    entraram = estimadas = 0
+    entraram = estimadas = puladas = 0
     for indice, sessao in enumerate(livres):
         if f"{_SESSION_ID_PREFIX}{indice}" in repetidas:
             continue
-        for parte in _session_parts([sessao], weight_kg, met, bmr_kcal, calorie_mode):
+        partes = _session_parts([sessao], weight_kg, met, bmr_kcal, calorie_mode)
+        puladas += not partes
+        for parte in partes:
             kcal += parte.kcal
             entraram += 1
             estimadas += parte.nature == TrainingKcalNature.MET
-    return AppOnlyProvisional(kcal=kcal, sessions=entraram, estimated_sessions=estimadas)
+    return AppOnlyProvisional(kcal=kcal, sessions=entraram, estimated_sessions=estimadas, skipped_sessions=puladas)
 
 
 def _training_kcal_of(natureza: TrainingKcalNature, kcal: Optional[float]) -> TrainingKcal:

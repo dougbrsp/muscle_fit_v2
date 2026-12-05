@@ -461,6 +461,7 @@ def compute_history(
         provisorio[dia] = adaptive_mod.ProvisionalActivity(
             imported_kcal=resumo.provisional_active_kcal, app_only_kcal=so_app.kcal,
             app_only_sessions=so_app.sessions, app_only_estimated_sessions=so_app.estimated_sessions,
+            app_only_skipped_sessions=so_app.skipped_sessions,
         )
     return EnergyHistory(
         states=tuple(estados), days=atividades, has_data=not sem_dado, calorie_mode=calorie_mode, bmr_formula=bmr_formula,
