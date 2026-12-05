@@ -1,7 +1,7 @@
 'use client';
 
-import { Badge } from '@mantine/core';
-import { IconBarbell } from '@tabler/icons-react';
+import { Badge, Button } from '@mantine/core';
+import { IconBarbell, IconRefresh } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import { Suspense, useMemo, useState } from 'react';
@@ -31,6 +31,21 @@ import {
   progressionDecisionLabel,
   statusReasonsText,
 } from '@/lib/exercise-progress';
+import {
+  RESET_ACTION_LABEL,
+  RESET_CONFIRM_BUTTON,
+  RESET_CONFIRM_TEXT,
+  RESET_CONFIRM_TITLE,
+  RESET_DONE_TEXT,
+  RESET_EMPTY_DESCRIPTION,
+  RESET_EMPTY_TITLE,
+  RESET_ERROR_TITLE,
+  isNoReferenceAfterReset,
+  resetAtText,
+  useResetProgression,
+} from '@/lib/progression-reset';
+import { usePermissions } from '@/lib/use-permissions';
+import type { ProgressionResetField } from '@/lib/analytics-types';
 import {
   defaultGoalValue,
   goalQueryParam,
@@ -141,7 +156,53 @@ function ExercicioContent() {
   );
 }
 
-function Conteudo({ data, defaultGoal }: { data: ExerciseProgressResponse; defaultGoal: string | null }) {
+/** #421: mesma ação do desktop; confirmação em BottomSheet, o backend decide (409 com treino em andamento). */
+function ReiniciarProgressao({ exerciseId }: { exerciseId: number }) {
+  const [aberto, setAberto] = useState(false);
+  const [feito, setFeito] = useState(false);
+  const { mutation, errorMessage } = useResetProgression(exerciseId, () => {
+    setFeito(true);
+    setAberto(false);
+  });
+  return (
+    <>
+      <Button
+        variant="subtle"
+        color="gray"
+        mih={44}
+        leftSection={<IconRefresh size={16} />}
+        onClick={() => {
+          mutation.reset();
+          setFeito(false);
+          setAberto(true);
+        }}
+      >
+        {RESET_ACTION_LABEL}
+      </Button>
+      {feito ? <p className={styles.meta} role="status" data-testid="reset-ok">{RESET_DONE_TEXT}</p> : null}
+      <BottomSheet opened={aberto} onClose={() => setAberto(false)} title={RESET_CONFIRM_TITLE}>
+        <p className={styles.body}>{RESET_CONFIRM_TEXT}</p>
+        {mutation.isError ? (
+          <p className={styles.err} role="alert">
+            {RESET_ERROR_TITLE}: {errorMessage}
+          </p>
+        ) : null}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <Button variant="default" style={{ flex: 1, minHeight: 44 }} disabled={mutation.isPending} onClick={() => setAberto(false)}>
+            Cancelar
+          </Button>
+          <Button color="red" style={{ flex: 1, minHeight: 44 }} loading={mutation.isPending} onClick={() => mutation.mutate()}>
+            {RESET_CONFIRM_BUTTON}
+          </Button>
+        </div>
+      </BottomSheet>
+    </>
+  );
+}
+
+export function Conteudo({ data, defaultGoal }: { data: ExerciseProgressResponse & ProgressionResetField; defaultGoal: string | null }) {
+  const canReset = usePermissions().can('progressao', 'editar');
+  const resetAt = data.progression_reset_at ?? null;
   const currentKey = data.comparability_key;
   const reasons = useMemo(() => statusReasonsText(data.status_reasons), [data.status_reasons]);
   const windowTrend = useMemo(() => buildWindowTrendView(data.window_trend), [data.window_trend]);
@@ -163,6 +224,8 @@ function Conteudo({ data, defaultGoal }: { data: ExerciseProgressResponse; defau
     <>
       <ListGroup>
         <ListBlock>
+          {resetAt ? <p className={styles.meta} style={{ marginTop: 0 }} data-testid="reset-at">{resetAtText(resetAt)}</p> : null}
+          {canReset ? <ReiniciarProgressao exerciseId={data.exercise.exercise_id} /> : null}
           <StatGrid>
             <StatTile label="1RM estimado (última)" value={fmtKg(ultima?.e1rm)} hint={ultima?.e1rm != null && ultima.e1rm_reliable === false ? 'pouco confiável' : ultima?.local_date ? fmtDate(ultima.local_date) : undefined} />
             <StatTile label="Melhor carga (período)" value={fmtKg(data.records.best_load_kg?.value)} hint={data.records.best_load_kg?.local_date ? fmtDate(data.records.best_load_kg.local_date) : undefined} />
@@ -223,7 +286,9 @@ function Conteudo({ data, defaultGoal }: { data: ExerciseProgressResponse; defau
       </ListGroup>
       <PartialNote quality={data.data_quality} limitations={data.limitations} />
 
-      {data.status === 'INSUFFICIENT_DATA' ? (
+      {isNoReferenceAfterReset(data.status, resetAt) ? (
+        <EmptyState title={RESET_EMPTY_TITLE} description={RESET_EMPTY_DESCRIPTION} />
+      ) : data.status === 'INSUFFICIENT_DATA' ? (
         <EmptyState
           title="Ainda não dá para dizer se você está evoluindo"
           description="A comparação exige DUAS exposições comparáveis (mesmo exercício, mesmo equipamento e mesma convenção de carga) dentro do período selecionado. Registre mais uma sessão neste exercício, ou amplie o período."
