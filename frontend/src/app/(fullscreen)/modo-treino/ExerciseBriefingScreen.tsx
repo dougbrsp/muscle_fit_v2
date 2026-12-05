@@ -51,6 +51,7 @@ import {
   isFormPracticePending,
   isFormPracticeRow,
   resolveFormPracticePlanExerciseId,
+  showFormPracticeAction,
 } from '@/lib/form-practice';
 import { isWorkingSetType } from '@/lib/set-types';
 import { manufacturerLabel, saveGymEquipmentManufacturer } from '@/lib/gym-equipment-manufacturer';
@@ -188,12 +189,13 @@ export function resolveFormPracticeState({
   return { itemId, marked: choice ?? inherited, locked: false, onServer: false };
 }
 
-/** #196: ação de alternar "Aprimoramento de técnica"; travada, fica desabilitada mostrando o estado. */
+/** #196/#429: ação de alternar "Aprimoramento de técnica"; marcada e travada fica desabilitada mostrando o estado; travada e desmarcada = null (some). */
 export function buildFormPracticeAction(
   formPractice: boolean,
   locked: boolean,
   onToggle: () => void,
-): WorkoutIconAction {
+): WorkoutIconAction | null {
+  if (!showFormPracticeAction(formPractice, locked)) return null;
   return {
     key: 'form-practice',
     label: FORM_PRACTICE_LABEL,
@@ -514,9 +516,10 @@ export function ExerciseBriefingView({
       testId: 'briefing-skip',
     });
   }
-  if (onToggleFormPractice) {
-    iconActions.push(buildFormPracticeAction(formPractice, formPracticeLocked, onToggleFormPractice));
-  }
+  const formPracticeAction = onToggleFormPractice
+    ? buildFormPracticeAction(formPractice, formPracticeLocked, onToggleFormPractice)
+    : null;
+  if (formPracticeAction) iconActions.push(formPracticeAction);
 
   const performanceChip =
     !data || substitution ? null : comparable ? (

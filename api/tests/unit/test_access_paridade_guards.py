@@ -86,6 +86,7 @@ from tests.unit.test_access_guarda_cobertura_rotas import (
     ROTA_NOVA_ALIMENTOS_EXCLUIR,
     ROTA_NOVA_ALIMENTOS_LISTA,
     ROTA_NOVA_PAINEL_SEM_PROGRESSAO,
+    ROTA_NOVA_REINICIO_PROGRESSAO,
     ROTAS_NOVAS_PERFIS_RESISTENCIA,
     ROTA_NOVA_COMPARACAO_PLANO,
     ROTA_NOVA_DIAGNOSTICO,
@@ -868,7 +869,8 @@ def _permitido(rota: str, papel: str, tipo: str = "session") -> bool:
 
 def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_e_5a_e_1_do_164():
     com_permissao, _ = _rotas_convertidas()
-    assert len(com_permissao) == 397
+    assert len(com_permissao) == 398
+    # + 1 do #421 (ROTA_NOVA_REINICIO_PROGRESSAO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 2 do #417 lote 3 (ROTAS_NOVAS_TREINO_AO_VIVO, no 2F-2 e em ROTAS_NOVAS_POS_RETRATO)
     # + 2 do #385 L95a (ROTAS_NOVAS_TREINO_PREVISTO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 3 do #385 L93c2 (ROTAS_NOVAS_FASES, so em ROTAS_NOVAS_POS_RETRATO)
@@ -883,8 +885,8 @@ def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_
     # + 1 do #195 (ROTA_NOVA_ALIMENTOS_LISTA, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #216 (ROTA_NOVA_REGISTRO_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #396 (ROTA_NOVA_PAINEL_SEM_PROGRESSAO, no 2E (57 = 56 + 1) e em ROTAS_NOVAS_POS_RETRATO)
-    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 2 == 397
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 45 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
+    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 2 + 1 == 398
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 46 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
     assert len(_rotas_2f3()) == 42
     assert len(_rotas_2f2()) == 59
     assert len(_rotas_2f1()) == 29
@@ -1577,7 +1579,8 @@ def test_paridade_das_11_rotas_do_3a_admin_e_token_mestre_permitidos_regular_pt_
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
         *ROTAS_NOVAS_PERFIS_RESISTENCIA, ROTA_NOVA_REDUNDANCIA,
         ROTA_NOVA_DIAGNOSTICO, ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES,
-        *ROTAS_NOVAS_TREINO_PREVISTO, *ROTAS_NOVAS_TREINO_AO_VIVO, ROTA_NOVA_PAINEL_SEM_PROGRESSAO}
+        *ROTAS_NOVAS_TREINO_PREVISTO, *ROTAS_NOVAS_TREINO_AO_VIVO, ROTA_NOVA_PAINEL_SEM_PROGRESSAO,
+        ROTA_NOVA_REINICIO_PROGRESSAO}
     ):
         declaradas = vivas[rota]
         assert [(d[0], d[1]) for d in declaradas] == [ROTAS_NOVAS_POS_RETRATO[rota]], rota
@@ -1723,6 +1726,19 @@ def test_rota_nova_do_216_tem_a_permissao_do_put_irmao_e_decisao_de_usuario_comu
     ]
     assert ROTA_NOVA_REGISTRO_EXERCICIO not in carregar_retrato()["rotas"]
     declaradas = vivas[ROTA_NOVA_REGISTRO_EXERCICIO]
+    for papel, tipo in (("regular", "session"), ("personal_trainer", "session"), ("admin", "session"),
+                        ("admin", "master_token")):
+        assert decisao_nova("autenticado", declaradas, permissoes_do_papel(papel, tipo), tipo) is True, (papel, tipo)
+    assert decisao_nova("autenticado", declaradas, EffectivePermissions(), "session") is False
+
+
+def test_rota_nova_do_421_reinicio_da_progressao_e_escrita_de_progressao_e_decisao_de_usuario_comum():
+    """POST /exercises/{exercise_id}/progression-reset (#421): progressao/editar (so dados proprios);
+    usuario, PT, admin e token mestre passam o guard de entrada; sem grupo e negado."""
+    vivas = _declaradas_com_escopo()
+    assert vivas[ROTA_NOVA_REINICIO_PROGRESSAO] == [("progressao", "editar", None)]
+    assert ROTA_NOVA_REINICIO_PROGRESSAO not in carregar_retrato()["rotas"]
+    declaradas = vivas[ROTA_NOVA_REINICIO_PROGRESSAO]
     for papel, tipo in (("regular", "session"), ("personal_trainer", "session"), ("admin", "session"),
                         ("admin", "master_token")):
         assert decisao_nova("autenticado", declaradas, permissoes_do_papel(papel, tipo), tipo) is True, (papel, tipo)

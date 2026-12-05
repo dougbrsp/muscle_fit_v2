@@ -3,11 +3,14 @@
 import dynamic from 'next/dynamic';
 import { ChartPlaceholder } from '@/components/charts/ChartPlaceholder';
 import {
+  Alert,
   Anchor,
   Badge,
   Box,
+  Button,
   Divider,
   Group,
+  Modal,
   Paper,
   SegmentedControl,
   Stack,
@@ -16,8 +19,9 @@ import {
   Title,
   Tooltip,
 } from '@mantine/core';
-import { IconArrowLeft, IconBarbell, IconInfoCircle } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
+import { useDisclosure } from '@mantine/hooks';
+import { IconAlertTriangle, IconArrowLeft, IconBarbell, IconInfoCircle, IconRefresh } from '@tabler/icons-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -33,7 +37,9 @@ import {
 } from '@/components/dashboard/states';
 import { CHART_COLORS, CHART_LEGEND_STYLE } from '@/components/charts/chartTheme';
 import { ApiError } from '@/lib/api';
-import { dashboardKeys, fetchExerciseProgress } from '@/lib/dashboard-api';
+import type { ProgressionResetField } from '@/lib/analytics-types';
+import { usePermissions } from '@/lib/use-permissions';
+import { dashboardKeys, fetchExerciseProgress, resetExerciseProgression } from '@/lib/dashboard-api';
 import { dashboardHref, useDashboardFilters } from '@/lib/dashboard-filters';
 import {
   EM_DASH,
@@ -188,7 +194,75 @@ export function ExerciseProgressClient() {
   );
 }
 
-export function ExerciseProgressContent({ data, defaultGoal }: { data: ExerciseProgressResponse; defaultGoal: string | null }) {
+/** #421: botão discreto + confirmação; o backend decide tudo (409 com treino em andamento). */
+function ResetProgressionAction({ exerciseId }: { exerciseId: number }) {
+  const qc = useQueryClient();
+  const [opened, { open, close }] = useDisclosure(false);
+  const [done, setDone] = useState(false);
+  const mutation = useMutation({
+    mutationFn: () => resetExerciseProgression(exerciseId),
+    onSuccess: () => {
+      setDone(true);
+      close();
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+  const erro =
+    mutation.error instanceof Error ? mutation.error.message : 'Não foi possível reiniciar a progressão.';
+  return (
+    <>
+      <Button
+        variant="subtle"
+        color="gray"
+        size="compact-sm"
+        leftSection={<IconRefresh size={14} />}
+        onClick={() => {
+          mutation.reset();
+          setDone(false);
+          open();
+        }}
+      >
+        Reiniciar progressão
+      </Button>
+      {done && (
+        <Alert color="green" mt="xs" withCloseButton onClose={() => setDone(false)} data-testid="reset-ok">
+          Progressão reiniciada.
+        </Alert>
+      )}
+      <Modal opened={opened} onClose={close} title="Reiniciar progressão deste exercício?" centered>
+        <Stack gap="md">
+          <Text size="sm">
+            A sugestão de carga, a progressão, os recordes e o 1RM estimado deste exercício recomeçam do zero em
+            todos os aparelhos e academias. O diário continua com os treinos. Não é possível desfazer.
+          </Text>
+          {mutation.isError && (
+            <Alert color="red" icon={<IconAlertTriangle />} title="Não foi possível reiniciar" role="alert">
+              {erro}
+            </Alert>
+          )}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={close} disabled={mutation.isPending}>
+              Cancelar
+            </Button>
+            <Button color="red" loading={mutation.isPending} onClick={() => mutation.mutate()}>
+              Reiniciar
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+    </>
+  );
+}
+
+export function ExerciseProgressContent({
+  data,
+  defaultGoal,
+}: {
+  data: ExerciseProgressResponse & ProgressionResetField;
+  defaultGoal: string | null;
+}) {
+  const canReset = usePermissions().can('progressao', 'editar');
+  const resetAt = data.progression_reset_at ?? null;
   const currentKey = data.comparability_key;
   const reasons = useMemo(() => statusReasonsText(data.status_reasons), [data.status_reasons]);
   const windowTrend = useMemo(() => buildWindowTrendView(data.window_trend), [data.window_trend]);
@@ -222,6 +296,11 @@ export function ExerciseProgressContent({ data, defaultGoal }: { data: ExerciseP
             <Title order={2} c={BRAND.textPrimary}>
               {nome}
             </Title>
+            {resetAt && (
+              <Text size="xs" c={BRAND.textMuted} data-testid="reset-at">
+                Progressão reiniciada em {fmtDate(resetAt)}
+              </Text>
+            )}
             <Group gap="xs" mt={6} wrap="wrap">
               {/* F1.7: nome de equipamento é texto do usuário e costuma ser
                   longo ("Banco supino inclinado 45°"); sem isto o Badge o
@@ -256,6 +335,11 @@ export function ExerciseProgressContent({ data, defaultGoal }: { data: ExerciseP
                 </Badge>
               </Tooltip>
             </Group>
+            {canReset && (
+              <Box mt="xs">
+                <ResetProgressionAction exerciseId={data.exercise.exercise_id} />
+              </Box>
+            )}
           </div>
           <Stack gap={4} align="flex-end">
             <Text size="xs" fw={600} c={BRAND.textMuted}>
@@ -336,7 +420,14 @@ export function ExerciseProgressContent({ data, defaultGoal }: { data: ExerciseP
 
       <PartialState quality={data.data_quality} limitations={data.limitations} />
 
-      {data.status === 'INSUFFICIENT_DATA' && (
+      {data.status === 'INSUFFICIENT_DATA' && resetAt && (
+        <EmptyState
+          title="Sem referência desde o reinício"
+          description="A primeira execução válida vira a nova base."
+        />
+      )}
+
+      {data.status === 'INSUFFICIENT_DATA' && !resetAt && (
         <EmptyState
           title="Ainda não dá para dizer se você está evoluindo"
           description="A comparação exige DUAS exposições comparáveis — mesmo exercício, mesmo equipamento e mesma convenção de carga — dentro do período selecionado. Registre mais uma sessão neste exercício (ou amplie o período) para que a leitura apareça."

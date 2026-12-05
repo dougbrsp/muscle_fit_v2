@@ -76,6 +76,8 @@ TABELAS_V3: tuple[str, ...] = (
     "exercises",
     "progression_decisions",
     "progression_tracks",
+    # #421 (134): reinicios da progressao (FK so em `users`, CASCADE).
+    "exercise_progression_resets",
     # M16: auditoria de geracao de ficha. Filha de `workout_plans` (FK ON
     # DELETE SET NULL) e de `users` (CASCADE), entao fica logo antes das duas
     # - `truncar` desliga FOREIGN_KEY_CHECKS, mas a lista continua legivel na

@@ -19,7 +19,7 @@ A execucao marcada (D1):
   aderencia.
 
 Consumidores so usam o que esta aqui: `sql_counts_for_progression(alias)` no
-SQL, `counts_for_progression(valor)` em linhas ja carregadas e
+SQL, `counts_for_progression(valor, reinicio)` em linhas ja carregadas e
 `is_form_practice(valor)` para ler a coluna; `neutral_set_outcome` (leitura
 neutra + sem carga da proxima serie) na rota da serie e no job `evaluate_set`;
 `neutral_engine_context` (sem decisao/deload, sem conjunto de regras) e
@@ -40,6 +40,8 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:  # import real criaria ciclo: effective_intensity -> training_history -> este modulo
     from ..engine_decision_context import PairEngineContext
     from .effective_intensity import SetIntensityReading
+
+from .progression_reset import excluded_by_reset, sql_excluded_by_reset
 
 FORM_PRACTICE_COLUMN: Final[str] = "form_practice"
 
@@ -65,10 +67,12 @@ def is_form_practice(value: Any) -> bool:
     return False
 
 
-def counts_for_progression(value: Any) -> bool:
+def counts_for_progression(value: Any, reset_excluded: Any) -> bool:
     """A execucao com este valor de `form_practice` conta para progressao,
-    calibracao, recorde, e1RM e referencia de carga?"""
-    return not is_form_practice(value)
+    calibracao, recorde, e1RM e referencia de carga? `reset_excluded` = coluna
+    projetada por `progression_reset.sql_excluded_by_reset` (#421), OBRIGATORIA
+    (sem default, para leitor novo nao esquecer o reinicio); None = sem reinicio."""
+    return not is_form_practice(value) and not excluded_by_reset(reset_excluded)
 
 
 _SQL_ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -82,8 +86,9 @@ def _alias(alias: str) -> str:
 
 def sql_counts_for_progression(alias: str) -> str:
     """A linha `alias` de `exercises` conta para progressao, calibracao,
-    recorde, e1RM e referencia de carga (NAO e aprimoramento de tecnica)."""
-    return f"{_alias(alias)}.{FORM_PRACTICE_COLUMN} = 0"
+    recorde, e1RM e referencia de carga (NAO e aprimoramento de tecnica e NAO
+    e anterior ao reinicio da progressao do exercicio, #421)."""
+    return f"({_alias(alias)}.{FORM_PRACTICE_COLUMN} = 0 AND NOT {sql_excluded_by_reset(alias)})"
 
 
 def sql_plan_item_marked(alias: str) -> str:

@@ -1,6 +1,8 @@
 import { apiFetch } from './api';
 import { dispatchAndPollJob } from './async-job-poll';
 import type {
+  ProgressionResetField,
+  ProgressionResetResponse,
   RpeDistributionResponse,
   TrainingTrendResponse,
 } from './analytics-types';
@@ -293,7 +295,7 @@ export function fetchExerciseProgress(
   limit?: number,
   goal?: TrainingGoalValue | null,
 ) {
-  return apiFetch<ExerciseProgressResponse>(
+  return apiFetch<ExerciseProgressResponse & ProgressionResetField>(
     `/analytics/dashboard/exercises/${required('exercise_id', exerciseId)}/progress${query({
       window: window.window,
       date_from: window.date_from,
@@ -302,6 +304,11 @@ export function fetchExerciseProgress(
       goal,
     })}`,
   );
+}
+
+/** #421: reinicia a progressão do exercício (todos os aparelhos); 409 com treino em andamento. */
+export function resetExerciseProgression(exerciseId: number) {
+  return apiFetch<ProgressionResetResponse>(`/exercises/${exerciseId}/progression-reset`, { method: 'POST' });
 }
 
 export type StallStatus = 'with_progression' | 'no_progression_in_history' | 'insufficient_data';

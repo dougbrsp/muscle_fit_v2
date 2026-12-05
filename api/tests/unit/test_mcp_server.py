@@ -10,9 +10,18 @@ import pytest
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.testclient import TestClient
 
-from app import mcp_server, security
+from app import mcp_compact, mcp_server, security
 from app.mcp_tokens import McpTokenRecord
 from app.security import AuthBackendUnavailable, Identity, get_current_identity
+
+def dados(result: dict) -> dict:
+    """Dados do resultado: erro nos dois canais; sucesso só no texto (#431), na forma compacta sem perda."""
+    if result["isError"]:
+        assert json.loads(json.dumps(result["structuredContent"])) == result["structuredContent"]
+        return result["structuredContent"]
+    assert "structuredContent" not in result
+    return mcp_compact.expand(json.loads(result["content"][0]["text"]))
+
 
 RAW = "mfp_token-de-teste"
 RAW_NUTRICAO = "mfp_so-nutricao"
@@ -139,22 +148,22 @@ def test_tools_list_filtrado_por_dominio(client):
 def test_tools_call_ok_repassa_json_da_rota_com_identidade_do_dono(client):
     r = call(client, "nutricao_hoje").json()["result"]
     assert r["isError"] is False
-    assert r["structuredContent"] == {"user": 7, "source": "mcp_token", "role": "regular"}
-    assert json.loads(r["content"][0]["text"]) == r["structuredContent"]
-    assert call(client, "listar_planos_treino", {"limit": "3"}).json()["result"]["structuredContent"] == {
+    assert dados(r) == {"user": 7, "source": "mcp_token", "role": "regular"}
+    assert r["content"][0]["text"] == '{"user":7,"source":"mcp_token","role":"regular"}'  # texto canônico, sem espaços
+    assert dados(call(client, "listar_planos_treino", {"limit": "3"}).json()["result"]) == {
         "items": [{"limit": 3}]
     }
 
 
 def test_tools_call_erro_de_rota_vira_is_error(client):
     nf = call(client, "nutricao_dia", {"local_date": "2026-11-30"}).json()["result"]
-    assert nf["isError"] and nf["structuredContent"] == {
+    assert nf["isError"] and dados(nf) == {
         "status": 404,
         "category": "nao_encontrado",
         "detail": "Dia não encontrado.",
     }
     validacao = call(client, "composicao_corporal", {"limit": 99}).json()["result"]
-    assert validacao["isError"] and validacao["structuredContent"]["category"] == "validacao"
+    assert validacao["isError"] and dados(validacao)["category"] == "validacao"
 
 
 def test_argumentos_invalidos_nao_chegam_a_rota(client):
@@ -167,7 +176,7 @@ def test_argumentos_invalidos_nao_chegam_a_rota(client):
         ("composicao_corporal", {"user_id": 3}),  # rota só do próprio: não finge atuar sobre aluno
     ]:
         r = call(client, nome, args).json()["result"]
-        assert r["isError"] and r["structuredContent"]["category"] == "validacao", (nome, args)
+        assert r["isError"] and dados(r)["category"] == "validacao", (nome, args)
 
 
 def test_ferramenta_fora_do_dominio_ou_inexistente_negada(client):
@@ -180,7 +189,7 @@ def test_user_id_de_terceiro_negado_pelo_rbac_da_rota(client):
     proprio = call(client, "nutricao_hoje", {"user_id": 7}).json()["result"]
     assert proprio["isError"] is False
     r = call(client, "nutricao_hoje", {"user_id": 99}).json()["result"]
-    assert r["isError"] and r["structuredContent"]["category"] == "permissao"
+    assert r["isError"] and dados(r)["category"] == "permissao"
 
 
 def test_sem_token_ou_revogado_da_401_com_www_authenticate(client):
@@ -215,7 +224,7 @@ def test_token_oauth_mfa_autentica_igual_ao_pessoal(client, monkeypatch):
 
     monkeypatch.setattr(mcp_server, "resolve_oauth_access_token", fake_oauth)
     ok = call(client, "nutricao_hoje", token="mfa_valido").json()["result"]
-    assert not ok["isError"] and ok["structuredContent"]["user"] == 7
+    assert not ok["isError"] and dados(ok)["user"] == 7
     # dominio fora do token OAuth: a ferramenta nem aparece, como no token pessoal
     nomes = [t["name"] for t in rpc(client, "tools/list", token="mfa_valido").json()["result"]["tools"]]
     todas = rpc(client, "tools/list").json()["result"]["tools"]
@@ -300,7 +309,7 @@ def test_toda_ferramenta_de_leitura_aponta_para_rota_get_real_com_os_mesmos_para
 def test_inteiros_enormes_ou_fora_da_faixa_viram_erro_de_argumento(client):
     for valor in ("9" * 5000, "9" * 19, 2**63, -1, "-1"):
         r = call(client, "listar_planos_treino", {"limit": valor}).json()["result"]
-        assert r["isError"] and r["structuredContent"]["category"] == "validacao", valor
+        assert r["isError"] and dados(r)["category"] == "validacao", valor
     assert call(client, "historico_sessoes_treino", {"days": "9" * 5000}).json()["result"]["isError"]
     assert call(client, "medidas_corporais", {"offset": "9" * 5000}).json()["result"]["isError"]
 
@@ -311,7 +320,7 @@ def test_rota_que_levanta_excecao_vira_erro_500_generico(client, monkeypatch):
 
     monkeypatch.setattr(mcp_server, "_target_app", lambda kind: quebrado)
     r = call(client, "nutricao_hoje").json()["result"]
-    assert r["isError"] and r["structuredContent"]["status"] == 500
+    assert r["isError"] and dados(r)["status"] == 500
     assert "segredo" not in json.dumps(r)
 
 
@@ -324,7 +333,17 @@ def test_rota_lenta_vira_504(client, monkeypatch):
     monkeypatch.setattr(mcp_server, "DISPATCH_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(mcp_server, "_target_app", lambda kind: lenta)
     r = call(client, "nutricao_hoje").json()["result"]
-    assert r["isError"] and r["structuredContent"]["status"] == 504
+    assert r["isError"] and dados(r)["status"] == 504
+
+
+def test_compactacao_lenta_estoura_o_prazo_e_vira_504(client, monkeypatch):
+    import time
+
+    # rota rapida; o estouro acontece so na compactacao da leitura
+    monkeypatch.setattr(mcp_server, "DISPATCH_TIMEOUT_SECONDS", 0.15)
+    monkeypatch.setattr(mcp_compact, "compact", lambda payload: (time.sleep(0.3), payload)[1])
+    r = call(client, "nutricao_hoje").json()["result"]
+    assert r["isError"] and dados(r)["status"] == 504
 
 
 def test_import_preguicoso_lento_entra_no_mesmo_prazo_e_vira_504(client, monkeypatch):
@@ -337,7 +356,7 @@ def test_import_preguicoso_lento_entra_no_mesmo_prazo_e_vira_504(client, monkeyp
     monkeypatch.setattr(mcp_server, "DISPATCH_TIMEOUT_SECONDS", 0.05)
     monkeypatch.setattr(mcp_server, "_target_app", import_lento)
     r = call(client, "nutricao_hoje").json()["result"]
-    assert r["isError"] and r["structuredContent"]["status"] == 504
+    assert r["isError"] and dados(r)["status"] == 504
 
 
 def test_redirecionamento_3xx_vira_erro_de_ferramenta(client, monkeypatch):
@@ -347,8 +366,8 @@ def test_redirecionamento_3xx_vira_erro_de_ferramenta(client, monkeypatch):
     stub.get("/nutrition/today")(lambda: RedirectResponse("/x", status_code=307))
     monkeypatch.setattr(mcp_server, "_target_app", lambda kind: stub)
     r = call(client, "nutricao_hoje").json()["result"]
-    assert r["isError"] and r["structuredContent"]["status"] == 307
-    detail = r["structuredContent"]["detail"]
+    assert r["isError"] and dados(r)["status"] == 307
+    detail = dados(r)["detail"]
     assert detail and "null" not in detail and "null" not in r["content"][0]["text"]
     assert "307" in detail
 
@@ -365,7 +384,7 @@ def test_corpo_da_rota_e_interrompido_ao_passar_do_teto_durante_o_envio(client, 
     monkeypatch.setattr(mcp_server, "MAX_RPC_RESPONSE_BYTES", 250)
     monkeypatch.setattr(mcp_server, "_target_app", lambda kind: grande)
     r = call(client, "nutricao_hoje").json()["result"]
-    assert r["structuredContent"]["status"] == 413 and "reduza" in r["structuredContent"]["detail"]
+    assert dados(r)["status"] == 413 and "reduza" in dados(r)["detail"]
     assert len(chunks_enviados) == 3  # parou no terceiro bloco, sem acumular o resto
 
 
@@ -382,20 +401,76 @@ def test_corpo_da_requisicao_acima_do_teto_vira_413(client, monkeypatch):
 def test_resposta_acima_do_teto_vira_erro_pedindo_para_reduzir(client, monkeypatch):
     monkeypatch.setattr(mcp_server, "MAX_RPC_RESPONSE_BYTES", 10)
     r = call(client, "nutricao_hoje").json()["result"]
-    assert r["isError"] and r["structuredContent"]["status"] == 413
-    assert "reduza" in r["structuredContent"]["detail"]
+    assert r["isError"] and dados(r)["status"] == 413
+    assert "reduza" in dados(r)["detail"]
 
 
 def test_envelope_final_acima_do_teto_mesmo_com_corpo_da_rota_abaixo(client, monkeypatch):
     stub = FastAPI()
-    stub.get("/nutrition/today")(lambda: {"texto": "ã" * 1000})  # ~2 KB na rota, ~4 KB no envelope (text + structuredContent)
+    stub.get("/nutrition/today")(lambda: {"texto": '"' * 1000})  # rota ~2 KB (< 3000); no envelope cada " vira \" (~4 KB)
     monkeypatch.setattr(mcp_server, "_target_app", lambda kind: stub)
     monkeypatch.setattr(mcp_server, "MAX_RPC_RESPONSE_BYTES", 3000)
     resp = call(client, "nutricao_hoje")
     r = resp.json()["result"]
-    assert r["isError"] and r["structuredContent"]["status"] == 413 and "reduza" in r["structuredContent"]["detail"]
+    assert r["isError"] and dados(r)["status"] == 413 and "reduza" in dados(r)["detail"]  # 413 vem do envelope
     assert len(resp.content) < 3000
 
+
+def test_acima_do_teto_nao_compacta(monkeypatch):
+    import asyncio
+    import time
+
+    chamadas = []
+
+    def boom(_):
+        chamadas.append(1)
+        raise AssertionError("compactou resposta que ja estoura o teto")
+
+    monkeypatch.setattr(mcp_compact, "compact", boom)
+    monkeypatch.setattr(mcp_server, "MAX_RPC_RESPONSE_BYTES", 10)
+    r = asyncio.run(mcp_server._read_result(200, {"texto": "x" * 100}, time.monotonic() + 5))
+    assert not chamadas
+    final = json.loads(mcp_server._rpc_result(1, r).body)["result"]  # o 413 de tamanho sai do envelope
+    assert final["isError"] and final["structuredContent"]["status"] == 413
+    # multibyte: len(str) = 8 <= teto, mas bytes UTF-8 = 14 > teto
+    asyncio.run(mcp_server._read_result(200, "é" * 6, time.monotonic() + 5))
+    assert not chamadas
+
+
+def test_compactacao_acima_do_prazo_devolve_504(monkeypatch):
+    import asyncio
+    import time
+
+    monkeypatch.setattr(mcp_compact, "compact", lambda p: time.sleep(0.3) or p)
+    r = asyncio.run(mcp_server._read_result(200, {"a": 1}, time.monotonic() + 0.05))
+    assert r["isError"] and r["structuredContent"]["status"] == 504
+
+
+def test_compactacao_que_falha_cai_no_json_puro(monkeypatch, caplog):
+    import asyncio
+    import time
+
+    def boom(_):
+        raise ValueError("falhou")
+
+    monkeypatch.setattr(mcp_compact, "compact", boom)
+    payload = {"a": 1}
+    with caplog.at_level(logging.WARNING):
+        r = asyncio.run(mcp_server._read_result(200, payload, time.monotonic() + 5))
+    assert r["content"][0]["text"] == mcp_server._dumps(payload)
+    assert "mcp_compact falhou" in caplog.text
+
+
+def test_resposta_que_estourava_so_pela_copia_duplicada_agora_cabe(client, monkeypatch):
+    # Antes (#431) o envelope levava o JSON 2x (text + structuredContent): ~4 KB para ~2 KB de dado.
+    stub = FastAPI()
+    stub.get("/nutrition/today")(lambda: {"texto": "ã" * 1000})
+    monkeypatch.setattr(mcp_server, "_target_app", lambda kind: stub)
+    monkeypatch.setattr(mcp_server, "MAX_RPC_RESPONSE_BYTES", 3000)
+    resp = call(client, "nutricao_hoje")
+    r = resp.json()["result"]
+    assert r["isError"] is False and dados(r) == {"texto": "ã" * 1000}
+    assert len(resp.content) <= 3000
 
 def test_metodo_desconhecido_era_moderna_so_por_meta(client):
     meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
@@ -419,7 +494,7 @@ def test_resposta_nao_json_da_rota(client, monkeypatch):
     stub.get("/nutrition/today")(lambda: PlainTextResponse("<html>"))
     monkeypatch.setattr(mcp_server, "_target_app", lambda kind: stub)
     r = call(client, "nutricao_hoje").json()["result"]
-    assert r["structuredContent"]["detail"] == "Resposta da rota não é JSON."
+    assert dados(r)["detail"] == "Resposta da rota não é JSON."
 
 
 def test_despacho_ponta_a_ponta_contra_o_app_real_usa_contextvar_e_rbac_reais(monkeypatch):
@@ -443,10 +518,10 @@ def test_despacho_ponta_a_ponta_contra_o_app_real_usa_contextvar_e_rbac_reais(mo
     c = TestClient(mcp)
 
     ok = call(c, "composicao_corporal", {"limit": 5}).json()["result"]
-    assert ok["isError"] is False and ok["structuredContent"] == {"items": [{"id": 1, "weight_kg": 80}]}
+    assert ok["isError"] is False and dados(ok) == {"items": [{"id": 1, "weight_kg": 80}]}
     assert 7 in {q[0] for q in perms.consultas}  # RBAC real consultou as permissões do dono do token
 
     # Sem permissão (usuário sem grupo): o RBAC real da rota nega.
     monkeypatch.setitem(RECORDS, "mfp_sem-grupo", McpTokenRecord(3, 9, "regular", "read", ("evolucao",)))
     negado = call(c, "composicao_corporal", token="mfp_sem-grupo").json()["result"]
-    assert negado["isError"] and negado["structuredContent"]["category"] == "permissao"
+    assert negado["isError"] and dados(negado)["category"] == "permissao"

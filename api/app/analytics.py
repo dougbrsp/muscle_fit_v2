@@ -1223,6 +1223,7 @@ def _fetch_exercise_set_rows(
     predicado do dono (`sql_goal_is`); ausente = todas, como sempre. Cada
     linha traz o objetivo da execucao e a origem do deload da sessao (colunas
     aditivas; o filtro de sempre nao muda)."""
+    from .domain.progression_reset import PROGRESSION_RESET_COLUMN, sql_excluded_by_reset
     from .domain.training_goal import sql_goal_is
 
     if mapping_id is None and not exercise_name:
@@ -1286,6 +1287,7 @@ def _fetch_exercise_set_rows(
             e.id AS exercise_row_id,
             e.training_goal AS training_goal,
             e.form_practice AS form_practice,
+            {sql_excluded_by_reset("e")} AS {PROGRESSION_RESET_COLUMN},
             a.deload_source AS deload_source
         FROM activities a
         JOIN exercises e ON e.activity_id = a.id
@@ -1320,6 +1322,7 @@ def _build_progression_sessions(
     `training_goal` = objetivo da ultima linha da sessao."""
     from .domain.deload import deload_source_label, deload_source_value, is_deload_session
     from .domain.form_practice import FORM_PRACTICE_COLUMN, counts_for_progression
+    from .domain.progression_reset import PROGRESSION_RESET_COLUMN, excluded_by_reset
     from .domain.training_goal import goal_value
     from .intelligence.dashboard.exposure_service import exposure_snapshot, snapshot_of_rows
     from .set_types import is_working_set
@@ -1329,7 +1332,9 @@ def _build_progression_sessions(
     }
     sets_by_activity: Dict[Any, List[Dict[str, Any]]] = {}
     for row in rows:
-        if is_working_set(row):
+        # #421: o grafico comeca no reinicio da progressao - a serie anterior
+        # nao aparece (nem pelo fallback de tecnica abaixo).
+        if is_working_set(row) and not excluded_by_reset(row.get(PROGRESSION_RESET_COLUMN)):
             sets_by_activity.setdefault(row["activity_id"], []).append(row)
 
     results: List[Dict[str, Any]] = []
@@ -1338,7 +1343,9 @@ def _build_progression_sessions(
         # #196: o snapshot (carga de topo, reps, RPE, e1RM) so soma series que
         # contam para a progressao; `sets_count` e a intensidade seguem com todas.
         # Sem nenhuma que conte, o snapshot usa todas e o e1RM sai (abaixo).
-        sets_progressao = [s for s in sets if counts_for_progression(s.get(FORM_PRACTICE_COLUMN))]
+        sets_progressao = [
+            s for s in sets if counts_for_progression(s.get(FORM_PRACTICE_COLUMN), s.get(PROGRESSION_RESET_COLUMN))
+        ]
         snapshot = (
             exposure_snapshot(exposure)
             if exposure

@@ -451,6 +451,17 @@ export type ExerciseProgressResponse = {
   items: ExerciseProgressItem[];
 };
 
+/** #421: campo extra de GET /analytics/dashboard/exercises/{id}/progress (hora local; null = nunca reiniciado). */
+export type ProgressionResetField = { progression_reset_at?: string | null };
+
+/** #421: resposta de POST /exercises/{id}/progression-reset. */
+export type ProgressionResetResponse = {
+  exercise_id: number;
+  reset_at: string;
+  removed_tracks: number;
+  refrozen_plans: number;
+};
+
 // Contrato de GET /analytics/muscle-groups-daily-activation — usado pela
 // grade de ativação muscular (últimos 7 dias) de `/treinos`. Ver
 // `C:\openclaw-dev-agent\fitness-frontend\src\features\workouts\WorkoutsClient.tsx`

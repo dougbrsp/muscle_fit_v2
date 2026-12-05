@@ -8,6 +8,26 @@ import { theme } from '@/theme';
 import { ExerciseProgressContent } from './ExerciseProgressClient';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({}), useRouter: () => ({}), usePathname: () => '/' }));
+const resetMock = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/dashboard-api', async (orig) => ({
+  ...(await orig<typeof import('@/lib/dashboard-api')>()),
+  resetExerciseProgression: resetMock,
+}));
+const PERMS = { progressao: { editar: 'todos' } };
+const botao = (texto: string) =>
+  [...document.body.querySelectorAll('button')].find((b) => b.textContent === texto) as HTMLButtonElement | undefined;
+
+// Espera por condição (limite ~3 s): cada passo é um act próprio, para o React descarregar as atualizações.
+async function esperar(fn: () => void) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      return fn();
+    } catch {
+      await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    }
+  }
+  fn();
+}
 
 let root: Root | null = null;
 let host: HTMLElement;
@@ -80,15 +100,17 @@ const data = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function render(body: unknown) {
+async function render(body: unknown, permissions: unknown = null) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
+  if (permissions) client.setQueryData(['current-user'], { permissions });
   await act(async () => {
     root!.render(
       createElement(
         QueryClientProvider,
-        { client: new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } }) },
+        { client },
         createElement(
           MantineProvider,
           { theme },
@@ -98,6 +120,44 @@ async function render(body: unknown) {
     );
   });
 }
+
+describe('ExerciseProgressContent: reiniciar progressão (#421)', () => {
+  it('sem permissão não mostra a ação; sem reinício não mostra data', async () => {
+    await render(data());
+    expect(botao('Reiniciar progressão')).toBeUndefined();
+    expect(host.querySelector('[data-testid="reset-at"]')).toBeNull();
+  });
+
+  it('mostra a data do reinício e o estado sem referência', async () => {
+    await render(data({ status: 'INSUFFICIENT_DATA', progression_reset_at: '2026-12-03T10:00:00' }));
+    expect(host.querySelector('[data-testid="reset-at"]')?.textContent).toBe(
+      'Progressão reiniciada em 03/12/2026',
+    );
+    expect(host.textContent).toContain('Sem referência desde o reinício');
+    expect(host.textContent).toContain('A primeira execução válida vira a nova base');
+    expect(host.textContent).not.toContain('Ainda não dá para dizer');
+  });
+
+  it('abre a confirmação e executa o reinício', async () => {
+    resetMock.mockResolvedValue({ exercise_id: 7, reset_at: 'x', removed_tracks: 1, refrozen_plans: 0 });
+    await render(data(), PERMS);
+    await act(async () => botao('Reiniciar progressão')!.click());
+    await esperar(() => { expect(document.body.textContent).toContain('Não é possível desfazer'); expect(botao('Reiniciar')).toBeDefined(); });
+    expect(document.body.textContent).toContain('Não é possível desfazer');
+    await act(async () => botao('Reiniciar')!.click());
+    expect(resetMock).toHaveBeenCalledWith(7);
+    await esperar(() => expect(host.querySelector('[data-testid="reset-ok"]')).not.toBeNull());
+  });
+
+  it('mostra a mensagem do 409 do backend', async () => {
+    resetMock.mockRejectedValue(new Error('Finalize o treino em andamento para reiniciar a progressão deste exercício.'));
+    await render(data(), PERMS);
+    await act(async () => botao('Reiniciar progressão')!.click());
+    await esperar(() => { expect(document.body.textContent).toContain('Não é possível desfazer'); expect(botao('Reiniciar')).toBeDefined(); });
+    await act(async () => botao('Reiniciar')!.click());
+    await esperar(() => expect(document.body.textContent).toContain('Finalize o treino em andamento'));
+  });
+});
 
 describe('ExerciseProgressContent: tendência da janela', () => {
   it('mostra a Leitura atual e o bloco com título do escopo e descrição acessível', async () => {

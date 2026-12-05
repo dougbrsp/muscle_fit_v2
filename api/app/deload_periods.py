@@ -170,7 +170,7 @@ def pair_deload_prescription_for(
 SESSION_PLAN_ITEM_GOAL_SQL = """
 SELECT wpe.training_goal, wpe.prescription_json
 FROM activities a
-JOIN workout_plan_exercises wpe ON wpe.workout_plan_id = a.workout_plan_id
+JOIN workout_plan_exercises wpe ON wpe.plan_id = a.workout_plan_id
 WHERE a.id = %s AND a.user_id = %s AND wpe.id = %s
 """
 

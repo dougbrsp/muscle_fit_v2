@@ -127,6 +127,7 @@ USER_TABLES: tuple[str, ...] = (
     "dashboard_alert_states",
     "deload_periods",  # 094
     "devices",
+    "exercise_progression_resets",  # 134 (#421): reinicio da progressao por exercicio canonico
     "generation_runs",
     "intervals_activities",
     "intervals_athlete_hr_zones",  # 097: zonas de FC por esporte; não guarda chave da Intervals
@@ -255,6 +256,7 @@ SOFT_REFERENCES: tuple[tuple[str, str, str, str], ...] = (
     ("workout_plan_template_versions", "training_type_id", "training_types", "id"),
     ("workout_plan_exercises", "progression_decision_id", "progression_decisions", "id"),
     ("progression_tracks", "exercise_id", "exercise_catalog", "id"),
+    ("exercise_progression_resets", "canonical_exercise_id", "exercise_catalog", "id"),  # 134 (#421)
     ("progression_group_states", "technique_target_exercise_id", "exercise_catalog", "id"),
     ("progression_group_states", "technique_target_equipment_id", "equipment", "id"),
     ("exercise_catalog", "card_generation_id", "exercise_card_generations", "id"),

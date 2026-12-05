@@ -51,6 +51,7 @@ from typing import Any, Iterable, Optional, Sequence
 from ..load_conventions import equipment_exercises_join_sql
 from ..set_types import normalize_set_type, sql_is_working, sql_not_preparatory, sql_set_confirmed
 from .form_practice import FORM_PRACTICE_COLUMN, counts_for_progression, is_form_practice
+from .progression_reset import PROGRESSION_RESET_COLUMN, excluded_by_reset, sql_excluded_by_reset
 from .set_measures import DEFAULT_MEASURE, SetMeasure, is_rep_based, normalize_measure
 from .training_goal import DEFAULT_GOAL, goal_value, goals_in
 
@@ -521,6 +522,9 @@ class ExerciseExecution:
     # dono `domain/form_practice.is_form_practice`): fora da progressao e da
     # calibracao, dentro de volume, recuperacao, fadiga e tempo.
     form_practice: bool = False
+    # #421: execucao anterior ao reinicio da progressao do exercicio (dono
+    # `domain/progression_reset.py`): fora da progressao como a de tecnica.
+    progression_reset: bool = False
 
     @property
     def pair(self) -> Optional[tuple[int, int]]:
@@ -569,7 +573,7 @@ class SessionRecord:
         tirar devolve a propria instancia."""
         if self.is_deload:
             return self if not self.exercises else replace(self, exercises=())
-        exercises = tuple(item for item in self.exercises if counts_for_progression(item.form_practice))
+        exercises = tuple(item for item in self.exercises if counts_for_progression(item.form_practice, item.progression_reset))
         if len(exercises) == len(self.exercises):
             return self
         return replace(self, exercises=exercises)
@@ -620,6 +624,7 @@ SELECT
   e.workout_plan_exercise_id  AS workout_plan_exercise_id,
   e.training_goal             AS training_goal,
   e.{FORM_PRACTICE_COLUMN}             AS form_practice,
+  {sql_excluded_by_reset('e')} AS {PROGRESSION_RESET_COLUMN},
   e.muscle_pain               AS exercise_muscle_pain,
   e.joint_pain                AS exercise_joint_pain,
   wpe.sets_count              AS prescribed_sets_count,
@@ -727,6 +732,7 @@ def build_sessions(rows: Iterable[dict[str, Any]]) -> list[SessionRecord]:
                 "preparatory_sets_count": int(row.get("preparatory_sets_count") or 0),
                 "training_goal": goal_value(row.get("training_goal")),
                 FORM_PRACTICE_COLUMN: is_form_practice(row.get(FORM_PRACTICE_COLUMN)),
+                PROGRESSION_RESET_COLUMN: excluded_by_reset(row.get(PROGRESSION_RESET_COLUMN)),
                 "sets": [],
             }
             session["exercises"][exercise_row_id] = exercise
@@ -754,6 +760,7 @@ def build_sessions(rows: Iterable[dict[str, Any]]) -> list[SessionRecord]:
                 sets=tuple(item["sets"]),
                 training_goal=item["training_goal"],
                 form_practice=item[FORM_PRACTICE_COLUMN],
+                progression_reset=item[PROGRESSION_RESET_COLUMN],
             )
             for item in session["exercises"].values()
         )

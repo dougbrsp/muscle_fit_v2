@@ -10,6 +10,7 @@ import {
   isFormPracticeRow,
   nextServerStateOnCreated,
   resolveFormPracticePlanExerciseId,
+  showFormPracticeAction,
   toggleFormPracticePending,
 } from './form-practice';
 import type { MidExerciseExtra, StoredWorkoutModeSession } from './workout-mode-types';
@@ -107,5 +108,20 @@ describe('form-practice (#213): toque durante o envio da série', () => {
   });
   it('sem toque no intervalo vale o servidor', () => {
     expect(reconcileMarkAfterResponse(sent, sent, { marked: false, locked: false })).toEqual(sent);
+  });
+  it.each([
+    [false, false, true],
+    [true, false, true],
+    [true, true, true],
+    [false, true, false],
+  ])('#429: showFormPracticeAction(marcada=%s, travada=%s) = %s', (marked, locked, expected) => {
+    expect(showFormPracticeAction(marked, locked)).toBe(expected);
+  });
+  it('#429: avançar a série sem tocar em Técnica nunca liga a marca (1ª série de trabalho trava desmarcada)', () => {
+    const fromServer = formPracticeStateFromSetResponse({ form_practice: false, form_practice_locked: true });
+    expect(fromServer).toEqual({ marked: false, locked: true });
+    expect(reconcileMarkAfterResponse(sent, sent, fromServer!)).toEqual({ marked: false, locked: true });
+    // Travada, o próximo POST não leva a marca.
+    expect(exerciseFormPracticeField({ marked: false, locked: true })).toEqual({});
   });
 });
