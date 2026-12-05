@@ -5666,6 +5666,14 @@ produção é de deload e todo item é de hipertrofia (F0–F4).
   `engine_decision_context.IN_PROGRESS_SNAPSHOT_SQL`. Pede `ci-completo`.
 - Paridade do replay inalterada (o replay não passa pela sugestão do par nem pela regra da próxima série).
 
+**Correção (04/12).** `SESSION_PLAN_ITEM_GOAL_SQL` usava `wpe.workout_plan_id`, coluna inexistente, e por isso a
+consulta falhava sempre: a "resposta IDÊNTICA" acima só valia porque a leitura falhava. Desde a correção, o objetivo
+resolvido do item da ficha (`plan_item_goal`) passa a valer na troca de par do Modo Treino.
+**Impacto em produção (correção, medido em 04/12 por leitura pela Data API).** Nas sessões dos últimos 30 dias há 221
+itens de ficha, todos `hypertrophy`, com snapshot e 0 divergências entre o snapshot e a coluna. O log de 30 dias tem 0
+falhas `session_item_goal_read_failed` (a troca de par não foi usada no período). Nenhum usuário com resposta diferente
+hoje.
+
 ## 68. Objetivo FORÇA no RAG, nos prompts e na geração de Modelo por IA — M97 F5 (2026-10-25)
 
 Pedido do usuário (épico M97): o material de força (documento enviado, chunks FOR-001..052) entra no RAG só quando o
