@@ -140,40 +140,106 @@ def test_codigo_invalido_e_400_com_o_texto_do_motor(db, fontes_externas):
     assert fontes_externas["off"] == [] and db.queries == []
 
 
-def test_consulta_nova_grava_publico_e_a_segunda_vem_do_cache(db, fontes_externas):
-    cliente = _client()
-    primeira = cliente.get(f"/nutrition/foods/barcode/{MOCA}")
+CONFIRMADO = {"name": "Leite moça (revisado)", "brand": "Nestlé", "basis": "g", "energy_kcal": 330,
+              "carbohydrates_g": 55, "protein_g": 7, "total_fat_g": 8}
+
+
+def _confirmar(cliente, codigo=MOCA, **mudancas):
+    return cliente.post(f"/nutrition/foods/barcode/{codigo}", json={**CONFIRMADO, **mudancas})
+
+
+def test_consulta_nova_devolve_previa_sem_gravar(db, fontes_externas):
+    primeira = _client().get(f"/nutrition/foods/barcode/{MOCA}")
     assert primeira.status_code == 200, primeira.text
     corpo = primeira.json()
-    assert corpo["from_cache"] is False and corpo["source"] == "off" and corpo["barcode"] == MOCA
-    assert corpo["source_id"] == MOCA and corpo["source_version"] == "2026-03-03"
+    assert corpo["persisted"] is False and corpo["from_cache"] is False and corpo["id"] is None
+    assert corpo["source"] == "off" and corpo["barcode"] == MOCA and corpo["source_id"] == MOCA
+    assert corpo["source_version"] == "2026-03-03" and corpo["basis"] == "g"
     assert corpo["name"] == "Leite Condensado Integral moça" and corpo["brand"] == "Nestlé, Moça"
     assert corpo["per_100"]["energy_kcal"] == 325.0 and corpo["per_100"]["added_sugars_g"] is None
     assert corpo["serving"]["serving_size"] == 20.0 and corpo["serving"]["household_measure"] == "20 g"
     assert corpo["citation"].startswith(catalog.OFF_CITATION) and MOCA in corpo["citation"]
     assert corpo["license"] == catalog.OFF_LICENSE
-    assert corpo["is_public"] is True and corpo["permissions"]["can_edit"] is False
     assert corpo["warnings"] == [] and corpo["atwater"]["consistent"] is True
     assert fontes_externas["off"] == [(MOCA, fontes.OFF_PRODUCT_FIELDS)]
-    [linha] = _linhas(db, "off")
-    assert linha["owner_user_id"] is None and linha["created_by"] == ALUNO
+    assert _linhas(db, "off") == []  # nada gravado até o usuário confirmar
 
-    # Outro usuário (e o mesmo código digitado como UPC/GTIN-14 com zeros) acha no cache, sem chamar o OFF.
+
+def test_confirmacao_grava_publico_editavel_e_o_proximo_get_acha_a_linha(db, fontes_externas):
+    criada = _confirmar(_client())
+    assert criada.status_code == 201, criada.text
+    corpo = criada.json()
+    assert corpo["persisted"] is True and corpo["source"] == "user" and corpo["source_id"] is None
+    assert corpo["barcode"] == MOCA and corpo["name"] == "Leite moça (revisado)"
+    assert corpo["per_100"]["energy_kcal"] == 330.0 and corpo["is_public"] is True
+    assert corpo["is_own"] is False  # público: sem dono
+    assert corpo["permissions"]["can_edit"] is False  # o aluno não edita o público
+    assert corpo["license"] != catalog.OFF_LICENSE and corpo["origin"]["code"] == "barcode"  # nada do usuário vira OFF
+    assert fontes_externas["off"] == []  # a confirmação não chama o OFF
+    assert _linhas(db, "off") == []
+    [linha] = _linhas(db, "user")
+    assert linha["owner_user_id"] is None and linha["created_by"] == ALUNO and linha["barcode"] == MOCA
+
+    # Outro usuário (e o código com zeros à esquerda) acha o alimento salvo, sem chamar o OFF.
     segunda = _client(user_id=OUTRO).get(f"/nutrition/foods/barcode/0{MOCA}")
     assert segunda.status_code == 200 and segunda.json()["from_cache"] is True
-    assert segunda.json()["id"] == corpo["id"] and len(fontes_externas["off"]) == 1
-    contagens = [q for q in db.queries if q[0] == rotas.OFF_LOOKUPS_TODAY_SQL]
-    assert len(contagens) == 1  # o cache não consulta o limite
+    assert segunda.json()["persisted"] is True and segunda.json()["id"] == corpo["id"]
+    assert fontes_externas["off"] == []
 
 
-def test_produto_do_off_e_somente_leitura(db, fontes_externas):
-    cliente = _client(role="admin", user_id=ADMIN)
-    food_id = cliente.get(f"/nutrition/foods/barcode/{MOCA}").json()["id"]
-    resposta = cliente.put(f"/nutrition/foods/{food_id}", json={
-        "name": "x", "energy_kcal": 1, "carbohydrates_g": 0, "protein_g": 0, "total_fat_g": 0})
-    assert resposta.status_code == 409 and resposta.json()["detail"]["error"] == catalog.ERR_SOURCE_READ_ONLY
-    porcao = _client().post(f"/nutrition/foods/{food_id}/portions", json={"label": "1 colher", "amount": 20})
-    assert porcao.status_code == 201  # porção do usuário num item público continua permitida
+def test_confirmacao_conta_na_cota_enquanto_a_constante_do_dono_for_publica(db, fontes_externas):
+    # Coerência: a cota só enxerga linhas públicas; se a constante mudar e a linha ganhar dono, isto quebra.
+    assert fontes.BARCODE_CONFIRMATION_IS_PUBLIC is True
+    assert _confirmar(_client()).status_code == 201
+    [linha] = _linhas(db, "user")
+    assert (linha["owner_user_id"] is None) == fontes.BARCODE_CONFIRMATION_IS_PUBLIC
+    cur = db.conn().cursor()
+    cur.execute(rotas.OFF_LOOKUPS_TODAY_SQL, (fontes.OFF_LOOKUP_COUNTED_SOURCE.value, ALUNO, INICIO_DO_DIA))
+    assert cur.fetchone()["n"] >= 1
+
+
+def test_linha_confirmada_e_editavel_por_admin_e_nao_por_usuario_comum(db, fontes_externas):
+    food_id = _confirmar(_client()).json()["id"]
+    edicao = {**CONFIRMADO, "name": "Leite moça corrigido"}
+    assert _client().put(f"/nutrition/foods/{food_id}", json=edicao).status_code == 403
+    assert _client(user_id=OUTRO).put(f"/nutrition/foods/{food_id}", json=edicao).status_code == 403
+    corrigido = _client("admin", ADMIN).put(f"/nutrition/foods/{food_id}", json=edicao)
+    assert corrigido.status_code == 200, corrigido.text
+    assert corrigido.json()["name"] == "Leite moça corrigido" and corrigido.json()["permissions"]["can_edit"] is True
+
+
+def test_fonte_off_antiga_do_cache_segue_somente_leitura(db, fontes_externas):
+    antigo = db.add_food("Leite moça (cache OFF)", source="off", source_id=MOCA, barcode=MOCA, created_by=OUTRO,
+                         energy_kcal=325, carbohydrates_g=55, protein_g=7, total_fat_g=8)
+    assert _client("admin", ADMIN).put(f"/nutrition/foods/{antigo}", json=CONFIRMADO).status_code == 409  # fonte somente leitura
+    leitura = _client().get(f"/nutrition/foods/barcode/{MOCA}")
+    assert leitura.status_code == 200 and leitura.json()["permissions"]["can_edit"] is False
+
+
+def test_confirmacao_exige_editar_e_so_ver_nao_grava(db, fontes_externas, permissoes_por_papel):
+    so_ver = [{"group_key": "g", "is_system": 0, "resource": "nutricao.alimentos", "action": "ver", "scope": "proprios"}]
+    permissoes_por_papel.fetch_rows = lambda sql, params=(): list(so_ver)
+    cliente = _client()
+    assert cliente.get(f"/nutrition/foods/barcode/{MOCA}").status_code == 200
+    assert _confirmar(cliente).status_code == 403
+    assert _linhas(db, "user") == []
+
+
+def test_confirmacao_com_codigo_ja_cadastrado_e_409_igual_ao_cadastro_manual(db, fontes_externas):
+    existente = db.add_food("Leite moça manual", barcode=MOCA, energy_kcal=300, carbohydrates_g=50, protein_g=7,
+                            total_fat_g=8)
+    resposta = _confirmar(_client())
+    assert resposta.status_code == 409
+    detalhe = resposta.json()["detail"]
+    assert detalhe["error"] == "barcode_already_registered" and detalhe["existing_food_id"] == existente
+    assert detalhe["existing_food_name"] == "Leite moça manual" and _linhas(db, "user") == []
+
+
+def test_confirmacao_valida_codigo_e_valores(db, fontes_externas):
+    assert _confirmar(_client(), "7891000100104").status_code == 400
+    invalida = _client().post(f"/nutrition/foods/barcode/{MOCA}", json={"name": "x"})
+    assert invalida.status_code == 400 and invalida.json()["detail"]["error"] == "invalid_food"
+    assert _linhas(db, "user") == []
 
 
 def test_produto_inexistente_no_off_e_404_e_nao_conta(db, fontes_externas):
@@ -196,16 +262,21 @@ def test_falha_do_off_vira_502_503_504(db, fontes_externas, kind, status, codigo
     assert _linhas(db, "off") == []
 
 
-def test_limite_diario_429_pelas_linhas_do_usuario_no_dia_dele(db, fontes_externas):
+def test_limite_diario_429_pelas_confirmacoes_do_usuario_no_dia_dele(db, fontes_externas):
     limite = fontes.OFF_LOOKUPS_PER_USER_DAY
+    conta = catalog.USER_ENTRY_SOURCE.value
+    dados = dict(energy_kcal=300, carbohydrates_g=50, protein_g=7, total_fat_g=8)
     for i in range(limite - 1):
-        db.add_food(f"Produto {i}", source="off", source_id=f"hoje-{i}", created_by=ALUNO, created_at=AGORA)
-    for i in range(5):  # ontem (antes do início do dia dele) e de outro usuário: não contam
-        db.add_food(f"Velho {i}", source="off", source_id=f"ontem-{i}", created_by=ALUNO,
-                    created_at=INICIO_DO_DIA - timedelta(seconds=1))
-        db.add_food(f"Outro {i}", source="off", source_id=f"outro-{i}", created_by=OUTRO, created_at=AGORA)
+        db.add_food(f"Produto {i}", source=conta, created_by=ALUNO, created_at=AGORA, barcode=f"hoje-{i}", **dados)
+    for i in range(5):  # ontem, de outro usuário, privado ou sem código: não contam
+        db.add_food(f"Velho {i}", source=conta, created_by=ALUNO, barcode=f"ontem-{i}",
+                    created_at=INICIO_DO_DIA - timedelta(seconds=1), **dados)
+        db.add_food(f"Outro {i}", source=conta, created_by=OUTRO, barcode=f"outro-{i}", created_at=AGORA, **dados)
+        db.add_food(f"Privado {i}", source=conta, created_by=ALUNO, owner=ALUNO, barcode=f"priv-{i}", created_at=AGORA, **dados)
+        db.add_food(f"Sem codigo {i}", source=conta, created_by=ALUNO, created_at=AGORA, **dados)
     cliente = _client()
-    assert cliente.get(f"/nutrition/foods/barcode/{MOCA}").status_code == 200  # a 30ª consulta nova passa
+    assert cliente.get(f"/nutrition/foods/barcode/{MOCA}").status_code == 200  # a 30ª confirmação ainda cabe
+    assert _confirmar(cliente).status_code == 201  # confirmar grava a linha que passa a contar
 
     bloqueada = cliente.get("/nutrition/foods/barcode/96385074")
     assert bloqueada.status_code == 429
@@ -213,10 +284,15 @@ def test_limite_diario_429_pelas_linhas_do_usuario_no_dia_dele(db, fontes_extern
     assert detalhe["error"] == fontes.ERR_OFF_DAILY_LIMIT and detalhe["limit"] == limite
     assert detalhe["message"] == labels.limitation_label(fontes.ERR_OFF_DAILY_LIMIT)
     assert len(fontes_externas["off"]) == 1  # a bloqueada nem chama o OFF
+    # O POST aplica a mesma cota e não grava.
+    antes = len(db.foods)
+    postada = _confirmar(cliente, "96385074")
+    assert postada.status_code == 429 and postada.json()["detail"]["error"] == fontes.ERR_OFF_DAILY_LIMIT
+    assert len(db.foods) == antes
     # O que já está no cache continua disponível depois do limite.
     assert cliente.get(f"/nutrition/foods/barcode/{MOCA}").status_code == 200
     _sql, params = next(q for q in db.queries if q[0] == rotas.OFF_LOOKUPS_TODAY_SQL)
-    assert params == ("off", ALUNO, INICIO_DO_DIA)
+    assert params == (conta, ALUNO, INICIO_DO_DIA)
 
 
 def test_produto_sem_energia_e_422_e_nao_grava(db, fontes_externas):

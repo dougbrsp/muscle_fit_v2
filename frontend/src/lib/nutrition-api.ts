@@ -15,6 +15,7 @@ import type {
   AiQuota,
   DayLogPayload,
   DayLogResponse,
+  BarcodeLookupResponse,
   ExternalFoodResponse,
   FavoriteCreatePayload,
   FavoriteDefaultPayload,
@@ -338,8 +339,16 @@ export const externalFoodKeys = {
 };
 
 /** Código de barras: catálogo (cache) ou Open Food Facts. 404 = produto desconhecido; 429 = limite do dia. */
-export function lookupBarcode(ean: string): Promise<ExternalFoodResponse> {
-  return apiFetch<ExternalFoodResponse>(`/nutrition/foods/barcode/${encodeURIComponent(ean)}`);
+export function lookupBarcode(ean: string): Promise<BarcodeLookupResponse> {
+  return apiFetch<BarcodeLookupResponse>(`/nutrition/foods/barcode/${encodeURIComponent(ean)}`);
+}
+
+/** Confirma a prévia do OFF (já revisada pela pessoa): grava o alimento com o EAN fixo (201; 409 `barcode_already_registered`). */
+export function confirmBarcodeFood(ean: string, payload: FoodItemPayload): Promise<FoodSaveResponse> {
+  return apiFetch<FoodSaveResponse>(`/nutrition/foods/barcode/${encodeURIComponent(ean)}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 /** Busca no USDA FoodData Central (em inglês; só Foundation e SR Legacy). 503 sem chave configurada. */

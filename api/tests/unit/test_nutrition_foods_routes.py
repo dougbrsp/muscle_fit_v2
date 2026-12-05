@@ -402,6 +402,20 @@ def test_excluir_alimento_usado_em_refeicao_nao_toca_nos_itens(db):
     assert len(_escritas(db)) == 2  # só food_items e user_favorite_foods
 
 
+def test_editar_alimento_usado_em_refeicao_nao_toca_nos_itens(db):
+    """#443/#445: corrigir/substituir = PUT no existente; o snapshot dos itens de refeição não muda."""
+    publico = db.add_food("Pão caseiro", source="user", owner=None, energy_kcal=250, carbohydrates_g=50, protein_g=8,
+                          total_fat_g=2)
+    db.meal_items = [{"id": 1, "food_id": 6, "name": "Arroz da vovó", "energy_kcal": 140},
+                     {"id": 2, "food_id": publico, "name": "Pão caseiro", "energy_kcal": 250}]
+    antes = [dict(i) for i in db.meal_items]
+    novo = {**ARROZ, "name": "Arroz da vó", "energy_kcal": 150}
+    assert _client().put("/nutrition/foods/6", json=novo).status_code == 200
+    assert _client("admin", ADMIN).put(f"/nutrition/foods/{publico}", json=novo).status_code == 200
+    assert db.meal_items == antes
+    assert not any("meal_items" in q for q, _p in db.queries)
+
+
 def test_excluir_permissoes_dono_outro_e_publico(db):
     publico = db.add_food("Pão caseiro", source="user", owner=None, energy_kcal=250, carbohydrates_g=50, protein_g=8,
                           total_fat_g=2)

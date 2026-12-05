@@ -424,7 +424,8 @@ class FakeCursor:
         elif sql == external.OFF_LOOKUPS_TODAY_SQL:
             fonte, usuario, inicio = p
             n = sum(1 for r in db.foods.values()
-                    if r["source"] == fonte and r["created_by"] == usuario and r["created_at"] >= inicio)
+                    if r["source"] == fonte and r["owner_user_id"] is None and r["barcode"]
+                    and r["created_by"] == usuario and r["created_at"] >= inicio)
             self._rows = [{"n": n}]
         elif sql == external.INSERT_EXTERNAL_FOOD_SQL:
             dados = dict(zip(external._IMPORT_COLUMNS, p))

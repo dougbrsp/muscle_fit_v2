@@ -1,13 +1,13 @@
 'use client';
 
-import { Alert, Button, Group, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { IconBarcode } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useState, type ClipboardEvent } from 'react';
 import { parsePastedDecimal } from '@/lib/nutrition-format';
 import { NutritionLimitations } from './NutritionLimitations';
-import { barcodeConflict, createFood, nutritionErrorInfo, updateFood } from '@/lib/nutrition-api';
-import { selectionAfterBarcodeConflict } from '@/lib/nutrition-barcode-flow';
+import { barcodeConflict, confirmBarcodeFood, createFood, nutritionErrorInfo, updateFood } from '@/lib/nutrition-api';
+import { BarcodeConflictReview } from './BarcodeConflictReview';
 import {
   FOOD_PER_100_FIELDS,
   FOOD_REQUIRED_FIELDS,
@@ -24,7 +24,7 @@ import {
   tableBaseError,
   type FoodFormState,
 } from '@/lib/nutrition-food-form';
-import type { FoodItem, FoodSaveResponse } from '@/lib/nutrition-types';
+import type { FoodItem, FoodItemPayload, FoodSaveResponse } from '@/lib/nutrition-types';
 import { BRAND } from '@/theme';
 
 type Props = {
@@ -37,6 +37,8 @@ type Props = {
   barcode?: string;
   /** Contador de leituras do código: muda a cada leitura, mesmo do mesmo EAN, para repreencher o campo. */
   barcodeRead?: number;
+  /** Revisão da prévia do OFF (#444): o código é fixo e Salvar confirma pelo POST do código de barras. */
+  confirmBarcode?: boolean;
   /** EAN já cadastrado (409): a tela oferece abrir o alimento existente. */
   onUseExisting?: (foodId: number) => void;
   onSaved: (food: FoodSaveResponse) => void;
@@ -53,7 +55,7 @@ function servingField(code: string): Rdc429Field | undefined {
  * valida (400 com o código do motor) e devolve os avisos (Atwater, subtotal),
  * que não bloqueiam. O alimento novo é privado do usuário (D-G).
  */
-export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0, onUseExisting, onSaved, onCancel }: Props) {
+export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0, confirmBarcode = false, onUseExisting, onSaved, onCancel }: Props) {
   const [form, setForm] = useState<FoodFormState>(() => (food ? foodFormFromItem(food) : (initial ?? emptyFoodForm())));
   const [codigo, setCodigo] = useState(barcode ?? '');
   // Código lido depois de o formulário abrir (leitor sem produto): preenche sem descartar o que foi digitado.
@@ -84,10 +86,10 @@ export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0
   const erroBase = tableBaseError(form.tableBaseAmount);
 
   const saveMutation = useMutation({
-    mutationFn: () => {
-      const payload = foodPayloadFromForm(form);
+    mutationFn: (payload: FoodItemPayload) => {
       if (food) return updateFood(food.id, payload);
       const ean = codigo.trim();
+      if (confirmBarcode) return confirmBarcodeFood(ean, payload);
       return createFood({
         ...payload,
         ...(createSource ? { source: createSource } : {}),
@@ -97,7 +99,6 @@ export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0
     onSuccess: onSaved,
   });
   const conflito = saveMutation.isError ? barcodeConflict(saveMutation.error) : null;
-  const existente = saveMutation.isError ? selectionAfterBarcodeConflict(saveMutation.error) : null;
   const erro =
     saveMutation.isError && !conflito ? nutritionErrorInfo(saveMutation.error, 'Não foi possível salvar o alimento.') : null;
 
@@ -160,6 +161,7 @@ export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0
             value={codigo}
             onChange={(event) => setCodigo(event.currentTarget.value)}
             maxLength={32}
+            readOnly={confirmBarcode}
           />
         )}
       </SimpleGrid>
@@ -232,25 +234,14 @@ export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0
         )}
       </SimpleGrid>
 
-      {conflito && (
-        <Alert color="yellow" title="Este código de barras já está cadastrado">
-          <Stack gap="xs">
-            <Text size="sm">
-              {conflito.foodName ? `O código ${codigo.trim()} já pertence a "${conflito.foodName}".` : 'Já existe um alimento com este código.'}{' '}
-              Use o alimento existente em vez de cadastrar outro.
-            </Text>
-            {onUseExisting && existente && (
-              <Button
-                variant="light"
-                color="brand"
-                onClick={() => onUseExisting(existente.selectedId)}
-                style={{ minHeight: 44, alignSelf: 'flex-start' }}
-              >
-                Usar o alimento existente
-              </Button>
-            )}
-          </Stack>
-        </Alert>
+      {conflito && saveMutation.variables && (
+        <BarcodeConflictReview
+          existingId={conflito.foodId}
+          payload={saveMutation.variables}
+          onKeep={onUseExisting}
+          onReplaced={onSaved}
+          onCancel={() => saveMutation.reset()}
+        />
       )}
       {erro && <NutritionLimitations items={erro.items} title={erro.message} tone="error" />}
       {erro && erro.items.length === 0 && (
@@ -272,11 +263,11 @@ export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0
         </Button>
         <Button
           color="brand"
-          onClick={() => saveMutation.mutate()}
+          onClick={() => saveMutation.mutate(foodPayloadFromForm(form))}
           loading={saveMutation.isPending}
           disabled={erroBase !== null}
         >
-          {food ? 'Salvar alterações' : 'Cadastrar alimento'}
+          {food ? 'Salvar alterações' : confirmBarcode ? 'Salvar alimento' : 'Cadastrar alimento'}
         </Button>
       </Group>
     </Stack>

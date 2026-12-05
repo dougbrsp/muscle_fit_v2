@@ -8,9 +8,16 @@ Rotas (prefixo `/nutrition/foods`):
                                 `source='off'`, `source_id` = GTIN canônico) ->
                                 senão, limite diário do motor
                                 (`OFF_LOOKUPS_PER_USER_DAY`, 429) -> OFF ->
-                                grava o produto PÚBLICO (`source='off'`,
-                                `barcode`). 404 se o OFF não conhece o código;
-                                422 se o produto não passa nas regras do catálogo
+                                PRÉVIA NÃO GRAVADA (`persisted: false`, sem id; ADR
+                                0058). Cache/alimento existente: `persisted: true`.
+                                404 se o OFF não conhece o código; 422 se o produto
+                                não passa nas regras do catálogo
+- `POST /barcode/{ean}`         confirmação: corpo do cadastro (`FoodItemIn`) com os
+                                valores revisados -> grava PÚBLICO e EDITÁVEL (cadastro
+                                comum `source='user'`, sem dono; não é `source='off'`),
+                                sem chamar o OFF; aplica a cota diária (429
+                                `off_daily_limit`); 409 `barcode_already_registered`
+                                se o código já existe
 - `GET  /usda/search?q=`        proxy da busca do FDC (só Foundation e SR Legacy):
                                 nome em inglês, fdcId, tipo de dado e os campos
                                 por 100 g mapeados pelo motor
@@ -48,8 +55,12 @@ from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition.catalog import FoodSource
 from .intelligence.dashboard.time_windows import user_day_start_db_for
 from .nutrition_access import can_view_food
-from .nutrition_foods import FOOD_COLUMNS, FOODS, _connect, _error, food_by_barcode, food_public
+from .nutrition_foods import (
+    FOOD_COLUMNS, FOODS, INSERT_FOOD_SQL, _barcode_conflict, _connect, _error, _fetch_food, _validated_write_values,
+    food_by_barcode, food_public,
+)
 from .nutrition_schema import require_food_tables
+from .request_models import FoodItemIn
 from .security import Identity
 
 router = APIRouter(prefix="/nutrition/foods", tags=["nutrition"])
@@ -57,9 +68,12 @@ router = APIRouter(prefix="/nutrition/foods", tags=["nutrition"])
 T = TypeVar("T")
 
 FOOD_BY_SOURCE_SQL = f"SELECT {', '.join(FOOD_COLUMNS)} FROM {FOODS} WHERE source = %s AND source_id = %s"
-# Consultas novas ao OFF do usuário hoje = linhas `off` que ele criou desde o
-# início do SEU dia (no relógio do banco, `time_windows.user_day_start_db`).
-OFF_LOOKUPS_TODAY_SQL = f"SELECT COUNT(*) AS n FROM {FOODS} WHERE source = %s AND created_by = %s AND created_at >= %s"
+# Início do SEU dia: relógio do banco, `time_windows.user_day_start_db`.
+# Confirmações do usuário hoje: linhas públicas com código de barras (critério do motor).
+OFF_LOOKUPS_TODAY_SQL = (
+    f"SELECT COUNT(*) AS n FROM {FOODS} WHERE source = %s AND owner_user_id IS NULL AND barcode IS NOT NULL "
+    "AND created_by = %s AND created_at >= %s"
+)
 
 # Colunas gravadas pela importação, na ordem. Público (`owner_user_id` NULL):
 # dado da fonte, igual para todos.
@@ -106,11 +120,20 @@ def _off_day_start(conn: Any, user_id: int) -> Any:
 
 
 def _off_lookups_today(conn: Any, cur: Any, user_id: int) -> int:
-    """Consultas novas do usuário hoje, pelo critério do motor (`OFF_LOOKUP_COUNTED_SOURCE`)."""
+    """Confirmações do usuário hoje: fonte contada pelo motor (`OFF_LOOKUP_COUNTED_SOURCE`); público + barcode é SQL desta rota."""
     cur.execute(OFF_LOOKUPS_TODAY_SQL,
                 (fontes.OFF_LOOKUP_COUNTED_SOURCE.value, int(user_id), _off_day_start(conn, user_id)))
     linha = cur.fetchone() or {}
     return int(linha.get("n") or 0)
+
+
+def _daily_limit_error() -> HTTPException:
+    return _error(
+        429,
+        fontes.ERR_OFF_DAILY_LIMIT,
+        nutrition_labels.limitation_label(fontes.ERR_OFF_DAILY_LIMIT),
+        limit=fontes.OFF_LOOKUPS_PER_USER_DAY,
+    )
 
 
 def _row_validation(row: dict[str, Any]) -> catalog.FoodValidation:
@@ -208,19 +231,79 @@ def lookup_barcode(
     if linha is None and off_indisponivel:
         raise _error(404, "food_not_found", "Produto indisponível no catálogo para este código.")
     if linha is not None:
-        return _external_food_response(linha, identity, permissoes, from_cache=True)
+        return _external_food_response(linha, identity, permissoes, from_cache=True, persisted=True)
     if not fontes.off_lookup_allowed(usadas):
-        raise _error(
-            429,
-            fontes.ERR_OFF_DAILY_LIMIT,
-            nutrition_labels.limitation_label(fontes.ERR_OFF_DAILY_LIMIT),
-            limit=fontes.OFF_LOOKUPS_PER_USER_DAY,
-        )
+        raise _daily_limit_error()
     produto = _external(lambda: ext.off_product(codigo, fields=fontes.OFF_PRODUCT_FIELDS))
     alimento = fontes.map_off_product(produto, codigo)
     if not alimento.ok:
         raise _invalid_external_food(alimento)
-    return _external_food_response(_save(alimento, identity), identity, permissoes, from_cache=False)
+    return _off_preview(alimento)
+
+
+def _off_preview(alimento: fontes.ExternalFood) -> dict[str, Any]:
+    """Prévia do OFF, NÃO gravada: a tela revisa e só o POST de confirmação grava (ADR 0058)."""
+    v = alimento.values
+    return {
+        "persisted": False,
+        "from_cache": False,
+        "id": None,
+        "source": alimento.source.value,
+        "source_id": alimento.source_id,
+        "source_version": alimento.source_version,
+        "barcode": alimento.barcode,
+        "name": alimento.name,
+        "brand": alimento.brand,
+        "category": alimento.category,
+        "basis": alimento.basis.value,
+        "per_100": {campo: v.get(campo) for campo in catalog.PER_100_FIELDS},
+        "serving": {
+            "serving_size": v.get("serving_size"),
+            "household_measure": alimento.household_measure,
+            "servings_per_package": v.get("servings_per_package"),
+        },
+        "license": alimento.license,
+        "citation": alimento.citation,
+        "warnings": nutrition_labels.limitation_items(alimento.validation.warnings),
+        "atwater": alimento.validation.atwater.to_dict() if alimento.validation.atwater else None,
+    }
+
+
+@router.post("/barcode/{ean}", status_code=201)
+def confirm_barcode_food(
+    request: Request,
+    payload: FoodItemIn,
+    ean: str = Path(..., min_length=1, max_length=32),
+    identity: Identity = Depends(require_permission("nutricao.alimentos", "editar")),
+):
+    """Grava o produto com os valores CONFIRMADOS pelo usuário como cadastro comum PÚBLICO e editável
+    (`source='user'`, sem dono; admin com `admin.catalogos`/editar corrige depois). Não chama o OFF.
+    A cota diária vale aqui (429), pois é a gravação que conta."""
+    permissoes = permissions_for_request(request, identity)
+    codigo = fontes.normalize_gtin(ean)
+    if codigo is None:
+        raise _error(400, fontes.ERR_INVALID_BARCODE, nutrition_labels.limitation_label(fontes.ERR_INVALID_BARCODE))
+    valores, _validacao = _validated_write_values(payload)
+    with _connect() as conn:
+        with conn.cursor() as cur:
+            require_food_tables(cur)
+            existente = food_by_barcode(cur, codigo, int(identity.user_id))
+            if existente is not None:
+                raise _barcode_conflict(existente)
+            if not fontes.off_lookup_allowed(_off_lookups_today(conn, cur, int(identity.user_id))):
+                raise _daily_limit_error()
+            # shortcut: `barcode` não é UNIQUE; duas confirmações simultâneas do mesmo código podem gravar duas
+            # linhas (a leitura seguinte devolve a de menor id). Subir para índice único se a corrida aparecer.
+            cur.execute(
+                INSERT_FOOD_SQL,
+                (catalog.USER_ENTRY_SOURCE.value, codigo, *valores, fontes.barcode_confirmation_owner(int(identity.user_id)),
+                 int(identity.user_id)),
+            )
+            novo_id = cur.lastrowid
+            if not novo_id:  # pragma: no cover - defesa: Data API sempre devolve o id gerado
+                raise _error(500, "food_insert_failed", "Alimento não encontrado após gravar.")
+            linha = _fetch_food(cur, int(novo_id), identity, permissoes)
+    return _external_food_response(linha, identity, permissoes, from_cache=False, persisted=True)
 
 
 # ---------------------------------------------------------------------------

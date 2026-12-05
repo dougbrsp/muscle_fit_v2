@@ -74,7 +74,9 @@ def test_busca_do_usda_corpo_e_resultado_do_motor():
 def test_limite_diario_do_off():
     limite = ext.OFF_LOOKUPS_PER_USER_DAY
     assert limite == 30  # plano §8.1
-    assert ext.OFF_LOOKUP_COUNTED_SOURCE is FoodSource.OFF
+    assert ext.OFF_LOOKUP_COUNTED_SOURCE is catalog.USER_ENTRY_SOURCE  # confirmação pública grava source='user' (ADR 0058)
+    assert ext.BARCODE_CONFIRMATION_IS_PUBLIC is True  # ADR 0058: nasce público
+    assert ext.barcode_confirmation_owner(7) is None
     assert ext.off_lookup_allowed(0) and ext.off_lookup_allowed(limite - 1)
     assert not ext.off_lookup_allowed(limite) and not ext.off_lookup_allowed(limite + 5)
 
