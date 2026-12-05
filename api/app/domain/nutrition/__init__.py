@@ -343,6 +343,22 @@ def export_for_frontend() -> dict[str, Any]:
                     )
                 },
             },
+            # #450: gordura em g/kg de nível de plano (qualquer estratégia), gravada em `manual_targets_json[key]`; a
+            # unidade escolhida = `fat_g_per_kg` preenchido (null = % das kcal). Bloqueios e avisos vêm da prévia.
+            "fat_g_per_kg": {
+                "key": plan.PLAN_FAT_G_PER_KG_KEY,
+                "decimals": plan.CALORIE_BALANCE_G_PER_KG_DECIMALS,
+                "warning_range": {st.Strategy.BULKING.value: _range(st.BULK_FAT_G_PER_KG_RANGE)},
+                "labels": {
+                    codigo: lb.limitation_label(codigo)
+                    for codigo in (
+                        plan.ERR_FAT_G_PER_KG_WITH_BALANCE_OR_MANUAL,
+                        plan.ERR_FAT_G_PER_KG_WITH_PRIORITY,
+                        f"{plan.ERR_FAT_G_PER_KG_REPLACES_FIELD}:carb_min_g_per_kg",
+                        f"{st.LIMIT_PARAM_OUT_OF_RANGE}:{plan.FIELD_FAT_G_PER_KG}",
+                    )
+                },
+            },
             "refeed_days_per_week_default": phases.REFEED_DAYS_PER_WEEK_DEFAULT,
             "max_refeed_weekdays": phases.MAX_REFEED_WEEKDAYS,
             "default_break_protocol": plan.DEFAULT_BREAK_PROTOCOL.value,

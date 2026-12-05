@@ -82,6 +82,7 @@ from .domain.nutrition.plan import (
     PlanSettings,
     PlanStatus,
     build_plan_settings,
+    PLAN_FAT_G_PER_KG_KEY,
     calorie_balance_checks,
     check_plan_manual_targets,
     goal_summary,
@@ -376,6 +377,7 @@ def plan_public(row: dict[str, Any]) -> dict[str, Any]:
         "refeed_weekdays": list(settings.refeed_weekdays),
         "notes": row.get("notes"),
         "engine_version": row.get("engine_version"),
+        "fat_g_per_kg": settings.fat_g_per_kg,  # #450: sempre presente (None = gordura em % das kcal)
         # Lote C: parâmetros do modelo de gasto (`None` = o padrão do dono, ativa pela ADR 0016) e a versão do algoritmo gravada
         # na publicação do plano adaptativo (`None` nos legados e nos rascunhos).
         "energy_params": None if settings.energy_params.is_default else settings.energy_params.to_dict(),
@@ -605,13 +607,14 @@ def _past_training(
 
 
 def _calorie_balance_reference(comp: DayComputation) -> Optional[dict[str, Any]]:
-    """Modo percentual (#372): os parâmetros e a referência que a meta de hoje usou (gasto e peso do motor, sem recalcular).
-    A meta e os macros em gramas já estão em `target.macros`. `None` sem o modo."""
+    """Modo percentual (#372) ou gordura em g/kg de nível de plano (#450): os parâmetros e a referência que a meta de hoje
+    usou (gasto e peso do motor, sem recalcular). A meta e os macros em gramas já estão em `target.macros`. `None` sem
+    nenhum dos dois; no #450 só `fat_g_per_kg` (sem `share`)."""
     balanco = comp.settings.calorie_balance
-    if balanco is None:
+    if balanco is None and comp.settings.fat_g_per_kg is None:
         return None
     return {
-        **balanco.to_dict(),
+        **(balanco.to_dict() if balanco else {PLAN_FAT_G_PER_KG_KEY: comp.settings.fat_g_per_kg}),
         "protein_g_per_kg": comp.settings.protein_g_per_kg,
         "tdee_kcal": comp.target.tdee.kcal,
         "weight_kg": comp.subject.subject.weight_kg,

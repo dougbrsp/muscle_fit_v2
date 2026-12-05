@@ -235,15 +235,17 @@ export function CalorieBalanceCard({
   target: NutritionTargetDetail;
   strategy: string;
 }) {
+  // Gordura em g/kg de nível de plano (#450): sem `share`, só meta, peso de referência e macros em gramas.
+  const comAjuste = balance.share != null;
   const peso = balance.weight_kg == null ? '-' : `${formatNumberOrDash(balance.weight_kg, 1)} kg`;
   return (
     <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="ajuste-percentual-conta">
       <Stack gap={6}>
         <Title order={4} c={BRAND.textPrimary}>
-          Ajuste calórico percentual
+          {comAjuste ? 'Ajuste calórico percentual' : 'Gordura em g/kg'}
         </Title>
-        <Line label="Gasto de referência (manutenção)" value={formatKcal(balance.tdee_kcal)} />
-        <Line label={calorieBalanceDirection(strategy) ?? 'Ajuste'} value={`${formatBalancePercent(balance.share)} do gasto`} />
+        {comAjuste && <Line label="Gasto de referência (manutenção)" value={formatKcal(balance.tdee_kcal)} />}
+        {comAjuste && <Line label={calorieBalanceDirection(strategy) ?? 'Ajuste'} value={`${formatBalancePercent(balance.share)} do gasto`} />}
         <Line label="Meta de calorias" value={formatKcal(target.kcal)} />
         <Line
           label="Peso de referência"

@@ -56,7 +56,8 @@ produto.
 
 Limite (`OFF_LOOKUPS_PER_USER_DAY`, default de desenho do plano §8.1): consultas
 NOVAS ao OFF por usuário e dia (o dia é o do fuso do usuário). Quem conta é a
-rota, pelas linhas `source='off'` que o usuário criou no dia: consulta que
+rota, pelas confirmações que o usuário gravou no dia (fonte contada em
+`OFF_LOOKUP_COUNTED_SOURCE`; o filtro público + código de barras é SQL da rota): consulta que
 achou o produto no cache, que não achou o produto no OFF ou que foi recusada
 pela validação NÃO conta (limitação registrada no mapa §49).
 
@@ -94,12 +95,24 @@ ERR_USDA_DATA_TYPE = "usda_data_type_not_supported"
 GS1_CHECK_WEIGHTS: Final[tuple[int, int]] = (3, 1)
 GS1_MODULUS: Final[int] = 10
 
-# Consultas NOVAS ao Open Food Facts por usuário e dia (plano §8.1; default de desenho).
+# Confirmações gravadas do Open Food Facts por usuário e dia (plano §8.1; default de
+# desenho; ADR 0058). A prévia (GET) não grava, então a cota não limita consultas ao OFF.
 OFF_LOOKUPS_PER_USER_DAY: Final[int] = 30
-# O que conta como consulta nova: uma linha desta fonte criada (`created_by`) pelo
-# usuário desde o início do dia DELE. Cache achado, 404 do OFF, recusa do motor
-# (422) e erro externo não gravam linha e, por isso, não contam (limitação, §49).
-OFF_LOOKUP_COUNTED_SOURCE: Final[FoodSource] = FoodSource.OFF
+# O que conta: uma linha PÚBLICA (sem dono) com código de barras, desta fonte, criada
+# (`created_by`) pelo usuário desde o início do dia DELE, isto é, uma confirmação gravada
+# (POST; a linha confirmada é cadastro comum editável, não `source='off'`; ADR 0058). A
+# rota só aplica o filtro. Prévia, cache achado, 404 do OFF, recusa do motor (422) e
+# erro externo não gravam linha e, por isso, não contam.
+OFF_LOOKUP_COUNTED_SOURCE: Final[FoodSource] = catalog.USER_ENTRY_SOURCE
+# A confirmação por código de barras nasce PÚBLICA e editável (decisão do usuário, ADR 0058).
+BARCODE_CONFIRMATION_IS_PUBLIC: Final[bool] = True
+
+
+def barcode_confirmation_owner(user_id: int) -> Optional[int]:
+    """Dono gravado na confirmação por código de barras: `None` (público) pela regra do ADR 0058."""
+    return None if BARCODE_CONFIRMATION_IS_PUBLIC else int(user_id)
+
+
 # Resultados por busca no USDA (default de desenho; a tela mostra uma página).
 USDA_SEARCH_PAGE_SIZE: Final[int] = 25
 
@@ -126,7 +139,7 @@ def normalize_gtin(raw: Any) -> Optional[str]:
 
 
 def off_lookup_allowed(lookups_today: int) -> bool:
-    """Ainda cabe uma consulta nova ao OFF hoje?"""
+    """Ainda cabe uma confirmação gravada do OFF hoje? (a prévia não conta; ADR 0058)"""
     return int(lookups_today) < OFF_LOOKUPS_PER_USER_DAY
 
 
@@ -530,6 +543,7 @@ def map_off_product(product: Mapping[str, Any], code: str) -> ExternalFood:
 
 
 __all__ = [
+    "BARCODE_CONFIRMATION_IS_PUBLIC",
     "ERR_INVALID_BARCODE",
     "ERR_OFF_DAILY_LIMIT",
     "ERR_USDA_DATA_TYPE",
@@ -541,6 +555,7 @@ __all__ = [
     "USDA_DATA_TYPES",
     "USDA_SEARCH_PAGE_SIZE",
     "UsdaDataType",
+    "barcode_confirmation_owner",
     "gtin_check_digit_ok",
     "map_off_product",
     "map_usda_food",

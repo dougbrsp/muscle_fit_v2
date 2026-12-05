@@ -4,6 +4,10 @@ import {
   balanceFormFields,
   balancePercentToShare,
   balanceShareToPercent,
+  FAT_G_PER_KG_DECIMALS,
+  fatFormFields,
+  fatGPerKgWarningRange,
+  withFatGPerKg,
   fieldErrorText,
   formatBalancePercent,
   formatGPerKg,
@@ -123,5 +127,24 @@ describe('erro por campo', () => {
     expect(fieldErrorText(itens, 'balance_share')).toBe('Fora da faixa.');
     expect(fieldErrorText(itens, 'fat_g_per_kg')).toBe('Reduza a gordura.');
     expect(fieldErrorText(itens, 'protein_g_per_kg')).toBeUndefined();
+  });
+});
+
+describe('gordura em g/kg de nível de plano (#450)', () => {
+  const FG = N.form_ranges.fat_g_per_kg;
+  it('corpo: só a chave do espelho, prioridade padrão e sem modo de treino; desligado, como veio', () => {
+    const corpo = withFatGPerKg({ ...BASE, macro_priority: 'carb_first' }, true, '0,85');
+    expect(corpo.manual_targets).toEqual({ [FG.key]: 0.85 });
+    expect(corpo.macro_priority).toBe(N.default_macro_priority);
+    expect(corpo.manual_training_mode).toBeNull();
+    expect(withFatGPerKg(BASE, false, '0,85')).toBe(BASE);
+    expect(withFatGPerKg(BASE, true, '').manual_targets).toEqual({ [FG.key]: null });
+  });
+  it('reabrir: unidade pelo campo do plano; casas e faixa vêm do espelho', () => {
+    expect(fatFormFields(null)).toEqual({ fatUnit: 'percent', fatGPerKg: '' });
+    expect(fatFormFields(0.8)).toEqual({ fatUnit: 'gkg', fatGPerKg: 0.8 });
+    expect(FAT_G_PER_KG_DECIMALS).toBe(FG.decimals);
+    expect(fatGPerKgWarningRange('bulking')).toEqual(FG.warning_range.bulking);
+    expect(fatGPerKgWarningRange('cutting')).toBeUndefined();
   });
 });

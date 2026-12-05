@@ -6,10 +6,11 @@ o SQL é o de verdade.
 
 O que este arquivo prova (os unitários usam banco em memória):
 
-- código de barras: a consulta nova grava a linha `off` PÚBLICA (com `barcode`,
-  citação da ODbL e `created_by`) e a segunda vem do cache sem chamar o OFF;
+- código de barras: a prévia não grava; a confirmação grava o cadastro comum
+  PÚBLICO e editável (`source='user'`, com `barcode` e `created_by`) e a segunda
+  consulta vem dele sem chamar o OFF;
   payload idêntico nos dois backends;
-- limite diário: `OFF_LOOKUPS_PER_USER_DAY` linhas `off` do usuário criadas hoje
+- limite diário: `OFF_LOOKUPS_PER_USER_DAY` confirmações (linhas públicas com código) do usuário criadas hoje
   (`NOW()`, comparadas com o início do dia NO FUSO DELE, `users.timezone`) ->
   429 sem chamar o OFF; linhas de outro usuário não contam;
 - USDA: a importação é idempotente pela chave única `(source, source_id)`:
@@ -41,8 +42,9 @@ MOCA = payloads.OFF_MOCA_CODE
 
 def _limpar(raw) -> None:
     with raw.cursor() as cur:
-        cur.execute("DELETE FROM food_portions WHERE food_id IN (SELECT id FROM food_items WHERE source IN ('off', 'usda'))")
-        cur.execute("DELETE FROM food_items WHERE source IN ('off', 'usda')")
+        apagar = f"source IN ('off', 'usda') OR barcode = '{MOCA}' OR LEFT(barcode, 6) = 'teste-'"
+        cur.execute(f"DELETE FROM food_portions WHERE food_id IN (SELECT id FROM food_items WHERE {apagar})")
+        cur.execute(f"DELETE FROM food_items WHERE {apagar}")
     raw.commit()
 
 
@@ -110,9 +112,16 @@ def test_codigo_de_barras_e_importacao_identicos_nos_dois_backends(
         fontes_externas["usda"].clear()
         aluno, outro = _client(usuarios["aluno"]), _client(usuarios["outro"])
 
-        nova = aluno.get(f"/nutrition/foods/barcode/{MOCA}")
-        assert nova.status_code == 200, (backend, nova.text)
-        assert nova.json()["from_cache"] is False and nova.json()["is_public"] is True, backend
+        previa = aluno.get(f"/nutrition/foods/barcode/{MOCA}")
+        assert previa.status_code == 200, (backend, previa.text)
+        assert previa.json()["persisted"] is False and previa.json()["id"] is None, backend
+        with raw.cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS n FROM food_items WHERE barcode = %s", (MOCA,))
+            assert cur.fetchone()["n"] == 0, backend  # a prévia não grava
+        nova = aluno.post(f"/nutrition/foods/barcode/{MOCA}", json={
+            "name": previa.json()["name"], "basis": previa.json()["basis"], **previa.json()["per_100"]})
+        assert nova.status_code == 201, (backend, nova.text)
+        assert nova.json()["persisted"] is True and nova.json()["is_public"] is True, backend
         cache = outro.get(f"/nutrition/foods/barcode/{MOCA}")
         assert cache.status_code == 200 and cache.json()["from_cache"] is True, (backend, cache.text)
         assert cache.json()["id"] == nova.json()["id"] and fontes_externas["off"] == [MOCA], backend
@@ -126,13 +135,13 @@ def test_codigo_de_barras_e_importacao_identicos_nos_dois_backends(
         with raw.cursor() as cur:
             cur.execute(
                 "SELECT source, source_id, barcode, owner_user_id, created_by, citation, license, basis, energy_kcal "
-                "FROM food_items WHERE source IN ('off', 'usda') ORDER BY source"
+                "FROM food_items WHERE barcode = '" + MOCA + "' OR source = 'usda' ORDER BY source"
             )
             linhas = cur.fetchall()
-        assert [(l["source"], l["source_id"]) for l in linhas] == [("off", MOCA), ("usda", "173161")], backend
-        off, usda = linhas
+        assert [(l["source"], l["source_id"]) for l in linhas] == [("usda", "173161"), ("user", None)], backend
+        usda, off = linhas
         assert off["barcode"] == MOCA and off["owner_user_id"] is None and off["created_by"] == usuarios["aluno"]
-        assert off["citation"].startswith(catalog.OFF_CITATION) and off["license"] == catalog.OFF_LICENSE
+        assert off["license"] != catalog.OFF_LICENSE  # o valor confirmado é do usuário, não da fonte OFF
         assert usda["barcode"] is None and usda["citation"] == f"{catalog.USDA_CITATION} SR Legacy, FDC ID 173161."
 
         # A linha da fonte externa é somente leitura também no banco real.
@@ -153,8 +162,8 @@ def test_limite_diario_conta_as_linhas_do_usuario_hoje(backend, usuarios, raw, f
         for i in range(limite):
             cur.execute(
                 "INSERT INTO food_items (source, source_id, barcode, name, name_normalized, basis, created_by) "
-                "VALUES ('off', %s, %s, %s, %s, 'g', %s)",
-                (f"teste-{i}", f"teste-{i}", f"Produto {i}", f"produto {i}", usuarios["aluno"]),
+                "VALUES ('user', NULL, %s, %s, %s, 'g', %s)",
+                (f"teste-{i}", f"Produto {i}", f"produto {i}", usuarios["aluno"]),
             )
     raw.commit()
 

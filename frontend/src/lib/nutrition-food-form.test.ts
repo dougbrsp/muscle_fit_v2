@@ -163,3 +163,14 @@ describe('nutrition-food-form: rotulo pre-preenche com a base e os valores da le
     expect(foodFormFromPrefill(FOOD).tableBaseAmount).toBe(N.table_base.default);
   });
 });
+
+describe('prévia do código de barras (#444)', () => {
+  it('sem per_table_base/table_base_amount abre por 100 com porção e marca da prévia', () => {
+    const { per_table_base: _a, table_base_amount: _b, id: _c, ...previa } = ITEM;
+    const form = foodFormFromItem({ ...previa, serving: { serving_size: 30, household_measure: '1 fatia', servings_per_package: 10 } });
+    expect(form.tableBaseAmount).toBe(N.table_base.default);
+    expect(form.servingSize).toBe(30);
+    expect(form.householdMeasure).toBe('1 fatia');
+    expect(form.values.energy_kcal).toBe(ITEM.per_100.energy_kcal ?? '');
+  });
+});

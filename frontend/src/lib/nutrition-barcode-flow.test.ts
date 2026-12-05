@@ -4,6 +4,7 @@ import {
   editingAfterLookupError,
   existingFoodSelection,
   isBarcodeNotFound,
+  isBarcodePreview,
   newFoodFromBarcode,
   selectionAfterBarcodeConflict,
   shouldOpenRegistration,
@@ -52,5 +53,13 @@ describe('shouldOpenRegistration', () => {
     expect(shouldOpenRegistration(false, false)).toBe(true);
     expect(shouldOpenRegistration(true, false)).toBe(false); // não descarta o que foi digitado
     expect(shouldOpenRegistration(true, true)).toBe(true);
+  });
+});
+
+describe('prévia do código de barras (#444)', () => {
+  it('só persisted:false abre a revisão; salvo ou sem o campo segue como achado', () => {
+    expect(isBarcodePreview({ persisted: false, id: null } as never)).toBe(true);
+    expect(isBarcodePreview({ persisted: true, id: 1 } as never)).toBe(false);
+    expect(isBarcodePreview({ id: 1 } as never)).toBe(false);
   });
 });

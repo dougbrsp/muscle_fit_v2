@@ -194,6 +194,13 @@ CALORIE_BALANCE_FAT_KEY: Final[str] = "fat_g_per_kg"
 # Nomes dos campos nos códigos `<código>:<campo>` (os de `StrategyParams`).
 FIELD_BALANCE_SHARE: Final[str] = "balance_share"
 FIELD_FAT_G_PER_KG: Final[str] = "fat_g_per_kg"
+# Gordura em g/kg de nível de plano (#450), em qualquer estratégia e sem `calorie_balance`: chave irmã no mesmo JSON
+# `manual_targets_json` (sem migração). Ausente = gordura em % das kcal (`fat_kcal_share`), o comportamento de sempre.
+PLAN_FAT_G_PER_KG_KEY: Final[str] = FIELD_FAT_G_PER_KG
+ERR_FAT_G_PER_KG_WITH_BALANCE_OR_MANUAL = "fat_g_per_kg_with_balance_or_manual_targets"
+ERR_FAT_G_PER_KG_WITH_PRIORITY = "fat_g_per_kg_with_macro_priority"
+# `<código>:<campo>`: com a gordura em g/kg o carbo mínimo (bulking) seria ignorado em silêncio.
+ERR_FAT_G_PER_KG_REPLACES_FIELD = "fat_g_per_kg_replaces_field"
 FIELD_PROTEIN_G_PER_KG: Final[str] = "protein_g_per_kg"
 FIELD_CALORIE_BALANCE: Final[str] = CALORIE_BALANCE_KEY
 # Casas decimais aceitas no formulário (default de desenho): g/kg com 2 (0,85) e o percentual com 2 (7,5%).
@@ -244,6 +251,9 @@ STRATEGY_ONLY_FIELDS: Final[dict[str, Strategy]] = {
     "carb_min_g_per_kg": Strategy.BULKING,
     "maintenance_kcal_adjust": Strategy.MAINTENANCE,
 }
+
+
+_AUSENTE: Final[object] = object()  # sentinela: chave ausente != chave com null
 
 
 def _code(prefix: str, field: str) -> str:
@@ -356,6 +366,7 @@ class PlanSettings:
     energy_params: EnergyParams = EnergyParams()  # Lote C: só entra no to_dict/hash quando sai do padrão
     carb_cycle_policy: CarbCyclePolicy = DEFAULT_CARB_CYCLE_POLICY  # #242: idem (só entra fora do padrão)
     calorie_balance: Optional[CalorieBalance] = None  # #372: só entra no to_dict/hash quando ligado
+    fat_g_per_kg: Optional[float] = None  # #450: gordura em g/kg de nível de plano; só no to_dict/hash quando ligada
     break_protocol: BreakProtocol = DEFAULT_BREAK_PROTOCOL  # #385 L93c2: só no cutting; só entra fora do padrão
     refeed_weekdays: tuple[int, ...] = ()  # #385 L93c2: 0 = segunda; ordenados; só no cutting; só entra fora do padrão
 
@@ -379,6 +390,8 @@ class PlanSettings:
         dados = self.manual_macros.to_dict() if self.manual_macros else {}
         if self.calorie_balance is not None:
             dados[CALORIE_BALANCE_KEY] = self.calorie_balance.to_dict()
+        if self.fat_g_per_kg is not None:
+            dados[PLAN_FAT_G_PER_KG_KEY] = self.fat_g_per_kg
         return dados or None
 
     @property
@@ -437,7 +450,7 @@ class PlanSettings:
             carb_min_g_per_kg=None if balanco else self.carb_min_g_per_kg,
             maintenance_kcal_adjust=self.maintenance_kcal_adjust,
             balance_share=balanco.share if balanco else None,
-            fat_g_per_kg=balanco.fat_g_per_kg if balanco else None,
+            fat_g_per_kg=balanco.fat_g_per_kg if balanco else self.fat_g_per_kg,
         )
 
     def plan_params(self, ffm_age_days: Optional[int] = None) -> PlanParams:
@@ -496,6 +509,7 @@ class PlanSettings:
             **({} if self.energy_params.is_default else {FIELD_ENERGY_PARAMS: self.energy_params.to_dict()}),
             **({} if self.carb_cycle_policy == DEFAULT_CARB_CYCLE_POLICY else {FIELD_CARB_CYCLE_POLICY: self.carb_cycle_policy.value}),
             **({} if self.calorie_balance is None else {CALORIE_BALANCE_KEY: self.calorie_balance.to_dict()}),
+            **({} if self.fat_g_per_kg is None else {PLAN_FAT_G_PER_KG_KEY: self.fat_g_per_kg}),
             **({} if self.break_protocol == DEFAULT_BREAK_PROTOCOL else {FIELD_BREAK_PROTOCOL: self.break_protocol.value}),
             **({} if not self.refeed_weekdays else {FIELD_REFEED_WEEKDAYS: list(self.refeed_weekdays)}),
         }
@@ -623,6 +637,11 @@ def build_plan_settings(
         if informados[campo] is not None and estrategia != dono:
             erros.append(_code(ERR_PARAM_NOT_APPLICABLE, campo))
 
+    # #450: `fat_g_per_kg` de nível de plano mora no mesmo JSON; como `calorie_balance`, não conta como gramas manuais.
+    gordura_gkg_bruta: Any = _AUSENTE
+    if isinstance(manual_targets, Mapping) and PLAN_FAT_G_PER_KG_KEY in manual_targets:
+        gordura_gkg_bruta = manual_targets[PLAN_FAT_G_PER_KG_KEY]
+        manual_targets = {k: v for k, v in manual_targets.items() if k != PLAN_FAT_G_PER_KG_KEY} or None
     # #372: `calorie_balance` mora no mesmo JSON das gramas; um JSON só com ele NÃO é gramas manuais.
     balanco_bruto: Any = None
     if isinstance(manual_targets, Mapping) and CALORIE_BALANCE_KEY in manual_targets:
@@ -646,6 +665,18 @@ def build_plan_settings(
             return default
         return valor
 
+    gordura_gkg: Optional[float] = None
+    if gordura_gkg_bruta is not _AUSENTE:  # chave presente com null também é inválida (não volta a % em silêncio)
+        gordura_gkg = None if isinstance(gordura_gkg_bruta, bool) else _number(gordura_gkg_bruta)
+        if gordura_gkg is None:
+            erros.append(_code(LIMIT_PARAM_OUT_OF_RANGE, FIELD_FAT_G_PER_KG))
+        elif balanco_bruto is not None or manual_targets is not None:
+            # O percentual já traz a gordura em g/kg e as gramas manuais a fixam: um segundo valor seria ignorado em silêncio.
+            erros.append(ERR_FAT_G_PER_KG_WITH_BALANCE_OR_MANUAL)
+            gordura_gkg = None
+        elif informados["carb_min_g_per_kg"] is not None and estrategia == Strategy.BULKING:
+            erros.append(_code(ERR_FAT_G_PER_KG_REPLACES_FIELD, "carb_min_g_per_kg"))
+
     proteina = _ou_default(protein_g_per_kg, base.protein_g_per_kg, "protein_g_per_kg")
     gordura = _ou_default(fat_kcal_share, base.fat_kcal_share, "fat_kcal_share")
     ritmo = base.weekly_rate_share
@@ -658,6 +689,8 @@ def build_plan_settings(
         carbo_minimo = _ou_default(carb_min_g_per_kg, base.carb_min_g_per_kg, "carb_min_g_per_kg")
     if balanco_bruto is not None:
         ritmo = superavit = carbo_minimo = None  # gravados nulos: reabrir não traz o ritmo de volta
+    if gordura_gkg is not None:
+        carbo_minimo = None  # recusado se informado (acima); o padrão não vale em g/kg e não fica gravado
 
     ajuste_manutencao = MAINT_KCAL_ADJUST_DEFAULT
     if informados["maintenance_kcal_adjust"] is not None and estrategia == Strategy.MAINTENANCE:
@@ -705,6 +738,8 @@ def build_plan_settings(
         prioridade = DEFAULT_MACRO_PRIORITY
     if balanco_bruto is not None and prioridade != DEFAULT_MACRO_PRIORITY:
         erros.append(ERR_BALANCE_WITH_PRIORITY)  # a gordura em g/kg fixa a divisão: a prioridade não participaria
+    if gordura_gkg is not None and prioridade != DEFAULT_MACRO_PRIORITY:
+        erros.append(ERR_FAT_G_PER_KG_WITH_PRIORITY)  # idem (#450)
 
     manual: Optional[ManualMacros] = None
     modo_manual = _manual_training_mode(manual_training_mode)
@@ -760,6 +795,7 @@ def build_plan_settings(
         energy_params=parametros_energia or EnergyParams(),
         carb_cycle_policy=politica_ciclo,
         calorie_balance=balanco,
+        fat_g_per_kg=gordura_gkg,
         break_protocol=protocolo,
         refeed_weekdays=dias_refeed,
     )
@@ -1112,10 +1148,11 @@ def check_cycle_floors(
         settings.carb_cycle_policy == CarbCyclePolicy.FAT_COMPENSATION
         and params.manual_macros is None
         and settings.calorie_balance is None
+        and settings.fat_g_per_kg is None
     )
-    # Gordura em g/kg (#372): a gordura fica em gramas e o ciclo varia o carbo; os macros de cada dia passam pelo mesmo
+    # Gordura em g/kg (#372, #450): a gordura fica em gramas e o ciclo varia o carbo; os macros de cada dia passam pelo mesmo
     # validador (a fração da gordura sobe no dia baixo).
-    confere_macros = compensa or settings.calorie_balance is not None
+    confere_macros = compensa or settings.calorie_balance is not None or settings.fat_g_per_kg is not None
     if settings.calorie_balance is not None and settings.carb_cycle_policy != CarbCyclePolicy.FAT_COMPENSATION:
         avisos.append(WARN_BALANCE_WITH_CYCLE)  # os dias alto e baixo afastam a meta do percentual (a compensação já avisa)
     for tipo in dict.fromkeys(settings.cycle_kinds):
@@ -1207,7 +1244,7 @@ def calorie_balance_checks(
 
 def _calorie_balance_day_checks(settings: PlanSettings, subject: Subject, target: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """`calorie_balance_checks` de UMA meta do dia."""
-    if settings.calorie_balance is None:
+    if settings.calorie_balance is None and settings.fat_g_per_kg is None:
         return (), ()
     if not weight_is_valid(subject.weight_kg):
         return (ERR_BALANCE_REQUIRES_WEIGHT,), ()

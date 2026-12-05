@@ -55,13 +55,17 @@ export type NutritionPlanSettings = {
   energy_model_version?: string | null;
   /** Ajuste calórico percentual (#372): só vem com o modo ligado. */
   calorie_balance?: NutritionCalorieBalance | null;
+  /** Gordura em g/kg de nível de plano (#450); `null`/ausente = gordura em % das kcal (`fat_kcal_share`). */
+  fat_g_per_kg?: number | null;
 };
 
 /** Ajuste calórico percentual (#372, `plan.CalorieBalance.to_dict`): `share` em fração (0,1 = 10% do gasto). */
 export type NutritionCalorieBalance = { share: number; fat_g_per_kg: number };
 
 /** O que a meta de hoje usou no modo percentual (prévia `calorie_balance`), tudo do motor. */
-export type NutritionCalorieBalanceReference = NutritionCalorieBalance & {
+export type NutritionCalorieBalanceReference = Omit<NutritionCalorieBalance, 'share'> & {
+  /** Ausente/null na gordura em g/kg de nível de plano (#450): não há ajuste percentual. */
+  share?: number | null;
   protein_g_per_kg: number;
   tdee_kcal: number | null;
   weight_kg: number | null;
@@ -70,6 +74,9 @@ export type NutritionCalorieBalanceReference = NutritionCalorieBalance & {
 
 /** `manual_targets` com o modo percentual: só a chave `calorie_balance` (sem gramas). Vazio vai `null`; a API recusa. */
 export type NutritionCalorieBalanceInput = { calorie_balance: { share: number | null; fat_g_per_kg: number | null } };
+
+/** `manual_targets` com a gordura em g/kg de nível de plano (#450): só a chave `fat_g_per_kg`. Vazio vai `null`; a API recusa. */
+export type NutritionFatGPerKgInput = { fat_g_per_kg: number | null };
 
 /** Gramas manuais de proteína, carboidrato e gordura. */
 export type NutritionManualTargets = {
@@ -133,7 +140,7 @@ export type NutritionPlanSettingsPayload = {
   goal_body_fat_percent: number | null;
   goal_weight_kg: number | null;
   macro_priority: NutritionCode;
-  manual_targets: NutritionManualTargetsInput | NutritionCalorieBalanceInput | null;
+  manual_targets: NutritionManualTargetsInput | NutritionCalorieBalanceInput | NutritionFatGPerKgInput | null;
   /** Como as gramas manuais convivem com o treino; null quando não há gramas manuais. */
   manual_training_mode: NutritionCode | null;
   cycle_days: Record<string, NutritionCode> | null;
@@ -561,7 +568,23 @@ export type ExternalFoodResponse = FoodSaveResponse & {
   from_cache?: boolean;
   /** Importação do USDA: `false` quando o item já tinha sido importado (idempotente). */
   created?: boolean;
+  /** Código de barras: `true` = alimento salvo (cache ou existente). */
+  persisted?: boolean;
 };
+
+/**
+ * Código de barras, dado novo do OFF (#444): prévia mapeada pelo motor, NÃO gravada (`id: null`). O cadastro só
+ * acontece depois da revisão, em `POST /nutrition/foods/barcode/{ean}`.
+ */
+export type BarcodePreview = Omit<ExternalFoodResponse, 'id' | 'persisted' | 'permissions' | 'per_table_base' | 'table_base_amount'> & {
+  id: null;
+  persisted: false;
+  permissions?: FoodPermissions;
+  per_table_base?: FoodPer100;
+  table_base_amount?: number;
+};
+
+export type BarcodeLookupResponse = ExternalFoodResponse | BarcodePreview;
 
 /** Item de `GET /nutrition/foods/usda/search`: nome em inglês e campos por 100 g já mapeados pelo motor. */
 export type UsdaSearchItem = {
