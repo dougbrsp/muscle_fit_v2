@@ -138,6 +138,24 @@ export function measureLoggerDefaults(input: MeasureLoggerDefaultsInput): Measur
   };
 }
 
+/**
+ * Carga inicial do card quando ela é opcional (fora de reps). Só escolhe entre
+ * valores já prontos, sem calcular nem sugerir:
+ * - `duration`: última série da sessão > `load_within_ceiling` (o backend só o
+ *   entrega com histórico por tempo); nenhum -> null (campo vazio). O
+ *   `load_target` da ficha NÃO entra: em linha por tempo é a carga do motor de reps;
+ * - `max_reps`: só a última série da sessão.
+ */
+export function optionalLoadDefault(input: {
+  measure?: string | null;
+  lastSetWeightKg?: number | null;
+  loadWithinCeiling?: number | null;
+}): number | null {
+  const last = input.lastSetWeightKg ?? null;
+  if (normalizeMeasure(input.measure) !== MEASURE_VALUES.duration) return last;
+  return last ?? input.loadWithinCeiling ?? null;
+}
+
 export type ExecutionTimerMode = 'none' | 'countdown' | 'stopwatch';
 
 export type ExecutionTimerSpec = {

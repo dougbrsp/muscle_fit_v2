@@ -9,6 +9,7 @@ import {
   measureLoggerDefaults,
   measureSetLabel,
   measureTargetText,
+  optionalLoadDefault,
   setMeasureOf,
   setMeasurePayload,
 } from './workout-mode-measures';
@@ -157,5 +158,26 @@ describe('isMaxRepsValid: piso do dono', () => {
     expect(isMaxRepsValid(MEASURE_LIMITS.maxRepsMinReps)).toBe(true);
     expect(isMaxRepsValid(MEASURE_LIMITS.maxRepsMinReps - 1)).toBe(false);
     expect(isMaxRepsValid(null)).toBe(false);
+  });
+});
+
+describe('optionalLoadDefault: carga inicial fora de reps (#422)', () => {
+  const all = { lastSetWeightKg: 12, loadWithinCeiling: 10 };
+  it('tempo: série da sessão > load_within_ceiling > vazio (load_target não entra)', () => {
+    expect(optionalLoadDefault({ measure: DURATION, ...all })).toBe(12);
+    expect(optionalLoadDefault({ measure: DURATION, ...all, lastSetWeightKg: null })).toBe(10);
+    // Só com load_target da ficha (que o chamador não repassa): vazio.
+    expect(optionalLoadDefault({ measure: DURATION })).toBeNull();
+  });
+  it('exercício sem carga: nada recebido, nada oferecido (sem 20 kg)', () => {
+    expect(optionalLoadDefault({ measure: DURATION, loadWithinCeiling: null })).toBeNull();
+  });
+  it('max_reps: só a série da sessão, sem regressão', () => {
+    expect(optionalLoadDefault({ measure: MAX_REPS, ...all })).toBe(12);
+    expect(optionalLoadDefault({ measure: MAX_REPS, ...all, lastSetWeightKg: null })).toBeNull();
+  });
+  it('repetições: inalterado (só a última série; a tela usa a cadeia própria)', () => {
+    expect(optionalLoadDefault({ measure: REPS, ...all })).toBe(12);
+    expect(optionalLoadDefault({ measure: null, ...all, lastSetWeightKg: null })).toBeNull();
   });
 });
