@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { FoodSearch } from './FoodSearch';
 import { FoodRegistrationFlow } from './FoodRegistrationFlow';
 import { NutritionLimitations } from './NutritionLimitations';
+import { formatNumberOrDash } from '@/lib/format';
 import { RDC429_FIELDS, UNIT_OPTIONS } from '@/lib/nutrition-constants';
 import { createRecipe, fetchFood, fetchRecipeVersions, foodKeys, nutritionErrorCode, nutritionErrorInfo, previewRecipe, promoteFood, RECIPE_DRAFT_PREFIX, recipeKeys, updateRecipe } from '@/lib/nutrition-api';
 import { unitUsesPortion } from '@/lib/nutrition-meal-form';
@@ -74,7 +75,7 @@ const text = (n: number | null | undefined) => (n == null ? '' : String(n));
 // Texto digitado -> número da API (vírgula decimal); vazio ou inválido vira `null`/NaN e a API acusa.
 const toNumber = (s: string) => (s.trim() === '' ? NaN : finiteOrNaN(Number(s.trim().replace(',', '.'))));
 const finiteOrNaN = (n: number) => (Number.isFinite(n) ? n : NaN);
-const fmt = (n: number | null | undefined) => (n == null ? '—' : String(n));
+const fmt = (n: number | null | undefined) => formatNumberOrDash(n, 1);
 
 /** `index` do erro de ingrediente: campo `index` da API ou sufixo `:<índice>` do `code`. */
 function ingredientIndex(error: unknown): number | null {
@@ -87,7 +88,7 @@ function ingredientIndex(error: unknown): number | null {
 
 function PortionSelect({ foodId, value, onChange }: { foodId: number; value: number | null; onChange: (id: number | null) => void }) {
   const detalhe = useQuery({ queryKey: foodKeys.detail(foodId), queryFn: () => fetchFood(foodId), retry: false, staleTime: 60_000 });
-  const data = (detalhe.data?.portions ?? []).map((p) => ({ value: String(p.id), label: `${p.label} (${p.amount} ${detalhe.data?.basis ?? ''})` }));
+  const data = (detalhe.data?.portions ?? []).map((p) => ({ value: String(p.id), label: `${p.label} (${fmt(p.amount)} ${detalhe.data?.basis ?? ''})` }));
   return (
     <Select
       label="Porção"
@@ -677,7 +678,7 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
             <Group gap="lg">
               <Text size="sm">Peso cru: {fmt(preview.raw_weight_g)} g</Text>
               <Text size="sm">Peso final: {fmt(preview.final_weight_g)} g</Text>
-              {preview.yield_percent != null && <Text size="sm">Rendimento: {preview.yield_percent}%</Text>}
+              {preview.yield_percent != null && <Text size="sm">Rendimento: {fmt(preview.yield_percent)}%</Text>}
             </Group>
             {preview.incomplete_fields.length > 0 && (
               <Text size="sm" c="yellow">
