@@ -394,6 +394,7 @@ DATA_QUALITY_FLAG_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.FLAG_PLANNED_TRAINING_HISTORY_SHORT: (
         "Poucos dias de treino confirmados no histórico: o treino previsto não aumentou o gasto de hoje."
     ),
+    adaptive_energy_mod.FLAG_APP_SESSION_WITHOUT_LOAD: "Treino sem peso nem calorias não entra no ajuste de hoje.",
     adaptive_energy_mod.FLAG_BOOTSTRAP_ACTIVITY_UNKNOWN: "Sem atividade confirmada recente para a estimativa inicial.",
     adaptive_energy_mod.FLAG_BMR_MISSING: "Sem taxa metabólica basal calculável.",
     adaptive_energy_mod.FLAG_PARTIAL_DAYS_EXCLUDED: "Dias com registro parcial ficaram fora da média.",

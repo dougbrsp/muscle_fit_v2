@@ -142,6 +142,12 @@ describe('AdaptiveEnergyCard', () => {
     expect(falta).toContain('Sem taxa metabólica basal calculável.');
   });
 
+  it('flag de treino sem peso nem calorias mostra o rótulo do motor', async () => {
+    await montar({ available: true, applied: false, state: { ...ESTADO, data_quality_flags: ['app_session_without_load'] }, days: [] });
+    expect(host.textContent ?? '').toContain(adaptiveLabel('data_quality_flag', 'app_session_without_load'));
+    expect(adaptiveLabel('data_quality_flag', 'app_session_without_load')).toBe('Treino sem peso nem calorias não entra no ajuste de hoje.');
+  });
+
   it('possível duplicata e fora do total, com dia pendente de sincronização', async () => {
     await montar({
       available: true,
