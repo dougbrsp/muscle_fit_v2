@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { NutritionSubnav } from '@/components/nutrition/NutritionSubnav';
 import { RecipeEditor } from '@/components/nutrition/RecipeEditor';
+import { formatNumberOrDash } from '@/lib/format';
 import { deleteFood, duplicateRecipe, fetchRecipe, fetchRecipes, nutritionErrorInfo, recipeKeys } from '@/lib/nutrition-api';
 import type { RecipeScope } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
@@ -184,7 +185,7 @@ export function ReceitasClient() {
                     </Badge>
                   </Group>
                   <Text size="sm" c={BRAND.textMuted}>
-                    {r.per_100.energy_kcal != null ? `${r.per_100.energy_kcal} kcal por 100 g` : 'Energia não calculada'}
+                    {r.per_100.energy_kcal != null ? `${formatNumberOrDash(r.per_100.energy_kcal, 1)} kcal por 100 g` : 'Energia não calculada'}
                     {r.version != null && ` · versão ${r.version}`}
                   </Text>
                 </Stack>
