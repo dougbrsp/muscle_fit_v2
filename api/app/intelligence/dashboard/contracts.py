@@ -456,6 +456,9 @@ class ExerciseProgressResponse(DashboardEnvelope):
     e1rm_series: list[E1rmPointOut] = Field(default_factory=list)
     deload_sessions: list[DeloadSessionOut] = Field(default_factory=list)
     progression_decisions: list[ProgressionDecisionOut] = Field(default_factory=list)
+    # #421: ultimo reinicio da progressao do canonico (hora de parede do usuario).
+    # Com `status=INSUFFICIENT_DATA` = "sem referencia desde o reinicio".
+    progression_reset_at: datetime | None = None
 
 
 # ---------------------------------------------------------------------------

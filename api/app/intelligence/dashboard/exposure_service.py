@@ -49,6 +49,7 @@ from ...domain.prior_fatigue import PriorFatigue, band_label, context_band
 from ...domain.set_measures import format_set_measure, has_non_rep_based, is_rep_based, normalize_measure
 from ...domain.deload import deload_source_label, deload_source_value, sql_is_deload, sql_not_deload
 from ...domain.form_practice import sql_counts_for_progression
+from ...domain.progression_reset import sql_latest_reset_at
 from ...domain.training_goal import goal_value, sql_goal_is
 from ...domain.training_history import parse_decimal, parse_int, parse_reps_range
 from ...load_conventions import counts_in_tonnage, load_convention_select_expr
@@ -938,6 +939,14 @@ def snapshot_of_rows(rows: list[Mapping[str, Any]], canonical_exercise_id: int) 
     return exposure_snapshot(exposures[-1]) if exposures else None
 
 
+def _fetch_latest_reset_at(conn: Any, canonical: int, owner: int) -> Optional[datetime]:
+    """#421: ultimo reinicio da progressao do canonico (SQL do dono `progression_reset`)."""
+    with conn.cursor() as cursor:
+        cursor.execute(sql_latest_reset_at(), (owner, canonical))
+        row = cursor.fetchone()
+    return row.get("reset_at") if row else None
+
+
 def _fetch_exercise(conn: Any, exercise_id: int) -> Optional[dict[str, Any]]:
     with conn.cursor() as cursor:
         cursor.execute(EXERCISE_SQL, (int(exercise_id),))
@@ -1125,6 +1134,7 @@ def build_exercise_progress(
             {**decision, "in_current_context": decision_in_context(decision, current_key)}
             for decision in _fetch_progression_decisions(conn, canonical, user_id=owner, training_goal=training_goal)
         ],
+        "progression_reset_at": _fetch_latest_reset_at(conn, canonical, owner),
         "data_quality": quality,
         "limitations": limitations,
         "metric_versions": {

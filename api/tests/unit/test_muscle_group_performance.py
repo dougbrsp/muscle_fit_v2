@@ -329,9 +329,13 @@ def test_volume_status_neutro():
 # ---------------------------------------------------------------------------
 
 _SCHEMA = """
-CREATE TABLE activities (id INTEGER PRIMARY KEY, user_id INTEGER, local_date TEXT, deload_source TEXT);
+CREATE TABLE activities (id INTEGER PRIMARY KEY, user_id INTEGER, local_date TEXT, deload_source TEXT,
+                         started_at TEXT, ended_at TEXT, created_at TEXT);
+CREATE TABLE workout_plan_exercises (id INTEGER PRIMARY KEY, mapping_id INTEGER);
+CREATE TABLE exercise_progression_resets (id INTEGER PRIMARY KEY, user_id INTEGER, canonical_exercise_id INTEGER,
+                                          reset_at TEXT);
 CREATE TABLE exercises (id INTEGER PRIMARY KEY, activity_id INTEGER, mapping_id INTEGER,
-                        original_name TEXT, equipment_id INTEGER,
+                        original_name TEXT, equipment_id INTEGER, workout_plan_exercise_id INTEGER,
                         form_practice INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE exercise_sets (id INTEGER PRIMARY KEY, exercise_id INTEGER, set_number INTEGER,
                             set_type TEXT, reps INTEGER, weight_kg REAL, rpe REAL,
@@ -371,7 +375,7 @@ def _run_real_query(sets_by_session, windows, *, user_id=1, gym_equipment_id=7, 
     set_id = 0
     for activity_id, (local_date, sets) in enumerate(sorted(sets_by_session.items()), start=1):
         equipment = gym_equipment_id(local_date) if callable(gym_equipment_id) else gym_equipment_id
-        conn.execute("INSERT INTO activities VALUES (?, ?, ?, NULL)", (activity_id, user_id, local_date.isoformat()))
+        conn.execute("INSERT INTO activities (id, user_id, local_date) VALUES (?, ?, ?)", (activity_id, user_id, local_date.isoformat()))
         conn.execute(
             "INSERT INTO exercises (id, activity_id, mapping_id, original_name, equipment_id, form_practice) "
             "VALUES (?, ?, 22, 'Hack squat', ?, ?)",

@@ -186,6 +186,8 @@ _CLASSIFICACAO_ESPERADA = {
     "user_access_groups": "user",
     "trainer_students": "excluded",
     "access_audit_log": "excluded",
+    # #421 (migração 134): reinício da progressão, dado do usuário
+    "exercise_progression_resets": "user",
 }
 
 

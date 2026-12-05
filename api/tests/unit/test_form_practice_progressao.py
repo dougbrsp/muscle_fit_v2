@@ -28,6 +28,7 @@ from app.domain import progression_evaluator as ev
 from app.domain import training_goal as tg
 from app.domain import training_history as th
 from app.domain.equipment_context import CALIBRATION_MIN_COMPARABLE_SESSIONS
+from app.domain.progression_reset import sql_excluded_by_reset
 from app.domain.session_fatigue import executions_from_session
 from tests.support import progression_fixtures as fx
 from tests.support import progression_parity_fixture as parity
@@ -49,13 +50,13 @@ H = tg.TrainingGoal.HYPERTROPHY.value
 )
 def test_leitura_tolerante(valor, marcada):
     assert fp.is_form_practice(valor) is marcada
-    assert fp.counts_for_progression(valor) is (not marcada)
+    assert fp.counts_for_progression(valor, None) is (not marcada)
 
 
 def test_predicado_sql_e_alias_validado():
     assert fp.FORM_PRACTICE_COLUMN == "form_practice"
-    assert fp.sql_counts_for_progression("e") == "e.form_practice = 0"
-    assert fp.sql_counts_for_progression("ex_2") == "ex_2.form_practice = 0"
+    assert fp.sql_counts_for_progression("e") == f"(e.form_practice = 0 AND NOT {sql_excluded_by_reset('e')})"
+    assert fp.sql_counts_for_progression("ex_2") == f"(ex_2.form_practice = 0 AND NOT {sql_excluded_by_reset('ex_2')})"
     for ruim in ("e; DROP", "", "1e", "e.x", None):
         with pytest.raises(ValueError):
             fp.sql_counts_for_progression(ruim)
