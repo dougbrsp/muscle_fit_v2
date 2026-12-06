@@ -104,7 +104,11 @@ function PlannedTrainingSection({ date, training }: { date: string; training: Da
 export function TrainingKcalRow({ training, date }: { training: DayTraining; date?: string }) {
   const extra = training.extra_activity;
   const temExtra = extra !== undefined && extra.kcal > 0;
-  const soCardio = temExtra && !training.is_training_day;
+  // Sem duplicar: a atividade que já aparece em `extra_activity` (mesmo id) fica só lá, com o detalhe do líquido.
+  const idsExtra = new Set((extra?.items ?? []).map((i) => (i.activity_id != null ? String(i.activity_id) : '')));
+  const realizadas = (training.realized_imported_activities ?? []).filter((a) => !(temExtra && idsExtra.has(String(a.id))));
+  const temRealizada = (training.realized_imported_activities ?? []).length > 0;
+  const soCardio = (temExtra || temRealizada) && !training.is_training_day;
   const total = training.activity_kcal;
   const tituloExtra = training.labels?.activities_title ?? TITULO_EXTRA_PADRAO;
   const sufixo = training.labels?.net_suffix ?? SUFIXO_LIQUIDO_PADRAO;
@@ -173,11 +177,24 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
             {nutritionNotice('training_unknown_future_day')}
           </Text>
         )}
-        {training.training_known && !training.is_training_day && !temExtra && (
+        {training.training_known && !training.is_training_day && !temExtra && !temRealizada && (
           <Text size="sm" c="dimmed">
             Nenhum treino concluído neste dia.
           </Text>
         )}
+        {realizadas.map((a) => (
+          <Group key={`realizada-${a.id}`} gap="xs" wrap="wrap" data-testid="realizada-importada">
+            <Text size="sm" c={BRAND.textPrimary}>
+              {a.name ?? 'Atividade'}
+            </Text>
+            <Text size="sm" c={BRAND.textMuted}>
+              {`${a.start.slice(11, 16)} · ${formatWithUnit(a.duration_minutes, 'min', 0)} · ${formatKcal(a.kcal)}`}
+            </Text>
+            <Badge size="xs" variant="outline" color="gray">
+              Intervals
+            </Badge>
+          </Group>
+        ))}
         {training.sessions.map((sessao) => (
           <Group key={sessao.id} gap="xs" wrap="wrap">
             <Text size="sm" c={BRAND.textPrimary}>
