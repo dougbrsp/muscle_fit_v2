@@ -879,7 +879,7 @@ PK `id`; UK `code(code)`, `name(name)`.
 | model | varchar(150) | sim | |
 | location | varchar(150) | sim | |
 
-PK `id`; UK `uq_equipment_name(name)`; IDX `idx_equipment_type`; FK `fk_equipment_type` → `equipment_types(id)`.
+PK `id`; UK `uq_equipment_nome_fabricante (name, IFNULL(TRIM(manufacturer),''))` (migração 135); IDX `idx_equipment_type`; FK `fk_equipment_type` → `equipment_types(id)`.
 
 ##### `equipment_exercises` (AUTO_INCREMENT=378)
 

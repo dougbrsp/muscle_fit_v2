@@ -225,3 +225,20 @@ def test_put_colidindo_nome_e_fabricante_da_409_e_fabricante_diferente_passa(mon
     assert r.status_code == 409 and r.json()["detail"] == DETAIL
     r = client.put("/equipment/2", json={"name": "Leg press", "manufacturer": "C"}, headers=h)
     assert r.status_code == 200, r.text
+
+
+def test_put_sem_chave_manufacturer_herda_o_atual_e_manufacturer_none_explicito_colide(monkeypatch):
+    banco = _Banco(_linhas() + [{"id": 4, "name": "Hack 2", "notes": "y", "is_active": 1, "equipment_type_id": None, "manufacturer": "B", "model": None, "location": None}])
+    client = _client(monkeypatch, banco)
+    h = {"X-API-Token": "t"}
+    # sem a chave: herda 'B'; (Hack, 'B') nao colide com o Hack de fabricante NULL
+    resp = client.put("/equipment/4", json={"name": "Hack"}, headers=h)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["item"]["manufacturer"] == "B"
+    assert next(r for r in banco.linhas if r["id"] == 4)["manufacturer"] == "B"
+    # None explicito limpa o fabricante: (Hack, NULL) colide com o id 2
+    antes = [dict(r) for r in banco.linhas]
+    resp = client.put("/equipment/4", json={"name": "Hack", "manufacturer": None}, headers=h)
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"] == DETAIL
+    assert banco.linhas == antes
