@@ -1227,10 +1227,20 @@ def in_provisional_window(day: date, today: date) -> bool:
     return day <= today and (today - day).days <= ACTIVITY_PROVISIONAL_MAX_AGE_DAYS
 
 
-def planned_training_applies(day: date, today: date, has_completed_session: bool) -> bool:
-    """O treino previsto (#385 L95a) só vale HOJE e enquanto não há sessão concluída no dia; o realizado o substitui e,
-    passado o dia, a meta volta à de descanso. Única regra: a meta (`daily_target.day_context_for`) e o estimador a usam."""
-    return day == today and not has_completed_session
+def has_realized_training(has_completed_session: bool, counted_imported_activities: int = 0) -> bool:
+    """Dia com treino REALIZADO (ADR 0059): sessão do app concluída OU ao menos uma atividade importada do Intervals que
+    CONTA no dia pelo dono (`activity_energy.DayActivity.counted`: com kcal válida, sem duplicata certa nem exclusão do
+    usuário; qualquer tipo, inclusive caminhada). Só decide se o previsto vale; não define dia de treino do ciclo."""
+    return has_completed_session or counted_imported_activities > 0
+
+
+def planned_training_applies(
+    day: date, today: date, has_completed_session: bool, counted_imported_activities: int = 0
+) -> bool:
+    """O treino previsto (#385 L95a) só vale HOJE e enquanto não há treino realizado no dia (`has_realized_training`: sessão
+    concluída ou atividade importada que conta); o realizado o substitui e, passado o dia, a meta volta à de descanso.
+    Única regra: a meta (`daily_target.day_context_for`), o estimador e o diário a usam."""
+    return day == today and not has_realized_training(has_completed_session, counted_imported_activities)
 
 
 def planned_training_adjustment(

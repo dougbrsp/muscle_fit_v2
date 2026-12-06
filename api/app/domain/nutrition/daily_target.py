@@ -436,8 +436,9 @@ def compute_daily_target(
         modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING and plan_params.tdee_mode != ee.TdeeMode.ADAPTIVE_BALANCE
     ) else None
     dia_de_treino = day_context.is_training_day or day_context.training_kcal_reported is not None
-    # Fato único com o estimador (`adaptive_energy.planned_training_applies`): só a SESSÃO DO APP concluída (`is_training_day`)
-    # substitui o previsto; kcal/atividade importada sem sessão do app não o apaga.
+    # Fato único com o estimador (`adaptive_energy.planned_training_applies`): sessão do app concluída OU atividade importada
+    # que conta (ADR 0059) substitui o previsto; `day_context_for` já o anulou no segundo caso. O tipo de dia do ciclo
+    # (`is_training_day`) segue só pela sessão do app.
     planejado = None if day_context.is_training_day else day_context.planned_training
     if dia_de_treino:
         if day_context.training_sessions:
@@ -839,9 +840,12 @@ def day_context_for(
     energy_history_unavailable: bool = False,
     phase_kind: Optional[PhaseKind] = None,
     planned_training: Optional[PlannedTraining] = None,
+    imported_activities_today: int = 0,
 ) -> DayContext:
     """Contexto do dia para a materialização. `planned_training` (#385 L95a): o retrato de hoje; só entra no contexto
-    quando `adaptive_energy.planned_training_applies` (hoje e sem sessão concluída). `energy_estimate` só vale no plano adaptativo (o serviço a monta com
+    quando `adaptive_energy.planned_training_applies` (hoje e sem treino realizado: sessão concluída ou atividade importada
+    do Intervals que conta, ADR 0059). `imported_activities_today` = a contagem ÚNICA das que contam no dia, feita pelo dono
+    (`activity_energy`) e entregue pelo serviço em TODOS os modos (aqui nada é recontado); nunca muda `is_training_day`. `energy_estimate` só vale no plano adaptativo (o serviço a monta com
     `adaptive_energy.estimate_for_day` e passa aqui; fica fora do `to_dict`/hash dos demais).
 
     - Dia FUTURO (`day > today`): treino desconhecido -> dia sem treino com
@@ -864,7 +868,10 @@ def day_context_for(
         )
     extras = tuple(extra_activities)
     if not sessions:
-        previsto = planned_training if adaptive_energy.planned_training_applies(day, today, False) else None
+        previsto = (
+            planned_training
+            if adaptive_energy.planned_training_applies(day, today, False, imported_activities_today) else None
+        )
         return DayContext(
             day=day, extra_activities=extras, intervals_in_sync=intervals_in_sync, energy_estimate=energy_estimate,
             energy_history_unavailable=energy_history_unavailable, phase_kind=phase_kind, planned_training=previsto,

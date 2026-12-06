@@ -926,6 +926,17 @@ export type DayExtraActivityItem = {
   correction?: { action: string; energy_kind?: string | null } | null;
 };
 
+/** Atividade importada do Intervals que conta como treino realizado (ADR 0059); pronta do backend. */
+export type RealizedImportedActivity = {
+  id: number | string;
+  name: string | null;
+  kind: string | null;
+  /** Início local (ISO). */
+  start: string;
+  duration_minutes: number | null;
+  kcal: number | null;
+};
+
 export type DayTraining = {
   is_training_day: boolean;
   training_known: boolean;
@@ -958,6 +969,8 @@ export type DayTraining = {
   planned_training_offer?: PlannedTrainingOffer | null;
   /** Dia passado congelado (#385 L95b): atividade que chegou depois e não entrou na meta; `label` pronto do backend. */
   late_activity?: LateActivity;
+  /** Atividades importadas realizadas do dia; substituem o previsto. Ausente em resposta antiga. */
+  realized_imported_activities?: RealizedImportedActivity[];
 };
 
 export type LateActivity = { kcal: number; label: string };

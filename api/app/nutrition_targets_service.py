@@ -55,6 +55,7 @@ from .domain.nutrition.energy_expenditure import (
     ExtraActivity,
     TdeeBasis,
     activity_total_kcal,
+    extra_activity_kcal,
     intervals_in_sync,
 )
 from .domain.nutrition.daily_target import (
@@ -588,6 +589,15 @@ def without_day_phase(inputs: UserInputs) -> UserInputs:
     return replace(inputs, phase_inputs=None)
 
 
+def imported_counted_from_extras(extras: Iterable[ExtraActivity]) -> int:
+    """Atividades importadas que CONTAM no dia nos modos que não leem o histórico adaptativo (explícito/automático). O dono
+    da normalização, dos tetos, das exclusões do usuário e da desduplicação é `activity_energy` (via
+    `energy_expenditure.extra_activity_kcal`); aqui só se lê o resultado, SEM depender da sincronização em dia (o diário
+    conta a atividade importada do mesmo jeito). Modo embutido não carrega extras nem previsto: o previsto nunca vale ali."""
+    itens = tuple(extras)
+    return sum(1 for linha in (extra_activity_kcal(itens).lines if itens else ()) if linha.excluded_reason is None)
+
+
 def compute_day(
     inputs: UserInputs, settings: PlanSettings, day: date, today: date,
 ) -> DayComputation:
@@ -602,6 +612,7 @@ def compute_day(
         extras = inputs.extra_activities.get(day, ())
     estimativa = None
     historico_indisponivel = False
+    historico = None
     if settings.is_adaptive:  # a estimativa do dia vem do `replay` do histórico (dono: `adaptive_energy.estimate_for_day`)
         chave = energy_key(settings)
         historico = inputs.energy.get(chave)
@@ -611,12 +622,17 @@ def compute_day(
             # A leitura do histórico falhou: o motor usa a estimativa inicial MARCADA (`history_unavailable`); o dia que já
             # tem meta gravada nem chega aqui. O serviço só passa o sinal (nenhuma TMB aqui).
             historico_indisponivel = True
+    importadas = (
+        historico.counted_imported_on(day) if settings.is_adaptive and historico is not None
+        else imported_counted_from_extras(inputs.extra_activities.get(day, ()))
+    )  # fato único do previsto (ADR 0059): a MESMA contagem do diário (`DayActivity.counted`)
     contexto = day_context_for(
         day, today, inputs.sessions.get(day, ()), extras,
         intervals_in_sync=inputs.intervals_in_sync if automatico else None, energy_estimate=estimativa,
         energy_history_unavailable=historico_indisponivel,
         phase_kind=phases_mod.phase_kind_for(day, inputs.phase_inputs),
         planned_training=inputs.planned_training,
+        imported_activities_today=importadas,
     )
     meta = compute_daily_target(
         sujeito.subject, settings.plan_params(sujeito.ffm_age_days), contexto, scale_bmr=sujeito.scale_bmr_kcal

@@ -36,6 +36,7 @@ from .access.deps import permissions_for_request
 from .db import get_conn
 from .db_helpers import connect_or_503
 from .domain.calories_source import calories_source_label, resolve_calories_source
+from .domain.nutrition import adaptive_energy
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition.daily_target import (
     day_context_for,
@@ -172,11 +173,14 @@ def _session_public(row: dict[str, Any]) -> dict[str, Any]:
 def _training(
     cur: Any, user_id: int, day: date, today: date, extra: Optional[dict[str, Any]] = None, basis: Optional[str] = None,
     entradas: Optional[UserInputs] = None, bmr_kcal: Optional[float] = None,
-    planned_kcal: Optional[float] = None,
+    planned_kcal: Optional[float] = None, realized_imported: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Linha "informado × estimado": sessões concluídas (com a proveniência do
     dono), contexto do dia e a comparação de naturezas do motor. `planned_kcal` = a parcela que a meta gravada somou
-    pelo treino previsto (`DailyTarget.planned_training_kcal`; None quando a meta não somou)."""
+    pelo treino previsto (`DailyTarget.planned_training_kcal`; None quando a meta não somou). `realized_imported` = as
+    atividades importadas do Intervals que contam no dia (`DayActivity.realized_public`, ADR 0059): só exibição, em todos
+    os modos de gasto, e substituem o previsto; `is_training_day` segue só pelas sessões do app."""
+    realizadas = realized_imported or []
     cur.execute(SESSIONS_OF_DAY_SQL, (int(user_id), day))
     sessoes = list(cur.fetchall() or [])
     entradas = entradas if entradas is not None else load_user_inputs(cur, user_id, day, day, today)
@@ -193,13 +197,16 @@ def _training(
     # mostram nada além do treino.
     extra = extra or NO_EXTRA_ACTIVITY_KCAL.to_dict()
     treino_kcal = comparacao.used.kcal if comparacao is not None else None
-    previsto, oferta = planned.day_public(cur, user_id, day, today, contexto.is_training_day)
+    previsto, oferta = planned.day_public(
+        cur, user_id, day, today, adaptive_energy.has_realized_training(contexto.is_training_day, len(realizadas))
+    )
     return {
         # Treino previsto de hoje (#385 L95a): o retrato que vale (slot, minutos, origem) com a kcal que a META somou
         # (fonte única; `null` quando não somou) e a oferta do botão "Vou treinar hoje" (só slot e minutos do próximo
         # treino); `null` fora de hoje, com sessão concluída ou sem a 129.
         "planned_training": None if previsto is None else {**previsto, "kcal": planned_kcal},
         "planned_training_offer": oferta,
+        "realized_imported_activities": realizadas,
         "is_training_day": contexto.is_training_day,
         "training_known": contexto.training_known,
         "sessions": [_session_public(sessao) for sessao in sessoes],
@@ -245,6 +252,7 @@ def _late_activity(cur: Any, user_id: int, day: date, today: date, meta: dict[st
         return None
 
 
+REALIZED_KEY = "realized_imported"  # chave interna de `energy_detail` (sai do corpo; vira `training.realized_imported_activities`)
 _NOT_READ: Any = object()  # `energy_detail`: o `tdee` gravado ainda não foi lido por quem chama
 
 
@@ -291,6 +299,7 @@ def energy_detail(
             modo, None, formula, need_history=meta.get("energy") is not None,
         )
         detalhe["activities"] = activity_day_public(visao.activity, today) if visao.activity is not None else None
+        detalhe[REALIZED_KEY] = visao.activity.realized_public() if visao.activity is not None else None
         if meta.get("energy") is not None:  # só plano adaptativo: no legado a origem da completude não existe
             detalhe[COMPLETENESS_KEY] = visao.completeness_source
             # Atividade tardia do adaptativo (#385 L95b): ajuste de hoje do dono − ajuste gravado, do MESMO histórico.
@@ -346,12 +355,13 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
             except Exception as erro:  # noqa: BLE001 - sem o modo gravado o treino segue bruto; a seção de explicação trata a falha
                 gravado = _NOT_READ
                 logger.warning("nutrition.day_stored_tdee_failed error=%s", type(erro).__name__)
+        detalhe_gasto = energy_detail(cur, aluno, local_date, hoje, meta, entradas, gravado)
         treino = _training(
             cur, aluno, local_date, hoje, (meta or {}).get("extra_activity"), (meta or {}).get("tdee_basis"), entradas,
             (meta or {}).get("bmr_kcal") if desconta else None, (meta or {}).get("planned_training_kcal"),
+            detalhe_gasto.pop(REALIZED_KEY, None),
         )
         tardia = _late_activity(cur, aluno, local_date, hoje, meta) if desconta else None
-        detalhe_gasto = energy_detail(cur, aluno, local_date, hoje, meta, entradas, gravado)
         fechamento = adjustments.read_closure(cur, aluno, local_date)
     origem = detalhe_gasto.pop(COMPLETENESS_KEY, None)
     # Um só caminho, pelo modo da meta gravada: explícito → `late_activity_kcal`; adaptativo → `late_adaptive_activity_kcal`.

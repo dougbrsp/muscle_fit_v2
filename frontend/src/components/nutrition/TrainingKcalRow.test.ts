@@ -159,6 +159,36 @@ describe('TrainingKcalRow: gasto do dia com cardio e caminhadas', () => {
     expect(texto).not.toMatch(/Treino \d/);
   });
 
+  const REAL = { id: 'i7', name: 'Corrida', kind: 'cardio', start: '2026-12-05T07:30:00', duration_minutes: 40, kcal: 350 };
+
+  it('atividade importada realizada aparece e some o "Nenhum treino concluído"', async () => {
+    await montar({ ...BASE, is_training_day: false, realized_imported_activities: [REAL] });
+    const texto = host.textContent ?? '';
+    expect(texto).toContain('Corrida');
+    expect(texto).toContain('07:30');
+    expect(texto).toContain('Intervals');
+    expect(texto).toContain('Atividades do dia');
+    expect(texto).not.toContain('Nenhum treino');
+  });
+
+  it('sem atividade importada mantém "Nenhum treino concluído"', async () => {
+    await montar({ ...BASE, is_training_day: false, realized_imported_activities: [] });
+    expect(host.textContent).toContain('Nenhum treino');
+    expect(host.querySelector('[data-testid="realizada-importada"]')).toBeNull();
+  });
+
+  it('atividade que já vem em extra_activity não é duplicada', async () => {
+    await montar({
+      ...BASE,
+      is_training_day: false,
+      realized_imported_activities: [REAL],
+      extra_activity: { kcal: 350, kcal_nature: 'reported', items: [{ kind: 'cardio', calories_kcal: 350, label: 'Corrida', activity_id: 'i7' }] },
+      activity_kcal: { training_kcal: null, extra_kcal: 350, total_kcal: 350 },
+    });
+    expect(host.querySelectorAll('[data-testid="realizada-importada"]').length).toBe(0);
+    expect(host.querySelectorAll('[data-testid="extra-item"]').length).toBe(1);
+  });
+
   it('item com correção manual mostra o selo Manual; sem correção não', async () => {
     await montar({
       ...BASE,
