@@ -1975,6 +1975,10 @@ export function WorkoutPlanTemplateBuilderClient() {
             volumeMode={volumeMode}
             slots={compareSlots}
             groupNames={compareGroupNames}
+            draftSlots={slots}
+            rotationWeek={rotationWeek}
+            exerciseName={(pair) => exerciseLabelByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
+            muscleGroupNameById={muscleGroupNameById}
             selectedPair={compareSelectedPair}
             onSelectedPairChange={changeComparePair}
           />
