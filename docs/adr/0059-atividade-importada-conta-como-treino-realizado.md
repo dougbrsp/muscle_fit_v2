@@ -40,7 +40,7 @@ Do usuário (06/12/2026): a atividade importada do Intervals conta como treino R
 
 O previsto só vale para hoje; dias passados não mudam. Só muda a meta de hoje de quem tem retrato de previsto ativo e atividade importada que conta no mesmo dia.
 
-Medição a preencher pelo Tech Lead (leitura em produção; SELECT autorizado). As consultas reproduzem o critério do dono (`activity_energy`) assim: kcal informada > 0 e <= `MAX_PLAUSIBLE_ACTIVITY_KCAL` (5000), exclusão do usuário (`activity_energy_corrections.action = 'exclude'`, chave `activity_id` = `intervals_activities.id`), desduplicação por `external_id` (já única por usuário: `uq_intervals_activities_user_external`), atividade vinculada a sessão do app fora (`activity_intervals_link`) e dia sem sessão do app concluída. NÃO reproduzíveis em SQL: a desduplicação por impressão digital (início, duração e kcal próximos) e a conversão para o dia local do usuário (`activity_date` já é o dia local gravado pelo sync). Por isso a consulta 1 é LIMITE SUPERIOR de dias afetados.
+Medição em produção em 2026-12-06 (leitura somente com SELECT). As consultas reproduzem o critério do dono (`activity_energy`) assim: kcal informada > 0 e <= `MAX_PLAUSIBLE_ACTIVITY_KCAL` (5000), exclusão do usuário (`activity_energy_corrections.action = 'exclude'`, chave `activity_id` = `intervals_activities.id`), desduplicação por `external_id` (já única por usuário: `uq_intervals_activities_user_external`), atividade vinculada a sessão do app fora (`activity_intervals_link`) e dia sem sessão do app concluída. NÃO reproduzíveis em SQL: a desduplicação por impressão digital (início, duração e kcal próximos) e a conversão para o dia local do usuário (`activity_date` já é o dia local gravado pelo sync). Por isso a consulta 1 é LIMITE SUPERIOR de dias afetados.
 
 Consulta 1: dias dos últimos 30 em que há retrato de previsto ativo E atividade importada que conta (afetados), por usuário.
 
@@ -50,7 +50,7 @@ FROM nutrition_planned_training p
 JOIN intervals_activities ia ON ia.user_id = p.user_id AND ia.activity_date = p.local_date
 LEFT JOIN activity_intervals_link l ON l.intervals_activity_id = ia.id AND l.user_id = ia.user_id
 LEFT JOIN activity_energy_corrections c
-  ON c.user_id = ia.user_id AND c.activity_id = CAST(ia.id AS CHAR) AND c.action = 'exclude'
+  ON c.user_id = ia.user_id AND c.activity_id = CAST(ia.id AS CHAR) COLLATE utf8mb4_0900_ai_ci AND c.action = 'exclude'
 WHERE p.cancelled_at IS NULL
   AND p.local_date >= CURRENT_DATE - INTERVAL 30 DAY
   AND ia.calories_kcal > 0 AND ia.calories_kcal <= 5000
@@ -72,4 +72,8 @@ FROM nutrition_planned_training
 WHERE cancelled_at IS NULL AND local_date >= CURRENT_DATE - INTERVAL 30 DAY;
 ```
 
-Resultado: _medição a preencher pelo Tech Lead_ (consulta 1 e consulta 2).
+Resultado (2026-12-06):
+
+- Consulta 2: 1 usuário com previsto ativo nos últimos 30 dias; 5 dias marcados, de 2026-12-02 a 2026-12-06 (o recurso é recente); 1 usuário com previsto hoje.
+- Consulta 1 (limite superior de dias afetados): 1 usuário, 2 dias (2026-12-02 e 2026-12-06).
+- Conclusão: efeito restrito ao dia corrente; nos dois dias o ajuste PREVISTO teria dado lugar ao provisório pela atividade real; dias passados e metas gravadas não são recalculados.
