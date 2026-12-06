@@ -23,6 +23,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ApiError, apiFetch } from '@/lib/api';
+import { equipmentOptionLabel } from '@/lib/equipment-label';
 import {
   COMPONENT_FIELDS,
   fetchCoverage,
@@ -239,7 +240,7 @@ export function ResistanceProfilesTab({
   canView,
   canEdit,
 }: {
-  equipment: { id: number; name: string }[];
+  equipment: { id: number; name: string; manufacturer?: string | null }[];
   canView: boolean;
   canEdit: boolean;
 }) {
@@ -393,7 +394,7 @@ export function ResistanceProfilesTab({
           />
           <Select
             label="Equipamento"
-            data={equipment.map((e) => ({ value: String(e.id), label: e.name }))}
+            data={equipment.map((e) => ({ value: String(e.id), label: equipmentOptionLabel(e.name, e.manufacturer) }))}
             value={filters.equipment_id ?? null}
             onChange={(v) => setFilter({ equipment_id: v })}
             searchable

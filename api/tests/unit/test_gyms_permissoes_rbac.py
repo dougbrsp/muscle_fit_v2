@@ -119,6 +119,7 @@ class _Cursor:
     def __init__(self):
         self.executed = []
         self.rowcount = 1
+        self.lastrowid = 9  # id do equipamento em TABELAS; create_equipment relê por ele
         self._rows = []
 
     def __enter__(self):
