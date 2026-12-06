@@ -270,3 +270,61 @@ test('10. Comparar em modelo percent_budget mostra Indisponivel', async ({ page 
   await header(page).getByText('Comparar', { exact: true }).click();
   await expect(page.getByTestId('compare-days').getByText(/Indisponível/)).toBeVisible();
 });
+
+// Semana e Comparar diferem so na apresentacao (numero, "·", caixa alta do selo): compara o conteudo.
+const norm = (s: string) => s.replace(/\s+/g, ' ').replace(/^\d+ /, '').replace(/ · /, ' ').trim().toLowerCase();
+const texts = async (items: ReturnType<Page['locator']>) => (await items.allInnerTexts()).map(norm);
+const lists = (page: Page) => page.getByTestId('compare-exercise-lists');
+
+test('11. Comparar: lista de cada dia segue a ordem e o texto da Semana (Push x Upper, Legs x Lower)', async ({ page }) => {
+  await open(page);
+  const week: Record<string, string[]> = {};
+  for (const d of ['D1 Push', 'D3 Legs', 'D4 Upper', 'D5 Lower']) {
+    week[d] = await texts(page.getByRole('listbox', { name: `Exercícios de ${d}` }).getByRole('option'));
+    expect(week[d].length, d).toBeGreaterThan(0);
+  }
+  await header(page).getByText('Comparar', { exact: true }).click();
+  await expect(page.getByTestId('compare-days')).toBeVisible();
+  for (const [a, b] of [['D1 Push', 'D4 Upper'], ['D3 Legs', 'D5 Lower']]) {
+    await pick(page, new RegExp(a), new RegExp(b));
+    await expect(page.getByTestId('compare-days').getByRole('heading', { level: 4 })).toHaveText(`${a} × ${b}`);
+    for (const d of [a, b]) {
+      const li = lists(page).getByRole('list', { name: d }).getByRole('listitem');
+      await expect(li).toHaveCount(week[d].length);
+      expect(await texts(li), d).toEqual(week[d]);
+    }
+  }
+  await pick(page, /D1 Push/, /D4 Upper/);
+  const push = lists(page).getByRole('list', { name: 'D1 Push' }).getByRole('listitem');
+  await expect(push.nth(0)).toContainText('Barra — Supino reto');
+  await expect(push.nth(0)).toContainText('4 × 8-10');
+  await expect(push.nth(1)).toContainText('3 × 10');
+  await expect(push.nth(2)).toContainText('Barra W — Tríceps testa');
+});
+
+test('12. Comparar: trocar a semana da rotacao troca a opcao do item com 3 opcoes', async ({ page }) => {
+  await open(page);
+  await header(page).getByText('Comparar', { exact: true }).click();
+  await pick(page, /D1 Push/, /D4 Upper/);
+  const first = lists(page).getByRole('list', { name: 'D1 Push' }).getByRole('listitem').first();
+  const sel = header(page).getByTestId('rotation-week-selector');
+  await expect(first).toContainText('Barra — Supino reto');
+  await expect(first).toContainText('Opção 1 de 3');
+  await sel.getByText('Semana 2').click();
+  await expect(first).toContainText('Halteres — Supino reto');
+  await expect(first).toContainText('Opção 2 de 3');
+  await sel.getByText('Semana 3').click();
+  await expect(first).toContainText('Máquina — Crucifixo');
+  await expect(first).toContainText('Opção 3 de 3');
+  await expect(lists(page).getByRole('list', { name: 'D1 Push' }).getByRole('listitem').nth(1)).not.toContainText('Opção');
+});
+
+test('13. Comparar em percent_budget mantem a lista de exercicios e a tabela Indisponivel', async ({ page }) => {
+  await open(page, { volumeMode: 'percent_budget', skipReady: true });
+  await expect(header(page)).toBeVisible();
+  await header(page).getByText('Comparar', { exact: true }).click();
+  await expect(page.getByTestId('compare-days').getByText(/Indisponível/)).toBeVisible();
+  await expect(lists(page)).toBeVisible();
+  await expect(lists(page).getByRole('list')).toHaveCount(2);
+  await expect(lists(page).getByRole('listitem').first()).toContainText('—');
+});

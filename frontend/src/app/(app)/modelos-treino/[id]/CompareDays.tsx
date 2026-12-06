@@ -3,9 +3,11 @@
 import { Alert, Badge, Group, Skeleton, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
 
 import type { MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
+import type { SlotState } from '@/lib/workout-plan-template-form';
+import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
 import { BRAND } from '@/theme';
 
-import { buildCompare, normalizePair, orderPair, togglePair, type CompareSlot, type ComparePair } from './compareDaysModel';
+import { buildCompare, buildDayList, normalizePair, orderPair, togglePair, type CompareSlot, type ComparePair } from './compareDaysModel';
 
 export type CompareDaysProps = {
   evaluation: MethodologyVolumeEvaluation | null | undefined;
@@ -14,6 +16,11 @@ export type CompareDaysProps = {
   volumeMode: string;
   slots: CompareSlot[];
   groupNames?: Record<number, string>;
+  /** Rascunho em tela (mesmo da Semana); a lista de exercícios não depende do volume. */
+  draftSlots: SlotState[];
+  rotationWeek: number;
+  exerciseName?: (pair: SlotItemAlternative) => string | null | undefined;
+  muscleGroupNameById?: ReadonlyMap<number, string>;
   selectedPair: ComparePair | null;
   onSelectedPairChange: (pair: ComparePair) => void;
 };
@@ -70,6 +77,63 @@ export function CompareDays(props: CompareDaysProps) {
           <Title order={4} c={BRAND.textPrimary}>
             {nameOf(shown[0])} × {nameOf(shown[1])}
           </Title>
+        )}
+        {shown && (
+          <Group align="flex-start" wrap="wrap" gap="lg" data-testid="compare-exercise-lists">
+            {shown.map((seq) => {
+              const rows = buildDayList({
+                items: props.draftSlots[seq - 1]?.items ?? [],
+                week: props.rotationWeek,
+                exerciseName: props.exerciseName,
+                muscleGroupNameById: props.muscleGroupNameById,
+              });
+              return (
+                <Stack key={seq} gap={4} style={{ flex: '1 1 260px', minWidth: 0 }}>
+                  <Text size="sm" fw={600} c={BRAND.textPrimary} id={`compare-list-${seq}`}>
+                    {nameOf(seq)}
+                  </Text>
+                  {rows.length === 0 ? (
+                    <Text size="sm" c={BRAND.textMuted}>
+                      Dia sem exercícios.
+                    </Text>
+                  ) : (
+                    <ol
+                      aria-labelledby={`compare-list-${seq}`}
+                      style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6 }}
+                    >
+                      {rows.map((r) => (
+                        <li key={r.key} style={{ display: 'flex', gap: 8, minWidth: 0 }}>
+                          <Text size="sm" c={BRAND.textMuted} w={18} style={{ flexShrink: 0 }}>
+                            {r.number}
+                          </Text>
+                          <Text size="sm" c={BRAND.textPrimary} style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                            {r.title}
+                            {r.note && (
+                              <Text span size="xs" c="dimmed" fs="italic">
+                                {' '}
+                                ({r.note})
+                              </Text>
+                            )}
+                            {r.rotation && (
+                              <Text span size="xs" c="dimmed">
+                                {' '}
+                                · {r.rotation}
+                              </Text>
+                            )}
+                          </Text>
+                          {r.summary && (
+                            <Text size="sm" c={BRAND.textMuted} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                              {r.summary}
+                            </Text>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </Stack>
+              );
+            })}
+          </Group>
         )}
         {state.kind === 'loading' && <Skeleton height={140} aria-label="Carregando comparação" />}
         {state.kind === 'error' && (

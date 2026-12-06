@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import type { MethodologyGroupEvaluation, MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
 import { FIXTURE_EVALUATION, FIXTURE_GROUP_WITHIN } from '@/lib/methodology-volume-fixtures';
 
-import { buildCompare, normalizePair, orderPair, togglePair, type CompareSlot } from './compareDaysModel';
+import { newItem, type ItemState } from '@/lib/workout-plan-template-form';
+
+import { buildCompare, buildDayList, normalizePair, orderPair, togglePair, type CompareSlot } from './compareDaysModel';
 
 const slots = (names: string[]): CompareSlot[] => names.map((name, i) => ({ sequence: i + 1, name, hasItems: true }));
 const grp = (id: number, name: string, sess: Record<number, number>): MethodologyGroupEvaluation => ({
@@ -77,5 +79,49 @@ describe('orderPair', () => {
   it('ordena pela posição no ciclo, não pelo clique', () => {
     expect(orderPair([4, 2])).toEqual([2, 4]);
     expect(orderPair([1, 3])).toEqual([1, 3]);
+  });
+});
+
+describe('buildDayList', () => {
+  const eq = (over: Partial<ItemState> = {}): ItemState => ({
+    ...newItem('equipment'),
+    muscle_group_id: 1,
+    mapping_id: 10,
+    equipment_id: 20,
+    sets_count: 4,
+    reps_target: '6-8',
+    ...over,
+  });
+  const name = (p: { equipment_id: number; mapping_id: number }) => `E${p.equipment_id} — X${p.mapping_id}`;
+
+  it('mantém a ordem da ficha, numera e resume a prescrição', () => {
+    const rows = buildDayList({ items: [eq(), eq({ mapping_id: 11, sets_count: 3, reps_target: '8-10' })], week: 1, exerciseName: name });
+    expect(rows.map((r) => [r.number, r.title, r.summary])).toEqual([
+      [1, 'E20 — X10', '4 × 6-8'],
+      [2, 'E20 — X11', '3 × 8-10'],
+    ]);
+  });
+
+  it('mostra a opção da semana e o selo da rotação', () => {
+    const item = eq({ alternatives: [{ mapping_id: 11, equipment_id: 21 }] });
+    const [w1] = buildDayList({ items: [item], week: 1, exerciseName: name });
+    const [w2] = buildDayList({ items: [item], week: 2, exerciseName: name });
+    expect(w1.title).not.toBe(w2.title);
+    expect(w2.rotation).toBe('Opção 2 de 2');
+  });
+
+  it('item só com grupo usa o nome do grupo e a nota; sem nada, não inventa', () => {
+    const rows = buildDayList({
+      items: [{ ...newItem('equipment'), muscle_group_id: 2 }, newItem('equipment')],
+      week: 1,
+      muscleGroupNameById: new Map([[2, 'Dorsais']]),
+    });
+    expect(rows[0]).toMatchObject({ title: 'Dorsais', note: 'a ficha resolve o exercício' });
+    expect(rows[1]).toMatchObject({ title: 'Exercício não escolhido', note: null });
+  });
+
+  it('nome não resolvido cai no id; dia vazio dá lista vazia', () => {
+    expect(buildDayList({ items: [eq()], week: 1 })[0].title).toBe('Exercício #10');
+    expect(buildDayList({ items: [], week: 1 })).toEqual([]);
   });
 });

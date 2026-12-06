@@ -1,4 +1,14 @@
 import type { MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
+import type { ItemState } from '@/lib/workout-plan-template-form';
+import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
+
+import {
+  SHEET_RESOLVES_LABEL,
+  plannedOptionForWeek,
+  prescriptionSummary,
+  resolutionState,
+  rotationBadgeText,
+} from './weekOverviewModel';
 
 // Só consome `direct_sets` prontos de `groups[].sessions[]`; não soma nem pondera (regra dos motores).
 
@@ -91,4 +101,43 @@ export function buildCompare(input: {
     });
   }
   return { kind: 'ready', rows, evaluatedA: evA, evaluatedB: evB };
+}
+
+export type DayListRow = {
+  key: string;
+  /** 1-based, ordem da ficha. */
+  number: number;
+  title: string;
+  /** "a ficha resolve o exercício" quando só há grupo/equipamento. */
+  note: string | null;
+  summary: string | null;
+  rotation: string | null;
+};
+
+/** Linhas da lista de exercícios de um dia na semana `week`; só formata com os helpers da Semana. */
+export function buildDayList(input: {
+  items: ItemState[];
+  week: number;
+  exerciseName?: (pair: SlotItemAlternative) => string | null | undefined;
+  muscleGroupNameById?: ReadonlyMap<number, string>;
+}): DayListRow[] {
+  return input.items.map((item, i) => {
+    const state = resolutionState(item);
+    const planned = plannedOptionForWeek(item, input.week);
+    let title: string;
+    if (state === 'cardio') title = 'Cardio';
+    else if (state === 'resolved' && planned.pair)
+      title = input.exerciseName?.(planned.pair) || `Exercício #${planned.pair.mapping_id}`;
+    else if (state === 'sheet_resolves')
+      title = (item.muscle_group_id != null && input.muscleGroupNameById?.get(item.muscle_group_id)) || 'Grupo não identificado';
+    else title = 'Exercício não escolhido';
+    return {
+      key: item.localId,
+      number: i + 1,
+      title,
+      note: state === 'sheet_resolves' ? SHEET_RESOLVES_LABEL : null,
+      summary: prescriptionSummary(item),
+      rotation: rotationBadgeText(planned),
+    };
+  });
 }
