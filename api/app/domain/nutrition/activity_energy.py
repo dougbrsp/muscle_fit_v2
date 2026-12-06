@@ -564,6 +564,17 @@ class DayActivity:
         `active_kcal` (que segue nulo até confirmar) e nunca alimenta média nem calibração."""
         return float(sum(a.active_kcal or 0.0 for a in self.counted))
 
+    def realized_public(self) -> list[dict[str, Any]]:
+        """Atividades importadas REALIZADAS do dia (as que contam, ADR 0059), só para exibição no card "Treino do dia":
+        id, nome, início local, duração e a mesma `active_kcal` da lista "Atividades do dia" e do provisório."""
+        return [
+            {
+                "id": a.id, "name": a.name, "kind": a.kind, "start": a.start.isoformat(),
+                "duration_minutes": _rounded(a.duration_minutes), "kcal": _rounded(a.active_kcal),
+            }
+            for a in sorted(self.counted, key=lambda item: item.start)
+        ]
+
     @property
     def has_possible_duplicates(self) -> bool:
         return any(ActivityFlag.POSSIBLE_DUPLICATE in a.flags for a in self.activities)

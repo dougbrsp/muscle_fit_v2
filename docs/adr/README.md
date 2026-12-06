@@ -78,5 +78,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0056](0056-reiniciar-progressao-por-exercicio.md) | Reiniciar a progressão por exercício canônico: tabela de reinícios, corte composto no predicado-dono, apagamento transacional das trilhas, sem reavaliação síncrona, e rota `POST /exercises/{id}/progression-reset` (issue #421) | Aceita | 2026-12-04 |
 | [0057](0057-gordura-por-kg-em-todos-os-modos.md) | Gordura em g/kg em todos os modos do plano (issue #450) | Proposta | 2026-12-05 |
 | [0058](0058-codigo-de-barras-revisar-antes-de-gravar.md) | Código de barras: o GET devolve só a prévia do OFF sem gravar; o POST confirma e grava o alimento público e editável como cadastro comum (permissão editar); a cota diária limita confirmações gravadas (GET e POST) (issues #443, #444, #445) | Aceita | 2026-12-05 |
+| [0059](0059-atividade-importada-conta-como-treino-realizado.md) | Atividade importada do Intervals que conta no dia é treino realizado: substitui o previsto no card e no ajuste de energia, sem virar dia de treino do ciclo | Aceita | 2026-12-06 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

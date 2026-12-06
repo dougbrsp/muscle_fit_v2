@@ -67,11 +67,13 @@ def test_sessao_do_app_concluida_apaga_o_previsto():
     assert com.tdee.kcal == sem.tdee.kcal and dt.LIMIT_TRAINING_PLANNED not in _codigos_meta(com)
 
 
-def test_atividade_importada_sem_sessao_nao_apaga_o_previsto():
+def test_atividade_importada_que_conta_apaga_o_previsto_sem_virar_dia_de_treino():
     importada = (ee.ExtraActivity(kind="run", calories_kcal=300.0, label="Corrida"),)
-    ctx = dt.day_context_for(HOJE, HOJE, extra_activities=importada, planned_training=PREVISTO)
-    assert ctx.is_training_day is False and ctx.planned_training == PREVISTO
-    assert dt.LIMIT_TRAINING_PLANNED in _codigos_meta(dt.compute_daily_target(SUJEITO, _explicito(), ctx))
+    ctx = dt.day_context_for(
+        HOJE, HOJE, extra_activities=importada, planned_training=PREVISTO, imported_activities_today=1  # contagem do dono
+    )
+    assert ctx.is_training_day is False and ctx.planned_training is None  # ADR 0059
+    assert dt.LIMIT_TRAINING_PLANNED not in _codigos_meta(dt.compute_daily_target(SUJEITO, _explicito(), ctx))
 
 
 # --- 3. adaptativo ----------------------------------------------------------------------------------------------

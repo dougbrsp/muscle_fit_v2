@@ -372,6 +372,11 @@ class EnergyHistory:
     def state_today(self) -> Optional[adaptive_mod.AdaptiveEnergyState]:
         return self.states[-1] if self.has_data and self.states else None
 
+    def counted_imported_on(self, day: date) -> int:
+        """Atividades importadas do Intervals que CONTAM no dia (`DayActivity.counted`, dono `activity_energy`): o insumo do
+        fato "treino realizado" (`adaptive_energy.has_realized_training`). 0 fora do horizonte."""
+        return next((len(item.counted) for item in self.days if item.day == day), 0)
+
     def completeness_source_on(self, day: date) -> Optional[str]:
         """Origem da completude do dia (`adaptive_energy.COMPLETENESS_SOURCE_*`), lida do estado que fecha NESSE dia (o
         último da janela é o próprio dia); `None` se o dia não é completo ou está fora do horizonte. Só leitura."""
@@ -504,7 +509,7 @@ def load_history(
     # Treino previsto (#385 L95a): com retrato ativo hoje e sem sessão concluída hoje, os dias de treino do horizonte
     # (mesma consulta das sessões do app, outra janela; +1 SELECT só nesse caso) vão para o dono do ajuste.
     if planned_training is not None and adaptive_mod.planned_training_applies(
-        today, today, bool(linhas.app_sessions.get(today))
+        today, today, bool(linhas.app_sessions.get(today)), historico.counted_imported_on(today)
     ):
         cur.execute(APP_SESSIONS_SQL, (int(user_id), horizon_days(today)[0], today))
         dias = frozenset(d for d in (_as_date(r.get("local_date")) for r in cur.fetchall() or []) if d is not None)
