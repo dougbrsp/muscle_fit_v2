@@ -197,7 +197,7 @@ def _como(state, uid):
 def _corpo(**extra):
     corpo = {
         "name": "Supino reto (cópia)",
-        "movement": "press",
+        "movement": "Empurrar horizontal",
         "is_unilateral": False,
         "default_measure": SetMeasure.REPS.value,
         "is_active": False,  # ignorado: a copia nasce ativa
@@ -441,3 +441,26 @@ def test_put_safety_do_par_continua_igual(ctx, monkeypatch):
     assert out == {"id": 700}
     assert db.links[700]["safety_notes"] == "x" and "max_safe_rpe_override" not in db.links[700]
     assert db.overrides == [(700, "DROP", 0, 1), ("DEL", 700, "REST")]
+
+
+def test_duplica_normalizando_o_movimento_para_o_rotulo(ctx):
+    client, state, db, calls = ctx
+    resp = client.post(f"/exercises/{ORIGEM}/duplicate", json=_corpo(movement=" empurrar_horizontal "))
+    assert resp.status_code == 200, resp.text
+    assert db.exercises[100]["movement"] == "Empurrar horizontal"
+    assert resp.json()["item"]["movement"] == "Empurrar horizontal"
+
+
+def test_duplica_sem_movimento_grava_null(ctx):
+    client, state, db, calls = ctx
+    resp = client.post(f"/exercises/{ORIGEM}/duplicate", json=_corpo(movement=None))
+    assert resp.status_code == 200, resp.text
+    assert db.exercises[100]["movement"] is None
+
+
+def test_movimento_desconhecido_e_422_antes_de_gravar(ctx):
+    client, state, db, calls = ctx
+    resp = client.post(f"/exercises/{ORIGEM}/duplicate", json=_corpo(movement="press"))
+    assert resp.status_code == 422
+    assert "movimento desconhecido" in resp.text
+    assert db.sql == []

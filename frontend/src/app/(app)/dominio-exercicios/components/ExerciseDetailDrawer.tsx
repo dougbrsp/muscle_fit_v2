@@ -23,6 +23,7 @@ import { apiFetch, ApiError } from '@/lib/api';
 import type { ExerciseDetailResponse, ExerciseUpsertPayload, ExerciseUpsertResponse } from '@/lib/exercise-catalog-admin-types';
 import { exerciseCardsControls } from '@/lib/screen-permissions';
 import { fetchCurrentUser } from '@/lib/use-is-admin';
+import { NO_MOVEMENT_LABEL, movementSelectData } from '@/lib/movement-patterns';
 import { MEASURE_OPTIONS, parseMeasure } from '@/lib/set-measures';
 import { BRAND } from '@/theme';
 import { AliasesSection } from './AliasesSection';
@@ -59,6 +60,8 @@ type FormState = {
   // Valor como veio do GET, para só mandar `default_measure` no PUT quando o
   // admin mudar o Select (um valor que este bundle não conhece não é apagado).
   loaded_default_measure: string | null;
+  // Movimento como veio do GET (#460): só vai no PUT se mudar, e um valor legado fora do padrão fica até o admin trocar.
+  loaded_movement: string;
   // Exercício laboral (M100): padrões '' = sem padrão (grava NULL).
   is_laboral: boolean;
   laboral_default_sets: number | '';
@@ -86,6 +89,7 @@ function toFormState(exercise: ExerciseDetailResponse['exercise']): FormState {
     is_compound: Boolean(exercise.is_compound),
     default_measure: parseMeasure(exercise.default_measure)?.value ?? '',
     loaded_default_measure: exercise.default_measure ?? null,
+    loaded_movement: exercise.movement || '',
     is_laboral: Boolean(Number(exercise.is_laboral ?? 0)),
     laboral_default_sets: numberOrBlank(exercise.laboral_default_sets),
     laboral_default_reps: numberOrBlank(exercise.laboral_default_reps),
@@ -169,7 +173,6 @@ export function ExerciseDetailDrawer({
     saveMutation.mutate({
       name: form.name.trim(),
       body_position: form.body_position.trim() || null,
-      movement: form.movement.trim() || null,
       trajectory: form.trajectory.trim() || null,
       biomechanical_pattern: form.biomechanical_pattern.trim() || null,
       primary_joint: form.primary_joint.trim() || null,
@@ -180,6 +183,7 @@ export function ExerciseDetailDrawer({
       is_unilateral: form.is_unilateral,
       is_compound: form.is_compound,
       // Ausente = não muda (PUT parcial do backend).
+      ...(form.movement !== form.loaded_movement ? { movement: form.movement || null } : {}),
       ...(form.default_measure !== (parseMeasure(form.loaded_default_measure)?.value ?? '')
         ? { default_measure: form.default_measure || null }
         : {}),
@@ -227,10 +231,14 @@ export function ExerciseDetailDrawer({
                 onChange={(event) => set('body_position', event.currentTarget.value)}
                 disabled={!isAdmin}
               />
-              <TextInput
+              <Select
                 label="Movimento"
-                value={form.movement}
-                onChange={(event) => set('movement', event.currentTarget.value)}
+                placeholder={NO_MOVEMENT_LABEL}
+                clearable
+                searchable
+                data={movementSelectData(form.loaded_movement)}
+                value={form.movement || null}
+                onChange={(v) => set('movement', v ?? '')}
                 disabled={!isAdmin}
               />
             </Group>

@@ -503,6 +503,7 @@ def list_equipment_exercises(
             eqex.exercise_id,
             ec.name AS exercise_name,
             ec.default_measure AS default_measure,
+            ec.movement AS exercise_movement,
             (
                 SELECT exm.external_name
                 FROM exercise_external_mappings exm
