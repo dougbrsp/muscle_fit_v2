@@ -49,6 +49,7 @@ import {
   type DuplicateContributionRow,
   type DuplicateState,
 } from './duplicateExerciseModel';
+import { MOVEMENT_OPTIONS, NO_MOVEMENT_LABEL } from '@/lib/movement-patterns';
 import { DEFAULT_MEASURE_SELECT_DATA } from './ExerciseDetailDrawer';
 
 type Role = ExerciseMuscleContribution['role'];
@@ -242,7 +243,15 @@ export function DuplicateExerciseModal({
           />
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <TextInput label="Posição corporal" value={form.body_position} onChange={(e) => set('body_position', e.currentTarget.value)} />
-            <TextInput label="Movimento" value={form.movement} onChange={(e) => set('movement', e.currentTarget.value)} />
+            <Select
+              label="Movimento"
+              placeholder={NO_MOVEMENT_LABEL}
+              clearable
+              searchable
+              data={MOVEMENT_OPTIONS}
+              value={form.movement || null}
+              onChange={(v) => set('movement', v ?? '')}
+            />
             <TextInput label="Trajetória" value={form.trajectory} onChange={(e) => set('trajectory', e.currentTarget.value)} />
             <TextInput
               label="Padrão biomecânico"

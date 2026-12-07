@@ -45,6 +45,20 @@ const SAFETY = {
 
 const EMPTY_SAFETY = { ...SAFETY, equipment_exercise_id: 12, max_safe_rpe_override: null, safety_notes: null, techniques: {} } as EquipmentExerciseSafety;
 
+describe('movimento na duplicação', () => {
+  const com = (movement: string | null) => ({ ...EXERCISE, movement }) as ExerciseDetailResponse['exercise'];
+  it('legado vira vazio e o corpo manda null (o POST recusa valor fora do espelho)', () => {
+    const state = initialDuplicateState(com('Empurrar'), [], [], {}, false);
+    expect(state.movement).toBe('');
+    expect(buildDuplicatePayload(state).movement).toBeNull();
+  });
+  it('canônico é mantido', () => {
+    const state = initialDuplicateState(com('Empurrar horizontal'), [], [], {}, false);
+    expect(state.movement).toBe('Empurrar horizontal');
+    expect(buildDuplicatePayload(state).movement).toBe('Empurrar horizontal');
+  });
+});
+
 describe('initialDuplicateState', () => {
   it('sugere o nome da cópia e copia campos, contribuições e vínculos', () => {
     const state = initialDuplicateState(EXERCISE, CONTRIBUTIONS, LINKS, {}, false);

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from .access import require_permission
 from .db import get_conn, is_duplicate_key_error
 from .db_helpers import connect_or_503, DB_UNAVAILABLE_MYSQL, jsonable as _jsonable
+from .domain.movement_patterns import normalize_movement
 from .exercise_mapping_canonical import reclassify_after_catalog_change
 from .intelligence.muscle_contribution_resolver import DEFAULT_WRITE_WEIGHTS
 
@@ -58,6 +59,17 @@ def _clean_optional(value: Any) -> Optional[str]:
     return text
 
 
+def _clean_movement(value: Any) -> Optional[str]:
+    """Rótulo canônico do dono (`movement_patterns`); vazio vira None; fora da lista dá 400."""
+    text = _clean_optional(value)
+    if text is None:
+        return None
+    label = normalize_movement(text)
+    if label is None:
+        raise HTTPException(status_code=400, detail=f"movimento desconhecido: {text}")
+    return label
+
+
 def _clean_bool(value: Any, default: bool = True) -> bool:
     if value is None:
         return default
@@ -86,7 +98,7 @@ def _clean_item(item: Dict[str, Any]) -> Dict[str, Any]:
         "amazfit_name": amazfit_name,
         "equipment": _clean_optional(item.get("equipment") or item.get("Equipamento")),
         "body_position": _clean_optional(item.get("body_position") or item.get("Posição")),
-        "movement": _clean_optional(item.get("movement") or item.get("Movimento")),
+        "movement": _clean_movement(item.get("movement") or item.get("Movimento")),
         "trajectory": _clean_optional(item.get("trajectory") or item.get("Trajetória")),
         "biomechanical_pattern": _clean_optional(item.get("biomechanical_pattern") or item.get("Padrão biomecânico")),
         "primary_joint": _clean_optional(item.get("primary_joint") or item.get("Articulação principal")),

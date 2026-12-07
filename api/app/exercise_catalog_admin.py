@@ -29,6 +29,7 @@ from . import exercise_description_service
 from .db import get_conn, is_duplicate_key_error
 from .db_helpers import connect_or_503, DB_UNAVAILABLE_MYSQL, jsonable as _jsonable
 from .domain import laboral as laboral_domain
+from .domain import movement_patterns
 from .domain.set_measures import MEASURE_UNKNOWN, item_validation_message, parse_measure
 from .equipment_exercises import normalize_link_payload, normalize_load_convention_field, upsert_equipment_exercise
 from .exercise_mapping_canonical import reclassify_after_catalog_change
@@ -96,6 +97,19 @@ def _store_default_measure(cursor, exercise_id: int, item: Dict[str, Any], value
         "UPDATE exercise_catalog SET default_measure = %s WHERE id = %s",
         (value, exercise_id),
     )
+
+
+def clean_movement(value: Any) -> Optional[str]:
+    """`exercise_catalog.movement` (#460, ADR 0062): rótulo canônico do dono
+    (`domain/movement_patterns.py`; aceita rótulo ou código). Vazio/None =
+    NULL; fora da taxonomia = 422, nunca gravado."""
+    text = _clean_optional(value)
+    if text is None:
+        return None
+    label = movement_patterns.normalize_movement(text)
+    if label is None:
+        raise HTTPException(status_code=422, detail="movement: movimento desconhecido.")
+    return label
 
 
 def clean_laboral_fields(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -218,19 +232,24 @@ def list_exercises(
     }
 
 
-def _clean_new_exercise(item: Dict[str, Any]) -> tuple[str, Optional[str], Dict[str, Any]]:
-    """`(name, default_measure, laboral)` validados (400), sem I/O."""
+def _clean_new_exercise(item: Dict[str, Any]) -> tuple[str, Optional[str], Dict[str, Any], Optional[str]]:
+    """`(name, default_measure, laboral, movement)` validados (400/422), sem I/O."""
     name = _clean_text(item.get("name"))
     if not name:
         raise HTTPException(status_code=400, detail="name é obrigatório.")
-    return name, clean_default_measure(item.get(DEFAULT_MEASURE_FIELD)), clean_laboral_fields(item)
+    return (
+        name,
+        clean_default_measure(item.get(DEFAULT_MEASURE_FIELD)),
+        clean_laboral_fields(item),
+        clean_movement(item.get("movement")),
+    )
 
 
 def _insert_exercise(cursor, item: Dict[str, Any]) -> int:
     """Valida e insere um exercicio (com `default_measure` e laboral) e
     devolve o id novo. 409 para nome repetido. Usado pelo POST e pela
     duplicacao; quem chama faz o commit e o `reclassify`."""
-    name, default_measure, laboral_fields = _clean_new_exercise(item)
+    name, default_measure, laboral_fields, movement = _clean_new_exercise(item)
 
     try:
         cursor.execute(
@@ -245,7 +264,7 @@ def _insert_exercise(cursor, item: Dict[str, Any]) -> int:
             (
                 name,
                 _clean_optional(item.get("body_position")),
-                _clean_optional(item.get("movement")),
+                movement,
                 _clean_optional(item.get("trajectory")),
                 _clean_optional(item.get("biomechanical_pattern")),
                 _clean_optional(item.get("primary_joint")),
@@ -401,6 +420,7 @@ def update_exercise(
 ):
     default_measure = clean_default_measure(item.get(DEFAULT_MEASURE_FIELD))
     laboral_fields = clean_laboral_fields(item)
+    movement = clean_movement(item.get("movement"))  # ausente = None, mas só grava se veio
 
     with _connect() as conn:
         with conn.cursor() as cursor:
@@ -447,7 +467,7 @@ def update_exercise(
                     (
                         name,
                         _pick("body_position"),
-                        _pick("movement"),
+                        movement if "movement" in item else current.get("movement"),
                         _pick("trajectory"),
                         _pick("biomechanical_pattern"),
                         _pick("primary_joint"),

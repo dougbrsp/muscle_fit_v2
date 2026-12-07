@@ -37,6 +37,13 @@ export const EXERCISES: [number, number, number, string, string][] = [
   [8, 24, 114, 'Elevação pélvica', 'Barra'],
 ];
 
+// Movimento (rotulo canonico) pronto (dono: backend) por exercise_id; 114 fica sem classificacao (null).
+export const MOVEMENT: Record<number, string | null> = {
+  100: 'Empurrar horizontal', 101: 'Empurrar horizontal', 102: 'Adução horizontal', 103: 'Empurrar vertical',
+  104: 'Extensão de cotovelo', 105: 'Puxar horizontal', 106: 'Flexão de cotovelo', 107: 'Agachar', 108: 'Flexão de joelho',
+  109: 'Empurrar horizontal', 110: 'Puxar horizontal', 111: 'Elevação de ombro', 112: 'Agachar', 113: 'Dobradiça de quadril', 114: null,
+};
+
 const BLANK_ITEM = {
   slot_id: 0, mapping_id: null, equipment_id: null, sets_count: null, reps_target: null, rpe_target: null,
   prioritize: false, cardio_duration_minutes: null, priority_min_pct: null, priority_max_pct: null,
@@ -59,14 +66,15 @@ const slot = (sequence: number, name: string, items: unknown[], slot_type = 'nor
   priority_min_pct: null, priority_max_pct: null, items,
 });
 
-export function buildSlots() {
+export function buildSlots(unsetItem = false) {
   itemId = 1000;
   return [
     slot(1, 'Push', [eq(1, 100, 4, '8-10', [101, 102]), eq(2, 103, 3, '10'), eq(3, 104, 3, '12')]),
     slot(2, 'Pull', [eq(1, 105, 4, '10'), eq(2, 106, 3, '12')]),
     slot(3, 'Legs', [eq(1, 107, 4, '8'), eq(2, 108, 3, '12')]),
     slot(4, 'Upper', [eq(1, 109, 3, '10'), eq(2, 110, 3, '12'), eq(3, 111, 3, '15')]),
-    slot(5, 'Lower', [eq(1, 112, 4, '12'), eq(2, 113, 3, '10'), eq(3, 114, 3, '10')]),
+    slot(5, 'Lower', [eq(1, 112, 4, '12'), eq(2, 113, 3, '10'), eq(3, 114, 3, '10'),
+      ...(unsetItem ? [{ ...BLANK_ITEM, id: ++itemId, item_order: 4, item_kind: 'equipment' }] : [])]),
     slot(6, 'Cardio Z2', [{ ...BLANK_ITEM, id: ++itemId, item_order: 1, item_kind: 'cardio', cardio_duration_minutes: 30 }]),
     slot(7, 'Dia livre com nome muito longo para testar a quebra de linha no cabeçalho do dia', []),
   ];
@@ -88,13 +96,13 @@ function percentSlots() {
   }));
 }
 
-function detail(createdBy: number, volumeMode = 'equipment_series', percentItems = false) {
+function detail(createdBy: number, volumeMode = 'equipment_series', percentItems = false, unsetItem = false) {
   return {
     id: TEMPLATE_ID, name: SIMPLE_NAME, description: 'Modelo de teste', template_type: 'custom',
     training_type_id: null, volume_mode: volumeMode, volume_counting_mode: 'primary_only',
     training_goal: 'hypertrophy', is_active: true, created_by_user_id: createdBy, visibility: 'publico',
     created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-10T12:00:00Z', grid_rows: 2, grid_cols: 4,
-    slots: percentItems ? percentSlots() : buildSlots(), assignments: [], volume_coverage_warnings: [], safety_warnings: [],
+    slots: percentItems ? percentSlots() : buildSlots(unsetItem), assignments: [], volume_coverage_warnings: [], safety_warnings: [],
     current_version: { id: 31, number: 3, effective_from: '2026-10-10T12:00:00Z', is_current: true },
     has_draft: true, draft_updated_at: '2026-10-12T12:00:00Z',
   };
@@ -134,7 +142,7 @@ function volumeResponse() {
   };
 }
 
-export type EditorMockOptions = { role?: 'admin' | 'personal_trainer'; createdBy?: number; volumeMode?: 'equipment_series' | 'percent_budget'; percentItems?: boolean };
+export type EditorMockOptions = { role?: 'admin' | 'personal_trainer'; createdBy?: number; volumeMode?: 'equipment_series' | 'percent_budget'; percentItems?: boolean; unsetItem?: boolean };
 export type Recorded = { method: string; path: string; body: unknown };
 
 /** Instala API mock + sessao. `requests` guarda toda escrita (PUT/POST/DELETE) para os asserts. */
@@ -159,9 +167,9 @@ export async function installEditorMock(page: Page, opts: EditorMockOptions = {}
     }
     const t = `/workout-plan-templates/${TEMPLATE_ID}`;
     // Admin e dono: escreve. Gestor `personal_trainer` com `createdBy` alheio: somente leitura.
-    if (m === 'GET' && p === t) return ok(detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems));
+    if (m === 'GET' && p === t) return ok(detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems, opts.unsetItem));
     if (m === 'GET' && p === `${t}/draft`) {
-      const d = detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems);
+      const d = detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems, opts.unsetItem);
       return ok({ template_id: TEMPLATE_ID, payload: d, updated_at: '2026-10-12T12:00:00Z', updated_by: { id: 1, name: 'Ana Teste' } });
     }
     if (m === 'PUT' && p === `${t}/draft`) return ok({ template_id: TEMPLATE_ID, payload: {}, updated_at: '2026-10-14T15:00:00Z', updated_by: { id: 1, name: 'Ana Teste' } });
@@ -177,7 +185,7 @@ export async function installEditorMock(page: Page, opts: EditorMockOptions = {}
       const g = url.searchParams.get('primary_group');
       return ok({ items: EXERCISES.filter((x) => groupName(x[0]) === g).map(([gid, e, ex, name, eqn]) => ({
         id: ex, equipment_id: e, equipment_name: eqn, has_photo: e === PHOTO_EQUIPMENT_ID, photo_url: e === PHOTO_EQUIPMENT_ID ? PHOTO_URL : null, exercise_id: ex,
-        exercise_name: name, exercise_amazfit_name: null, primary_group: groupName(gid), secondary_group: null,
+        exercise_name: name, exercise_movement: MOVEMENT[ex] ?? null, exercise_amazfit_name: null, primary_group: groupName(gid), secondary_group: null,
         is_preferred: false, is_active: true, notes: null, load_convention: null, created_at: '', updated_at: '',
       })) });
     }

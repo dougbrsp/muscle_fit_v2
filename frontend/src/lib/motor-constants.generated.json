@@ -800,6 +800,89 @@
     "waist_site": "waist",
     "neck_site": "neck"
   },
+  "movement_patterns": [
+    {
+      "code": "empurrar_horizontal",
+      "label": "Empurrar horizontal"
+    },
+    {
+      "code": "empurrar_vertical",
+      "label": "Empurrar vertical"
+    },
+    {
+      "code": "puxar_horizontal",
+      "label": "Puxar horizontal"
+    },
+    {
+      "code": "puxar_vertical",
+      "label": "Puxar vertical"
+    },
+    {
+      "code": "agachar",
+      "label": "Agachar"
+    },
+    {
+      "code": "dobradica_quadril",
+      "label": "Dobradiça de quadril"
+    },
+    {
+      "code": "avanco_unilateral",
+      "label": "Avanço / unilateral"
+    },
+    {
+      "code": "extensao_joelho",
+      "label": "Extensão de joelho"
+    },
+    {
+      "code": "flexao_joelho",
+      "label": "Flexão de joelho"
+    },
+    {
+      "code": "abducao_aducao_quadril",
+      "label": "Abdução/adução de quadril"
+    },
+    {
+      "code": "flexao_quadril",
+      "label": "Flexão de quadril"
+    },
+    {
+      "code": "panturrilha",
+      "label": "Panturrilha"
+    },
+    {
+      "code": "dorsiflexao",
+      "label": "Dorsiflexão"
+    },
+    {
+      "code": "flexao_cotovelo",
+      "label": "Flexão de cotovelo"
+    },
+    {
+      "code": "extensao_cotovelo",
+      "label": "Extensão de cotovelo"
+    },
+    {
+      "code": "elevacao_ombro",
+      "label": "Elevação de ombro"
+    },
+    {
+      "code": "rotacao_ombro",
+      "label": "Rotação de ombro"
+    },
+    {
+      "code": "aducao_horizontal",
+      "label": "Adução horizontal"
+    },
+    {
+      "code": "tronco_core",
+      "label": "Tronco / core"
+    },
+    {
+      "code": "punho_antebraco",
+      "label": "Punho / antebraço"
+    }
+  ],
+  "movement_unclassified_label": "Sem classificação",
   "nutrition": {
     "engine_version": "nutrition-v9",
     "sexes": [

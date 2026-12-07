@@ -57,6 +57,7 @@ if __name__ == "__main__":  # execução direta (--gravar): `app` importável se
     sys.path.insert(0, str(RAIZ / "api"))
 
 from app.domain import body_measurement_sites as bms  # noqa: E402
+from app.domain import movement_patterns as mpat  # noqa: E402
 from app.domain import intensity_density as idd  # noqa: E402
 from app.domain import nutrition  # noqa: E402
 from app.generation import alternative_rotation as altrot  # noqa: E402
@@ -197,6 +198,9 @@ def constantes() -> dict[str, Any]:
         # 2026-10-15 (nutrição L0): locais de medida por fita (ordem do ENUM 047+075,
         # rótulos, lado); o FE lê via `body-measurement-sites.ts`, sem texto à mão.
         "body_measurement_sites": bms.export_for_frontend(),
+        # #460: rótulos canônicos de `exercise_catalog.movement` (dono `domain/movement_patterns.py`), [{code, label}].
+        "movement_patterns": mpat.export_for_frontend(),
+        "movement_unclassified_label": mpat.UNCLASSIFIED_LABEL,
         # 2026-10-16 (nutrição, L1): códigos, rótulos, faixas de formulário, RDC 429 e
         # porções caseiras (dono `domain/nutrition`); lido por `nutrition-constants.ts`.
         "nutrition": nutrition.export_for_frontend(),
