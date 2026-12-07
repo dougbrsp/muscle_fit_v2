@@ -9,16 +9,16 @@ import {
   ITEM_KIND_OPTIONS,
   type PriorFatigue,
   type TemplateSafetyWarning,
-  type WorkoutPlanTemplateItemKind,
   type WorkoutPlanTemplateSlotType,
 } from '@/lib/workout-plan-templates-types';
 import { BRAND } from '@/theme';
 import { ItemActivationLine } from '../ItemActivationLine';
 import { BlurCommitNumberInput, BlurCommitTextInput } from './BlurCommitInputs';
 import { RpePerSetField } from './RpePerSetField';
-import { cardioShortDescribe, newCardioPrescription } from '@/lib/cardio-prescription';
+import { cardioShortDescribe } from '@/lib/cardio-prescription';
 import { CardioPrescriptionEditor } from './CardioPrescriptionEditor';
 import { FIELD_GRID_STYLE } from './fieldGridStyle';
+import { ITEM_INPUT_LIMITS, itemKindChangePatch } from './itemEditFormModel';
 import { ItemCollapsedSummary, ItemCollapseToggle, itemCardStyle, PriorFatigueStripe } from './ItemCollapsedSummary';
 import { ItemGoalSelect } from './ItemGoalSelect';
 import { ItemSafetyWarnings } from './ItemSafetyWarnings';
@@ -123,14 +123,7 @@ export function PercentBudgetItemCard({
             label="Tipo"
             data={ITEM_KIND_OPTIONS}
             value={item.item_kind}
-            onChange={(v) => {
-              const kind = (v as WorkoutPlanTemplateItemKind) || 'muscle_group';
-              // M98 C1: virou cardio agora -> a prescrição padrão do dono.
-              onChangeItem({
-                item_kind: kind,
-                ...(kind === 'cardio' && item.item_kind !== 'cardio' ? newCardioPrescription() : {}),
-              });
-            }}
+            onChange={(v) => onChangeItem(itemKindChangePatch(item, v))}
             disabled={slotType === 'descanso'}
             style={{ flex: 1, minWidth: 0 }}
           />
@@ -192,7 +185,7 @@ export function PercentBudgetItemCard({
                 label="Séries"
                 value={item.sets_count ?? undefined}
                 onCommit={(v) => onChangeItem({ sets_count: typeof v === 'number' ? v : null })}
-                min={0}
+                {...ITEM_INPUT_LIMITS.percentSets}
               />
             )}
             <BlurCommitTextInput
@@ -239,8 +232,7 @@ export function PercentBudgetItemCard({
                     priority_min_pct: typeof v === 'number' ? v : null,
                   })
                 }
-                min={0}
-                max={100}
+                {...ITEM_INPUT_LIMITS.priorityPct}
                 w={80}
               />
               <BlurCommitNumberInput
@@ -253,8 +245,7 @@ export function PercentBudgetItemCard({
                     priority_max_pct: typeof v === 'number' ? v : null,
                   })
                 }
-                min={0}
-                max={100}
+                {...ITEM_INPUT_LIMITS.priorityPct}
                 w={80}
               />
             </Group>

@@ -328,3 +328,203 @@ test('13. Comparar em percent_budget mantem a lista de exercicios e a tabela Ind
   await expect(lists(page).getByRole('list')).toHaveCount(2);
   await expect(lists(page).getByRole('listitem').first()).toContainText('—');
 });
+
+// ---------------------------------------------------------------------------
+// Follow-up da #460: formulario novo do painel "Editar exercicio" e thumbnail da Semana.
+const form = (page: Page) => panel(page).getByTestId('item-edit-form');
+const summary = (page: Page) => panel(page).getByTestId('item-edit-summary');
+const prescription = (page: Page) => panel(page).getByRole('group', { name: 'Prescrição' });
+const section = (page: Page, name: string) => panel(page).getByRole('button', { name });
+const apply = (page: Page) => panel(page).getByRole('button', { name: 'Aplicar', exact: true });
+async function commit(input: ReturnType<Page['locator']>, value: string) {
+  await input.fill(value);
+  await input.blur();
+}
+
+test('14. formulario: cabecalho, secoes fixas, acordeoes fechados e resumo muda com series, reps e descanso', async ({ page }) => {
+  await open(page);
+  await row(page, /Barra — Supino reto/).click();
+  await expect(form(page)).toBeVisible();
+  await expect(panel(page).getByTestId('item-edit-title')).toHaveText('Barra — Supino reto');
+  await expect(panel(page).getByTestId('item-edit-subtitle')).toHaveText(/^Peitoral · Dia D1 · posição 1$/);
+  await expect(summary(page)).toHaveText('4 × 8-10 · descanso 1min 30s');
+  await expect(prescription(page)).toBeVisible();
+  await expect(panel(page).getByRole('group', { name: 'Intensidade' })).toBeVisible();
+  for (const n of ['Aquecimento e técnicas', 'Alternativas', 'Demais opções']) {
+    await expect(section(page, n)).toHaveAttribute('aria-expanded', 'false');
+  }
+  await commit(prescription(page).getByLabel('Séries de trabalho'), '5');
+  await expect(summary(page)).toHaveText('5 × 8-10 · descanso 1min 30s');
+  await commit(prescription(page).getByLabel('Reps', { exact: true }), '6-8');
+  await expect(summary(page)).toHaveText('5 × 6-8 · descanso 1min 30s');
+  await commit(prescription(page).getByLabel('Descanso (s)'), '120');
+  await expect(summary(page)).toHaveText('5 × 6-8 · descanso 2min');
+  await expect(row(page, /Barra — Supino reto.*4 × 8-10/)).toBeVisible(); // so o Aplicar altera a Semana
+});
+
+test('15. RPE por serie e "Repetir a 1a em todas" entram na linha-resumo', async ({ page }) => {
+  await open(page);
+  await row(page, /Barra — Supino reto/).click();
+  const rpe = (n: number) => panel(page).getByLabel(`RPE esperado da série ${n}`);
+  await expect(rpe(4)).toBeVisible();
+  await expect(rpe(5)).toHaveCount(0); // uma caixa por serie (4)
+  await commit(rpe(1), '8');
+  await expect(summary(page)).toContainText('RPE');
+  await panel(page).getByRole('button', { name: 'Repetir a 1ª em todas' }).click();
+  for (const n of [1, 2, 3, 4]) await expect(rpe(n)).toHaveValue('8');
+  await expect(summary(page)).toHaveText(/^4 × 8-10 · RPE 8 · descanso 1min 30s$/);
+  await commit(rpe(2), '9');
+  await expect(rpe(2)).toHaveValue('9');
+  await expect(summary(page)).not.toHaveText(/^4 × 8-10 · RPE 8 ·/);
+  await expect(page.getByTestId('item-side-panel-pending')).toHaveText('Alterações não aplicadas');
+});
+
+test('16. Aquecimento e tecnicas: abre, escolhe tecnica e Aplicar leva ao PUT do rascunho (aquecimento + tecnica)', async ({ page }) => {
+  const mock = await open(page);
+  await row(page, /Barra — Supino reto/).click();
+  await section(page, 'Aquecimento e técnicas').click();
+  await expect(section(page, 'Aquecimento e técnicas')).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel(page).getByLabel('Séries de aquecimento')).toBeVisible();
+  await panel(page).getByRole('textbox', { name: 'Técnica avançada' }).click();
+  await page.getByRole('option', { name: 'Rest-pause' }).click();
+  await expect(panel(page).getByRole('textbox', { name: 'Técnica avançada' })).toHaveValue('Rest-pause');
+  await commit(panel(page).getByLabel('Séries de aquecimento'), '2');
+  await apply(page).click();
+  await expect(page.getByTestId('item-side-panel-pending')).toHaveText('');
+  await page.getByRole('button', { name: 'Salvar rascunho' }).click();
+  await expect.poll(() => mock.requests.filter((r) => r.method === 'PUT').length).toBe(1);
+  const body = mock.requests.find((r) => r.method === 'PUT')!.body as { slots: { items: Record<string, unknown>[] }[] };
+  expect(body.slots[0].items[0].advanced_technique).toBe('rest_pause');
+  expect(body.slots[0].items[0].warmup_sets_count).toBe(2);
+  expect(body.slots[0].items[1].advanced_technique).toBeNull(); // o resto intacto
+});
+
+test('17. Alternativas: opcoes com a semana de cada uma e troca de equipamento pelo "Trocar"', async ({ page }) => {
+  await open(page);
+  await row(page, /Barra — Supino reto/).click();
+  await section(page, 'Alternativas').click();
+  const opts = panel(page).getByTestId('item-option');
+  await expect(opts).toHaveCount(3);
+  await expect(opts.nth(0)).toContainText('Barra — Supino reto');
+  await expect(opts.nth(1)).toContainText('Halteres — Supino reto');
+  await expect(opts.nth(2)).toContainText('Máquina — Crucifixo');
+  await expect(panel(page).getByTestId('rotation-sequence')).toHaveText('Semana 1: Supino reto · Semana 2: Supino reto · Semana 3: Crucifixo');
+
+  // "Trocar" abre os dois Selects; com par definido nasce fechado.
+  const swap = panel(page).getByRole('button', { name: 'Trocar' });
+  await expect(swap).toHaveAttribute('aria-expanded', 'false');
+  await swap.click();
+  await expect(swap).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel(page).getByRole('textbox', { name: 'Grupo muscular' })).toHaveValue('Peitoral');
+  const pair = panel(page).getByRole('textbox', { name: 'Equipamento — Exercício' });
+  await pair.click();
+  await page.locator('[data-combobox-option]', { hasText: 'Halteres — Supino inclinado' }).click();
+  await expect(panel(page).getByTestId('item-edit-title')).toHaveText('Halteres — Supino inclinado');
+  await apply(page).click();
+  await expect(page.getByRole('listbox', { name: /Exercícios de D1 Push/ }).getByRole('option').first()).toContainText('Halteres — Supino inclinado');
+});
+
+test('18. rodape: status de pendencia separado do alertdialog; Remover tira o item', async ({ page }) => {
+  await open(page);
+  await row(page, /Barra — Supino reto/).click();
+  const status = page.getByTestId('item-side-panel-pending');
+  await expect(status).toHaveAttribute('role', 'status');
+  await expect(status).toHaveText('');
+  await commit(prescription(page).getByLabel('Séries de trabalho'), '6');
+  await expect(status).toHaveText('Alterações não aplicadas');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0); // status nao e o alertdialog
+  await row(page, /Rosca direta/).click();
+  await expect(page.getByRole('alertdialog', { name: 'Alterações não aplicadas' })).toBeVisible();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Aplicar' }).click();
+  await expect(row(page, /Barra — Supino reto.*6 × 8-10/)).toBeVisible();
+  await expect(row(page, /Rosca direta/)).toHaveAttribute('aria-selected', 'true');
+  await expect(status).toHaveText('');
+  page.once('dialog', (d) => void d.accept()); // window.confirm("Remover este exercício do dia?")
+  await panel(page).getByRole('button', { name: 'Remover item' }).click();
+  await expect(row(page, /Rosca direta/)).toHaveCount(0);
+});
+
+test('19. somente leitura: Trocar desabilitado, secoes abertas, campos e Remover desabilitados', async ({ page }) => {
+  await open(page, { role: 'personal_trainer', createdBy: 99 });
+  await row(page, /Barra — Supino reto/).click();
+  await expect(form(page)).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Trocar' })).toBeDisabled();
+  for (const n of ['Aquecimento e técnicas', 'Alternativas', 'Demais opções']) {
+    await expect(section(page, n)).toHaveAttribute('aria-expanded', 'true');
+  }
+  await expect(panel(page).getByTestId('item-option')).toHaveCount(3);
+  await expect(prescription(page).getByLabel('Descanso (s)')).toBeDisabled();
+  await expect(panel(page).getByLabel('RPE esperado da série 1')).toBeDisabled();
+  await expect(panel(page).getByRole('button', { name: 'Remover item' })).toBeDisabled();
+  await expect(apply(page)).toBeDisabled();
+});
+
+test('20. percent_budget: item por grupo mostra % da meta; cardio mostra duracao; sem Trocar nem Alternativas', async ({ page }) => {
+  const mock = await open(page, { volumeMode: 'percent_budget', percentItems: true, skipReady: true });
+  await expect(page.getByTestId('week-overview')).toBeVisible();
+  await page.getByRole('option', { name: /Peitoral/ }).first().click();
+  await expect(form(page)).toBeVisible();
+  await expect(panel(page).getByTestId('item-edit-title')).toHaveText('Peitoral');
+  await expect(panel(page).getByRole('button', { name: 'Trocar' })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: 'Alternativas' })).toHaveCount(0);
+  await expect(prescription(page).getByLabel('% meta mín.')).toHaveValue('10');
+  await expect(prescription(page).getByLabel('% meta máx.')).toHaveValue('20');
+  await commit(prescription(page).getByLabel('% meta máx.'), '25');
+  await apply(page).click();
+  await expect(page.getByTestId('item-side-panel-pending')).toHaveText('');
+
+  await page.getByRole('option', { name: /Cardio/ }).first().click();
+  await expect(panel(page).getByTestId('item-edit-title')).toHaveText('Cardio');
+  await expect(panel(page).getByTestId('item-edit-subtitle')).toHaveText(/Dia D6 · posição 1/);
+  await expect(prescription(page)).toBeVisible();
+  await expect(panel(page).getByRole('group', { name: 'Intensidade' })).toHaveCount(0);
+  await expect(summary(page)).toContainText('30');
+  // A checagem de cardio e um POST de validacao, nao grava o modelo.
+  expect(mock.requests.filter((r) => WRITES(r) && !r.path.endsWith('cardio-prescription-check'))).toEqual([]);
+});
+
+test('21. cardio no modo equipamento: formulario sem Trocar nem RPE', async ({ page }) => {
+  await open(page);
+  await page.getByRole('option', { name: /Cardio/ }).first().click();
+  await expect(panel(page).getByTestId('item-edit-title')).toHaveText('Cardio');
+  await expect(prescription(page)).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Trocar' })).toHaveCount(0);
+  await expect(panel(page).getByRole('group', { name: 'Intensidade' })).toHaveCount(0);
+  await expect(summary(page)).toContainText('30');
+});
+
+test('22. Semana: thumbnail 40x40 em toda linha; foto so onde ha photo_url; sem foto cai no icone', async ({ page }) => {
+  await open(page);
+  const rows = page.getByTestId('week-item-row');
+  await expect(rows).toHaveCount(14);
+  for (const t of await page.getByTestId('week-item-thumb').all()) {
+    const b = (await t.boundingBox())!;
+    expect([Math.round(b.width), Math.round(b.height)]).toEqual([40, 40]);
+  }
+  await expect(page.getByTestId('week-item-thumb')).toHaveCount(14);
+  // Com foto: Barra (equipamento 10). Mesmo equipamento "Barra" sem foto nos outros ids.
+  const withPhoto = rows.filter({ hasText: 'Supino reto' }).first().getByTestId('week-item-thumb');
+  const img = withPhoto.getByRole('img', { name: 'Foto do equipamento Barra' });
+  await expect(img).toBeVisible();
+  await expect(img).toHaveAttribute('width', '40');
+  await expect(img).toHaveAttribute('height', '40');
+  await expect(page.getByRole('img', { name: /^Foto do equipamento/ })).toHaveCount(1);
+  // Sem foto: nenhuma <img>, ha o icone (svg) dentro do quadrado de 40 px.
+  const noPhoto = rows.filter({ hasText: 'Rosca direta' }).getByTestId('week-item-thumb');
+  await expect(noPhoto.locator('img')).toHaveCount(0);
+  await expect(noPhoto.locator('svg')).toHaveCount(1);
+});
+
+test('23. Configuracoes: a grade segue com o card antigo (Recolher/Expandir card)', async ({ page }) => {
+  await open(page);
+  await header(page).getByText('Configurações', { exact: true }).click();
+  await page.getByRole('radiogroup', { name: 'Vista das configurações' }).getByText('Grade', { exact: true }).click();
+  const collapse = page.getByRole('button', { name: 'Recolher card' });
+  await expect(collapse.first()).toBeVisible();
+  const n = await collapse.count();
+  expect(n).toBeGreaterThan(0);
+  await collapse.first().click();
+  await expect(page.getByTestId('item-collapsed-summary').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Expandir card' }).first()).toBeVisible();
+  await expect(panel(page)).toHaveCount(0); // o painel e so da Semana
+});

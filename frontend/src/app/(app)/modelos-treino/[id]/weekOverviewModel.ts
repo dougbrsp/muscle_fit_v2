@@ -83,3 +83,18 @@ export function prescriptionSummary(item: ItemState): string | null {
 export function rotationBadgeText(planned: PlannedOption): string | null {
   return planned.optionsCount > 1 ? `Opção ${planned.option} de ${planned.optionsCount}` : null;
 }
+
+export type EquipmentThumb = { photoUrl: string | null; alt: string };
+
+/** Thumb do equipamento da opção planejada; cardio, sem par ou par ainda não carregado = fallback do componente. */
+export function equipmentThumb(
+  state: ResolutionState,
+  pair: SlotItemAlternative | null,
+  lookup?: (pair: SlotItemAlternative) => { photo_url: string | null; equipment_name: string } | undefined,
+): EquipmentThumb {
+  const found = state === 'resolved' && pair ? lookup?.(pair) : undefined;
+  return {
+    photoUrl: found?.photo_url ?? null,
+    alt: found?.equipment_name ? `Foto do equipamento ${found.equipment_name}` : 'Equipamento sem foto',
+  };
+}

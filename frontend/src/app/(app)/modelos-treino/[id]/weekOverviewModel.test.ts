@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newItem, type ItemState } from '@/lib/workout-plan-template-form';
 import {
   dayLabel,
+  equipmentThumb,
   itemKey,
   plannedOptionForWeek,
   prescriptionSummary,
@@ -60,5 +61,21 @@ describe('weekOverview', () => {
     );
     expect(prescriptionSummary(newItem('muscle_group'))).toBeNull();
     expect(prescriptionSummary({ ...newItem('cardio'), cardio_duration_minutes: 20 })).toContain('20 min');
+  });
+});
+
+describe('equipmentThumb', () => {
+  const pair = { mapping_id: 10, equipment_id: 20 };
+  const lookup = () => ({ photo_url: 'https://x/e.jpg', equipment_name: 'Leg Press' });
+  it('resolvido usa foto e alt do equipamento', () => {
+    expect(equipmentThumb('resolved', pair, lookup)).toEqual({
+      photoUrl: 'https://x/e.jpg',
+      alt: 'Foto do equipamento Leg Press',
+    });
+  });
+  it('cardio, sem par ou nao carregado caem no fallback', () => {
+    for (const t of [equipmentThumb('cardio', pair, lookup), equipmentThumb('resolved', null, lookup), equipmentThumb('resolved', pair, () => undefined)]) {
+      expect(t.photoUrl).toBeNull();
+    }
   });
 });

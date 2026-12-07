@@ -1,21 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import type { ItemState } from '@/lib/workout-plan-template-form';
-import { EquipmentSeriesItemCard } from './EquipmentSeriesItemCard';
-import { PercentBudgetItemCard } from './PercentBudgetItemCard';
+import { ItemEditForm, type EquipmentCardContext, type PercentCardContext } from './ItemEditForm';
 import { buildItemPatch, canApply, hasPendingChanges, resolveLeave, type LeaveChoice } from './itemSidePanelState';
 
-/** Contexto que os cards já recebem hoje do builder; o painel só repassa. */
-export type EquipmentCardContext = Omit<
-  ComponentProps<typeof EquipmentSeriesItemCard>,
-  'item' | 'itemIndex' | 'dragHandle' | 'expanded' | 'onToggleExpanded' | 'collapsed' | 'onToggleCollapsed' | 'onUpdate' | 'onRemove'
->;
-export type PercentCardContext = Omit<
-  ComponentProps<typeof PercentBudgetItemCard>,
-  'item' | 'itemIndex' | 'dragHandle' | 'collapsed' | 'onToggleCollapsed' | 'onChangeItem' | 'onRemoveItem'
->;
+export type { EquipmentCardContext, PercentCardContext };
 
 /** Pedido de troca/fechamento vindo da integração (clique na Semana). */
 export type LeaveRequest = { onProceed: () => void; onCancel: () => void };
@@ -50,7 +41,6 @@ export function ItemSidePanel(props: Props) {
   const { selectionKey, slotLocalId, item, itemIndex, volumeMode, readOnly, onApply, onPendingChange, leaveRequest, onClose } = props;
   const [base, setBase] = useState<ItemState | null>(item);
   const [draft, setDraft] = useState<ItemState | null>(item);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const keyRef = useRef(selectionKey);
 
@@ -157,34 +147,30 @@ export function ItemSidePanel(props: Props) {
       <Box style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {/* fieldset desabilita todos os campos nativos em leitura, como no builder. */}
         <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          {volumeMode === 'equipment_series' ? (
-            <EquipmentSeriesItemCard
-              {...props.equipmentContext}
-              item={draft}
-              itemIndex={itemIndex}
-              collapsed={false}
-              onToggleCollapsed={() => undefined}
-              expanded={advancedOpen}
-              onToggleExpanded={() => setAdvancedOpen((v) => !v)}
-              onUpdate={update}
-              onRemove={props.onRemove}
-            />
-          ) : (
-            <PercentBudgetItemCard
-              {...props.percentContext}
-              item={draft}
-              itemIndex={itemIndex}
-              collapsed={false}
-              onToggleCollapsed={() => undefined}
-              onChangeItem={update}
-              onRemoveItem={props.onRemove}
-            />
-          )}
+          <ItemEditForm
+            key={selectionKey ?? ''}
+            item={draft}
+            itemIndex={itemIndex}
+            volumeMode={volumeMode}
+            equipmentContext={props.equipmentContext}
+            percentContext={props.percentContext}
+            readOnly={readOnly}
+            onUpdate={update}
+          />
         </fieldset>
       </Box>
-      <Group justify="flex-end" gap="xs" mt="xs">
-        <Button size="xs" variant="default" onClick={cancel} disabled={readOnly && !onClose}>Cancelar</Button>
-        <Button size="xs" onClick={apply} disabled={!canApply(base, draft, readOnly)}>Aplicar</Button>
+      {/* Rodapé fixo (fora da rolagem): remover, pendência, Cancelar e Aplicar. */}
+      <Group justify="space-between" gap="xs" mt="xs" wrap="wrap">
+        <Button size="xs" variant="subtle" color="red" onClick={props.onRemove} disabled={readOnly} aria-label="Remover item">
+          Remover
+        </Button>
+        <Group gap="xs" wrap="wrap" justify="flex-end">
+          <Text size="xs" fw={600} role="status" data-testid="item-side-panel-pending">
+            {pending ? 'Alterações não aplicadas' : ''}
+          </Text>
+          <Button size="xs" variant="default" onClick={cancel} disabled={readOnly && !onClose}>Cancelar</Button>
+          <Button size="xs" onClick={apply} disabled={!canApply(base, draft, readOnly)}>Aplicar</Button>
+        </Group>
       </Group>
     </Paper>
   );

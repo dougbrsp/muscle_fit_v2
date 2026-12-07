@@ -20,11 +20,13 @@ import type {
   TemplateSafetyWarning,
   WorkoutPlanTemplateItemKind,
 } from '@/lib/workout-plan-templates-types';
+import { EquipmentPhoto } from '@/components/EquipmentPhoto';
 import { BRAND } from '@/theme';
 import { SlotTotalTime } from './SlotTotalTime';
 import {
   SHEET_RESOLVES_LABEL,
   dayLabel,
+  equipmentThumb,
   itemKey,
   plannedOptionForWeek,
   prescriptionSummary,
@@ -46,6 +48,8 @@ export type WeekOverviewProps = {
   onSelectItem?: (selection: WeekOverviewSelection) => void;
   /** Nome do exercício do par; null/undefined = ainda carregando ou desconhecido (mostra "Exercício #id"). */
   exerciseName?: (pair: SlotItemAlternative) => string | null | undefined;
+  /** Equipamento do par (foto e nome) vindo da query já carregada pelo builder; undefined = fallback. */
+  equipmentInfo?: (pair: SlotItemAlternative) => { photo_url: string | null; equipment_name: string } | undefined;
   muscleGroupNameById?: ReadonlyMap<number, string>;
   /** Rótulo da técnica avançada (ex.: `getAdvancedTechniqueLabel`). */
   techniqueLabel?: (code: string) => string | null;
@@ -87,6 +91,7 @@ function ItemRow(props: {
   else if (state === 'sheet_resolves') title = groupName || 'Grupo não identificado';
   else title = 'Exercício não escolhido';
 
+  const thumb = equipmentThumb(state, planned.pair, p.equipmentInfo);
   const summary = prescriptionSummary(item);
   const rotation = rotationBadgeText(planned);
   const technique = item.advanced_technique ? (p.techniqueLabel?.(item.advanced_technique) ?? item.advanced_technique) : null;
@@ -122,6 +127,12 @@ function ItemRow(props: {
         }}
       >
         <Group gap="xs" wrap="nowrap" align="flex-start" justify="space-between">
+          <Box
+            data-testid="week-item-thumb"
+            style={{ width: 40, height: 40, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            <EquipmentPhoto photoUrl={thumb.photoUrl} alt={thumb.alt} size={40} />
+          </Box>
           <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
             <Text size="sm" fw={600} c={state === 'unset' ? 'dimmed' : BRAND.textPrimary} style={WRAP}>
               {title}
