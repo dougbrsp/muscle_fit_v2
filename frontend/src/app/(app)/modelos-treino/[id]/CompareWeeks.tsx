@@ -1,0 +1,208 @@
+'use client';
+
+import { Alert, Badge, Group, Skeleton, Stack, Table, Text, UnstyledButton } from '@mantine/core';
+
+import type { SlotState } from '@/lib/workout-plan-template-form';
+import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
+import { BRAND } from '@/theme';
+
+import {
+  NO_PROFILE_LABEL,
+  NO_VARIATION_LABEL,
+  PROFILE_UNAVAILABLE_LABEL,
+  SUGGESTED_PROFILE_LABEL,
+  buildWeeksCompare,
+  defaultDayIndex,
+  sameProfileText,
+  type ResistanceInfo,
+  type WeekCell,
+} from './compareWeeksModel';
+import { dayLabel } from './weekOverviewModel';
+
+export type CompareWeeksProps = {
+  draftSlots: SlotState[];
+  /** Nº de semanas da rotação (mesmo máximo do seletor de semana). */
+  weeks: number;
+  exerciseName?: (pair: SlotItemAlternative) => string | null | undefined;
+  movement?: (pair: SlotItemAlternative) => string | null | undefined;
+  resistance?: (pair: SlotItemAlternative) => ResistanceInfo | undefined;
+  muscleGroupNameById?: ReadonlyMap<number, string>;
+  /** Consulta dos pares (equipment-exercises) pendente ou com falha: não afirmar "Sem perfil". */
+  pairsLoading?: boolean;
+  pairsError?: boolean;
+  /** localId do dia escolhido; null = primeiro dia com itens. */
+  day: string | null;
+  onDayChange: (localId: string) => void;
+};
+
+const STICKY = { position: 'sticky', left: 0, zIndex: 1, background: BRAND.bgElevated } as const;
+
+function Cell({ cell }: { cell: WeekCell }) {
+  const same = sameProfileText(cell.sameProfileWeeks);
+  const p = cell.profile;
+  return (
+    <Stack gap={2}>
+      <Text size="sm" c={BRAND.textPrimary} style={{ overflowWrap: 'anywhere' }}>
+        {cell.title}
+        {cell.note && (
+          <Text span size="xs" c="dimmed" fs="italic">
+            {' '}
+            ({cell.note})
+          </Text>
+        )}
+      </Text>
+      {cell.summary && (
+        <Text size="xs" c={BRAND.textMuted}>
+          {cell.summary}
+        </Text>
+      )}
+      {p && (
+        <Group gap={4} wrap="wrap">
+          <Text size="xs" c={p.kind === 'profile' ? BRAND.textPrimary : BRAND.textMuted}>
+            {p.kind === 'profile' ? p.label : p.kind === 'none' ? NO_PROFILE_LABEL : PROFILE_UNAVAILABLE_LABEL}
+          </Text>
+          {p.kind === 'profile' && p.suggested && (
+            <Badge size="xs" color="gray" variant="outline">
+              {SUGGESTED_PROFILE_LABEL}
+            </Badge>
+          )}
+          {same && (
+            <Badge size="xs" color="orange" variant="light" title={`Mesmo perfil que ${same.slice(2)}`}>
+              mesmo perfil {same}
+            </Badge>
+          )}
+        </Group>
+      )}
+    </Stack>
+  );
+}
+
+export function CompareWeeks(props: CompareWeeksProps) {
+  const { draftSlots } = props;
+  const found = draftSlots.findIndex((s) => s.localId === props.day);
+  const dayIndex = found >= 0 ? found : defaultDayIndex(draftSlots);
+  const day = draftSlots[dayIndex];
+  const weeks = Array.from({ length: Math.max(1, props.weeks) }, (_, i) => i + 1);
+
+  return (
+    <Group align="flex-start" wrap="wrap" gap="lg" data-testid="compare-weeks">
+      <Stack gap={6} w={{ base: '100%', sm: 200 }} role="radiogroup" aria-label="Dia a comparar" data-testid="compare-weeks-day-select">
+        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+          Escolha o dia
+        </Text>
+        {draftSlots.map((s, i) => {
+          const on = i === dayIndex;
+          return (
+            <UnstyledButton
+              key={s.localId}
+              role="radio"
+              aria-checked={on}
+              onClick={() => props.onDayChange(s.localId)}
+              p="xs"
+              style={{ border: `1px solid ${on ? BRAND.orange : BRAND.border}`, borderRadius: 6 }}
+            >
+              <Group gap="xs" wrap="nowrap">
+                <Text span aria-hidden c={BRAND.orange} w={14}>
+                  {on ? '✓' : ''}
+                </Text>
+                <Text size="sm" c={BRAND.textPrimary}>
+                  {dayLabel(i)} {s.name}
+                </Text>
+              </Group>
+            </UnstyledButton>
+          );
+        })}
+      </Stack>
+
+      <Stack gap="sm" style={{ flex: 1, minWidth: 260 }}>
+        {props.pairsError ? (
+          <Alert color="red" role="alert">
+            Não foi possível carregar os exercícios e perfis de resistência. Tente de novo.
+          </Alert>
+        ) : props.pairsLoading ? (
+          <Skeleton height={140} role="status" aria-label="Carregando exercícios e perfis de resistência" />
+        ) : !day || day.items.length === 0 ? (
+          <Text size="sm" c={BRAND.textMuted}>
+            {draftSlots.length === 0 ? 'O Modelo ainda não tem dias.' : 'Dia sem exercícios.'}
+          </Text>
+        ) : (
+          (() => {
+            const rows = buildWeeksCompare({
+              items: day.items,
+              weeks: weeks.length,
+              exerciseName: props.exerciseName,
+              movement: props.movement,
+              resistance: props.resistance,
+              muscleGroupNameById: props.muscleGroupNameById,
+            });
+            return (
+              <>
+                <Table.ScrollContainer minWidth={220 + weeks.length * 220}>
+                  <Table
+                    withRowBorders
+                    data-testid="compare-weeks-table"
+                    aria-describedby="compare-weeks-legend"
+                    aria-label={`${dayLabel(dayIndex)} ${day.name} por semana`}
+                  >
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th scope="col" style={STICKY}>
+                          Posição
+                        </Table.Th>
+                        {weeks.map((w) => (
+                          <Table.Th key={w} scope="col">
+                            Semana {w}
+                          </Table.Th>
+                        ))}
+                      </Table.Tr>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {rows.map((r) => (
+                        <Table.Tr key={r.key} data-testid={`compare-weeks-row-${r.position}`} data-no-variation={r.noVariation || undefined}>
+                          <Table.Th scope="row" style={{ ...STICKY, fontWeight: 500, minWidth: 160 }}>
+                            <Stack gap={2}>
+                              <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                                Posição {r.position}
+                              </Text>
+                              {r.movement && (
+                                <Text size="xs" c={BRAND.textMuted}>
+                                  {r.movement}
+                                </Text>
+                              )}
+                              {r.noVariation && (
+                                <Badge size="xs" color="gray" variant="light">
+                                  {NO_VARIATION_LABEL}
+                                </Badge>
+                              )}
+                            </Stack>
+                          </Table.Th>
+                          {r.cells.map((c) => (
+                            <Table.Td
+                              key={c.week}
+                              data-testid={`compare-weeks-cell-${r.position}-${c.week}`}
+                              data-same-profile={c.sameProfileWeeks.length ? c.sameProfileWeeks.join(',') : undefined}
+                              style={c.sameProfileWeeks.length ? { background: 'rgba(255,149,0,0.12)' } : undefined}
+                            >
+                              <Cell cell={c} />
+                            </Table.Td>
+                          ))}
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </Table.ScrollContainer>
+                <Text size="xs" c={BRAND.textMuted} id="compare-weeks-legend" data-testid="compare-weeks-legend">
+                  Exercício da opção planejada em cada semana da rotação, séries planejadas e perfil de resistência.
+                  Laranja e selo &quot;mesmo perfil = S1&quot; = mesmo perfil de resistência que a semana indicada (é
+                  informação, não erro). &quot;{SUGGESTED_PROFILE_LABEL}&quot; = perfil ainda não revisado.
+                  &quot;{NO_VARIATION_LABEL}&quot; = mesmo exercício em todas as semanas. &quot;{NO_PROFILE_LABEL}&quot; = par sem
+                  perfil cadastrado.
+                </Text>
+              </>
+            );
+          })()
+        )}
+      </Stack>
+    </Group>
+  );
+}

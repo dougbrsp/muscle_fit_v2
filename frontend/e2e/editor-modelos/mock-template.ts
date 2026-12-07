@@ -35,13 +35,22 @@ export const EXERCISES: [number, number, number, string, string][] = [
   [6, 22, 112, 'Leg press 45', 'Máquina'],
   [7, 23, 113, 'Stiff', 'Barra'],
   [8, 24, 114, 'Elevação pélvica', 'Barra'],
+  [2, 25, 115, 'Puxada frontal', 'Polia'],
+  [4, 26, 116, 'Rosca martelo', 'Halteres'],
+  [4, 27, 117, 'Rosca scott', 'Máquina'],
 ];
 
 // Movimento (rotulo canonico) pronto (dono: backend) por exercise_id; 114 fica sem classificacao (null).
 export const MOVEMENT: Record<number, string | null> = {
   100: 'Empurrar horizontal', 101: 'Empurrar horizontal', 102: 'Adução horizontal', 103: 'Empurrar vertical',
   104: 'Extensão de cotovelo', 105: 'Puxar horizontal', 106: 'Flexão de cotovelo', 107: 'Agachar', 108: 'Flexão de joelho',
-  109: 'Empurrar horizontal', 110: 'Puxar horizontal', 111: 'Elevação de ombro', 112: 'Agachar', 113: 'Dobradiça de quadril', 114: null,
+  109: 'Empurrar horizontal', 110: 'Puxar horizontal', 111: 'Elevação de ombro', 112: 'Agachar', 113: 'Dobradiça de quadril', 114: null, 115: 'Puxar vertical', 116: 'Flexão de cotovelo', 117: 'Flexão de cotovelo',
+};
+
+// Perfil de resistencia pronto (dono: backend) por exercise_id: [assinatura, rotulo, confiavel]. Ausente = sem perfil.
+export const RESISTANCE: Record<number, [string, string, boolean]> = {
+  105: ['sig-a', 'Constante', true], 110: ['sig-b', 'Pico no alongamento', true], 115: ['sig-a', 'Constante', true],
+  106: ['sig-c', 'Pico no meio', true], 117: ['sig-d', 'Pico no encurtamento', false],
 };
 
 const BLANK_ITEM = {
@@ -66,11 +75,13 @@ const slot = (sequence: number, name: string, items: unknown[], slot_type = 'nor
   priority_min_pct: null, priority_max_pct: null, items,
 });
 
-export function buildSlots(unsetItem = false) {
+export function buildSlots(unsetItem = false, pullWeeks = 0) {
   itemId = 1000;
   return [
     slot(1, 'Push', [eq(1, 100, 4, '8-10', [101, 102]), eq(2, 103, 3, '10'), eq(3, 104, 3, '12')]),
-    slot(2, 'Pull', [eq(1, 105, 4, '10'), eq(2, 106, 3, '12')]),
+    slot(2, 'Pull', pullWeeks
+      ? [eq(1, 105, 4, '10', [110, 115]), eq(2, 106, 3, '12'), eq(3, 116, 3, '12', pullWeeks === 6 ? [117, 106, 116, 117, 106] : [117, 106])]
+      : [eq(1, 105, 4, '10'), eq(2, 106, 3, '12')]),
     slot(3, 'Legs', [eq(1, 107, 4, '8'), eq(2, 108, 3, '12')]),
     slot(4, 'Upper', [eq(1, 109, 3, '10'), eq(2, 110, 3, '12'), eq(3, 111, 3, '15')]),
     slot(5, 'Lower', [eq(1, 112, 4, '12'), eq(2, 113, 3, '10'), eq(3, 114, 3, '10'),
@@ -96,13 +107,13 @@ function percentSlots() {
   }));
 }
 
-function detail(createdBy: number, volumeMode = 'equipment_series', percentItems = false, unsetItem = false) {
+function detail(createdBy: number, volumeMode = 'equipment_series', percentItems = false, unsetItem = false, pullWeeks = 0) {
   return {
     id: TEMPLATE_ID, name: SIMPLE_NAME, description: 'Modelo de teste', template_type: 'custom',
     training_type_id: null, volume_mode: volumeMode, volume_counting_mode: 'primary_only',
     training_goal: 'hypertrophy', is_active: true, created_by_user_id: createdBy, visibility: 'publico',
     created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-10T12:00:00Z', grid_rows: 2, grid_cols: 4,
-    slots: percentItems ? percentSlots() : buildSlots(unsetItem), assignments: [], volume_coverage_warnings: [], safety_warnings: [],
+    slots: percentItems ? percentSlots() : buildSlots(unsetItem, pullWeeks), assignments: [], volume_coverage_warnings: [], safety_warnings: [],
     current_version: { id: 31, number: 3, effective_from: '2026-10-10T12:00:00Z', is_current: true },
     has_draft: true, draft_updated_at: '2026-10-12T12:00:00Z',
   };
@@ -142,7 +153,7 @@ function volumeResponse() {
   };
 }
 
-export type EditorMockOptions = { role?: 'admin' | 'personal_trainer'; createdBy?: number; volumeMode?: 'equipment_series' | 'percent_budget'; percentItems?: boolean; unsetItem?: boolean };
+export type EditorMockOptions = { role?: 'admin' | 'personal_trainer'; createdBy?: number; volumeMode?: 'equipment_series' | 'percent_budget'; percentItems?: boolean; unsetItem?: boolean; pullWeeks?: 3 | 6 };
 export type Recorded = { method: string; path: string; body: unknown };
 
 /** Instala API mock + sessao. `requests` guarda toda escrita (PUT/POST/DELETE) para os asserts. */
@@ -167,9 +178,9 @@ export async function installEditorMock(page: Page, opts: EditorMockOptions = {}
     }
     const t = `/workout-plan-templates/${TEMPLATE_ID}`;
     // Admin e dono: escreve. Gestor `personal_trainer` com `createdBy` alheio: somente leitura.
-    if (m === 'GET' && p === t) return ok(detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems, opts.unsetItem));
+    if (m === 'GET' && p === t) return ok(detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems, opts.unsetItem, opts.pullWeeks));
     if (m === 'GET' && p === `${t}/draft`) {
-      const d = detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems, opts.unsetItem);
+      const d = detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems, opts.unsetItem, opts.pullWeeks);
       return ok({ template_id: TEMPLATE_ID, payload: d, updated_at: '2026-10-12T12:00:00Z', updated_by: { id: 1, name: 'Ana Teste' } });
     }
     if (m === 'PUT' && p === `${t}/draft`) return ok({ template_id: TEMPLATE_ID, payload: {}, updated_at: '2026-10-14T15:00:00Z', updated_by: { id: 1, name: 'Ana Teste' } });
@@ -185,7 +196,9 @@ export async function installEditorMock(page: Page, opts: EditorMockOptions = {}
       const g = url.searchParams.get('primary_group');
       return ok({ items: EXERCISES.filter((x) => groupName(x[0]) === g).map(([gid, e, ex, name, eqn]) => ({
         id: ex, equipment_id: e, equipment_name: eqn, has_photo: e === PHOTO_EQUIPMENT_ID, photo_url: e === PHOTO_EQUIPMENT_ID ? PHOTO_URL : null, exercise_id: ex,
-        exercise_name: name, exercise_movement: MOVEMENT[ex] ?? null, exercise_amazfit_name: null, primary_group: groupName(gid), secondary_group: null,
+        exercise_name: name, exercise_movement: MOVEMENT[ex] ?? null,
+        resistance_signature: RESISTANCE[ex]?.[0] ?? null, resistance_label: RESISTANCE[ex]?.[1] ?? null,
+        resistance_status: RESISTANCE[ex] ? 'ok' : null, resistance_reliable: RESISTANCE[ex]?.[2] ?? null, exercise_amazfit_name: null, primary_group: groupName(gid), secondary_group: null,
         is_preferred: false, is_active: true, notes: null, load_convention: null, created_at: '', updated_at: '',
       })) });
     }

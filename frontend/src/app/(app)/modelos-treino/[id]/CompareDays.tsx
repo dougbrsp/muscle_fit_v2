@@ -18,6 +18,8 @@ import {
   type ComparePair,
   type MovementEntry,
 } from './compareDaysModel';
+import type { ResistanceInfo } from './compareWeeksModel';
+import { CompareWeeks } from './CompareWeeks';
 
 export type CompareView = 'movimento' | 'musculo';
 
@@ -42,7 +44,53 @@ export type CompareDaysProps = {
   movementError?: boolean;
   view: CompareView;
   onViewChange: (view: CompareView) => void;
+  /** Nº de semanas da rotação (Entre semanas). */
+  rotationWeeks: number;
+  /** Perfil de resistência pronto (API) do par; undefined = par fora dos dados carregados. */
+  resistance?: (pair: SlotItemAlternative) => ResistanceInfo | undefined;
+  mode: CompareMode;
+  onModeChange: (mode: CompareMode) => void;
+  /** localId do dia escolhido em Entre semanas; null = primeiro dia com itens. */
+  weeksDay: string | null;
+  onWeeksDayChange: (localId: string) => void;
 };
+
+export type CompareMode = 'semanas' | 'dias';
+
+export function CompareDays(props: CompareDaysProps) {
+  const { mode } = props;
+  return (
+    <Stack gap="md">
+      <SegmentedControl
+        aria-label="Modo do Comparar"
+        data-testid="compare-mode-toggle"
+        value={mode}
+        onChange={(v) => props.onModeChange(v as CompareMode)}
+        data={[
+          { value: 'semanas', label: 'Entre semanas' },
+          { value: 'dias', label: 'Entre dias' },
+        ]}
+        style={{ alignSelf: 'flex-start' }}
+      />
+      {mode === 'semanas' ? (
+        <CompareWeeks
+          draftSlots={props.draftSlots}
+          weeks={props.rotationWeeks}
+          exerciseName={props.exerciseName}
+          movement={props.movement}
+          resistance={props.resistance}
+          muscleGroupNameById={props.muscleGroupNameById}
+          pairsLoading={props.movementLoading}
+          pairsError={props.movementError}
+          day={props.weeksDay}
+          onDayChange={props.onWeeksDayChange}
+        />
+      ) : (
+        <CompareBetweenDays {...props} />
+      )}
+    </Stack>
+  );
+}
 
 function MovementCell({ entries }: { entries: MovementEntry[] }) {
   if (entries.length === 0) return <>—</>;
@@ -75,7 +123,7 @@ function MovementCell({ entries }: { entries: MovementEntry[] }) {
   );
 }
 
-export function CompareDays(props: CompareDaysProps) {
+function CompareBetweenDays(props: CompareDaysProps) {
   const { slots, selectedPair, onSelectedPairChange } = props;
   const pair = normalizePair(selectedPair, slots);
   const state = buildCompare({ ...props, pair });

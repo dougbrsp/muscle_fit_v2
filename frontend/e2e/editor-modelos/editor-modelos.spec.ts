@@ -17,6 +17,11 @@ async function open(page: Page, opts?: EditorMockOptions & { skipReady?: boolean
   await expect(page.getByRole('option', { name: /Barra — Supino reto/ })).toBeVisible();
   return mock;
 }
+// Comparar abre em "Entre semanas"; os testes do Comparar antigo alternam para "Entre dias".
+async function enterDias(page: Page) {
+  await header(page).getByText('Comparar', { exact: true }).click();
+  await page.getByTestId('compare-mode-toggle').getByText('Entre dias', { exact: true }).click();
+}
 const closeButtons = (page: Page) => page.getByRole('button', { name: /^Fechar / });
 const header = (page: Page) => page.getByTestId('desktop-editor-header');
 const row = (page: Page, name: RegExp) => page.getByRole('option', { name });
@@ -100,7 +105,7 @@ test('3. trocar de aba e voltar preserva semana e o aplicado', async ({ page }) 
   await row(page, /Remada curvada/).click();
   await setSets(page, '5');
   await panel(page).getByRole('button', { name: 'Aplicar', exact: true }).click();
-  await header(page).getByText('Comparar', { exact: true }).click();
+  await enterDias(page);
   await expect(page.getByTestId('compare-days')).toBeVisible();
   await header(page).getByText('Configurações', { exact: true }).click();
   await header(page).getByText('Semana', { exact: true }).first().click();
@@ -163,7 +168,7 @@ async function pick(page: Page, first: RegExp, second: RegExp) {
 
 test('6. Comparar (Por musculo) Push x Upper e Legs x Lower: totais, selo e seletor de 2 dias', async ({ page }) => {
   await open(page);
-  await header(page).getByText('Comparar', { exact: true }).click();
+  await enterDias(page);
   await view(page, 'Por músculo').click();
   await expect(page.getByTestId('compare-days')).toBeVisible();
   await expect(page.getByTestId('compare-days').getByRole('checkbox')).toHaveCount(7);
@@ -245,7 +250,7 @@ test('8. janelas abrem pelo botao Janelas e nao cobrem Salvar rascunho', async (
 
 test('9. Comparar: cabecalhos e titulo seguem a ordem do ciclo mesmo marcando o dia maior primeiro', async ({ page }) => {
   await open(page);
-  await header(page).getByText('Comparar', { exact: true }).click();
+  await enterDias(page);
   await view(page, 'Por músculo').click();
   const cmp = page.getByTestId('compare-days');
   await expect(cmp.getByRole('checkbox')).toHaveCount(7);
@@ -268,7 +273,7 @@ test('9. Comparar: cabecalhos e titulo seguem a ordem do ciclo mesmo marcando o 
 test('10. Comparar em modelo percent_budget mostra Indisponivel', async ({ page }) => {
   await open(page, { volumeMode: 'percent_budget', skipReady: true });
   await expect(header(page)).toBeVisible();
-  await header(page).getByText('Comparar', { exact: true }).click();
+  await enterDias(page);
   await expect(page.getByTestId('compare-days').getByText(/Indisponível/)).toBeVisible();
 });
 
@@ -284,7 +289,7 @@ test('11. Comparar: lista de cada dia segue a ordem e o texto da Semana (Push x 
     week[d] = await texts(page.getByRole('listbox', { name: `Exercícios de ${d}` }).getByRole('option'));
     expect(week[d].length, d).toBeGreaterThan(0);
   }
-  await header(page).getByText('Comparar', { exact: true }).click();
+  await enterDias(page);
   await view(page, 'Por músculo').click();
   await expect(page.getByTestId('compare-days')).toBeVisible();
   for (const [a, b] of [['D1 Push', 'D4 Upper'], ['D3 Legs', 'D5 Lower']]) {
@@ -306,7 +311,7 @@ test('11. Comparar: lista de cada dia segue a ordem e o texto da Semana (Push x 
 
 test('12. Comparar: trocar a semana da rotacao troca a opcao do item com 3 opcoes', async ({ page }) => {
   await open(page);
-  await header(page).getByText('Comparar', { exact: true }).click();
+  await enterDias(page);
   await view(page, 'Por músculo').click();
   await pick(page, /D1 Push/, /D4 Upper/);
   const first = lists(page).getByRole('list', { name: 'D1 Push' }).getByRole('listitem').first();
@@ -325,7 +330,7 @@ test('12. Comparar: trocar a semana da rotacao troca a opcao do item com 3 opcoe
 test('13. Comparar em percent_budget mantem a lista de exercicios e a tabela Indisponivel', async ({ page }) => {
   await open(page, { volumeMode: 'percent_budget', skipReady: true });
   await expect(header(page)).toBeVisible();
-  await header(page).getByText('Comparar', { exact: true }).click();
+  await enterDias(page);
   await view(page, 'Por músculo').click();
   await expect(page.getByTestId('compare-days').getByText(/Indisponível/)).toBeVisible();
   await expect(lists(page)).toBeVisible();
@@ -342,7 +347,7 @@ const keys = async (page: Page) => (await mtable(page).locator('tbody tr').evalu
 
 async function openCompare(page: Page, opts?: EditorMockOptions) {
   await open(page, opts);
-  await header(page).getByText('Comparar', { exact: true }).click();
+  await enterDias(page);
   await expect(page.getByTestId('compare-days')).toBeVisible();
 }
 
@@ -632,4 +637,107 @@ test('23. Configuracoes: a grade segue com o card antigo (Recolher/Expandir card
   await expect(page.getByTestId('item-collapsed-summary').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Expandir card' }).first()).toBeVisible();
   await expect(panel(page)).toHaveCount(0); // o painel e so da Semana
+});
+
+// Comparar "Entre semanas" (#460): perfil de resistencia pronto da API, sem regra no front.
+const cell = (page: Page, pos: number, week: number) => page.getByTestId(`compare-weeks-cell-${pos}-${week}`);
+async function openWeeks(page: Page, day: string, opts?: EditorMockOptions) {
+  await open(page, opts);
+  await header(page).getByText('Comparar', { exact: true }).click();
+  await expect(page.getByTestId('compare-mode-toggle').getByRole('radio', { name: 'Entre semanas' })).toBeChecked();
+  await page.getByTestId('compare-weeks-day-select').getByRole('radio', { name: new RegExp(day) }).click();
+}
+
+test('24. Comparar Entre semanas (Pull): perfis por semana, mesmo perfil, Sem perfil, sugerido e sem variacao', async ({ page }, info) => {
+  await openWeeks(page, 'D2 Pull', { pullWeeks: 3 });
+  const table = page.getByTestId('compare-weeks-table');
+  await expect(table).toHaveAttribute('aria-describedby', 'compare-weeks-legend');
+  await expect(table.locator('thead th')).toHaveText(['Posição', 'Semana 1', 'Semana 2', 'Semana 3']);
+  await expect(table.locator('tbody tr')).toHaveCount(3);
+
+  // Posicao 1: S1 e S3 repetem a assinatura; S2 difere.
+  await expect(cell(page, 1, 1)).toContainText('Barra — Remada curvada');
+  await expect(cell(page, 1, 1)).toContainText('4 × 10');
+  await expect(cell(page, 1, 1)).toContainText('Constante');
+  await expect(cell(page, 1, 1)).toHaveAttribute('data-same-profile', '3');
+  await expect(cell(page, 1, 1)).toContainText('mesmo perfil = S3');
+  await expect(cell(page, 1, 2)).toContainText('Polia — Remada baixa');
+  await expect(cell(page, 1, 2)).toContainText('Pico no alongamento');
+  await expect(cell(page, 1, 2)).not.toHaveAttribute('data-same-profile', /.*/);
+  await expect(cell(page, 1, 2)).not.toContainText('mesmo perfil');
+  await expect(cell(page, 1, 3)).toContainText('Polia — Puxada frontal');
+  await expect(cell(page, 1, 3)).toContainText('Constante');
+  await expect(cell(page, 1, 3)).toHaveAttribute('data-same-profile', '1');
+  await expect(cell(page, 1, 3)).toContainText('mesmo perfil = S1');
+  await expect(page.getByTestId('compare-weeks-row-1')).not.toHaveAttribute('data-no-variation', /.*/);
+
+  // Posicao 2: mesmo exercicio nas 3 semanas.
+  const r2 = page.getByTestId('compare-weeks-row-2');
+  await expect(r2).toHaveAttribute('data-no-variation', 'true');
+  await expect(r2).toContainText('sem variação');
+  for (const w of [1, 2, 3]) {
+    await expect(cell(page, 2, w)).toContainText('Barra — Rosca direta');
+    await expect(cell(page, 2, w)).toContainText('Pico no meio');
+    await expect(cell(page, 2, w)).not.toHaveAttribute('data-same-profile', /.*/);
+  }
+
+  // Posicao 3: Sem perfil, sugerido e perfil confiavel.
+  await expect(cell(page, 3, 1)).toContainText('Halteres — Rosca martelo');
+  await expect(cell(page, 3, 1)).toContainText('Sem perfil');
+  await expect(cell(page, 3, 2)).toContainText('Máquina — Rosca scott');
+  await expect(cell(page, 3, 2)).toContainText('Pico no encurtamento');
+  await expect(cell(page, 3, 2)).toContainText('sugerido');
+  await expect(cell(page, 3, 3)).toContainText('Pico no meio');
+  await expect(cell(page, 3, 3)).not.toContainText('sugerido');
+  await expect(page.getByTestId('compare-weeks-row-3')).not.toHaveAttribute('data-no-variation', /.*/);
+
+  await expect(page.getByTestId('compare-weeks-legend')).toBeVisible();
+  if (info.project.name === 'chromium-1440') await page.screenshot({ path: `${SHOTS}/comparar-semanas-pull.png` });
+});
+
+test('25. Comparar Entre semanas: item nao resolvido mostra o texto da Semana, sem perfil', async ({ page }) => {
+  await openWeeks(page, 'D5 Lower', { unsetItem: true });
+  await expect(page.getByTestId('compare-weeks-table').locator('tbody tr')).toHaveCount(4);
+  for (const w of [1, 2, 3]) {
+    await expect(cell(page, 4, w)).toContainText('Exercício não escolhido');
+    await expect(cell(page, 4, w)).not.toContainText('Sem perfil');
+    await expect(cell(page, 4, w)).not.toContainText('sugerido');
+  }
+  // Exercicio sem perfil cadastrado (Stiff) segue com "Sem perfil".
+  await expect(cell(page, 2, 1)).toContainText('Barra — Stiff');
+  await expect(cell(page, 2, 1)).toContainText('Sem perfil');
+});
+
+test('26. Comparar Entre semanas: tabela rolavel na horizontal com 6 semanas', async ({ page }) => {
+  await openWeeks(page, 'D2 Pull', { pullWeeks: 6 });
+  const table = page.getByTestId('compare-weeks-table');
+  await expect(table.locator('thead th')).toHaveCount(7);
+  const scroll = await table.evaluate((el) => {
+    let n: HTMLElement | null = el.parentElement;
+    while (n && !['auto', 'scroll'].includes(getComputedStyle(n).overflowX)) n = n.parentElement;
+    return n ? { sw: n.scrollWidth, cw: n.clientWidth, overflowX: getComputedStyle(n).overflowX } : null;
+  });
+  expect(scroll).not.toBeNull();
+  expect(scroll!.sw).toBeGreaterThan(scroll!.cw);
+  expect(['auto', 'scroll']).toContain(scroll!.overflowX);
+  // Rolar ate o fim revela a Semana 6; a coluna Posicao segue visivel (sticky).
+  await table.locator('thead th').last().scrollIntoViewIfNeeded();
+  await expect(table.locator('thead th').last()).toBeInViewport();
+  await expect(table.locator('thead th').first()).toBeInViewport();
+});
+
+test('27. Comparar: alternar Entre semanas -> Entre dias mantem o Comparar antigo e volta', async ({ page }) => {
+  await open(page);
+  await header(page).getByText('Comparar', { exact: true }).click();
+  const toggle = page.getByTestId('compare-mode-toggle');
+  await expect(toggle.getByRole('radio', { name: 'Entre semanas' })).toBeChecked();
+  await expect(page.getByTestId('compare-weeks')).toBeVisible();
+  await expect(page.getByTestId('compare-days').getByRole('checkbox')).toHaveCount(0);
+  await toggle.getByText('Entre dias', { exact: true }).click();
+  await expect(page.getByTestId('compare-weeks-table')).toHaveCount(0);
+  await expect(page.getByTestId('compare-days').getByRole('checkbox')).toHaveCount(7);
+  await expect(view(page, 'Por movimento')).toBeVisible();
+  await expect(view(page, 'Por músculo')).toBeVisible();
+  await toggle.getByText('Entre semanas', { exact: true }).click();
+  await expect(page.getByTestId('compare-weeks-table')).toBeVisible();
 });
