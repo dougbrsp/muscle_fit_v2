@@ -72,15 +72,29 @@ export function buildSlots() {
   ];
 }
 
+// Foto so do equipamento 10 (Barra, Supino reto); os demais ficam sem foto.
+export const PHOTO_URL = 'data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2240%22 height=%2240%22><rect width=%2240%22 height=%2240%22 fill=%22%23c60%22/></svg>';
+export const PHOTO_EQUIPMENT_ID = 10;
+
 export const SIMPLE_NAME = 'Modelo PPL Upper Lower com nome bem longo para testar quebra de linha no cabeçalho fixo';
 
-function detail(createdBy: number, volumeMode = 'equipment_series') {
+// percent_budget realista: itens por grupo muscular (sem equipamento) com faixa % da meta; cardio fica como esta.
+function percentSlots() {
+  return buildSlots().map((sl) => ({
+    ...sl,
+    items: sl.items.map((it) => ((it as { item_kind: string }).item_kind === 'cardio' ? it : {
+      ...(it as object), item_kind: 'muscle_group', mapping_id: null, equipment_id: null, alternatives: [], priority_min_pct: 10, priority_max_pct: 20,
+    })),
+  }));
+}
+
+function detail(createdBy: number, volumeMode = 'equipment_series', percentItems = false) {
   return {
     id: TEMPLATE_ID, name: SIMPLE_NAME, description: 'Modelo de teste', template_type: 'custom',
     training_type_id: null, volume_mode: volumeMode, volume_counting_mode: 'primary_only',
     training_goal: 'hypertrophy', is_active: true, created_by_user_id: createdBy, visibility: 'publico',
     created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-10T12:00:00Z', grid_rows: 2, grid_cols: 4,
-    slots: buildSlots(), assignments: [], volume_coverage_warnings: [], safety_warnings: [],
+    slots: percentItems ? percentSlots() : buildSlots(), assignments: [], volume_coverage_warnings: [], safety_warnings: [],
     current_version: { id: 31, number: 3, effective_from: '2026-10-10T12:00:00Z', is_current: true },
     has_draft: true, draft_updated_at: '2026-10-12T12:00:00Z',
   };
@@ -120,7 +134,7 @@ function volumeResponse() {
   };
 }
 
-export type EditorMockOptions = { role?: 'admin' | 'personal_trainer'; createdBy?: number; volumeMode?: 'equipment_series' | 'percent_budget' };
+export type EditorMockOptions = { role?: 'admin' | 'personal_trainer'; createdBy?: number; volumeMode?: 'equipment_series' | 'percent_budget'; percentItems?: boolean };
 export type Recorded = { method: string; path: string; body: unknown };
 
 /** Instala API mock + sessao. `requests` guarda toda escrita (PUT/POST/DELETE) para os asserts. */
@@ -145,9 +159,9 @@ export async function installEditorMock(page: Page, opts: EditorMockOptions = {}
     }
     const t = `/workout-plan-templates/${TEMPLATE_ID}`;
     // Admin e dono: escreve. Gestor `personal_trainer` com `createdBy` alheio: somente leitura.
-    if (m === 'GET' && p === t) return ok(detail(opts.createdBy ?? 1, opts.volumeMode));
+    if (m === 'GET' && p === t) return ok(detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems));
     if (m === 'GET' && p === `${t}/draft`) {
-      const d = detail(opts.createdBy ?? 1, opts.volumeMode);
+      const d = detail(opts.createdBy ?? 1, opts.volumeMode, opts.percentItems);
       return ok({ template_id: TEMPLATE_ID, payload: d, updated_at: '2026-10-12T12:00:00Z', updated_by: { id: 1, name: 'Ana Teste' } });
     }
     if (m === 'PUT' && p === `${t}/draft`) return ok({ template_id: TEMPLATE_ID, payload: {}, updated_at: '2026-10-14T15:00:00Z', updated_by: { id: 1, name: 'Ana Teste' } });
@@ -162,7 +176,7 @@ export async function installEditorMock(page: Page, opts: EditorMockOptions = {}
     if (m === 'GET' && p === '/equipment-exercises') {
       const g = url.searchParams.get('primary_group');
       return ok({ items: EXERCISES.filter((x) => groupName(x[0]) === g).map(([gid, e, ex, name, eqn]) => ({
-        id: ex, equipment_id: e, equipment_name: eqn, has_photo: false, photo_url: null, exercise_id: ex,
+        id: ex, equipment_id: e, equipment_name: eqn, has_photo: e === PHOTO_EQUIPMENT_ID, photo_url: e === PHOTO_EQUIPMENT_ID ? PHOTO_URL : null, exercise_id: ex,
         exercise_name: name, exercise_amazfit_name: null, primary_group: groupName(gid), secondary_group: null,
         is_preferred: false, is_active: true, notes: null, load_convention: null, created_at: '', updated_at: '',
       })) });

@@ -1017,8 +1017,10 @@ export function WorkoutPlanTemplateBuilderClient() {
     })),
   });
   const exerciseLabelByPair = new Map<string, string>();
+  const equipmentInfoByPair = new Map<string, { photo_url: string | null; equipment_name: string }>();
   for (const q of weekExerciseQueries) {
     for (const m of q.data?.items ?? []) {
+      equipmentInfoByPair.set(`${m.equipment_id}:${m.exercise_id}`, m);
       // Mesmo rótulo do Select do card.
       exerciseLabelByPair.set(
         `${m.equipment_id}:${m.exercise_id}`,
@@ -1872,6 +1874,7 @@ export function WorkoutPlanTemplateBuilderClient() {
             selectedItemKey={selectedSlot && selectedItem ? itemKey(selectedSlot.localId, selectedItem.localId) : null}
             onSelectItem={selectWeekItem}
             exerciseName={(pair) => exerciseLabelByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
+            equipmentInfo={(pair) => equipmentInfoByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
             muscleGroupNameById={muscleGroupNameById}
             techniqueLabel={getAdvancedTechniqueLabel}
             safetyWarnings={safetyWarnings}
