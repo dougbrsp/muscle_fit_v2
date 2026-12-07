@@ -2,7 +2,7 @@
 
 import { Alert, Badge, Button, Group, Loader, Modal, Paper, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconAlertTriangle, IconPencil, IconPlus, IconSearch } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCopy, IconPencil, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -10,6 +10,7 @@ import type { ExerciseListResponse, ExerciseUpsertResponse } from '@/lib/exercis
 import { isRepBased, measureLabel } from '@/lib/set-measures';
 import { BRAND } from '@/theme';
 import { ExecutionDescriptionBackfillPanel } from './ExecutionDescriptionBackfillPanel';
+import { DuplicateExerciseModal } from './DuplicateExerciseModal';
 import { ExerciseDetailDrawer } from './ExerciseDetailDrawer';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -65,6 +66,15 @@ export function ExercisesPanel({
   function startEdit(id: number) {
     setSelectedExerciseId(id);
     openDetail();
+  }
+
+  // ---- Modal de duplicação (POST /exercises/{id}/duplicate, #467) ----------
+  const [duplicateId, setDuplicateId] = useState<number | null>(null);
+
+  async function onDuplicated(newId: number) {
+    setDuplicateId(null);
+    await qc.invalidateQueries({ queryKey: ['exercise-catalog-admin-exercises'] });
+    startEdit(newId);
   }
 
   // ---- Modal de criação (POST /exercises, admin) ---------------------------
@@ -213,6 +223,18 @@ export function ExercisesPanel({
                             {isAdmin ? 'Editar' : 'Ver'}
                           </Button>
                         </Tooltip>
+                        {isAdmin ? (
+                          <Button
+                            size="xs"
+                            variant="default"
+                            ml="xs"
+                            leftSection={<IconCopy size={14} />}
+                            aria-label={`Duplicar ${exercise.name}`}
+                            onClick={() => setDuplicateId(exercise.id)}
+                          >
+                            Duplicar
+                          </Button>
+                        ) : null}
                       </Table.Td>
                     </Table.Tr>
                   ))}
@@ -280,6 +302,15 @@ export function ExercisesPanel({
         exerciseCardsEnabled={exerciseCardsEnabled}
         onClose={closeDetail}
         onSaved={() => qc.invalidateQueries({ queryKey: ['exercise-catalog-admin-exercises'] })}
+        onDuplicate={isAdmin ? setDuplicateId : undefined}
+      />
+
+      {/* ---- Modal: duplicar (depois do drawer para ficar por cima dele) ---- */}
+      <DuplicateExerciseModal
+        opened={duplicateId != null}
+        exerciseId={duplicateId}
+        onClose={() => setDuplicateId(null)}
+        onCreated={onDuplicated}
       />
     </Stack>
   );

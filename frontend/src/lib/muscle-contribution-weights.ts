@@ -24,3 +24,9 @@ export function defaultWeightsForRole(role: string): { stimulus: number; fatigue
   const weight = DEFAULT_WRITE_WEIGHTS[isContributionRole(role) ? role : 'STABILIZER'];
   return { stimulus: weight, fatigue: weight };
 }
+
+/** Piso e teto de estímulo/fadiga validados na escrita (`exercise_mapping_catalog`, #467). */
+export const MUSCLE_CONTRIBUTION_WEIGHT_RANGE: Readonly<{ min: number; max: number }> = {
+  min: motorConstants.muscle_contributions.weight_min,
+  max: motorConstants.muscle_contributions.weight_max,
+};
