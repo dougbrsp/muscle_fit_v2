@@ -121,3 +121,23 @@ describe('MobileTargetVsIntake: consumido e restante das 4 linhas', () => {
     expect(markup).not.toContain('progressbar');
   });
 });
+
+describe('MobileTargetVsIntake: meta ajustada (#472)', () => {
+  const ajuste = (is_adjusted: boolean) => ({
+    fat_g: { base: 60.4, adjusted: 70.2, is_adjusted },
+    carbs_g: { base: 200, adjusted: 200, is_adjusted: false },
+  });
+  const rows = [linha('total_fat_g', { target: 70.2 }), linha('carbohydrates_g', { target: 200 })];
+
+  it('ajustada: mostra a meta ajustada, o texto "ajustada" e a meta-base', () => {
+    const markup = html(createElement(MobileTargetVsIntake, { day: { ...dia(rows), target_adjustment: ajuste(true) } as NutritionDay }));
+    expect(markup).toMatch(/Meta[^<]*70[^<]*ajustada \(meta-base 60/);
+    expect(markup.match(/ajustada/g)?.length).toBe(1);
+  });
+
+  it('sem ajuste: sem selo nem meta-base', () => {
+    const markup = html(createElement(MobileTargetVsIntake, { day: { ...dia(rows), target_adjustment: ajuste(false) } as NutritionDay }));
+    expect(markup).not.toContain('ajustada');
+    expect(markup).not.toContain('meta-base');
+  });
+});

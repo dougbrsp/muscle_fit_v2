@@ -7,7 +7,8 @@ import { NutritionLimitations } from '@/components/nutrition/NutritionLimitation
 import { macroRows, ringParts } from '@/lib/nutrition-dashboard';
 import { nutrientField, nutritionNotice } from '@/lib/nutrition-constants';
 import { formatKcal, formatSignedKcal, formatTotal, formatWithUnit, shareToPercent } from '@/lib/nutrition-format';
-import type { BalanceRow, NutritionDay } from '@/lib/nutrition-types';
+import { macroAdjustment } from '@/components/nutrition/TargetVsIntakeCard';
+import type { BalanceRow, MacroTargetAdjustment, NutritionDay } from '@/lib/nutrition-types';
 import { ListBlock, ListGroup, ListRow } from '../../ui';
 
 function BalanceItem({ row }: { row: BalanceRow }) {
@@ -35,7 +36,7 @@ const BARRA_CHEIA = 100;
  * vêm do motor (`BalanceRow`); o excesso aparece em texto ("Acima da meta"), não só pela cor.
  * Sem meta só o consumido; sem refeição o consumido é zero e o restante é a meta.
  */
-function MacroBar({ row }: { row: BalanceRow }) {
+function MacroBar({ row, ajuste }: { row: BalanceRow; ajuste?: MacroTargetAdjustment }) {
   const campo = nutrientField(row.field);
   const unidade = campo?.unit ?? '';
   const nome = campo?.label ?? row.field;
@@ -71,6 +72,7 @@ function MacroBar({ row }: { row: BalanceRow }) {
             ) : null}
             <Text size="sm" c="dimmed">
               Meta {formatWithUnit(row.target, unidade, 0)}
+              {ajuste?.is_adjusted ? ` · ajustada (meta-base ${formatWithUnit(ajuste.base, unidade, 0)})` : ''}
               {acima
                 ? ` · Acima da meta: ${formatWithUnit(row.excess, unidade, 0)}`
                 : row.to_consume != null
@@ -119,7 +121,7 @@ export function MobileTargetVsIntake({ day }: { day: NutritionDay }) {
         ) : (
           <>
             {rows.map((row) =>
-              macros.includes(row) ? <MacroBar key={row.field} row={row} /> : <BalanceItem key={row.field} row={row} />,
+              macros.includes(row) ? <MacroBar key={row.field} row={row} ajuste={macroAdjustment(day.target_adjustment, row.field)} /> : <BalanceItem key={row.field} row={row} />,
             )}
             {gasto != null ? <ListRow title="Gasto do dia (TDEE)" value={formatKcal(gasto)} /> : null}
             {balanco != null ? <ListRow title="Balanço (ingestão − gasto)" value={formatSignedKcal(balanco)} /> : null}
