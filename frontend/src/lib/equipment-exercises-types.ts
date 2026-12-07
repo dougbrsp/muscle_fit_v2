@@ -75,6 +75,11 @@ export type EquipmentExerciseLink = {
   default_measure?: string | null;
   // Padrão de movimento canônico (#460); null = sem classificação.
   exercise_movement?: string | null;
+  // Perfil de resistência pronto do par (#460): assinatura para comparar, rótulo pt-BR e confiança. null = sem perfil.
+  resistance_signature?: string | null;
+  resistance_label?: string | null;
+  resistance_status?: 'suggested' | 'reviewed' | 'verified' | null;
+  resistance_reliable?: boolean | null;
   primary_group: string | null;
   secondary_group: string | null;
   is_preferred: boolean;
