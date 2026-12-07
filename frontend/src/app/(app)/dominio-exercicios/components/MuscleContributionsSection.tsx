@@ -15,6 +15,7 @@ import type {
   MuscleContributionDeactivateResponse,
   MuscleGroupOption,
 } from '@/lib/exercise-catalog-admin-types';
+import { MUSCLE_CONTRIBUTION_ROLE_OPTIONS, MUSCLE_CONTRIBUTION_WEIGHT_INPUT } from '@/lib/exercise-catalog-admin-types';
 import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
@@ -26,12 +27,6 @@ function isForbidden(error: unknown): boolean {
   return error instanceof ApiError && error.status === 403;
 }
 
-const ROLE_OPTIONS = [
-  { value: 'PRIMARY', label: 'Primário' },
-  { value: 'SECONDARY', label: 'Secundário' },
-  { value: 'STABILIZER', label: 'Estabilizador' },
-];
-
 function roleColor(role: string): string {
   if (role === 'PRIMARY') return 'blue';
   if (role === 'SECONDARY') return 'orange';
@@ -39,7 +34,7 @@ function roleColor(role: string): string {
 }
 
 function roleLabel(role: string): string {
-  return ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role;
+  return MUSCLE_CONTRIBUTION_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role;
 }
 
 /**
@@ -162,7 +157,7 @@ export function MuscleContributionsSection({
                 <Group gap={4}>
                   <Select
                     size="xs"
-                    data={ROLE_OPTIONS}
+                    data={MUSCLE_CONTRIBUTION_ROLE_OPTIONS}
                     value={editingRole}
                     onChange={(value) => setEditingRole((value as typeof editingRole) || 'PRIMARY')}
                     allowDeselect={false}
@@ -234,7 +229,7 @@ export function MuscleContributionsSection({
               />
               <Select
                 label="Role"
-                data={ROLE_OPTIONS}
+                data={MUSCLE_CONTRIBUTION_ROLE_OPTIONS}
                 value={newRole}
                 onChange={(value) => {
                   const role = (value as typeof newRole) || 'PRIMARY';
@@ -250,20 +245,14 @@ export function MuscleContributionsSection({
                 label="Estímulo"
                 value={newStimulus}
                 onChange={(value) => setNewStimulus(typeof value === 'number' ? value : 0)}
-                min={0}
-                max={2}
-                step={0.05}
-                decimalScale={2}
+                {...MUSCLE_CONTRIBUTION_WEIGHT_INPUT}
                 w={100}
               />
               <NumberInput
                 label="Fadiga"
                 value={newFatigue}
                 onChange={(value) => setNewFatigue(typeof value === 'number' ? value : 0)}
-                min={0}
-                max={2}
-                step={0.05}
-                decimalScale={2}
+                {...MUSCLE_CONTRIBUTION_WEIGHT_INPUT}
                 w={100}
               />
               <Button color="brand" onClick={confirmAdd} disabled={!newGroupId} loading={upsertMutation.isPending}>

@@ -1225,13 +1225,8 @@ def list_muscle_contributions(
     return {"items": [_row_jsonable(row) for row in rows]}
 
 
-@muscle_contributions_router.put("/{mapping_id}/{muscle_group_id}", dependencies=[Depends(require_permission("admin.catalogos", "editar"))])
-def upsert_muscle_contribution(
-    mapping_id: int,
-    muscle_group_id: int,
-    item: Dict[str, Any] = Body(...),
-):
-
+def clean_muscle_contribution(item: Dict[str, Any]) -> tuple[str, float, float]:
+    """`(role, stimulus_weight, fatigue_weight)` validados (422), sem I/O."""
     role = _clean_text(item.get("role")).upper()
     if role not in _MUSCLE_CONTRIBUTION_ROLES:
         raise HTTPException(
@@ -1241,48 +1236,66 @@ def upsert_muscle_contribution(
 
     stimulus_weight = _clean_contribution_weight(item.get("stimulus_weight"), "stimulus_weight")
     fatigue_weight = _clean_contribution_weight(item.get("fatigue_weight"), "fatigue_weight")
+    return role, stimulus_weight, fatigue_weight
 
+
+def upsert_muscle_contribution_row(cursor, exercise_id: int, muscle_group_id: int, item: Dict[str, Any]) -> Dict[str, Any]:
+    """Valida e grava (UPSERT) uma contribuicao muscular e devolve a linha
+    gravada. Sem `reclassify`: quem chama roda depois do commit. Usado pela
+    rota PUT e pela duplicacao de exercicio (`exercise_catalog_admin`)."""
+    role, stimulus_weight, fatigue_weight = clean_muscle_contribution(item)
+    _require_muscle_group_exists(cursor, muscle_group_id)
+
+    # Substituição direta (sem GREATEST/MAX automático): é edição
+    # manual explícita do admin, que tem controle direto do valor.
+    cursor.execute(
+        """
+        INSERT INTO exercise_muscle_contributions (
+            exercise_id, muscle_group_id, role, stimulus_weight, fatigue_weight, is_active
+        )
+        VALUES (%s, %s, %s, %s, %s, 1)
+        ON DUPLICATE KEY UPDATE
+            role = VALUES(role),
+            stimulus_weight = VALUES(stimulus_weight),
+            fatigue_weight = VALUES(fatigue_weight),
+            is_active = 1,
+            updated_at = CURRENT_TIMESTAMP
+        """,
+        (exercise_id, muscle_group_id, role, stimulus_weight, fatigue_weight),
+    )
+
+    cursor.execute(
+        """
+        SELECT
+            emc.id,
+            emc.exercise_id,
+            emc.muscle_group_id,
+            mg.name AS muscle_group_name,
+            emc.role,
+            emc.stimulus_weight,
+            emc.fatigue_weight,
+            emc.is_active
+        FROM exercise_muscle_contributions emc
+        JOIN muscle_groups mg ON mg.id = emc.muscle_group_id
+        WHERE emc.exercise_id = %s AND emc.muscle_group_id = %s
+        """,
+        (exercise_id, muscle_group_id),
+    )
+    return cursor.fetchone()
+
+
+@muscle_contributions_router.put("/{mapping_id}/{muscle_group_id}", dependencies=[Depends(require_permission("admin.catalogos", "editar"))])
+def upsert_muscle_contribution(
+    mapping_id: int,
+    muscle_group_id: int,
+    item: Dict[str, Any] = Body(...),
+):
+
+    clean_muscle_contribution(item)  # 422 antes de abrir a conexao, como antes
     with _connect() as conn:
         with conn.cursor() as cursor:
             _require_mapping_exists(cursor, mapping_id)
-            _require_muscle_group_exists(cursor, muscle_group_id)
-
-            # Substituição direta (sem GREATEST/MAX automático): é edição
-            # manual explícita do admin, que tem controle direto do valor.
-            cursor.execute(
-                """
-                INSERT INTO exercise_muscle_contributions (
-                    exercise_id, muscle_group_id, role, stimulus_weight, fatigue_weight, is_active
-                )
-                VALUES (%s, %s, %s, %s, %s, 1)
-                ON DUPLICATE KEY UPDATE
-                    role = VALUES(role),
-                    stimulus_weight = VALUES(stimulus_weight),
-                    fatigue_weight = VALUES(fatigue_weight),
-                    is_active = 1,
-                    updated_at = CURRENT_TIMESTAMP
-                """,
-                (mapping_id, muscle_group_id, role, stimulus_weight, fatigue_weight),
-            )
-
-            cursor.execute(
-                """
-                SELECT
-                    emc.id,
-                    emc.exercise_id,
-                    emc.muscle_group_id,
-                    mg.name AS muscle_group_name,
-                    emc.role,
-                    emc.stimulus_weight,
-                    emc.fatigue_weight,
-                    emc.is_active
-                FROM exercise_muscle_contributions emc
-                JOIN muscle_groups mg ON mg.id = emc.muscle_group_id
-                WHERE emc.exercise_id = %s AND emc.muscle_group_id = %s
-                """,
-                (mapping_id, muscle_group_id),
-            )
-            row = cursor.fetchone()
+            row = upsert_muscle_contribution_row(cursor, mapping_id, muscle_group_id, item)
 
     # Exercicio do catalogo sem contribuicao PRIMARY fica fora do matching.
     reclassify_after_catalog_change("muscle-contributions.upsert")
