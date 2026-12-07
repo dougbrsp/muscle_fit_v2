@@ -80,6 +80,14 @@ def _reset(conn):
             cur.execute("ALTER TABLE equipment DROP FOREIGN KEY fk_equipment_type")
         if _scalar(conn, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'equipment' AND INDEX_NAME = 'idx_equipment_type'"):
             cur.execute("ALTER TABLE equipment DROP INDEX idx_equipment_type")
+        # 135: o indice funcional depende de `manufacturer` (que sera dropada); volta ao UNIQUE(name) do 001
+        def _equipment_index(name):
+            return _scalar(conn, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'equipment' AND INDEX_NAME = %s", (name,))
+
+        if not _equipment_index("uq_equipment_name"):
+            cur.execute("ALTER TABLE equipment ADD UNIQUE KEY uq_equipment_name (name)")
+        if _equipment_index("uq_equipment_nome_fabricante"):
+            cur.execute("ALTER TABLE equipment DROP INDEX uq_equipment_nome_fabricante")
         for column in ("equipment_type_id", "manufacturer", "model", "location"):
             if _scalar(conn, "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'equipment' AND COLUMN_NAME = %s", (column,)):
                 cur.execute(f"ALTER TABLE equipment DROP COLUMN {column}")

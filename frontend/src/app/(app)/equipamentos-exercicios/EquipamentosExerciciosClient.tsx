@@ -41,6 +41,7 @@ import { PhotoLightbox, usePhotoLightbox, type LightboxPhoto } from '@/app/(full
 import { EquipmentPhoto } from '@/components/EquipmentPhoto';
 import { apiFetch, ApiError } from '@/lib/api';
 import { equipmentSaveErrorMessage } from '@/lib/equipment-save-error';
+import { equipmentOptionLabel } from '@/lib/equipment-label';
 import type { SessionUser } from '@/lib/auth';
 import { catalogosControls, segurancaTreinoControls } from '@/lib/screen-permissions';
 import type {
@@ -822,7 +823,7 @@ export function EquipamentosExerciciosClient() {
             placeholder="Todos os equipamentos"
             clearable
             searchable
-            data={equipmentItems.map((eq) => ({ value: String(eq.id), label: eq.name }))}
+            data={equipmentItems.map((eq) => ({ value: String(eq.id), label: equipmentOptionLabel(eq.name, eq.manufacturer) }))}
             value={filterEquipmentId}
             onChange={setFilterEquipmentId}
             w={260}
@@ -1392,7 +1393,7 @@ export function EquipamentosExerciciosClient() {
           <Select
             label="Equipamento"
             placeholder="Selecione um equipamento do catálogo"
-            data={equipmentItems.map((eq) => ({ value: String(eq.id), label: eq.name }))}
+            data={equipmentItems.map((eq) => ({ value: String(eq.id), label: equipmentOptionLabel(eq.name, eq.manufacturer) }))}
             value={createEquipmentId}
             onChange={setCreateEquipmentId}
             searchable

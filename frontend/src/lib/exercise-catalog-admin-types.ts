@@ -38,6 +38,9 @@
 //   `ExerciseEquipmentLink` é usado direto no `DELETE`. Ver
 //   `EquipmentLinksSection.tsx` e `equipment-exercises-types.ts`.
 
+import type { LoadConvention } from './equipment-exercises-types';
+import { MUSCLE_CONTRIBUTION_WEIGHT_RANGE } from './muscle-contribution-weights';
+
 export type ApiListResponse<T> = { items: T[] };
 
 // --- exercise_catalog --------------------------------------------------------
@@ -282,6 +285,8 @@ export type ExerciseEquipmentLink = {
   is_preferred: boolean | number;
   is_active: boolean | number;
   notes: string | null;
+  /** Ausente em respostas antigas; `null` = sem a migração 045 (lido como `total`). */
+  load_convention?: LoadConvention | null;
 };
 
 export type ExerciseDetailResponse = {
@@ -393,3 +398,63 @@ export type EquipmentType = {
 export type EquipmentTypeUpsertPayload = { code?: string; name?: string; description?: string | null };
 export type EquipmentTypeUpsertResponse = { status: 'ok'; item: EquipmentType };
 export type EquipmentTypeDeleteResponse = { status: 'ok'; id: number };
+
+// --- POST /exercises/{exercise_id}/duplicate (exercise_catalog_admin.py, #467) ---
+// Cópia editada do original, criada numa transação só. A cópia nasce ativa;
+// aliases, mapeamentos externos e descrição de execução não são copiados.
+// `safety` do vínculo exige também `admin.seguranca_treino`/`editar` (senão 403).
+
+// Papéis da contribuição muscular, usados por `MuscleContributionsSection` e pela duplicação.
+export const MUSCLE_CONTRIBUTION_ROLE_OPTIONS: { value: ExerciseMuscleContribution['role']; label: string }[] = [
+  { value: 'PRIMARY', label: 'Primário' },
+  { value: 'SECONDARY', label: 'Secundário' },
+  { value: 'STABILIZER', label: 'Estabilizador' },
+];
+
+// Limites dos inputs de peso: piso e teto vêm do dono (espelho gerado); passo e casas são só UX.
+export const MUSCLE_CONTRIBUTION_WEIGHT_INPUT = { ...MUSCLE_CONTRIBUTION_WEIGHT_RANGE, step: 0.05, decimalScale: 2 } as const;
+
+export type ExerciseDuplicateContribution = {
+  muscle_group_id: number;
+  role: ExerciseMuscleContribution['role'];
+  stimulus_weight: number;
+  fatigue_weight: number;
+};
+
+/** Só o que o `EquipmentExerciseSafetyIn` aceita (`extra="forbid"`). */
+export type ExerciseDuplicateLinkSafety = {
+  max_safe_rpe_override: number | null;
+  safety_notes: string | null;
+  techniques: Record<string, boolean>;
+};
+
+export type ExerciseDuplicateEquipmentLink = {
+  equipment_id: number;
+  notes?: string | null;
+  load_convention?: LoadConvention;
+  safety?: ExerciseDuplicateLinkSafety;
+};
+
+export type ExerciseDuplicatePayload = {
+  name: string;
+  body_position: string | null;
+  movement: string | null;
+  trajectory: string | null;
+  biomechanical_pattern: string | null;
+  primary_joint: string | null;
+  resistance_vector: string | null;
+  keywords: string | null;
+  description: string | null;
+  is_unilateral: boolean;
+  is_compound: boolean | null;
+  default_measure: string | null;
+  is_laboral: boolean;
+  laboral_default_sets: number | null;
+  laboral_default_reps: number | null;
+  laboral_default_load_kg: number | null;
+  muscle_contributions: ExerciseDuplicateContribution[];
+  equipment_links: ExerciseDuplicateEquipmentLink[];
+};
+
+/** Mesmo formato do `POST /exercises`. */
+export type ExerciseDuplicateResponse = ExerciseUpsertResponse;

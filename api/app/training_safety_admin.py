@@ -219,6 +219,21 @@ def _write_marks(
         )
 
 
+def write_equipment_exercise_safety(cur: Any, link_id: int, payload: EquipmentExerciseSafetyIn, user_id: int) -> None:
+    """Grava o override de seguranca do PAR (colunas + marcacoes). Os codigos
+    de tecnica ja devem ter passado por `_ensure_codes`, fora da transacao.
+    Usado pela rota PUT e pela duplicacao de exercicio."""
+    _update_columns(cur, "equipment_exercises", link_id, payload, ("max_safe_rpe_override", "safety_notes"))
+    _write_marks(
+        cur,
+        "equipment_exercise_technique_overrides",
+        "equipment_exercise_id",
+        link_id,
+        payload.techniques,
+        user_id,
+    )
+
+
 def _ensure_codes(payload: _SafetyIn) -> None:
     ensure_valid_codes(code for code, compatible in (payload.techniques or {}).items() if compatible is not None)
 
@@ -265,13 +280,5 @@ def put_equipment_exercise_safety(
             cur.execute("SELECT id FROM equipment_exercises WHERE id = %s", (link_id,))
             if not cur.fetchone():
                 raise HTTPException(status_code=404, detail="Vínculo equipamento/exercício não encontrado.")
-            _update_columns(cur, "equipment_exercises", link_id, payload, ("max_safe_rpe_override", "safety_notes"))
-            _write_marks(
-                cur,
-                "equipment_exercise_technique_overrides",
-                "equipment_exercise_id",
-                link_id,
-                payload.techniques,
-                identity.user_id,
-            )
+            write_equipment_exercise_safety(cur, link_id, payload, identity.user_id)
         return read_equipment_exercise_safety(conn, link_id)

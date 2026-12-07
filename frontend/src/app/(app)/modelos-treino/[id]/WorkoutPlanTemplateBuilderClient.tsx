@@ -4,10 +4,12 @@ import {
   ActionIcon,
   Alert,
   Badge,
+  Box,
   Button,
   Grid,
   Group,
   Loader,
+  Menu,
   Paper,
   Select,
   SimpleGrid,
@@ -43,10 +45,10 @@ import {
   IconTrash,
   IconUsers,
 } from '@tabler/icons-react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useDisclosure, useMediaQuery } from '@mantine/hooks';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useDisclosure, useElementSize, useMediaQuery, useViewportSize } from '@mantine/hooks';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { templateSaveError } from '@/lib/template-save-error';
 import { useDynamicRouteParam } from '@/lib/use-dynamic-route-param';
@@ -102,6 +104,7 @@ import {
   mapSavedItemServerIds,
   newItem,
   newSlot,
+  safetyWarningsForItem,
   slotsToPayload,
   validateSlots,
   type ItemState,
@@ -114,6 +117,7 @@ import { IntensityDensityTable } from '../IntensityDensityTable';
 import { RoleActivationFloatingPanel, ROLE_ACTIVATION_PANEL_ID } from '../RoleActivationFloatingPanel';
 import { MethodologyVolumePanel } from '../MethodologyVolumePanel';
 import { useActivationPreviewQuery } from '../useActivationPreviewQuery';
+import { APP_HEADER_HEIGHT, FLOATING_PANEL_GAP } from '@/lib/floating-panel-geometry';
 import { useFloatingPanels } from '../useFloatingPanels';
 import { useMethodologyVolumeQuery } from '../useMethodologyVolumeQuery';
 import { WeeklySetsFloatingPanel, WEEKLY_SETS_PANEL_ID } from '../WeeklySetsFloatingPanel';
@@ -150,6 +154,17 @@ import { SlotDragPreview, SlotEditor } from './SlotEditor';
 import { RotationWeekSelector, clampRotationWeek } from './RotationWeekSelector';
 import { maxOptionsInSlots, slotsForRotationWeek } from '@/lib/alternative-rotation';
 import type { SortableData } from './sortable';
+import { itemActivationKey } from '@/lib/item-activation-summary';
+import { getAdvancedTechniqueLabel } from '@/lib/advanced-techniques';
+import type { EquipmentExerciseLink } from '@/lib/equipment-exercises-types';
+import type { ApiListResponse as EquipmentApiListResponse } from '@/lib/equipment-exercise-mappings-types';
+import { DesktopEditorHeader, type DesktopEditorTab } from './DesktopEditorHeader';
+import { TemplateSettingsView, type TemplateSettingsSubview } from './TemplateSettingsView';
+import { WeekOverview, type WeekOverviewSelection } from './WeekOverview';
+import { itemKey } from './weekOverviewModel';
+import { ItemSidePanel, type LeaveRequest } from './ItemSidePanel';
+import { CompareDays } from './CompareDays';
+import { normalizePair, type ComparePair } from './compareDaysModel';
 
 // Em leitura todos os cards ficam expandidos (sem tocar no estado persistido).
 const NO_COLLAPSED_ITEMS: Set<string> = new Set();
@@ -296,7 +311,15 @@ export function WorkoutPlanTemplateBuilderClient() {
         : [ROLE_ACTIVATION_PANEL_ID, INTENSITY_DENSITY_PANEL_ID],
     [volumeMode],
   );
-  const closedPanelIds = availablePanelIds.filter((id) => floatingPanels.isClosed(id));
+  // #460: no desktop novo as janelas começam fechadas (não cobrem Salvar/Publicar); "Janelas" as abre.
+  const [windowsOpened, setWindowsOpened] = useState(false);
+  const windowClosed = (id: string) => !windowsOpened || floatingPanels.isClosed(id);
+  const closedPanelIds = availablePanelIds.filter(windowClosed);
+  const reopenWindows = () => {
+    setWindowsOpened(true);
+    floatingPanels.reopen(closedPanelIds);
+  };
+  const viewport = useViewportSize();
   // Sempre `false`: no primeiro render `routeId` ainda é `null`. Quem liga o
   // flag no caso "novo" é o efeito de hidratação abaixo.
   const [initialized, setInitialized] = useState(false);
@@ -865,6 +888,163 @@ export function WorkoutPlanTemplateBuilderClient() {
     router.push('/modelos-treino');
   }
 
+  // Editor desktop (#460): aba, seleção, par de Comparar e pedido de saída do painel moram aqui, no pai
+  // das abas, para sobreviver à troca de aba. Só valem quando `isDesktop`; o mobile não os usa.
+  const [desktopTab, setDesktopTab] = useState<DesktopEditorTab>('semana');
+  const [settingsView, setSettingsView] = useState<TemplateSettingsSubview>('geral');
+  const [selection, setSelection] = useState<{ slotLocalId: string; itemLocalId: string } | null>(null);
+  // Por localId: reordenar os dias não troca os dias escolhidos.
+  const [comparePair, setComparePair] = useState<[string, string] | null>(null);
+  const [panelPending, setPanelPending] = useState(false);
+  const [leaveRequest, setLeaveRequest] = useState<LeaveRequest | null>(null);
+  const { ref: desktopHeaderRef, height: desktopHeaderHeight } = useElementSize<HTMLDivElement>();
+
+  // Derivada de `slots` a cada render: rehidratação (reverter, descartar) e troca de modo trocam os
+  // localIds, e o item não encontrado vira "sem seleção".
+  const selectedSlotIndex = selection ? slots.findIndex((s) => s.localId === selection.slotLocalId) : -1;
+  const selectedSlot = selectedSlotIndex >= 0 ? slots[selectedSlotIndex] : null;
+  const selectedItemIndex = selectedSlot
+    ? selectedSlot.items.findIndex((it) => it.localId === selection?.itemLocalId)
+    : -1;
+  const selectedItem = selectedSlot && selectedItemIndex >= 0 ? selectedSlot.items[selectedItemIndex] : null;
+  const panelMounted = isDesktop && desktopTab === 'semana' && selectedItem != null;
+
+  // Trocar de seleção, de aba ou fechar com edição pendente no painel passa pelo `leaveRequest`:
+  // só segue depois de Aplicar ou Descartar. Sem painel montado não há pendência a perder.
+  function guardedLeave(proceed: () => void) {
+    if (panelMounted && panelPending) {
+      if (leaveRequest) return; // já há um pedido pendente: não sobrescreve
+      setLeaveRequest({
+        onProceed: () => {
+          setLeaveRequest(null);
+          setPanelPending(false);
+          proceed();
+        },
+        onCancel: () => setLeaveRequest(null),
+      });
+      return;
+    }
+    setPanelPending(false);
+    proceed();
+  }
+
+  // Salvar/Publicar com edição pendente no painel: pede Aplicar/Descartar/Voltar. A gravação roda num efeito
+  // DEPOIS do commit do estado, para o payload sair com os `slots` já com o patch (nunca o closure defasado).
+  const [saveAfterCommit, setSaveAfterCommit] = useState<'draft' | 'publish' | null>(null);
+  function requestSave(kind: 'draft' | 'publish') {
+    const run = () => (kind === 'draft' ? saveDraftMutation.mutate() : handleSave());
+    if (panelMounted && panelPending) guardedLeave(() => setSaveAfterCommit(kind));
+    else run();
+  }
+  // Fica DEPOIS dos useMutation (saveDraftMutation/handleSave): o efeito os chama.
+  useEffect(() => {
+    if (!saveAfterCommit) return;
+    setSaveAfterCommit(null);
+    if (saveAfterCommit === 'draft') saveDraftMutation.mutate();
+    else handleSave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveAfterCommit]);
+
+  function changeDesktopTab(tab: DesktopEditorTab) {
+    if (tab !== desktopTab) guardedLeave(() => setDesktopTab(tab));
+  }
+
+  function selectWeekItem(next: WeekOverviewSelection) {
+    if (selectedItem && selectedSlot && itemKey(selectedSlot.localId, selectedItem.localId) === next.key) return;
+    guardedLeave(() => setSelection({ slotLocalId: next.slotLocalId, itemLocalId: next.itemLocalId }));
+  }
+
+  // Remoção pelo card do painel: confirma e limpa a seleção.
+  function removeSelectedItem() {
+    if (!selectedSlot || !selectedItem) return;
+    if (!window.confirm('Remover este exercício do dia?')) return;
+    removeItem(selectedSlot.localId, selectedItem.localId);
+    setSelection(null);
+    setPanelPending(false);
+  }
+
+  // Remoção pela lista da Semana: confirma e, se era o item aberto no painel, limpa a seleção.
+  function removeWeekItem(slotLocalId: string, itemLocalId: string) {
+    if (!window.confirm('Remover este exercício do dia?')) return;
+    removeItem(slotLocalId, itemLocalId);
+    if (selection?.slotLocalId === slotLocalId && selection.itemLocalId === itemLocalId) {
+      setSelection(null);
+      setPanelPending(false);
+    }
+  }
+
+  // Na Semana, dia com exercícios só sai com confirmação (na grade segue como hoje).
+  function removeWeekSlot(localId: string) {
+    const count = slots.find((s) => s.localId === localId)?.items.length ?? 0;
+    if (count > 0 && !window.confirm(`Remover este dia e os ${count} exercício(s) dele?`)) return;
+    removeSlot(localId);
+  }
+
+  // Setas da Semana: reordena dentro do slot, no mesmo `setSlots` do arraste da grade.
+  function moveItem(slotLocalId: string, itemLocalId: string, direction: -1 | 1) {
+    setSlots((prev) =>
+      prev.map((s) => {
+        if (s.localId !== slotLocalId) return s;
+        const from = s.items.findIndex((it) => it.localId === itemLocalId);
+        const to = from + direction;
+        if (from < 0 || to < 0 || to >= s.items.length) return s;
+        return { ...s, items: arrayMove(s.items, from, to) };
+      }),
+    );
+  }
+
+  // Nome do exercício na Semana: MESMA query (chave, URL e condição) do Select do card, compartilhada
+  // pelo React Query; só no desktop, para o mobile manter as requisições de hoje.
+  const weekExerciseGroups = useMemo(() => {
+    if (!isDesktop) return [];
+    const names = new Set<string>();
+    for (const s of slots) {
+      for (const it of s.items) {
+        if (it.item_kind !== 'equipment' || it.muscle_group_id == null) continue;
+        const groupName = muscleGroupNameById.get(it.muscle_group_id);
+        if (groupName) names.add(groupName);
+      }
+    }
+    return [...names];
+  }, [isDesktop, slots, muscleGroupNameById]);
+  const weekExerciseQueries = useQueries({
+    queries: weekExerciseGroups.map((groupName) => ({
+      queryKey: ['equipment-exercises-for-group', groupName],
+      queryFn: () =>
+        apiFetch<EquipmentApiListResponse<EquipmentExerciseLink>>(
+          `/equipment-exercises?active_only=true&primary_group=${encodeURIComponent(groupName || '')}`,
+        ),
+    })),
+  });
+  const exerciseLabelByPair = new Map<string, string>();
+  const equipmentInfoByPair = new Map<string, { photo_url: string | null; equipment_name: string }>();
+  for (const q of weekExerciseQueries) {
+    for (const m of q.data?.items ?? []) {
+      equipmentInfoByPair.set(`${m.equipment_id}:${m.exercise_id}`, m);
+      // Mesmo rótulo do Select do card.
+      exerciseLabelByPair.set(
+        `${m.equipment_id}:${m.exercise_id}`,
+        `${m.equipment_name} — ${m.exercise_name || m.exercise_amazfit_name || `#${m.exercise_id}`}`,
+      );
+    }
+  }
+
+  // Comparar: dias da MESMA semana das prévias; o par guardado por localId vira `sequence` (posição + 1).
+  const compareSlots = useMemo(
+    () => previewSlots.map((s) => ({ sequence: s.sequence, name: s.name, hasItems: s.items.length > 0 })),
+    [previewSlots],
+  );
+  const compareGroupNames = useMemo(() => Object.fromEntries(muscleGroupNameById), [muscleGroupNameById]);
+  const compareSelectedPair = normalizePair(
+    comparePair?.map((id) => slots.findIndex((s) => s.localId === id) + 1).filter((seq) => seq > 0),
+    compareSlots,
+  );
+  function changeComparePair(pair: ComparePair) {
+    const a = slots[pair[0] - 1]?.localId;
+    const b = slots[pair[1] - 1]?.localId;
+    if (a && b) setComparePair([a, b]);
+  }
+
   const forbidden = templateQuery.error instanceof ApiError && templateQuery.error.status === 403;
 
   if (!isNew && templateQuery.isError) {
@@ -901,78 +1081,724 @@ export function WorkoutPlanTemplateBuilderClient() {
     );
   }
 
-  return (
-    <Stack gap="xl">
-      <Group justify="space-between" align="flex-end" wrap="wrap">
-        <Group gap="sm">
-          <ActionIcon
-            variant="light"
-            color="brand"
-            onClick={() => router.push('/modelos-treino')}
-            aria-label="Voltar"
-          >
-            <IconArrowLeft size={18} />
-          </ActionIcon>
-          <div>
-            <Title order={1} c={BRAND.textPrimary}>
-              {periodizationSeed
-                ? 'Rascunho gerado (não salvo)'
-                : isNew
-                  ? 'Novo modelo de treino'
-                  : `Editando: ${name}`}
-              {!isNew && versionLabel(templateQuery.data?.current_version?.number) && (
-                <Badge ml="sm" variant="outline" color="gray" size="lg" style={{ verticalAlign: 'middle' }}>
-                  {versionLabel(templateQuery.data?.current_version?.number)}
-                </Badge>
-              )}
-            </Title>
-            <Text c={BRAND.textMuted} size="md">
-              Monte os slots cíclicos (grupo muscular/cardio) que o motor de geração de ficha usará para este modelo.
-            </Text>
-          </div>
-        </Group>
-        <Group>
-          {periodizationSeed && (
-            <Button variant="light" color="red" leftSection={<IconTrash size={16} />} onClick={discardDraft}>
-              Descartar rascunho
-            </Button>
-          )}
-          {/* Fase 4 (PR G): rota DE TOPO própria — nunca /modelos-treino/<id>/…, que a
-              CloudFront Function reescreveria para este mesmo builder. Só Modelo salvo. */}
-          {isDesktop && (
-            <Tooltip
-              label={closedPanelIds.length > 0 ? 'Reabrir as janelas fechadas' : 'Todas as janelas estão abertas'}
-              openDelay={400}
-            >
-              <Button
-                variant="light"
-                color="brand"
-                leftSection={<IconAppWindow size={16} />}
-                onClick={() => floatingPanels.reopen(closedPanelIds)}
-                disabled={closedPanelIds.length === 0}
-              >
-                Janelas
-              </Button>
-            </Tooltip>
-          )}
+  // Blocos do editor, montados uma vez e usados pelos dois layouts: o mobile os compõe exatamente
+  // como antes; o desktop (#460) os redistribui entre cabeçalho e abas.
+  const titleText = periodizationSeed
+    ? 'Rascunho gerado (não salvo)'
+    : isNew
+      ? 'Novo modelo de treino'
+      : `Editando: ${name}`;
+  const titleContent = (
+    <>
+    {titleText}
+    {!isNew && versionLabel(templateQuery.data?.current_version?.number) && (
+      <Badge ml="sm" variant="outline" color="gray" size="lg" style={{ verticalAlign: 'middle' }}>
+        {versionLabel(templateQuery.data?.current_version?.number)}
+      </Badge>
+    )}
+    </>
+  );
+  const actionsMobile = (
+    <Group>
+      {periodizationSeed && (
+        <Button variant="light" color="red" leftSection={<IconTrash size={16} />} onClick={discardDraft}>
+          Descartar rascunho
+        </Button>
+      )}
+      {/* Fase 4 (PR G): rota DE TOPO própria — nunca /modelos-treino/<id>/…, que a
+          CloudFront Function reescreveria para este mesmo builder. Só Modelo salvo. */}
+      {isDesktop && (
+        <Tooltip
+          label={closedPanelIds.length > 0 ? 'Reabrir as janelas fechadas' : 'Todas as janelas estão abertas'}
+          openDelay={400}
+        >
           <Button
             variant="light"
             color="brand"
-            leftSection={<IconChartBar size={16} />}
+            leftSection={<IconAppWindow size={16} />}
+            onClick={reopenWindows}
+            disabled={closedPanelIds.length === 0}
+          >
+            Janelas
+          </Button>
+        </Tooltip>
+      )}
+      <Button
+        variant="light"
+        color="brand"
+        leftSection={<IconChartBar size={16} />}
+        onClick={() => numericId && router.push(`/diagnostico-volume/${numericId}`)}
+        disabled={isNew || !numericId}
+      >
+        Diagnóstico de volume
+      </Button>
+      <Button
+        variant="light"
+        color="brand"
+        onClick={toggleRedundancy}
+        disabled={isNew || !numericId}
+        aria-expanded={redundancyOpen}
+      >
+        Diagnóstico de redundância
+      </Button>
+      <Button
+        variant="light"
+        color="brand"
+        leftSection={<IconUsers size={16} />}
+        onClick={openAssign}
+        disabled={isNew || !itemCtrl.canAssign}
+      >
+        Atribuir usuários
+      </Button>
+      {/* Modelo novo: só "Publicar modelo" (cria a v1) — nunca existe Modelo sem versão vigente. */}
+      {!isNew && !readOnly && (
+        <Button
+          variant="default"
+          onClick={() => requestSave('draft')}
+          loading={saveDraftMutation.isPending}
+          disabled={saveMutation.isPending}
+        >
+          {SAVE_DRAFT_LABEL}
+        </Button>
+      )}
+      {!readOnly && (
+        <Button
+          color="brand"
+          onClick={() => requestSave('publish')}
+          loading={saveMutation.isPending}
+          disabled={saveDraftMutation.isPending}
+        >
+          {PUBLISH_LABEL}
+        </Button>
+      )}
+    </Group>
+  );
+  const redundancyPanel = redundancyOpen && !isNew && numericId && <RedundancyDiagnosticPanel templateId={numericId} />;
+  const readOnlyNotice = showReadOnlyNotice && (
+    <Alert color="blue" icon={<IconInfoCircle size={16} />}>
+      {isNew
+        ? 'Você não tem permissão para criar modelos de treino.'
+        : 'Você pode ver este modelo, mas só o dono ou um administrador pode alterá-lo. Duplique-o para ter uma cópia própria.'}
+    </Alert>
+  );
+  const draftBanner = !isNew && draftUpdatedAt && (
+    // fieldset disabled: `onDiscard` é obrigatório no banner; em leitura o botão "Descartar" fica travado.
+    <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <TemplateDraftBanner
+        updatedAt={draftUpdatedAt}
+        currentVersionNumber={templateQuery.data?.current_version?.number}
+        discarding={discardDraftMutation.isPending}
+        onDiscard={() => discardDraftMutation.mutate()}
+      />
+    </fieldset>
+  );
+  const periodizationAlert = periodizationSeed && (
+    <Alert color="violet" icon={<IconInfoCircle size={16} />} title="Rascunho ainda não salvo">
+      <Text size="sm" c={BRAND.textPrimary}>
+        Este modelo foi gerado automaticamente e <b>não existe no banco de dados</b>. Revise e edite o que quiser:
+        ele só é criado quando você clicar em &quot;Publicar modelo&quot;. &quot;Descartar rascunho&quot; não deixa
+        resíduo — não há o que apagar.
+      </Text>
+    </Alert>
+  );
+  const publishFirstHint = isNew && !periodizationSeed && (
+    <Text size="xs" c={BRAND.textMuted}>
+      Publique o modelo primeiro para poder atribuí-lo a usuários.
+    </Text>
+  );
+  const metadataGrid = (
+    <Grid gutter="xl" align="stretch">
+    <Grid.Col span={{ base: 12, md: periodizationSeed ? 7 : 12 }}>
+    <Paper
+      withBorder
+      radius="lg"
+      p="lg"
+      h="100%"
+      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+    >
+      <Group grow align="flex-start">
+        <BlurCommitTextInput label="Nome" value={name} onCommit={(v) => setName(v)} required />
+        <Switch
+          color="brand"
+          label={isActive ? 'Ativo' : 'Inativo'}
+          checked={isActive}
+          onChange={(e) => setIsActive(e.currentTarget.checked)}
+          mt={28}
+        />
+      </Group>
+      <Select
+        label="Visibilidade"
+        description={
+          'Público: todos os personal trainers veem o modelo. Privado: só você e os administradores.' +
+          (!isNew && (templateQuery.data?.assignments?.length ?? 0) > 0
+            ? ' Para tornar privado, encerre antes as atribuições dos alunos.'
+            : '')
+        }
+        mt="sm"
+        data={[
+          { value: 'publico', label: 'Público' },
+          { value: 'privado', label: 'Privado' },
+        ]}
+        value={visibility ?? modeloTreinoDefaultVisibility(currentUserQuery.data?.permissions)}
+        onChange={(v) => v && setVisibility(v as TemplateVisibility)}
+        allowDeselect={false}
+      />
+      <BlurCommitTextarea
+        label="Descrição"
+        mt="sm"
+        value={description}
+        onCommit={(v) => setDescription(v)}
+        autosize
+        minRows={1}
+      />
+      {volumeMode === 'percent_budget' && (
+        <Select
+          label="Meta de ativação associada"
+          description="Meta semanal de volume por grupo muscular usada pelo motor de ficha v2 para avaliar a cobertura dos slots."
+          mt="sm"
+          placeholder="Nenhuma"
+          clearable
+          searchable
+          data={trainingTypeOptions}
+          value={trainingTypeId}
+          onChange={setTrainingTypeId}
+          disabled={trainingTypesQuery.isLoading}
+        />
+      )}
+      <Select
+        label="Modo de volume"
+        description={VOLUME_MODE_DESCRIPTION[volumeMode]}
+        mt="sm"
+        data={VOLUME_MODE_OPTIONS}
+        value={volumeMode}
+        onChange={(v) => handleVolumeModeChange((v as VolumeMode) || 'percent_budget')}
+        allowDeselect={false}
+      />
+      {volumeMode === 'equipment_series' && (
+        <Select
+          label="Contagem do volume"
+          description={countingModeOption(countingMode).description}
+          mt="sm"
+          data={COUNTING_MODE_SELECT_DATA as { value: string; label: string }[]}
+          value={countingMode}
+          onChange={(v) => setCountingMode(normalizeCountingMode(v))}
+          allowDeselect={false}
+          data-testid="volume-counting-mode-select"
+        />
+      )}
+      {/* M97 F3: objetivo do Modelo; cada item pode sobrepor (card) e o slot
+          tem o atalho "Objetivo do dia". Rótulos e defaults vêm da API. */}
+      <Select
+        label="Objetivo"
+        description={trainingGoalDescription(goalOption(trainingGoals, trainingGoal))}
+        mt="sm"
+        data={goalSelectData(trainingGoals)}
+        value={goalValue(trainingGoals, trainingGoal)}
+        onChange={(v) => v && setTrainingGoal(v)}
+        allowDeselect={false}
+        disabled={!trainingGoals}
+        placeholder={trainingGoalsQuery.isError ? 'Não foi possível carregar os objetivos' : undefined}
+        data-testid="training-goal-select"
+      />
+    </Paper>
+    </Grid.Col>
+    {periodizationSeed && (
+      <Grid.Col span={{ base: 12, md: 5 }}>
+        <PeriodizationDraftPanel seed={periodizationSeed} />
+      </Grid.Col>
+    )}
+    </Grid>
+  );
+  const safetyAlert = safetyItemCount > 0 && (
+    <Alert
+      color="red"
+      icon={<IconAlertTriangle size={16} />}
+      title={`Este modelo tem ${safetyItemCount} ${
+        safetyItemCount === 1 ? 'item a revisar' : 'itens a revisar'
+      } por segurança`}
+    >
+      <Text size="sm" c={BRAND.textPrimary}>
+        Os avisos aparecem no card de cada item. A edição continua liberada: itens antigos que você não alterar
+        seguem sendo salvos normalmente — mas um item novo ou alterado com técnica/RPE incompatível será recusado
+        ao salvar.
+      </Text>
+    </Alert>
+  );
+  const coverageAlert = warnings.length > 0 && (
+    <Alert color="yellow" icon={<IconAlertTriangle size={16} />} title="Cobertura de volume (não bloqueante)">
+      <Stack gap={4}>
+        {warnings.map((w) => (
+          <Group key={w.muscle_group_id} gap="xs">
+            <Badge color={VOLUME_COVERAGE_STATUS_COLOR[w.status]} variant="light">
+              {VOLUME_COVERAGE_STATUS_LABEL[w.status]}
+            </Badge>
+            <Text size="sm" c={BRAND.textPrimary}>
+              {w.muscle_group_name}: {w.sum_pct_min}%–{w.sum_pct_max}% da meta semanal cobertos pelos slots.
+            </Text>
+          </Group>
+        ))}
+      </Stack>
+    </Alert>
+  );
+  const slotGridPaper = (
+    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Group justify="space-between" mb="sm" align="flex-end" wrap="wrap">
+        <div>
+          <Title order={3} c={BRAND.textPrimary}>
+            Slots do ciclo
+          </Title>
+          <Text size="xs" c={BRAND.textMuted}>
+            A grade é lida linha por linha: a 1ª posição é o Dia 1 do ciclo. Arraste um slot pela alça para mudar a
+            ordem.
+          </Text>
+        </div>
+        <Group gap="xs" align="flex-end" wrap="wrap">
+          <Select
+            size="xs"
+            label="Linhas"
+            data={GRID_ROW_OPTIONS}
+            value={String(grid.rows)}
+            onChange={(v) => v && resizeGrid({ rows: Number(v) })}
+            allowDeselect={false}
+            disabled={legacyOverflow}
+            w={80}
+          />
+          <Select
+            size="xs"
+            label="Colunas"
+            data={GRID_COL_OPTIONS}
+            value={String(grid.cols)}
+            onChange={(v) => v && resizeGrid({ cols: Number(v) })}
+            allowDeselect={false}
+            disabled={legacyOverflow}
+            w={80}
+          />
+          <Button
+            size="xs"
+            variant="subtle"
+            color="brand"
+            leftSection={<IconChevronsUp size={14} />}
+            onClick={() => setAllSlotsCollapsed(true)}
+            disabled={slots.length === 0}
+          >
+            Recolher todos
+          </Button>
+          <Button
+            size="xs"
+            variant="subtle"
+            color="brand"
+            leftSection={<IconChevronsDown size={14} />}
+            onClick={() => setAllSlotsCollapsed(false)}
+            disabled={collapsedSlotIds.size === 0}
+          >
+            Expandir todos
+          </Button>
+          <Tooltip label={addSlotBlockedReason} disabled={slotAddAllowed} multiline w={260}>
+            {/* span: Tooltip precisa de um alvo que receba eventos com o botão desabilitado. */}
+            <span>
+              <Button
+                size="xs"
+                variant="light"
+                color="brand"
+                leftSection={<IconPlus size={14} />}
+                onClick={addSlot}
+                disabled={!slotAddAllowed}
+              >
+                Adicionar slot
+              </Button>
+            </span>
+          </Tooltip>
+        </Group>
+      </Group>
+
+      {legacyOverflow && (
+        <Alert color="yellow" icon={<IconAlertTriangle size={16} />} mb="sm">
+          Este modelo tem {slots.length} slots, acima do máximo de {MAX_TEMPLATE_SLOTS}. Ele continua editável, mas não
+          é possível adicionar slots nem mudar a grade.
+        </Alert>
+      )}
+
+      {muscleGroupsQuery.isError && (
+        <Alert color="red" icon={<IconAlertTriangle size={16} />} mb="sm">
+          {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
+        </Alert>
+      )}
+
+      <DndContext
+        sensors={dndSensors}
+        collisionDetection={slotAwareCollision}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragCancel={() => setActiveDragSlotId(null)}
+      >
+        <SortableContext items={slots.map((s) => s.localId)} strategy={rectSortingStrategy}>
+          {/* Em 1 coluna (celular) a ordem de leitura é a mesma da grade. */}
+          <SimpleGrid
+            cols={isDesktop ? (legacyOverflow ? GRID_MAX_COLS : grid.cols) : 1}
+            spacing="md"
+            verticalSpacing="md"
+            style={{ alignItems: 'start' }}
+          >
+            {slots.map((slot, slotIndex) => (
+              <SlotEditor
+                key={slot.localId}
+                slot={slot}
+                slotIndex={slotIndex}
+                slotCount={slots.length}
+                volumeMode={volumeMode}
+                trainingTypeId={trainingTypeId}
+                trainingGoals={trainingGoals}
+                templateGoal={trainingGoal}
+                safetyWarnings={safetyWarnings}
+                itemActivationByKey={itemActivationByKey}
+                itemPriorFatigueByKey={itemPriorFatigueByKey}
+                itemDirectShareByKey={itemDirectShareByKey}
+                itemBudgets={activationPreviewQuery.data?.item_budgets}
+                methodologyEvaluation={methodologyVolumeQuery.data}
+                methodologyPending={methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending}
+                muscleGroupOptions={muscleGroupOptions}
+                muscleGroupNameById={muscleGroupNameById}
+                muscleGroupParentById={muscleGroupParentById}
+                expandedItemIds={readOnly ? ALL_ITEMS_EXPANDED : expandedItemIds}
+                collapsed={!readOnly && collapsedSlotIds.has(slot.localId)}
+                onToggleCollapsed={() => toggleSlotCollapsed(slot.localId)}
+                onToggleItemExpanded={toggleItemExpanded}
+                collapsedItemIds={readOnly ? NO_COLLAPSED_ITEMS : collapsedItemIds}
+                onToggleItemCollapsed={toggleItemCollapsed}
+                onSetItemsCollapsed={setSlotItemsCollapsed}
+                onChangeSlot={(patch) => updateSlot(slot.localId, patch)}
+                onMoveSlot={(direction) => moveSlot(slot.localId, direction)}
+                onRemoveSlot={() => removeSlot(slot.localId)}
+                onAddItem={(kind) => addItem(slot.localId, kind)}
+                onChangeItem={(itemLocalId, patch) => updateItem(slot.localId, itemLocalId, patch)}
+                onRemoveItem={(itemLocalId) => removeItem(slot.localId, itemLocalId)}
+                onApplyBatchPct={(draft) => applyBatchPctToSlot(slot.localId, draft)}
+              />
+            ))}
+
+            {/* Células livres só no fim da grade (nunca no meio). */}
+            {Array.from({ length: emptyCellCount }, (_, i) => (
+              <Paper
+                key={`empty-${i}`}
+                radius="md"
+                p="md"
+                style={{ border: `1px dashed ${BRAND.border}`, background: 'transparent' }}
+              >
+                <Stack gap={4} align="center">
+                  <Text size="xs" c={BRAND.textMuted}>
+                    Dia {slots.length + i + 1} (livre)
+                  </Text>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    color="brand"
+                    leftSection={<IconPlus size={12} />}
+                    onClick={addSlot}
+                    disabled={!slotAddAllowed}
+                  >
+                    Adicionar slot
+                  </Button>
+                </Stack>
+              </Paper>
+            ))}
+          </SimpleGrid>
+        </SortableContext>
+
+        <DragOverlay>
+          {activeDragSlotId
+            ? (() => {
+                const index = slots.findIndex((s) => s.localId === activeDragSlotId);
+                const dragged = slots[index];
+                return dragged ? (
+                  <SlotDragPreview
+                    slot={dragged}
+                    slotIndex={index}
+                    safetyWarningCount={countSlotSafetyWarnings(safetyWarnings, index, dragged)}
+                  />
+                ) : null;
+              })()
+            : null}
+        </DragOverlay>
+      </DndContext>
+
+      {slots.length === 0 && (
+        <Text c={BRAND.textMuted} ta="center" py="md">
+          Nenhum slot configurado ainda. Use &quot;Adicionar slot&quot; para começar o ciclo.
+        </Text>
+      )}
+
+      <Tooltip label="No máximo 3 itens por slot podem ser marcados como priorizados" position="top-start">
+        <Text size="xs" c={BRAND.textMuted} mt="sm">
+          <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> Dica: slots do tipo &quot;descanso&quot;
+          só podem ter itens de cardio.
+        </Text>
+      </Tooltip>
+    </Paper>
+  );
+  const methodologyPaper = (
+    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Title order={3} c={BRAND.textPrimary}>
+        Metodologia de volume por grupo
+      </Title>
+      <Text size="sm" c={BRAND.textMuted} mb="sm">
+        Unidade: séries diretas e exercícios por sessão (metodologia) — outra unidade, não compare com a
+        ativação ponderada abaixo.
+      </Text>
+      <MethodologyVolumePanel
+        query={methodologyVolumeQuery}
+        hasAnyFilledSlot={methodologyHasAnyFilledSlot}
+        intent={methodologyIntent}
+        onIntentChange={setMethodologyIntent}
+        targetGroupIds={methodologyTargetGroupIds}
+        onTargetGroupIdsChange={setMethodologyTargetGroupIds}
+        muscleGroupOptions={muscleGroupOptions}
+      />
+    </Paper>
+  );
+  const intensityPaper = (
+    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Title order={3} c={BRAND.textPrimary}>
+        Intensidade × Densidade por grupo
+      </Title>
+      <Text size="sm" c={BRAND.textMuted} mb="sm">
+        Direção de 0% (Densidade/Volume, vermelho) a 100% (Intensidade, verde), ponderada pelas séries
+        equivalentes do grupo (principal + secundário) na janela de 7 dias. Intensidade: RPE 9–10 e técnica
+        de falha; Densidade/Volume: reps, pico de contração, descanso curto e séries.
+      </Text>
+      <IntensityDensityTable
+        rows={intensityDensityRows}
+        hasAnyFilledSlot={activationHasAnyFilledSlot}
+        isPending={activationPreviewQuery.isPending}
+        isError={activationPreviewQuery.isError}
+        error={activationPreviewQuery.error}
+      />
+    </Paper>
+  );
+  const previewPrimaryPaper = (
+    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Title order={3} c={BRAND.textPrimary}>
+        Preview de ativação semanal (grupos primários)
+      </Title>
+      <Text size="sm" c={BRAND.textMuted} mb="sm">
+        Unidade: séries equivalentes ponderadas (meta do tipo de treino).
+      </Text>
+      <WeeklyActivationPreviewTable
+        slots={previewSlots}
+        volumeMode={volumeMode}
+        trainingTypeId={previewTrainingTypeId}
+        metric="primary_equivalent"
+        totalColumnPrefix="Total primário"
+      />
+    </Paper>
+  );
+  const previewFullPaper = (
+    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Title order={3} c={BRAND.textPrimary}>
+        Preview de ativação semanal
+      </Title>
+      <Text size="sm" c={BRAND.textMuted} mb="sm">
+        Unidade: séries equivalentes ponderadas (meta do tipo de treino), primário + secundário + estabilizador.
+      </Text>
+      <WeeklyActivationPreviewTable
+        slots={previewSlots}
+        volumeMode={volumeMode}
+        trainingTypeId={previewTrainingTypeId}
+      />
+    </Paper>
+  );
+  // Abaixo do cabeçalho sticky do editor: y mínimo = header do app + cabeçalho do editor + folga.
+  const windowControls = (id: string, index: number) => {
+    const c = floatingPanels.controls(id);
+    const minY = APP_HEADER_HEIGHT + desktopHeaderHeight + FLOATING_PANEL_GAP;
+    const p = c.state.position ?? { x: viewport.width - (index + 1) * (300 + FLOATING_PANEL_GAP), y: minY };
+    return { ...c, state: { ...c.state, position: { x: p.x, y: Math.max(p.y, minY) } } };
+  };
+  const floatingWindows = (
+    <>
+      {isDesktop && volumeMode === 'equipment_series' && !windowClosed(WEEKLY_SETS_PANEL_ID) && (
+        <WeeklySetsFloatingPanel
+          index={0}
+          controls={windowControls(WEEKLY_SETS_PANEL_ID, 0)}
+          evaluation={methodologyVolumeQuery.data}
+          isPending={methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending}
+          isError={methodologyVolumeQuery.isError}
+        />
+      )}
+      {isDesktop && !windowClosed(ROLE_ACTIVATION_PANEL_ID) && (
+        <RoleActivationFloatingPanel
+          index={volumeMode === 'equipment_series' ? 1 : 0}
+          controls={windowControls(ROLE_ACTIVATION_PANEL_ID, volumeMode === 'equipment_series' ? 1 : 0)}
+          response={activationPreviewQuery.data}
+          isPending={activationPreviewQuery.isFetching && !activationPreviewQuery.data}
+          isError={activationPreviewQuery.isError}
+        />
+      )}
+      {isDesktop && !windowClosed(INTENSITY_DENSITY_PANEL_ID) && (
+        <IntensityDensityFloatingPanel
+          index={volumeMode === 'equipment_series' ? 2 : 1}
+          controls={windowControls(INTENSITY_DENSITY_PANEL_ID, volumeMode === 'equipment_series' ? 2 : 1)}
+          rows={intensityDensityRows}
+          isPending={activationPreviewQuery.isFetching && !activationPreviewQuery.data}
+          isError={activationPreviewQuery.isError}
+        />
+      )}
+    </>
+  );
+  const versionHistory = !isNew && numericId && (
+    <TemplateVersionHistoryPanel
+      templateId={numericId}
+      canManage={canManageVersions}
+      hasDraft={draftUpdatedAt != null}
+      onReverted={async (detail) => {
+        // O Modelo voltou ao conteúdo da versão escolhida: recarrega o
+        // builder a partir do detalhe novo (a hidratação roda de novo).
+        // Reverter também descartou o rascunho no servidor (067).
+        forgetDraft();
+        qc.setQueryData(['workout-plan-template', numericId], detail);
+        setInitialized(false);
+        await qc.invalidateQueries({ queryKey: ['workout-plan-templates'] });
+        notifications.show({
+          color: 'green',
+          message: `Modelo revertido. Versão vigente: ${versionLabel(detail.current_version?.number) ?? '—'}.`,
+        });
+      }}
+    />
+  );
+  const assignModal = !isNew && numericId && (
+    <AssignTemplateModal
+      templateId={numericId}
+      opened={assignOpened}
+      onClose={closeAssign}
+      onAssigned={() => qc.invalidateQueries({ queryKey: ['workout-plan-template', numericId] })}
+    />
+  );
+
+  if (!isDesktop) {
+    return (
+      <Stack gap="xl">
+        <Group justify="space-between" align="flex-end" wrap="wrap">
+          <Group gap="sm">
+            <ActionIcon
+              variant="light"
+              color="brand"
+              onClick={() => router.push('/modelos-treino')}
+              aria-label="Voltar"
+            >
+              <IconArrowLeft size={18} />
+            </ActionIcon>
+            <div>
+              <Title order={1} c={BRAND.textPrimary}>
+                {titleContent}
+              </Title>
+              <Text c={BRAND.textMuted} size="md">
+                Monte os slots cíclicos (grupo muscular/cardio) que o motor de geração de ficha usará para este modelo.
+              </Text>
+            </div>
+          </Group>
+          {actionsMobile}
+        </Group>
+
+        {redundancyPanel}
+
+        {readOnlyNotice}
+
+        {draftBanner}
+
+        {periodizationAlert}
+
+        {publishFirstHint}
+
+        {/* Somente leitura: o fieldset desabilita todos os campos e botões nativos do editor. */}
+        <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {metadataGrid}
+
+          {safetyAlert}
+
+          {coverageAlert}
+
+          {slotGridPaper}
+        </fieldset>
+
+        {/* Fase 4 (PR F): duas leituras do MESMO Modelo em unidades DIFERENTES —
+            cada cabeçalho escreve a sua. Fase 7: uma embaixo da outra, em
+            largura total. Primeiro a metodologia (séries diretas e exercícios
+            por sessão, faixa por macro-grupo × frequência); abaixo, a ativação
+            ponderada (séries equivalentes, meta do tipo de treino). Nunca
+            comparar um número de um painel com o outro. */}
+        <Stack gap="md">
+          <RotationWeekSelector maxOptions={maxRotationOptions} week={rotationWeek} onChange={setRotationWeek} />
+          {methodologyPaper}
+
+          {intensityPaper}
+
+          {previewPrimaryPaper}
+        </Stack>
+
+        {previewFullPaper}
+
+        {floatingWindows}
+
+        {versionHistory}
+
+        {assignModal}
+      </Stack>
+    );
+  }
+
+  // ---- Desktop (#460): cabeçalho persistente + abas Semana | Comparar | Configurações. ----
+  // Fase 4 (PR G): rota DE TOPO própria para o diagnóstico de volume — nunca /modelos-treino/<id>/….
+  const desktopActions = (
+    <>
+      {periodizationSeed && (
+        <Button variant="light" color="red" leftSection={<IconTrash size={16} />} onClick={discardDraft}>
+          Descartar rascunho
+        </Button>
+      )}
+      <Menu position="bottom-end" withinPortal>
+        <Menu.Target>
+          <Button variant="light" color="brand" leftSection={<IconChartBar size={16} />}>
+            Diagnósticos
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item
+            leftSection={<IconAppWindow size={14} />}
+            onClick={reopenWindows}
+            disabled={closedPanelIds.length === 0}
+          >
+            {closedPanelIds.length > 0 ? 'Janelas: reabrir as fechadas' : 'Janelas: todas abertas'}
+          </Menu.Item>
+          <Menu.Item
             onClick={() => numericId && router.push(`/diagnostico-volume/${numericId}`)}
             disabled={isNew || !numericId}
           >
             Diagnóstico de volume
-          </Button>
-          <Button
-            variant="light"
-            color="brand"
-            onClick={toggleRedundancy}
+          </Menu.Item>
+          <Menu.Item
+            onClick={() => {
+              // O painel aparece em Configurações; abrir leva até lá (respeitando edição pendente).
+              if (redundancyOpen) {
+                toggleRedundancy();
+                return;
+              }
+              guardedLeave(() => {
+                setDesktopTab('config');
+                setSettingsView('geral');
+                toggleRedundancy();
+              });
+            }}
             disabled={isNew || !numericId}
-            aria-expanded={redundancyOpen}
           >
-            Diagnóstico de redundância
-          </Button>
+            {redundancyOpen ? 'Ocultar diagnóstico de redundância' : 'Diagnóstico de redundância'}
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      <Tooltip
+        label="Publique o modelo primeiro para poder atribuí-lo a usuários."
+        disabled={!(isNew && !periodizationSeed)}
+      >
+        {/* span: Tooltip precisa de um alvo que receba eventos com o botão desabilitado. */}
+        <span>
           <Button
             variant="light"
             color="brand"
@@ -982,533 +1808,224 @@ export function WorkoutPlanTemplateBuilderClient() {
           >
             Atribuir usuários
           </Button>
-          {/* Modelo novo: só "Publicar modelo" (cria a v1) — nunca existe Modelo sem versão vigente. */}
-          {!isNew && !readOnly && (
-            <Button
-              variant="default"
-              onClick={() => saveDraftMutation.mutate()}
-              loading={saveDraftMutation.isPending}
-              disabled={saveMutation.isPending}
-            >
-              {SAVE_DRAFT_LABEL}
-            </Button>
-          )}
-          {!readOnly && (
-            <Button
-              color="brand"
-              onClick={handleSave}
-              loading={saveMutation.isPending}
-              disabled={saveDraftMutation.isPending}
-            >
-              {PUBLISH_LABEL}
-            </Button>
-          )}
-        </Group>
-      </Group>
-
-      {redundancyOpen && !isNew && numericId && <RedundancyDiagnosticPanel templateId={numericId} />}
-
-      {showReadOnlyNotice && (
-        <Alert color="blue" icon={<IconInfoCircle size={16} />}>
-          {isNew
-            ? 'Você não tem permissão para criar modelos de treino.'
-            : 'Você pode ver este modelo, mas só o dono ou um administrador pode alterá-lo. Duplique-o para ter uma cópia própria.'}
-        </Alert>
+        </span>
+      </Tooltip>
+      {/* Modelo novo: só "Publicar modelo" (cria a v1) — nunca existe Modelo sem versão vigente. */}
+      {!isNew && !readOnly && (
+        <Button
+          variant="default"
+          onClick={() => requestSave('draft')}
+          loading={saveDraftMutation.isPending}
+          disabled={saveMutation.isPending}
+        >
+          {SAVE_DRAFT_LABEL}
+        </Button>
       )}
-
-      {!isNew && draftUpdatedAt && (
-        // fieldset disabled: `onDiscard` é obrigatório no banner; em leitura o botão "Descartar" fica travado.
-        <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-          <TemplateDraftBanner
-            updatedAt={draftUpdatedAt}
-            currentVersionNumber={templateQuery.data?.current_version?.number}
-            discarding={discardDraftMutation.isPending}
-            onDiscard={() => discardDraftMutation.mutate()}
-          />
-        </fieldset>
+      {!readOnly && (
+        <Button color="brand" onClick={() => requestSave('publish')} loading={saveMutation.isPending} disabled={saveDraftMutation.isPending}>
+          {PUBLISH_LABEL}
+        </Button>
       )}
+    </>
+  );
 
-      {periodizationSeed && (
-        <Alert color="violet" icon={<IconInfoCircle size={16} />} title="Rascunho ainda não salvo">
-          <Text size="sm" c={BRAND.textPrimary}>
-            Este modelo foi gerado automaticamente e <b>não existe no banco de dados</b>. Revise e edite o que quiser:
-            ele só é criado quando você clicar em &quot;Publicar modelo&quot;. &quot;Descartar rascunho&quot; não deixa
-            resíduo — não há o que apagar.
-          </Text>
-        </Alert>
-      )}
-
-      {isNew && !periodizationSeed && (
-        <Text size="xs" c={BRAND.textMuted}>
-          Publique o modelo primeiro para poder atribuí-lo a usuários.
-        </Text>
-      )}
-
-      {/* Somente leitura: o fieldset desabilita todos os campos e botões nativos do editor. */}
-      <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-      <Grid gutter="xl" align="stretch">
-      <Grid.Col span={{ base: 12, md: periodizationSeed ? 7 : 12 }}>
-      <Paper
-        withBorder
-        radius="lg"
-        p="lg"
-        h="100%"
-        style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
-      >
-        <Group grow align="flex-start">
-          <BlurCommitTextInput label="Nome" value={name} onCommit={(v) => setName(v)} required />
-          <Switch
-            color="brand"
-            label={isActive ? 'Ativo' : 'Inativo'}
-            checked={isActive}
-            onChange={(e) => setIsActive(e.currentTarget.checked)}
-            mt={28}
-          />
-        </Group>
-        <Select
-          label="Visibilidade"
-          description={
-            'Público: todos os personal trainers veem o modelo. Privado: só você e os administradores.' +
-            (!isNew && (templateQuery.data?.assignments?.length ?? 0) > 0
-              ? ' Para tornar privado, encerre antes as atribuições dos alunos.'
-              : '')
-          }
-          mt="sm"
-          data={[
-            { value: 'publico', label: 'Público' },
-            { value: 'privado', label: 'Privado' },
-          ]}
-          value={visibility ?? modeloTreinoDefaultVisibility(currentUserQuery.data?.permissions)}
-          onChange={(v) => v && setVisibility(v as TemplateVisibility)}
-          allowDeselect={false}
-        />
-        <BlurCommitTextarea
-          label="Descrição"
-          mt="sm"
-          value={description}
-          onCommit={(v) => setDescription(v)}
-          autosize
-          minRows={1}
-        />
-        {volumeMode === 'percent_budget' && (
-          <Select
-            label="Meta de ativação associada"
-            description="Meta semanal de volume por grupo muscular usada pelo motor de ficha v2 para avaliar a cobertura dos slots."
-            mt="sm"
-            placeholder="Nenhuma"
-            clearable
-            searchable
-            data={trainingTypeOptions}
-            value={trainingTypeId}
-            onChange={setTrainingTypeId}
-            disabled={trainingTypesQuery.isLoading}
-          />
-        )}
-        <Select
-          label="Modo de volume"
-          description={VOLUME_MODE_DESCRIPTION[volumeMode]}
-          mt="sm"
-          data={VOLUME_MODE_OPTIONS}
-          value={volumeMode}
-          onChange={(v) => handleVolumeModeChange((v as VolumeMode) || 'percent_budget')}
-          allowDeselect={false}
-        />
-        {volumeMode === 'equipment_series' && (
-          <Select
-            label="Contagem do volume"
-            description={countingModeOption(countingMode).description}
-            mt="sm"
-            data={COUNTING_MODE_SELECT_DATA as { value: string; label: string }[]}
-            value={countingMode}
-            onChange={(v) => setCountingMode(normalizeCountingMode(v))}
-            allowDeselect={false}
-            data-testid="volume-counting-mode-select"
-          />
-        )}
-        {/* M97 F3: objetivo do Modelo; cada item pode sobrepor (card) e o slot
-            tem o atalho "Objetivo do dia". Rótulos e defaults vêm da API. */}
-        <Select
-          label="Objetivo"
-          description={trainingGoalDescription(goalOption(trainingGoals, trainingGoal))}
-          mt="sm"
-          data={goalSelectData(trainingGoals)}
-          value={goalValue(trainingGoals, trainingGoal)}
-          onChange={(v) => v && setTrainingGoal(v)}
-          allowDeselect={false}
-          disabled={!trainingGoals}
-          placeholder={trainingGoalsQuery.isError ? 'Não foi possível carregar os objetivos' : undefined}
-          data-testid="training-goal-select"
-        />
-      </Paper>
-      </Grid.Col>
-      {periodizationSeed && (
-        <Grid.Col span={{ base: 12, md: 5 }}>
-          <PeriodizationDraftPanel seed={periodizationSeed} />
-        </Grid.Col>
-      )}
-      </Grid>
-
+  const desktopBadges = (
+    <>
       {safetyItemCount > 0 && (
-        <Alert
-          color="red"
-          icon={<IconAlertTriangle size={16} />}
-          title={`Este modelo tem ${safetyItemCount} ${
-            safetyItemCount === 1 ? 'item a revisar' : 'itens a revisar'
-          } por segurança`}
-        >
-          <Text size="sm" c={BRAND.textPrimary}>
-            Os avisos aparecem no card de cada item. A edição continua liberada: itens antigos que você não alterar
-            seguem sendo salvos normalmente — mas um item novo ou alterado com técnica/RPE incompatível será recusado
-            ao salvar.
-          </Text>
-        </Alert>
+        <Badge color="red" variant="light" leftSection={<IconAlertTriangle size={12} />}>
+          {safetyItemCount} {safetyItemCount === 1 ? 'item a revisar' : 'itens a revisar'}
+        </Badge>
       )}
-
       {warnings.length > 0 && (
-        <Alert color="yellow" icon={<IconAlertTriangle size={16} />} title="Cobertura de volume (não bloqueante)">
-          <Stack gap={4}>
-            {warnings.map((w) => (
-              <Group key={w.muscle_group_id} gap="xs">
-                <Badge color={VOLUME_COVERAGE_STATUS_COLOR[w.status]} variant="light">
-                  {VOLUME_COVERAGE_STATUS_LABEL[w.status]}
-                </Badge>
-                <Text size="sm" c={BRAND.textPrimary}>
-                  {w.muscle_group_name}: {w.sum_pct_min}%–{w.sum_pct_max}% da meta semanal cobertos pelos slots.
-                </Text>
-              </Group>
-            ))}
-          </Stack>
+        <Badge color="yellow" variant="light" leftSection={<IconAlertTriangle size={12} />}>
+          Cobertura: {warnings.length} {warnings.length === 1 ? 'aviso' : 'avisos'}
+        </Badge>
+      )}
+    </>
+  );
+
+  // Altura da viewport abaixo do cabeçalho do app e do cabeçalho persistente: as colunas rolam sozinhas.
+  const desktopColumnHeight = `calc(100dvh - var(--app-shell-header-offset, 0rem) - ${desktopHeaderHeight}px - 2.5rem)`;
+
+  const weekView = (
+    <Stack gap="xs">
+      {muscleGroupsQuery.isError && (
+        <Alert color="red" icon={<IconAlertTriangle size={16} />}>
+          {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
         </Alert>
       )}
-
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-        <Group justify="space-between" mb="sm" align="flex-end" wrap="wrap">
-          <div>
-            <Title order={3} c={BRAND.textPrimary}>
-              Slots do ciclo
-            </Title>
-            <Text size="xs" c={BRAND.textMuted}>
-              A grade é lida linha por linha: a 1ª posição é o Dia 1 do ciclo. Arraste um slot pela alça para mudar a
-              ordem.
-            </Text>
-          </div>
-          <Group gap="xs" align="flex-end" wrap="wrap">
-            <Select
-              size="xs"
-              label="Linhas"
-              data={GRID_ROW_OPTIONS}
-              value={String(grid.rows)}
-              onChange={(v) => v && resizeGrid({ rows: Number(v) })}
-              allowDeselect={false}
-              disabled={legacyOverflow}
-              w={80}
-            />
-            <Select
-              size="xs"
-              label="Colunas"
-              data={GRID_COL_OPTIONS}
-              value={String(grid.cols)}
-              onChange={(v) => v && resizeGrid({ cols: Number(v) })}
-              allowDeselect={false}
-              disabled={legacyOverflow}
-              w={80}
-            />
-            <Button
-              size="xs"
-              variant="subtle"
-              color="brand"
-              leftSection={<IconChevronsUp size={14} />}
-              onClick={() => setAllSlotsCollapsed(true)}
-              disabled={slots.length === 0}
-            >
-              Recolher todos
-            </Button>
-            <Button
-              size="xs"
-              variant="subtle"
-              color="brand"
-              leftSection={<IconChevronsDown size={14} />}
-              onClick={() => setAllSlotsCollapsed(false)}
-              disabled={collapsedSlotIds.size === 0}
-            >
-              Expandir todos
-            </Button>
-            <Tooltip label={addSlotBlockedReason} disabled={slotAddAllowed} multiline w={260}>
-              {/* span: Tooltip precisa de um alvo que receba eventos com o botão desabilitado. */}
-              <span>
-                <Button
-                  size="xs"
-                  variant="light"
-                  color="brand"
-                  leftSection={<IconPlus size={14} />}
-                  onClick={addSlot}
-                  disabled={!slotAddAllowed}
-                >
-                  Adicionar slot
-                </Button>
-              </span>
-            </Tooltip>
-          </Group>
-        </Group>
-
-        {legacyOverflow && (
-          <Alert color="yellow" icon={<IconAlertTriangle size={16} />} mb="sm">
-            Este modelo tem {slots.length} slots, acima do máximo de {MAX_TEMPLATE_SLOTS}. Ele continua editável, mas não
-            é possível adicionar slots nem mudar a grade.
-          </Alert>
-        )}
-
-        {muscleGroupsQuery.isError && (
-          <Alert color="red" icon={<IconAlertTriangle size={16} />} mb="sm">
-            {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
-          </Alert>
-        )}
-
-        <DndContext
-          sensors={dndSensors}
-          collisionDetection={slotAwareCollision}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-          onDragCancel={() => setActiveDragSlotId(null)}
+      {legacyOverflow && (
+        <Alert color="yellow" icon={<IconAlertTriangle size={16} />}>
+          Este modelo tem {slots.length} slots, acima do máximo de {MAX_TEMPLATE_SLOTS}. Ele continua editável, mas não
+          é possível adicionar slots nem mudar a grade.
+        </Alert>
+      )}
+      <Box style={{ display: 'flex', gap: 'var(--mantine-spacing-md)', height: desktopColumnHeight, minHeight: 360 }}>
+        {/* Mesmo nó com e sem seleção: o scroll da lista se mantém ao selecionar. */}
+        <Box
+          data-testid="desktop-week-column"
+          style={{ flex: '1 1 65%', minWidth: 0, overflowY: 'auto', paddingRight: 4 }}
         >
-          <SortableContext items={slots.map((s) => s.localId)} strategy={rectSortingStrategy}>
-            {/* Em 1 coluna (celular) a ordem de leitura é a mesma da grade. */}
-            <SimpleGrid
-              cols={isDesktop ? (legacyOverflow ? GRID_MAX_COLS : grid.cols) : 1}
-              spacing="md"
-              verticalSpacing="md"
-              style={{ alignItems: 'start' }}
-            >
-              {slots.map((slot, slotIndex) => (
-                <SlotEditor
-                  key={slot.localId}
-                  slot={slot}
-                  slotIndex={slotIndex}
-                  slotCount={slots.length}
-                  volumeMode={volumeMode}
-                  trainingTypeId={trainingTypeId}
-                  trainingGoals={trainingGoals}
-                  templateGoal={trainingGoal}
-                  safetyWarnings={safetyWarnings}
-                  itemActivationByKey={itemActivationByKey}
-                  itemPriorFatigueByKey={itemPriorFatigueByKey}
-                  itemDirectShareByKey={itemDirectShareByKey}
-                  itemBudgets={activationPreviewQuery.data?.item_budgets}
-                  methodologyEvaluation={methodologyVolumeQuery.data}
-                  methodologyPending={methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending}
-                  muscleGroupOptions={muscleGroupOptions}
-                  muscleGroupNameById={muscleGroupNameById}
-                  muscleGroupParentById={muscleGroupParentById}
-                  expandedItemIds={readOnly ? ALL_ITEMS_EXPANDED : expandedItemIds}
-                  collapsed={!readOnly && collapsedSlotIds.has(slot.localId)}
-                  onToggleCollapsed={() => toggleSlotCollapsed(slot.localId)}
-                  onToggleItemExpanded={toggleItemExpanded}
-                  collapsedItemIds={readOnly ? NO_COLLAPSED_ITEMS : collapsedItemIds}
-                  onToggleItemCollapsed={toggleItemCollapsed}
-                  onSetItemsCollapsed={setSlotItemsCollapsed}
-                  onChangeSlot={(patch) => updateSlot(slot.localId, patch)}
-                  onMoveSlot={(direction) => moveSlot(slot.localId, direction)}
-                  onRemoveSlot={() => removeSlot(slot.localId)}
-                  onAddItem={(kind) => addItem(slot.localId, kind)}
-                  onChangeItem={(itemLocalId, patch) => updateItem(slot.localId, itemLocalId, patch)}
-                  onRemoveItem={(itemLocalId) => removeItem(slot.localId, itemLocalId)}
-                  onApplyBatchPct={(draft) => applyBatchPctToSlot(slot.localId, draft)}
-                />
-              ))}
-
-              {/* Células livres só no fim da grade (nunca no meio). */}
-              {Array.from({ length: emptyCellCount }, (_, i) => (
-                <Paper
-                  key={`empty-${i}`}
-                  radius="md"
-                  p="md"
-                  style={{ border: `1px dashed ${BRAND.border}`, background: 'transparent' }}
-                >
-                  <Stack gap={4} align="center">
-                    <Text size="xs" c={BRAND.textMuted}>
-                      Dia {slots.length + i + 1} (livre)
-                    </Text>
-                    <Button
-                      size="xs"
-                      variant="subtle"
-                      color="brand"
-                      leftSection={<IconPlus size={12} />}
-                      onClick={addSlot}
-                      disabled={!slotAddAllowed}
-                    >
-                      Adicionar slot
-                    </Button>
-                  </Stack>
-                </Paper>
-              ))}
-            </SimpleGrid>
-          </SortableContext>
-
-          <DragOverlay>
-            {activeDragSlotId
-              ? (() => {
-                  const index = slots.findIndex((s) => s.localId === activeDragSlotId);
-                  const dragged = slots[index];
-                  return dragged ? (
-                    <SlotDragPreview
-                      slot={dragged}
-                      slotIndex={index}
-                      safetyWarningCount={countSlotSafetyWarnings(safetyWarnings, index, dragged)}
-                    />
-                  ) : null;
-                })()
-              : null}
-          </DragOverlay>
-        </DndContext>
-
-        {slots.length === 0 && (
-          <Text c={BRAND.textMuted} ta="center" py="md">
-            Nenhum slot configurado ainda. Use &quot;Adicionar slot&quot; para começar o ciclo.
-          </Text>
-        )}
-
-        <Tooltip label="No máximo 3 itens por slot podem ser marcados como priorizados" position="top-start">
-          <Text size="xs" c={BRAND.textMuted} mt="sm">
-            <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> Dica: slots do tipo &quot;descanso&quot;
-            só podem ter itens de cardio.
-          </Text>
-        </Tooltip>
-      </Paper>
-      </fieldset>
-
-      {/* Fase 4 (PR F): duas leituras do MESMO Modelo em unidades DIFERENTES —
-          cada cabeçalho escreve a sua. Fase 7: uma embaixo da outra, em
-          largura total. Primeiro a metodologia (séries diretas e exercícios
-          por sessão, faixa por macro-grupo × frequência); abaixo, a ativação
-          ponderada (séries equivalentes, meta do tipo de treino). Nunca
-          comparar um número de um painel com o outro. */}
-      <Stack gap="md">
-        <RotationWeekSelector maxOptions={maxRotationOptions} week={rotationWeek} onChange={setRotationWeek} />
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} c={BRAND.textPrimary}>
-            Metodologia de volume por grupo
-          </Title>
-          <Text size="sm" c={BRAND.textMuted} mb="sm">
-            Unidade: séries diretas e exercícios por sessão (metodologia) — outra unidade, não compare com a
-            ativação ponderada abaixo.
-          </Text>
-          <MethodologyVolumePanel
-            query={methodologyVolumeQuery}
-            hasAnyFilledSlot={methodologyHasAnyFilledSlot}
-            intent={methodologyIntent}
-            onIntentChange={setMethodologyIntent}
-            targetGroupIds={methodologyTargetGroupIds}
-            onTargetGroupIdsChange={setMethodologyTargetGroupIds}
-            muscleGroupOptions={muscleGroupOptions}
-          />
-        </Paper>
-
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} c={BRAND.textPrimary}>
-            Intensidade × Densidade por grupo
-          </Title>
-          <Text size="sm" c={BRAND.textMuted} mb="sm">
-            Direção de 0% (Densidade/Volume, vermelho) a 100% (Intensidade, verde), ponderada pelas séries
-            equivalentes do grupo (principal + secundário) na janela de 7 dias. Intensidade: RPE 9–10 e técnica
-            de falha; Densidade/Volume: reps, pico de contração, descanso curto e séries.
-          </Text>
-          <IntensityDensityTable
-            rows={intensityDensityRows}
-            hasAnyFilledSlot={activationHasAnyFilledSlot}
-            isPending={activationPreviewQuery.isPending}
-            isError={activationPreviewQuery.isError}
-            error={activationPreviewQuery.error}
-          />
-        </Paper>
-
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} c={BRAND.textPrimary}>
-            Preview de ativação semanal (grupos primários)
-          </Title>
-          <Text size="sm" c={BRAND.textMuted} mb="sm">
-            Unidade: séries equivalentes ponderadas (meta do tipo de treino).
-          </Text>
-          <WeeklyActivationPreviewTable
-            slots={previewSlots}
+          <WeekOverview
+            slots={slots}
+            rotationWeek={rotationWeek}
+            readOnly={readOnly}
             volumeMode={volumeMode}
-            trainingTypeId={previewTrainingTypeId}
-            metric="primary_equivalent"
-            totalColumnPrefix="Total primário"
+            selectedItemKey={selectedSlot && selectedItem ? itemKey(selectedSlot.localId, selectedItem.localId) : null}
+            onSelectItem={selectWeekItem}
+            exerciseName={(pair) => exerciseLabelByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
+            equipmentInfo={(pair) => equipmentInfoByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
+            muscleGroupNameById={muscleGroupNameById}
+            techniqueLabel={getAdvancedTechniqueLabel}
+            safetyWarnings={safetyWarnings}
+            canAddSlot={slotAddAllowed}
+            addSlotBlockedReason={addSlotBlockedReason}
+            onAddSlot={addSlot}
+            onRemoveSlot={removeWeekSlot}
+            onMoveSlot={moveSlot}
+            onAddItem={addItem}
+            onRemoveItem={removeWeekItem}
+            onMoveItem={moveItem}
+          />
+          <Tooltip label="No máximo 3 itens por slot podem ser marcados como priorizados" position="top-start">
+            <Text size="xs" c={BRAND.textMuted} mt="sm">
+              <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> Dica: slots do tipo &quot;descanso&quot;
+              só podem ter itens de cardio. Nome, tipo e dia da semana do slot, objetivo do dia, % em lote e arraste
+              ficam em Configurações › Grade.
+            </Text>
+          </Tooltip>
+        </Box>
+        {panelMounted && selectedSlot && selectedItem && (
+          <Box style={{ flex: '0 0 35%', minWidth: 340, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <ItemSidePanel
+              selectionKey={itemKey(selectedSlot.localId, selectedItem.localId)}
+              slotLocalId={selectedSlot.localId}
+              item={selectedItem}
+              itemIndex={selectedItemIndex}
+              volumeMode={volumeMode}
+              readOnly={readOnly}
+              equipmentContext={{
+                safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
+                activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                directShare: itemDirectShareByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                volumeMode,
+                trainingGoals,
+                templateGoal: trainingGoal ?? null,
+                slotSequence: selectedSlotIndex + 1,
+                methodologyEvaluation: methodologyVolumeQuery.data,
+                methodologyPending: methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending,
+                muscleGroupOptions,
+                muscleGroupNameById,
+              }}
+              percentContext={{
+                slotType: selectedSlot.slot_type,
+                trainingTypeId,
+                trainingGoals,
+                templateGoal: trainingGoal ?? null,
+                muscleGroupOptions,
+                activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
+                muscleGroupNameById,
+              }}
+              onApply={updateItem}
+              onRemove={removeSelectedItem}
+              onPendingChange={setPanelPending}
+              leaveRequest={leaveRequest}
+              onClose={() => {
+                setSelection(null);
+                setPanelPending(false);
+              }}
+            />
+          </Box>
+        )}
+      </Box>
+    </Stack>
+  );
+
+  return (
+    <Stack gap="md">
+      <DesktopEditorHeader
+        // `useElementSize` tipa o ref como `RefObject<T | null>`; o cabeçalho quer `Ref<T>` (mesmo cast do FloatingPanel).
+        ref={desktopHeaderRef as RefObject<HTMLDivElement>}
+        title={titleContent}
+        titleText={titleText}
+        onBack={() => router.push('/modelos-treino')}
+        tab={desktopTab}
+        onTabChange={changeDesktopTab}
+        badges={desktopBadges}
+        actions={desktopActions}
+        weekSelector={
+          <RotationWeekSelector maxOptions={maxRotationOptions} week={rotationWeek} onChange={setRotationWeek} />
+        }
+      />
+
+      {readOnlyNotice}
+
+      {draftBanner}
+
+      {periodizationAlert}
+
+      {desktopTab === 'semana' && weekView}
+
+      {desktopTab === 'comparar' && (
+        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <CompareDays
+            evaluation={methodologyVolumeQuery.data}
+            isLoading={methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending}
+            isError={methodologyVolumeQuery.isError}
+            volumeMode={volumeMode}
+            slots={compareSlots}
+            groupNames={compareGroupNames}
+            draftSlots={slots}
+            rotationWeek={rotationWeek}
+            exerciseName={(pair) => exerciseLabelByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
+            muscleGroupNameById={muscleGroupNameById}
+            selectedPair={compareSelectedPair}
+            onSelectedPairChange={changeComparePair}
           />
         </Paper>
-      </Stack>
-
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-        <Title order={3} c={BRAND.textPrimary}>
-          Preview de ativação semanal
-        </Title>
-        <Text size="sm" c={BRAND.textMuted} mb="sm">
-          Unidade: séries equivalentes ponderadas (meta do tipo de treino), primário + secundário + estabilizador.
-        </Text>
-        <WeeklyActivationPreviewTable
-          slots={previewSlots}
-          volumeMode={volumeMode}
-          trainingTypeId={previewTrainingTypeId}
-        />
-      </Paper>
-
-      {isDesktop && volumeMode === 'equipment_series' && !floatingPanels.isClosed(WEEKLY_SETS_PANEL_ID) && (
-        <WeeklySetsFloatingPanel
-          index={0}
-          controls={floatingPanels.controls(WEEKLY_SETS_PANEL_ID)}
-          evaluation={methodologyVolumeQuery.data}
-          isPending={methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending}
-          isError={methodologyVolumeQuery.isError}
-        />
       )}
-      {isDesktop && !floatingPanels.isClosed(ROLE_ACTIVATION_PANEL_ID) && (
-        <RoleActivationFloatingPanel
-          index={volumeMode === 'equipment_series' ? 1 : 0}
-          controls={floatingPanels.controls(ROLE_ACTIVATION_PANEL_ID)}
-          response={activationPreviewQuery.data}
-          isPending={activationPreviewQuery.isFetching && !activationPreviewQuery.data}
-          isError={activationPreviewQuery.isError}
-        />
-      )}
-      {isDesktop && !floatingPanels.isClosed(INTENSITY_DENSITY_PANEL_ID) && (
-        <IntensityDensityFloatingPanel
-          index={volumeMode === 'equipment_series' ? 2 : 1}
-          controls={floatingPanels.controls(INTENSITY_DENSITY_PANEL_ID)}
-          rows={intensityDensityRows}
-          isPending={activationPreviewQuery.isFetching && !activationPreviewQuery.data}
-          isError={activationPreviewQuery.isError}
+
+      {desktopTab === 'config' && (
+        <TemplateSettingsView
+          view={settingsView}
+          onViewChange={setSettingsView}
+          metadata={
+            <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              {metadataGrid}
+            </fieldset>
+          }
+          diagnostics={
+            safetyAlert || coverageAlert || redundancyPanel ? (
+              <Stack gap="sm">
+                {safetyAlert}
+                {coverageAlert}
+                {redundancyPanel}
+              </Stack>
+            ) : null
+          }
+          analysis={
+            <Stack gap="md">
+              {methodologyPaper}
+              {intensityPaper}
+              {previewPrimaryPaper}
+              {previewFullPaper}
+            </Stack>
+          }
+          history={versionHistory || null}
+          grid={
+            <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              {slotGridPaper}
+            </fieldset>
+          }
         />
       )}
 
-      {!isNew && numericId && (
-        <TemplateVersionHistoryPanel
-          templateId={numericId}
-          canManage={canManageVersions}
-          hasDraft={draftUpdatedAt != null}
-          onReverted={async (detail) => {
-            // O Modelo voltou ao conteúdo da versão escolhida: recarrega o
-            // builder a partir do detalhe novo (a hidratação roda de novo).
-            // Reverter também descartou o rascunho no servidor (067).
-            forgetDraft();
-            qc.setQueryData(['workout-plan-template', numericId], detail);
-            setInitialized(false);
-            await qc.invalidateQueries({ queryKey: ['workout-plan-templates'] });
-            notifications.show({
-              color: 'green',
-              message: `Modelo revertido. Versão vigente: ${versionLabel(detail.current_version?.number) ?? '—'}.`,
-            });
-          }}
-        />
-      )}
+      {floatingWindows}
 
-      {!isNew && numericId && (
-        <AssignTemplateModal
-          templateId={numericId}
-          opened={assignOpened}
-          onClose={closeAssign}
-          onAssigned={() => qc.invalidateQueries({ queryKey: ['workout-plan-template', numericId] })}
-        />
-      )}
+      {assignModal}
     </Stack>
   );
 }

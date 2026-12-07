@@ -563,7 +563,7 @@ def list_equipment(
     return {"items": _rows_jsonable(rows)}
 
 
-_EQUIPMENT_DUPLICATE_DETAIL = "Já existe um equipamento com esse nome."
+_EQUIPMENT_DUPLICATE_DETAIL = "Já existe um equipamento com esse nome e fabricante."
 
 
 @router.post("/equipment")
@@ -585,7 +585,7 @@ def create_equipment(
                 item.get("model"),
                 item.get("location"),
             )
-            # INSERT puro: o UNIQUE e a autoridade (sem corrida); duplicado ativo vira 409.
+            # INSERT puro: o UNIQUE (nome + fabricante) e a autoridade (sem corrida); duplicado ativo vira 409.
             try:
                 cursor.execute(
                     """
@@ -597,7 +597,11 @@ def create_equipment(
             except Exception as exc:
                 if not is_duplicate_key_error(exc):
                     raise
-                cursor.execute("SELECT id, is_active FROM equipment WHERE name = %s", (name,))
+                # mesma normalizacao do indice uq_equipment_nome_fabricante (migracao 135)
+                cursor.execute(
+                    "SELECT id, is_active FROM equipment WHERE name = %s AND IFNULL(TRIM(manufacturer), '') = %s",
+                    (name, str(item.get("manufacturer") or "").strip(" ")),
+                )
                 existing = cursor.fetchone()
                 if not existing or existing["is_active"]:
                     raise HTTPException(status_code=409, detail=_EQUIPMENT_DUPLICATE_DETAIL) from exc
@@ -611,7 +615,10 @@ def create_equipment(
                     """,
                     (*values, existing["id"]),
                 )
-            cursor.execute("SELECT * FROM equipment WHERE name = %s", (name,))
+                equipment_id = existing["id"]
+            else:
+                equipment_id = cursor.lastrowid
+            cursor.execute("SELECT * FROM equipment WHERE id = %s", (equipment_id,))
             row = cursor.fetchone()
 
     return {"status": "ok", "item": _row_jsonable(row)}

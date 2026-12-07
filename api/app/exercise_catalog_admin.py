@@ -20,16 +20,25 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from . import security
-from .access import require_permission
+from .access import require_additional_permission, require_permission
 from . import exercise_description_service
 from .db import get_conn, is_duplicate_key_error
 from .db_helpers import connect_or_503, DB_UNAVAILABLE_MYSQL, jsonable as _jsonable
 from .domain import laboral as laboral_domain
 from .domain.set_measures import MEASURE_UNKNOWN, item_validation_message, parse_measure
+from .equipment_exercises import normalize_link_payload, normalize_load_convention_field, upsert_equipment_exercise
 from .exercise_mapping_canonical import reclassify_after_catalog_change
+from .exercise_mapping_catalog import clean_muscle_contribution, upsert_muscle_contribution_row
+from .load_conventions import load_convention_select_expr
+from .training_safety_admin import (
+    EquipmentExerciseSafetyIn,
+    _ensure_codes as ensure_safety_codes,
+    write_equipment_exercise_safety,
+)
 
 router = APIRouter(prefix="/exercises", tags=["exercise-catalog-admin"])
 equipment_types_router = APIRouter(prefix="/equipment-types", tags=["equipment-types"])
@@ -209,57 +218,178 @@ def list_exercises(
     }
 
 
+def _clean_new_exercise(item: Dict[str, Any]) -> tuple[str, Optional[str], Dict[str, Any]]:
+    """`(name, default_measure, laboral)` validados (400), sem I/O."""
+    name = _clean_text(item.get("name"))
+    if not name:
+        raise HTTPException(status_code=400, detail="name é obrigatório.")
+    return name, clean_default_measure(item.get(DEFAULT_MEASURE_FIELD)), clean_laboral_fields(item)
+
+
+def _insert_exercise(cursor, item: Dict[str, Any]) -> int:
+    """Valida e insere um exercicio (com `default_measure` e laboral) e
+    devolve o id novo. 409 para nome repetido. Usado pelo POST e pela
+    duplicacao; quem chama faz o commit e o `reclassify`."""
+    name, default_measure, laboral_fields = _clean_new_exercise(item)
+
+    try:
+        cursor.execute(
+            """
+            INSERT INTO exercise_catalog (
+                name, body_position, movement, trajectory, biomechanical_pattern,
+                primary_joint, resistance_vector, keywords, description,
+                is_active, is_unilateral, is_compound
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                name,
+                _clean_optional(item.get("body_position")),
+                _clean_optional(item.get("movement")),
+                _clean_optional(item.get("trajectory")),
+                _clean_optional(item.get("biomechanical_pattern")),
+                _clean_optional(item.get("primary_joint")),
+                _clean_optional(item.get("resistance_vector")),
+                _clean_optional(item.get("keywords")),
+                _clean_optional(item.get("description")),
+                _clean_bool(item.get("is_active"), True),
+                _clean_bool(item.get("is_unilateral"), False),
+                item.get("is_compound") if item.get("is_compound") is None else _clean_bool(item.get("is_compound"), False),
+            ),
+        )
+    except Exception as exc:
+        if not is_duplicate_key_error(exc):
+            raise
+        raise HTTPException(status_code=409, detail="Já existe um exercício com esse nome.") from exc
+
+    exercise_id = cursor.lastrowid
+    _store_default_measure(cursor, exercise_id, item, default_measure)
+    _store_laboral(cursor, exercise_id, laboral_fields)
+    return exercise_id
+
+
 @router.post("", dependencies=[Depends(require_permission("admin.catalogos", "editar"))])
 def create_exercise(
     item: Dict[str, Any] = Body(...),
 ):
 
-    name = _clean_text(item.get("name"))
-    if not name:
-        raise HTTPException(status_code=400, detail="name é obrigatório.")
-    default_measure = clean_default_measure(item.get(DEFAULT_MEASURE_FIELD))
-    laboral_fields = clean_laboral_fields(item)
-
+    _clean_new_exercise(item)  # 400 antes de abrir a conexao, como antes
     with _connect() as conn:
         with conn.cursor() as cursor:
-            try:
-                cursor.execute(
-                    """
-                    INSERT INTO exercise_catalog (
-                        name, body_position, movement, trajectory, biomechanical_pattern,
-                        primary_joint, resistance_vector, keywords, description,
-                        is_active, is_unilateral, is_compound
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    (
-                        name,
-                        _clean_optional(item.get("body_position")),
-                        _clean_optional(item.get("movement")),
-                        _clean_optional(item.get("trajectory")),
-                        _clean_optional(item.get("biomechanical_pattern")),
-                        _clean_optional(item.get("primary_joint")),
-                        _clean_optional(item.get("resistance_vector")),
-                        _clean_optional(item.get("keywords")),
-                        _clean_optional(item.get("description")),
-                        _clean_bool(item.get("is_active"), True),
-                        _clean_bool(item.get("is_unilateral"), False),
-                        item.get("is_compound") if item.get("is_compound") is None else _clean_bool(item.get("is_compound"), False),
-                    ),
-                )
-            except Exception as exc:
-                if not is_duplicate_key_error(exc):
-                    raise
-                raise HTTPException(status_code=409, detail="Já existe um exercício com esse nome.") from exc
-
-            exercise_id = cursor.lastrowid
-            _store_default_measure(cursor, exercise_id, item, default_measure)
-            _store_laboral(cursor, exercise_id, laboral_fields)
+            exercise_id = _insert_exercise(cursor, item)
             cursor.execute("SELECT * FROM exercise_catalog WHERE id = %s", (exercise_id,))
             row = cursor.fetchone()
 
     # Depois do commit: nome/keywords novos podem casar exercicios sem vinculo.
     reclassify_after_catalog_change("exercises.create")
+    return {"status": "ok", "item": _row_jsonable(row)}
+
+
+# Duplicacao (#467): corpo editado pelo cliente a partir do original. Campos
+# desconhecidos sao ignorados, como no POST (`Dict`): `is_active` (a copia
+# nasce ativa), `exercise_id` dos vinculos (sempre o novo), descricao de
+# execucao, aliases e mapeamentos externos nao sao copiados.
+class _DuplicateContributionIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    muscle_group_id: int
+    # Validados pelo dono (`upsert_muscle_contribution_row`), com as mesmas
+    # mensagens da rota PUT de contribuicao.
+    role: Any = None
+    stimulus_weight: Any = None
+    fatigue_weight: Any = None
+
+
+class _DuplicateEquipmentLinkIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    # Validados por `equipment_exercises.normalize_link_payload` e
+    # `normalize_load_convention_field` (400).
+    equipment_id: Any = None
+    notes: Optional[str] = None
+    load_convention: Optional[str] = None
+    safety: Optional[EquipmentExerciseSafetyIn] = None
+
+
+class _ExerciseDuplicateBase(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    body_position: Optional[str] = None
+    movement: Optional[str] = None
+    trajectory: Optional[str] = None
+    biomechanical_pattern: Optional[str] = None
+    primary_joint: Optional[str] = None
+    resistance_vector: Optional[str] = None
+    keywords: Optional[str] = None
+    description: Optional[str] = None
+    is_unilateral: Optional[bool] = None
+    is_compound: Optional[bool] = None
+    default_measure: Optional[str] = None
+    muscle_contributions: List[_DuplicateContributionIn] = Field(default_factory=list)
+    equipment_links: List[_DuplicateEquipmentLinkIn] = Field(default_factory=list)
+
+
+# Campos do laboral (099) com os nomes do dono; validados por `clean_laboral_fields`.
+ExerciseDuplicateIn = create_model(
+    "ExerciseDuplicateIn",
+    __base__=_ExerciseDuplicateBase,
+    **{field: (Any, None) for field in laboral_domain.CATALOG_FIELDS},
+)
+
+
+@router.post("/{exercise_id}/duplicate")
+def duplicate_exercise(
+    exercise_id: int,
+    payload: ExerciseDuplicateIn,
+    request: Request,
+    identity: security.Identity = Depends(require_permission("admin.catalogos", "editar")),
+):
+    """Cria um exercicio novo a partir do corpo (copia editada do original),
+    com contribuicoes musculares e vinculos com equipamento (e o override de
+    seguranca do par), numa transacao so: qualquer erro desfaz tudo."""
+    if any(link.safety is not None for link in payload.equipment_links):
+        require_additional_permission(request, identity, "admin.seguranca_treino", "editar")
+
+    links = []
+    for link in payload.equipment_links:
+        fields = link.model_dump(exclude_unset=True, exclude={"safety"})
+        try:
+            # `exercise_id` so satisfaz a validacao; o vinculo usa o id novo.
+            equipment_id, _, notes, notes_provided = normalize_link_payload({**fields, "exercise_id": exercise_id})
+            convention, convention_provided = normalize_load_convention_field(fields)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if link.safety is not None:
+            ensure_safety_codes(link.safety)
+        links.append((equipment_id, notes, notes_provided, convention, convention_provided, link.safety))
+
+    item = payload.model_dump(exclude_unset=True, exclude={"muscle_contributions", "equipment_links"})
+    _clean_new_exercise(item)
+    for contribution in payload.muscle_contributions:
+        clean_muscle_contribution(contribution.model_dump())
+
+    with _connect() as conn:
+        with conn.cursor() as cursor:
+            _require_exercise_exists(cursor, exercise_id)
+            new_id = _insert_exercise(cursor, item)
+            for contribution in payload.muscle_contributions:
+                upsert_muscle_contribution_row(
+                    cursor, new_id, contribution.muscle_group_id, contribution.model_dump()
+                )
+        for equipment_id, notes, notes_provided, convention, convention_provided, safety in links:
+            link_row = upsert_equipment_exercise(
+                conn, equipment_id, new_id, notes, notes_provided, convention, convention_provided
+            )
+            if safety is not None:
+                with conn.cursor() as cursor:
+                    write_equipment_exercise_safety(cursor, int(link_row["id"]), safety, identity.user_id)
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT * FROM exercise_catalog WHERE id = %s", (new_id,))
+            row = cursor.fetchone()
+
+    # Depois do commit, uma vez: nome/contribuicoes novos mudam o matching.
+    reclassify_after_catalog_change("exercises.duplicate")
     return {"status": "ok", "item": _row_jsonable(row)}
 
 
@@ -538,9 +668,11 @@ def get_exercise_detail(
             )
             muscle_contributions = cursor.fetchall()
 
+            # Mesma expressao do dono (`load_conventions`): NULL sem a migracao 045.
             cursor.execute(
-                """
+                f"""
                 SELECT eqex.id, eqex.equipment_id, eq.name AS equipment_name, eqex.is_preferred, eqex.is_active, eqex.notes,
+                       {load_convention_select_expr(cursor)} AS load_convention,
                        (CASE WHEN eq.photo_path IS NOT NULL THEN CONCAT('https://app.musclefit.com.br/', eq.photo_path) ELSE NULL END) AS photo_url
                 FROM equipment_exercises eqex
                 JOIN equipment eq ON eq.id = eqex.equipment_id

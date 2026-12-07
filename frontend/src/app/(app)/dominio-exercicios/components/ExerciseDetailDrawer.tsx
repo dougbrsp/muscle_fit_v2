@@ -16,7 +16,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { IconAlertTriangle } from '@tabler/icons-react';
+import { IconAlertTriangle, IconCopy } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -31,6 +31,7 @@ import { ExecutionDescriptionSection } from './ExecutionDescriptionSection';
 import { ExerciseCardSection } from './ExerciseCardSection';
 import { ExternalMappingsSection } from './ExternalMappingsSection';
 import { MuscleContributionsSection } from './MuscleContributionsSection';
+import { numberOrBlank, numberOrNull } from './duplicateExerciseModel';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -65,21 +66,9 @@ type FormState = {
   laboral_default_load_kg: number | '';
 };
 
-function numberOrBlank(value: unknown): number | '' {
-  if (value === null || value === undefined || value === '') return '';
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : '';
-}
-
-function numberOrNull(value: number | string | ''): number | null {
-  if (value === '' || value === null || value === undefined) return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 // Opções do Select "Medida padrão": vocabulário e rótulos do dono
 // (`domain/set_measures.py`, espelho `lib/set-measures.ts`).
-const DEFAULT_MEASURE_SELECT_DATA = MEASURE_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
+export const DEFAULT_MEASURE_SELECT_DATA = MEASURE_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
 
 function toFormState(exercise: ExerciseDetailResponse['exercise']): FormState {
   return {
@@ -119,6 +108,7 @@ export function ExerciseDetailDrawer({
   exerciseCardsEnabled = false,
   onClose,
   onSaved,
+  onDuplicate,
 }: {
   opened: boolean;
   exerciseId: number | null;
@@ -127,6 +117,8 @@ export function ExerciseDetailDrawer({
   exerciseCardsEnabled?: boolean;
   onClose: () => void;
   onSaved: () => void;
+  /** Abre a duplicação do exercício (#467); só para quem edita o catálogo. */
+  onDuplicate?: (exerciseId: number) => void;
 }) {
   const qc = useQueryClient();
   // Card ilustrado: rotas de geração exigem ia.cards_exercicio/editar (não admin.catalogos).
@@ -353,6 +345,11 @@ export function ExerciseDetailDrawer({
 
             {isAdmin ? (
               <Group justify="flex-end">
+                {onDuplicate && exerciseId != null ? (
+                  <Button variant="default" leftSection={<IconCopy size={16} />} onClick={() => onDuplicate(exerciseId)}>
+                    Duplicar
+                  </Button>
+                ) : null}
                 <Button color="brand" onClick={submitForm} loading={saveMutation.isPending} disabled={!form.name.trim()}>
                   Salvar
                 </Button>

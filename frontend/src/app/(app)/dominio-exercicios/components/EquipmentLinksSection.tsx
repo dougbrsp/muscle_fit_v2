@@ -14,6 +14,7 @@ import type {
 } from '@/lib/equipment-exercises-types';
 import type { ApiListResponse, ExerciseEquipmentLink } from '@/lib/exercise-catalog-admin-types';
 import { PAIR_STARS_HELP } from '@/lib/equipment-recommend';
+import { equipmentOptionLabel } from '@/lib/equipment-label';
 import type { Equipment } from '@/lib/gyms-types';
 import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -194,7 +195,7 @@ export function EquipmentLinksSection({
             <Select
               label="Equipamento"
               placeholder="Selecionar"
-              data={availableEquipment.map((equipment) => ({ value: String(equipment.id), label: equipment.name }))}
+              data={availableEquipment.map((equipment) => ({ value: String(equipment.id), label: equipmentOptionLabel(equipment.name, equipment.manufacturer) }))}
               value={newEquipmentId}
               onChange={setNewEquipmentId}
               searchable

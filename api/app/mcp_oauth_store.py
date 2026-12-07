@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 MCP_OAUTH_ACCESS_TTL_SECONDS = 3600
 MCP_OAUTH_REFRESH_TTL_DAYS = 30
+# ADR 0061: cobre o teto de 29 s do API Gateway REST/Lambda (com ate 20 s de retomada do Aurora
+# pela Data API) mais o retry do cliente; reapresentacao depois disso revoga a conexao.
+MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS = 60
 MCP_OAUTH_CODE_TTL_SECONDS = 60
 MCP_OAUTH_REQUEST_TTL_SECONDS = 600
 MCP_OAUTH_REQUEST_CLEANUP_LIMIT = 100  # linhas apagadas por create_request
@@ -414,8 +417,55 @@ def exchange_code(
     return tokens
 
 
+_SELECT_ROTATION = "SELECT revoked_at, replaced_by FROM mcp_oauth_tokens WHERE id = %s FOR UPDATE"
+
+
+def _supersede_successor(cur, row: dict, now: datetime) -> int | None:
+    """Reapresentacao de um refresh ja trocado (retry ou corrida perdida). Dentro de
+    MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS, revoga o sucessor ainda nao trocado e os access vivos
+    da conexao, para que o par emitido em seguida seja a unica cadeia viva (ADR 0061). Devolve o
+    id do sucessor revogado, ou None quando nao ha o que tolerar (a conexao ja foi revogada se
+    for reuso fora da janela ou cadeia bifurcada)."""
+    # Releitura travada: a linha do _lookup_token pode ser anterior a rotacao concorrente
+    # (snapshot do REPEATABLE READ), e a trava serializa retries simultaneos do mesmo refresh.
+    cur.execute(_SELECT_ROTATION, (row["id"],))
+    fresh = cur.fetchone()
+    successor_id = fresh and fresh["replaced_by"]
+    if successor_id is None:  # revogado por outro motivo: nunca tolera
+        return None
+    if now - fresh["revoked_at"] > timedelta(seconds=MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS):
+        _revoke_connection(cur, row["connection_id"])
+        logger.warning("mcp_oauth: reuso de refresh revogou a conexao %s", row["connection_id"])
+        return None
+    cur.execute(_SELECT_ROTATION, (successor_id,))
+    successor = cur.fetchone()
+    if successor is None or successor["revoked_at"] is not None:
+        # O sucessor ja foi trocado: duas cadeias disputam a conexao.
+        _revoke_connection(cur, row["connection_id"])
+        logger.warning("mcp_oauth: cadeia de refresh bifurcada revogou a conexao %s", row["connection_id"])
+        return None
+    cur.execute(
+        "UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE id = %s AND revoked_at IS NULL",
+        (now, successor_id),
+    )
+    # Nenhuma coluna liga o access ao refresh do mesmo par (created_at e do relogio do banco, por
+    # statement, e ids nao sao garantidamente consecutivos); com uma so cadeia por conexao, os
+    # access vivos sao todos dela. Custo: no maximo um 401 seguido de renovacao.
+    cur.execute(
+        "UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE connection_id = %s AND kind = %s "
+        "AND revoked_at IS NULL",
+        (now, row["connection_id"], KIND_ACCESS),
+    )
+    logger.info("mcp_oauth: refresh reapresentado na janela substituiu a cadeia da conexao %s", row["connection_id"])
+    return successor_id
+
+
 def refresh(refresh_raw: str, client_id: str) -> OAuthTokens | None:
-    """Rotaciona o refresh. Reuso de um refresh ja trocado revoga a conexao inteira."""
+    """Rotaciona o refresh. Reapresentar um refresh ja trocado ate
+    MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS depois da troca (resposta perdida no timeout ou
+    renovacao concorrente do cliente) substitui o sucessor ainda nao trocado por um par novo,
+    mantendo uma so cadeia viva (ADR 0061); fora da janela, ou se o sucessor ja foi trocado, o
+    reuso revoga a conexao inteira."""
     if not refresh_raw or not refresh_raw.startswith(MCP_OAUTH_REFRESH_PREFIX):
         return None
     now = _now()
@@ -424,9 +474,13 @@ def refresh(refresh_raw: str, client_id: str) -> OAuthTokens | None:
             row = _lookup_token(cur, refresh_raw)
             if not row or row["kind"] != KIND_REFRESH:
                 return None
-            if row["revoked_at"] is not None:
-                if row["replaced_by"] is not None:  # reuso: o refresh vazou
+            if row["revoked_at"] is not None and (
+                row["replaced_by"] is None  # revogado por outro motivo: nunca tolera
+                or now - row["revoked_at"] > timedelta(seconds=MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS)
+            ):
+                if row["replaced_by"] is not None:  # reuso fora da janela: o refresh vazou
                     _revoke_connection(cur, row["connection_id"])
+                    logger.warning("mcp_oauth: reuso de refresh revogou a conexao %s", row["connection_id"])
                 return None
             if (
                 row["oauth_client_id"] != client_id
@@ -434,17 +488,29 @@ def refresh(refresh_raw: str, client_id: str) -> OAuthTokens | None:
                 or not _connection_usable(row)
             ):
                 return None
-            cur.execute(
-                "UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE id = %s AND revoked_at IS NULL",
-                (now, row["id"]),
-            )
-            if cur.rowcount == 0:  # outra rotacao venceu a corrida
-                return None
+            superseded_id = None
+            rotated = row["revoked_at"] is not None
+            if not rotated:
+                cur.execute(
+                    "UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE id = %s AND revoked_at IS NULL",
+                    (now, row["id"]),
+                )
+                rotated = cur.rowcount == 0  # outra rotacao venceu a corrida agora mesmo
+            if rotated:
+                superseded_id = _supersede_successor(cur, row, now)
+                if superseded_id is None:
+                    return None
             tokens, new_refresh_id = _issue_pair(cur, row["connection_id"], row["access"], now)
-            cur.execute(
-                "UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id = %s",
-                (new_refresh_id, row["id"]),
-            )
+            if superseded_id is None:
+                cur.execute(
+                    "UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id = %s",
+                    (new_refresh_id, row["id"]),
+                )
+            else:  # apresentado e sucessor revogado apontam o novo: reapresentar qualquer um cai aqui
+                cur.execute(
+                    "UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id IN (%s, %s)",
+                    (new_refresh_id, row["id"], superseded_id),
+                )
             cur.execute(  # janela deslizante: a conexao vive enquanto houver refresh vivo
                 "UPDATE mcp_tokens SET expires_at = %s WHERE id = %s",
                 (_refresh_expires_at(now), row["connection_id"]),

@@ -232,6 +232,22 @@ class _Cur:
                         **u,
                     }
                 ]
+        elif q.startswith("SELECT revoked_at, replaced_by FROM mcp_oauth_tokens WHERE id"):
+            assert q.endswith("FOR UPDATE")
+            o = db.otokens[params[0] - 1] if 0 < params[0] <= len(db.otokens) else None
+            self._rows = [dict(o)] if o else []
+        elif q.startswith("UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE connection_id"):
+            hit = [
+                o
+                for o in db.otokens
+                if o["connection_id"] == params[1] and o["kind"] == params[2] and o["revoked_at"] is None
+            ]
+            for o in hit:
+                o["revoked_at"] = params[0]
+            self.rowcount = len(hit)
+        elif q.startswith("UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id IN"):
+            for tid in params[1:]:
+                db.otokens[tid - 1]["replaced_by"] = params[0]
         elif q.startswith("UPDATE mcp_oauth_tokens SET revoked_at = %s"):
             o = db.otokens[params[1] - 1]
             ok = o["revoked_at"] is None
@@ -513,6 +529,10 @@ def test_refresh_rotaciona(db):
 def test_reuso_de_refresh_revoga_a_conexao(db):
     t1 = _tokens(db)
     t2 = store.refresh(t1.refresh_token, CLIENT)
+    # Reuso fora da janela de tolerância revoga a conexão.
+    db.otokens[1]["revoked_at"] = store._now() - timedelta(
+        seconds=store.MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS + 1
+    )
     assert store.refresh(t1.refresh_token, CLIENT) is None
     assert db.tokens[0]["revoked_at"] is not None
     assert store.refresh(t2.refresh_token, CLIENT) is None

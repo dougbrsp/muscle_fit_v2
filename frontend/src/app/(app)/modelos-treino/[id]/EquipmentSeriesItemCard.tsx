@@ -18,8 +18,6 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { IconAlertTriangle, IconChevronDown, IconChevronUp, IconTrash } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
 import { PhotoLightbox, usePhotoLightbox } from '@/app/(fullscreen)/modo-treino/PhotoLightbox';
 import { EquipmentPhoto } from '@/components/EquipmentPhoto';
 import {
@@ -28,14 +26,10 @@ import {
   getAdvancedTechniqueOptions,
   isSetsOnlyTechnique,
 } from '@/lib/advanced-techniques';
-import { apiFetch, ApiError } from '@/lib/api';
-import type { ApiListResponse as EquipmentApiListResponse } from '@/lib/equipment-exercise-mappings-types';
-import type { EquipmentExerciseLink } from '@/lib/equipment-exercises-types';
+import { ApiError } from '@/lib/api';
 import type { ItemActivationSummary } from '@/lib/item-activation-summary';
-import { buildItemDirectSetsShareLines, formatItemPlannedSetsNote } from '@/lib/methodology-card-share';
 import type { MethodologyItemDirectShare, MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
 import { setsUnitOf } from '@/lib/volume-counting-mode';
-import { techniqueCatalogFromItems } from '@/lib/technique-accounting';
 import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
 import {
   effectiveItemGoal,
@@ -45,18 +39,15 @@ import {
 } from '@/lib/training-goals';
 import { isRepBased, MEASURE_LIMITS, MEASURE_VALUES, normalizeMeasure } from '@/lib/set-measures';
 import {
-  FREE_EXERCISE_PATCH,
   isFreeExerciseItem,
   itemMeasureSummary,
   itemOptions,
   MEASURE_SELECT_DATA,
   measureChangePatch,
-  pairSelectionPatch,
   storedRpeTextOnly,
   type ItemState,
 } from '@/lib/workout-plan-template-form';
 import type {
-  AdvancedTechnique,
   PriorFatigue,
   TemplateSafetyWarning,
   VolumeMode,
@@ -75,13 +66,19 @@ import { DragHandle, type SortableHandle } from './sortable';
 import { cardioShortDescribe } from '@/lib/cardio-prescription';
 import { CardioPrescriptionEditor } from './CardioPrescriptionEditor';
 import { FIELD_GRID_STYLE } from './fieldGridStyle';
-
-// M101b: opção do Select de par para "O motor escolhe o exercício" (o item
-// grava só o grupo, `mapping_id` e `equipment_id` NULL; a geração escolhe o
-// exercício e o equipamento vem junto).
-const FREE_EXERCISE_VALUE = 'free';
-const FREE_EXERCISE_LABEL = 'O motor escolhe o exercício';
-const FREE_EXERCISE_SUMMARY = 'Exercício livre — o motor escolhe';
+import {
+  FREE_EXERCISE_SUMMARY,
+  ITEM_INPUT_LIMITS,
+  muscleGroupChangePatch,
+  pairChoicePatch,
+  pairSelectData,
+  pairSelectValue,
+  peakCommitValue,
+  peakToggleValue,
+  techniqueChangePatch,
+  useEquipmentExercisesForGroup,
+  useItemDirectSetsLines,
+} from './itemEditFormModel';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -172,71 +169,33 @@ export function EquipmentSeriesItemCard({
   // chamada falhar). Só as ativas + a já salva no item.
   const techniqueCatalog = useAdvancedTechniques();
   const techniqueOptions = getAdvancedTechniqueOptions(techniqueCatalog.items, item.advanced_technique);
-  const techniqueCoefficients = useMemo(() => techniqueCatalogFromItems(techniqueCatalog.items), [techniqueCatalog.items]);
   // FST-7/GVT: só preenchem o nº de séries; aplicações e pausa ficam ocultas.
   const setsOnlyTechnique = isSetsOnlyTechnique(item.advanced_technique);
-  // Fase 5 (PR 5): o card soma o equivalente PLANEJADO da técnica às séries.
-  const itemTechnique = useMemo(
-    () =>
-      item.advanced_technique
-        ? {
-            code: item.advanced_technique,
-            applications: item.advanced_technique_applications,
-            catalog: techniqueCoefficients,
-            label: getAdvancedTechniqueLabel(item.advanced_technique),
-          }
-        : null,
-    [item.advanced_technique, item.advanced_technique_applications, techniqueCoefficients],
+  // Fase 5 (PR 5) + M43/Lote 3: técnica planejada e fatia do item por bloco (só formata).
+  const { itemTechnique, techniqueNote, directSetsLines } = useItemDirectSetsLines(
+    item,
+    techniqueCatalog.items,
+    volumeMode,
+    slotSequence,
+    directShare,
+    methodologyEvaluation,
   );
-  const techniqueNote = formatItemPlannedSetsNote(item.sets_count, itemTechnique);
 
   // Medida da série (Lote T4; espelho `lib/set-measures.ts`): fora de reps
   // não há alvo de reps nem bloco avançado (o servidor recusaria).
   const measure = normalizeMeasure(item.measure);
   const repBased = isRepBased(measure);
 
-  // M43 + Lote 3: a fatia do item por bloco vem pronta do backend, no modo
-  // de contagem do Modelo; o card só formata.
-  const directSetsLines = useMemo(
-    () =>
-      buildItemDirectSetsShareLines({
-        volumeMode,
-        slotSequence,
-        share: directShare,
-        evaluation: methodologyEvaluation,
-        techniqueNote,
-      }),
-    [volumeMode, slotSequence, directShare, methodologyEvaluation, techniqueNote],
-  );
-
-  const equipmentOptionsQuery = useQuery({
-    queryKey: ['equipment-exercises-for-group', groupName],
-    queryFn: () =>
-      apiFetch<EquipmentApiListResponse<EquipmentExerciseLink>>(
-        `/equipment-exercises?active_only=true&primary_group=${encodeURIComponent(groupName || '')}`,
-      ),
-    enabled: !isCardio && !!groupName,
-  });
+  const equipmentOptionsQuery = useEquipmentExercisesForGroup(groupName, !isCardio);
 
   // Contrato do item de template preservado: `item.mapping_id` guarda o
   // `exercise_id` do catálogo canônico (mesmo valor numérico — `exercise_catalog.id`
   // preserva o id legado), então só muda a origem do par, não o payload de save.
   // M101b: a 1ª opção é "O motor escolhe o exercício" (item só com o grupo).
   const pairs = equipmentOptionsQuery.data?.items || [];
-  const equipmentSelectData = [
-    { value: FREE_EXERCISE_VALUE, label: FREE_EXERCISE_LABEL },
-    ...pairs.map((m) => ({
-      value: `${m.equipment_id}:${m.exercise_id}`,
-      label: `${m.equipment_name} — ${m.exercise_name || m.exercise_amazfit_name || `#${m.exercise_id}`}`,
-    })),
-  ];
+  const equipmentSelectData = pairSelectData(pairs);
   const freeExercise = !isCardio && isFreeExerciseItem(item);
-  const equipmentSelectValue =
-    item.equipment_id != null && item.mapping_id != null
-      ? `${item.equipment_id}:${item.mapping_id}`
-      : freeExercise
-        ? FREE_EXERCISE_VALUE
-        : null;
+  const equipmentSelectValue = pairSelectValue(item, freeExercise);
 
   // Equipamento+exercício selecionado nesta linha — usado para achar
   // `photo_url` (mesma fonte de GET /equipment-exercises já
@@ -365,16 +324,7 @@ export function EquipmentSeriesItemCard({
             searchable
             data={muscleGroupOptions}
             value={item.muscle_group_id != null ? String(item.muscle_group_id) : null}
-            onChange={(v) =>
-              onUpdate({
-                muscle_group_id: v ? Number(v) : null,
-                // Grupo mudou: equipamento/exercício antigo pode não valer
-                // mais para o novo grupo — força nova escolha.
-                equipment_id: null,
-                mapping_id: null,
-                alternatives: [],
-              })
-            }
+            onChange={(v) => onUpdate(muscleGroupChangePatch(v))}
             style={{ flex: 1, minWidth: 0 }}
           />
           <ItemCollapseToggle collapsed={false} onToggle={onToggleCollapsed} />
@@ -390,27 +340,7 @@ export function EquipmentSeriesItemCard({
           disabled={!groupName}
           data={equipmentSelectData}
           value={equipmentSelectValue}
-          onChange={(v) => {
-            if (!v || v === FREE_EXERCISE_VALUE) {
-              onUpdate(FREE_EXERCISE_PATCH);
-              return;
-            }
-            const [equipmentIdRaw, mappingIdRaw] = v.split(':');
-            const equipmentId = Number(equipmentIdRaw);
-            const mappingId = Number(mappingIdRaw);
-            const pair = pairs.find((m) => m.equipment_id === equipmentId && m.exercise_id === mappingId);
-            // O backend recusa par repetido na posição: se o par escolhido já é alternativa,
-            // ela assume o par que era a opção 1 (as duas opções trocam de lugar).
-            const alternatives = item.alternatives?.map((a) =>
-              a.equipment_id === equipmentId && a.mapping_id === mappingId && item.equipment_id != null && item.mapping_id != null
-                ? { equipment_id: item.equipment_id, mapping_id: item.mapping_id }
-                : a,
-            );
-            onUpdate({
-              ...pairSelectionPatch(item, equipmentId, mappingId, pair?.default_measure),
-              ...(alternatives ? { alternatives } : {}),
-            });
-          }}
+          onChange={(v) => onUpdate(pairChoicePatch(item, v, pairs))}
           w="100%"
           nothingFoundMessage={
             groupName && equipmentOptionsQuery.isSuccess
@@ -449,7 +379,7 @@ export function EquipmentSeriesItemCard({
             placeholder={placeholders?.sets}
             value={item.sets_count ?? undefined}
             onCommit={(v) => onUpdate({ sets_count: typeof v === 'number' ? v : null })}
-            min={1}
+            {...ITEM_INPUT_LIMITS.workSets}
           />
           {repBased && (
             <BlurCommitTextInput
@@ -493,8 +423,7 @@ export function EquipmentSeriesItemCard({
             placeholder={placeholders?.rest ?? 'da geração'}
             value={item.rest_seconds ?? undefined}
             onCommit={(v) => onUpdate({ rest_seconds: typeof v === 'number' ? v : null })}
-            min={1}
-            max={600}
+            {...ITEM_INPUT_LIMITS.restSeconds}
           />
         </Box>
         <RpePerSetField
@@ -569,22 +498,7 @@ export function EquipmentSeriesItemCard({
               clearable
               data={techniqueOptions}
               value={item.advanced_technique}
-              onChange={(v) => {
-                const code = (v as AdvancedTechnique) || null;
-                const defaultSets = getAdvancedTechniqueDefaultSetsCount(code);
-                // FST-7/GVT: preenche as séries com o padrão do catálogo (7/10,
-                // continua editável) e zera aplicações/pausa, que não existem nelas.
-                onUpdate(
-                  defaultSets != null
-                    ? {
-                        advanced_technique: code,
-                        sets_count: defaultSets,
-                        advanced_technique_applications: null,
-                        advanced_technique_duration_seconds: null,
-                      }
-                    : { advanced_technique: code },
-                );
-              }}
+              onChange={(v) => onUpdate(techniqueChangePatch(v))}
               w="100%"
             />
             {techniqueBlockedByGoal && goal && (
@@ -608,8 +522,7 @@ export function EquipmentSeriesItemCard({
                   description="drops/mini-blocos/reps extras"
                   value={item.advanced_technique_applications ?? undefined}
                   onCommit={(v) => onUpdate({ advanced_technique_applications: typeof v === 'number' ? v : null })}
-                  min={1}
-                  max={20}
+                  {...ITEM_INPUT_LIMITS.techniqueApplications}
                   disabled={!item.advanced_technique}
                 />
                 <BlurCommitNumberInput
@@ -617,8 +530,7 @@ export function EquipmentSeriesItemCard({
                   label="Pausa (segundos)"
                   value={item.advanced_technique_duration_seconds ?? undefined}
                   onCommit={(v) => onUpdate({ advanced_technique_duration_seconds: typeof v === 'number' ? v : null })}
-                  min={1}
-                  max={600}
+                  {...ITEM_INPUT_LIMITS.techniquePauseSeconds}
                   disabled={!item.advanced_technique}
                 />
               </Box>
@@ -635,24 +547,21 @@ export function EquipmentSeriesItemCard({
               label="Séries"
               value={item.warmup_sets_count ?? undefined}
               onCommit={(v) => onUpdate({ warmup_sets_count: typeof v === 'number' ? v : null })}
-              min={1}
-              max={10}
+              {...ITEM_INPUT_LIMITS.prepSets}
             />
             <BlurCommitNumberInput
               size="xs"
               label="Reps"
               value={item.warmup_reps ?? undefined}
               onCommit={(v) => onUpdate({ warmup_reps: typeof v === 'number' ? v : null })}
-              min={1}
-              max={100}
+              {...ITEM_INPUT_LIMITS.prepReps}
             />
             <BlurCommitNumberInput
               size="xs"
               label="Descanso (s)"
               value={item.warmup_rest_seconds ?? undefined}
               onCommit={(v) => onUpdate({ warmup_rest_seconds: typeof v === 'number' ? v : null })}
-              min={1}
-              max={600}
+              {...ITEM_INPUT_LIMITS.prepRestSeconds}
             />
             </Box>
           </Stack>
@@ -667,24 +576,21 @@ export function EquipmentSeriesItemCard({
               label="Séries"
               value={item.feeler_set_sets_count ?? undefined}
               onCommit={(v) => onUpdate({ feeler_set_sets_count: typeof v === 'number' ? v : null })}
-              min={1}
-              max={10}
+              {...ITEM_INPUT_LIMITS.prepSets}
             />
             <BlurCommitNumberInput
               size="xs"
               label="Reps"
               value={item.feeler_set_reps ?? undefined}
               onCommit={(v) => onUpdate({ feeler_set_reps: typeof v === 'number' ? v : null })}
-              min={1}
-              max={100}
+              {...ITEM_INPUT_LIMITS.prepReps}
             />
             <BlurCommitNumberInput
               size="xs"
               label="Descanso (s)"
               value={item.feeler_set_rest_seconds ?? undefined}
               onCommit={(v) => onUpdate({ feeler_set_rest_seconds: typeof v === 'number' ? v : null })}
-              min={1}
-              max={600}
+              {...ITEM_INPUT_LIMITS.prepRestSeconds}
             />
             </Box>
           </Stack>
@@ -694,16 +600,15 @@ export function EquipmentSeriesItemCard({
               size="xs"
               label="Pico de contração"
               checked={item.peak_contraction_seconds != null}
-              onChange={(e) => onUpdate({ peak_contraction_seconds: e.currentTarget.checked ? 2 : null })}
+              onChange={(e) => onUpdate({ peak_contraction_seconds: peakToggleValue(e.currentTarget.checked) })}
             />
             {item.peak_contraction_seconds != null && (
               <BlurCommitNumberInput
                 size="xs"
                 label="Segundos"
                 value={item.peak_contraction_seconds ?? undefined}
-                onCommit={(v) => onUpdate({ peak_contraction_seconds: typeof v === 'number' ? v : 2 })}
-                min={1}
-                max={60}
+                onCommit={(v) => onUpdate({ peak_contraction_seconds: peakCommitValue(v) })}
+                {...ITEM_INPUT_LIMITS.peakSeconds}
                 w={100}
               />
             )}

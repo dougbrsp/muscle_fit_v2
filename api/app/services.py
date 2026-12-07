@@ -457,8 +457,9 @@ def resolve_equipment_id(
             ("LIKE LOWER(%s)", f"%{equipment_name_hint}%"),
         )
         for operator, value in matches:
+            # ORDER BY: nomes iguais com fabricantes diferentes (migracao 135); menor id vence
             cur.execute(
-                f"SELECT ge.id {same_exercise} AND LOWER(eq.name) {operator} LIMIT 1",
+                f"SELECT ge.id {same_exercise} AND LOWER(eq.name) {operator} ORDER BY ge.id LIMIT 1",
                 (gym_id, canonical_mapping_id, value),
             )
             row = cur.fetchone()

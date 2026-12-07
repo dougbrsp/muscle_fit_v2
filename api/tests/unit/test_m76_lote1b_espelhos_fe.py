@@ -76,6 +76,10 @@ from app.domain.progression_status_labels import EXERCISE_PROGRESSION_LABELS  # 
 from app.intelligence.dashboard.metrics_registry import THRESHOLDS  # noqa: E402
 from app.intelligence import methodology_volume as mvol  # noqa: E402
 from app.intelligence.muscle_contribution_resolver import DEFAULT_WRITE_WEIGHTS  # noqa: E402
+from app.exercise_mapping_catalog import (  # noqa: E402
+    _MUSCLE_CONTRIBUTION_WEIGHT_MAX,
+    _MUSCLE_CONTRIBUTION_WEIGHT_MIN,
+)
 from app.periodization import core as pcore  # noqa: E402
 from app.periodization import limits  # noqa: E402
 from app.periodization import time_estimate as te  # noqa: E402
@@ -143,6 +147,11 @@ def constantes() -> dict[str, Any]:
         # uma contribuição muscular (`MuscleContributionsSection.tsx`).
         "muscle_contributions": {
             "default_write_weights": {role: float(weight) for role, weight in DEFAULT_WRITE_WEIGHTS.items()},
+            # #467: piso e teto de estímulo/fadiga validados na escrita
+            # (`exercise_mapping_catalog._clean_contribution_weight`);
+            # limites do input do admin (`MUSCLE_CONTRIBUTION_WEIGHT_INPUT`).
+            "weight_min": float(_MUSCLE_CONTRIBUTION_WEIGHT_MIN),
+            "weight_max": float(_MUSCLE_CONTRIBUTION_WEIGHT_MAX),
         },
         # Lote 3c (C13): rótulo de cada código de status de progressão.
         "exercise_progression_labels": dict(EXERCISE_PROGRESSION_LABELS),
