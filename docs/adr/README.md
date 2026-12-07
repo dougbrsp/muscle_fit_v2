@@ -80,5 +80,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0058](0058-codigo-de-barras-revisar-antes-de-gravar.md) | Código de barras: o GET devolve só a prévia do OFF sem gravar; o POST confirma e grava o alimento público e editável como cadastro comum (permissão editar); a cota diária limita confirmações gravadas (GET e POST) (issues #443, #444, #445) | Aceita | 2026-12-05 |
 | [0059](0059-atividade-importada-conta-como-treino-realizado.md) | Atividade importada do Intervals que conta no dia é treino realizado: substitui o previsto no card e no ajuste de energia, sem virar dia de treino do ciclo | Aceita | 2026-12-06 |
 | [0060](0060-equipamento-unico-por-nome-e-fabricante.md) | Equipamento único por nome e fabricante: índice funcional (migração 135) no lugar de UNIQUE(name) | Aceita | 2026-12-06 |
+| [0061](0061-mcp-oauth-renovacao-refresh.md) | Renovação do OAuth do MCP tolera a reapresentação do refresh por 60 s: um par novo substitui o sucessor, uma só cadeia viva; fora da janela ou com o sucessor já trocado, revoga a conexão (issue #465) | Proposta | 2026-12-07 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).
