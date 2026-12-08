@@ -526,17 +526,17 @@ def test_refresh_rotaciona(db):
     assert store.refresh(t1.access_token, CLIENT) is None  # access nao serve de refresh
 
 
-def test_reuso_de_refresh_revoga_a_conexao(db):
+def test_reuso_de_refresh_fora_da_janela_so_recusa(db):
     t1 = _tokens(db)
     t2 = store.refresh(t1.refresh_token, CLIENT)
-    # Reuso fora da janela de tolerância revoga a conexão.
+    # ADR 0064: reuso fora da janela recusa sem revogar a conexao nem a cadeia viva.
     db.otokens[1]["revoked_at"] = store._now() - timedelta(
         seconds=store.MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS + 1
     )
     assert store.refresh(t1.refresh_token, CLIENT) is None
-    assert db.tokens[0]["revoked_at"] is not None
-    assert store.refresh(t2.refresh_token, CLIENT) is None
-    assert store.resolve_oauth_access_token(t2.access_token) is None
+    assert db.tokens[0]["revoked_at"] is None
+    assert store.resolve_oauth_access_token(t2.access_token) is not None
+    assert store.refresh(t2.refresh_token, CLIENT) is not None
 
 
 def test_refresh_expirado(db):
@@ -559,10 +559,27 @@ def test_resolve_access_valido_expirado_e_revogado(db):
     db.users[1].update(must_change_password=0, is_active=0)
     assert store.resolve_oauth_access_token(t.access_token) is None
     db.users[1]["is_active"] = 1
-    db.otokens[0]["expires_at"] = store._now() - timedelta(seconds=1)
+    db.otokens[0]["expires_at"] = store._now() - timedelta(seconds=store.MCP_OAUTH_ACCESS_EXPIRY_GRACE_SECONDS + 1)
     assert store.resolve_oauth_access_token(t.access_token) is None
     db.otokens[0]["expires_at"] = store._now() + timedelta(seconds=60)
     db.tokens[0]["revoked_at"] = datetime.now()  # conexao revogada no Perfil
+    assert store.resolve_oauth_access_token(t.access_token) is None
+
+
+@pytest.mark.parametrize("vencido_ha, aceito", [(30, True), (130, False)])
+def test_access_vencido_aceito_so_dentro_da_tolerancia(db, vencido_ha, aceito):
+    t = _tokens(db)
+    db.otokens[0]["expires_at"] = store._now() - timedelta(seconds=vencido_ha)
+    assert (store.resolve_oauth_access_token(t.access_token) is not None) is aceito
+
+
+def test_tolerancia_do_access_nao_vale_para_revogado_nem_conexao_revogada(db):
+    t = _tokens(db)
+    db.otokens[0]["expires_at"] = store._now() - timedelta(seconds=10)
+    db.otokens[0]["revoked_at"] = store._now()
+    assert store.resolve_oauth_access_token(t.access_token) is None
+    db.otokens[0]["revoked_at"] = None
+    db.tokens[0]["revoked_at"] = store._now()
     assert store.resolve_oauth_access_token(t.access_token) is None
 
 

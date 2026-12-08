@@ -197,7 +197,10 @@ def test_sem_token_ou_revogado_da_401_com_www_authenticate(client):
         r = rpc(client, "tools/list", token=token)
         assert r.status_code == 401
         challenge = r.headers["www-authenticate"]
-        assert challenge.startswith("Bearer ") and 'scope="mcp:read"' in challenge
+        # RFC 6750 3.1: sem token, o desafio nao traz codigo de erro; com token invalido, traz.
+        prefixo = 'Bearer error="invalid_token", ' if token else 'Bearer resource_metadata='
+        assert challenge.startswith(prefixo) and 'scope="mcp:read"' in challenge
+        assert ("error=" in challenge) is bool(token)
         assert 'resource_metadata="http://testserver/.well-known/oauth-protected-resource/mcp"' in challenge
 
 
@@ -206,6 +209,8 @@ def test_401_em_lambda_sem_base_publica_omite_resource_metadata(client, monkeypa
     monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "musclefit-api-core")
     r = rpc(client, "tools/list", token=None, headers={"X-Forwarded-Host": "evil.com"})
     assert r.status_code == 401 and r.headers["www-authenticate"] == 'Bearer scope="mcp:read"'
+    r = rpc(client, "tools/list", token="mfp_revogado", headers={"X-Forwarded-Host": "evil.com"})
+    assert r.status_code == 401 and r.headers["www-authenticate"] == 'Bearer error="invalid_token", scope="mcp:read"'
 
 
 def test_401_usa_a_base_publica_configurada(client, monkeypatch):
