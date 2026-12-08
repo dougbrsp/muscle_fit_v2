@@ -84,8 +84,11 @@ def _gerar(
     inactive: frozenset[tuple[int, int]] = frozenset(),
     all_inactive: bool = False,
     prescribe: Any = None,
+    rotation_week: Optional[int] = None,
+    conn: Optional[FakeConn] = None,
+    template: Optional[dict[str, Any]] = None,
 ):
-    conn = FakeConn(first_plan if first_plan is not None else {"plan_date": date.fromisoformat(BASE), "created_at": None})
+    conn = conn or FakeConn(first_plan if first_plan is not None else {"plan_date": date.fromisoformat(BASE), "created_at": None})
     prescribed: list[Any] = []
 
     @contextmanager
@@ -122,7 +125,7 @@ def _gerar(
     monkeypatch.setattr(time_windows, "user_today_for", lambda c, user_id: date(2026, 11, 4))
     monkeypatch.setattr(volume_service.VolumeService, "get_muscle_activation_for_exercises", lambda self, payload: [])
     draft = mode_b.generate_plan_draft_from_equipment_template(
-        template={"id": 3, "name": "T"},
+        template=template or {"id": 3, "name": "T"},
         slot={"id": 7, "name": "A", "sequence": 1, "slot_type": "treino", "items": items},
         gym_id=gym_id,
         gym_name=None,
@@ -130,6 +133,7 @@ def _gerar(
         user_id=1,
         min_rest_seconds=60,
         max_rest_seconds=90,
+        **({"rotation_week": rotation_week} if rotation_week is not None else {}),
     )
     return draft, conn, prescribed
 
@@ -319,3 +323,12 @@ def _com_fst7() -> list[dict[str, Any]]:
     items = _rosca()
     items[0]["advanced_technique"] = "fst7"
     return items
+
+
+def test_slot_sem_alternativas_num_modelo_com_rotacao_grava_a_semana(monkeypatch):
+    # #483: a semana aparece em qualquer slot de um Modelo que gira.
+    sem_alts = [_item(SUPINO, BARRA, 1), _item(DIRETA, BARRA, 2, [])]
+    modelo = {"id": 3, "name": "T", "slots": [{"items": sem_alts}, {"items": _rosca()}]}
+    draft, _, _ = _gerar(monkeypatch, sem_alts, plan_date="2026-11-09", template=modelo)
+    assert _audit(draft)["rotation"]["week"] == 2
+    assert "alternative_rotations" not in _audit(draft)

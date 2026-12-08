@@ -128,3 +128,14 @@ describe('localPlanTime', () => {
     expect(buildGeneratePayload({ templateId: '3', planTime }).plan_time).toBe('06:30');
   });
 });
+
+describe('rotation_week (#483)', () => {
+  it('sem escolha (null/ausente) não envia a chave: fluxo automático de hoje', () => {
+    expect('rotation_week' in buildGeneratePayload({ templateId: '7' })).toBe(false);
+    expect('rotation_week' in buildGeneratePayload({ templateId: '7', rotationWeek: null })).toBe(false);
+  });
+
+  it('com semana escolhida envia rotation_week', () => {
+    expect(buildGeneratePayload({ templateId: '7', rotationWeek: 4 }).rotation_week).toBe(4);
+  });
+});

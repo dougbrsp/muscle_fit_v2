@@ -37,6 +37,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Callable, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -422,6 +423,37 @@ def get_template_hr_zones(
                 athlete_hr_zones.load_athlete_zones(cur, subject.user_id) if subject.user_id is not None else None
             )
     return {**athlete_hr_zones.zones_payload(athlete), "subject": subject.to_dict()}
+
+
+@me_router.get("/{template_id}/rotation-weeks")
+def get_template_rotation_weeks(
+    template_id: int,
+    plan_date: Optional[date] = Query(None),
+    identity: Identity = Depends(require_permission("modelos.treino", "ver")),
+):
+    """Seletor "Semana da rotação" do Criar nova ficha (#483). Posse igual à da
+    geração (`get_template_if_assigned`: Modelo atribuído ao usuário, senão 404).
+    `default_week` é a semana que o gerador usaria para `plan_date` (padrão: hoje
+    do usuário), pela mesma base (`mode_b.rotation_reference_days`); a conta é
+    toda do dono `generation/alternative_rotation.py`."""
+    from .generation import alternative_rotation as rotation
+    from .generation.mode_b import rotation_reference_days
+    from .workout_plan_templates_engine import get_template_if_assigned
+
+    template = get_template_if_assigned(template_id, identity.user_id)
+    if not template:
+        raise HTTPException(status_code=404, detail=TEMPLATE_NOT_FOUND)
+    length = (
+        rotation.template_cycle_length(template)
+        if template.get("volume_mode") == "equipment_series"
+        else rotation.NO_ROTATION_CYCLE
+    )
+    with transaction() as conn:
+        base_day, plan_day = rotation_reference_days(conn, identity.user_id, template_id, plan_date)
+    try:
+        return rotation.offered_weeks(base_day, plan_day, length)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @me_router.get("/assigned-to-me")

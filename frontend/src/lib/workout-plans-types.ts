@@ -590,6 +590,8 @@ export type WorkoutPlanGenerateInput = {
   // automático do ciclo; um valor força esse slot específico.
   template_id: number;
   template_slot_sequence?: number | null;
+  // #483: semana da rotação de alternativas (>= 1). Ausente = semana automática pela data.
+  rotation_week?: number;
 };
 
 // Um grupo muscular cujo volume-alvo do slot nao foi alcancado.
