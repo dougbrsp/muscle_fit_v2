@@ -1,6 +1,6 @@
 # ADR 0061: Renovação do OAuth do MCP tolera a reapresentação do refresh por 60 s
 
-- **Status**: Proposta, 2026-12-07.
+- **Status**: Proposta, 2026-12-07. Decisão 3 (e o ramo "sucessor já trocado" da decisão 1) revista pela [ADR 0064](0064-mcp-oauth-tolerancia-access-e-reuso-sem-revogar.md): o reuso fora da janela e a cadeia bifurcada só recusam, sem revogar a conexão; com isso o P3 abaixo deixa de existir. A revogação dos access vivos na substituição dentro da janela (decisão 1 e linha "Access do sucessor" da tabela) também foi revista pela ADR 0064: só o refresh sucessor é revogado, e os access já emitidos valem até vencer.
 - **Data**: 2026-12-07
 - **Relaciona-se a**: #465; #417 (lote 4, OAuth do MCP); `api/app/mcp_oauth_store.py` (`refresh`).
 
@@ -62,7 +62,7 @@
 - Quando renovar: ao receber 401 do `/mcp` ou pouco antes de vencer o `expires_in`.
 - A cada renovação, substitua os DOIS tokens (access e refresh). O refresh usado deixa de valer.
 - Uma renovação por vez (single-flight): as outras chamadas esperam o resultado dela e usam o par novo, em vez de renovar em paralelo com o mesmo refresh.
-- Retry da mesma renovação (resposta perdida) só até 60 s depois da primeira tentativa. Depois disso, reapresentar o refresh já usado revoga a conexão.
+- Retry da mesma renovação (resposta perdida) só até 60 s depois da primeira tentativa. Depois disso, reapresentar o refresh já usado é recusado com `invalid_grant` (antes da ADR 0064, revogava a conexão).
 - `invalid_grant`: descarte os tokens e peça nova autorização ao usuário, uma vez, sem repetir a renovação em loop.
 - Nunca registre access nem refresh em log.
 - Claude e ChatGPT já renovam sozinhos (não verificado de ponta a ponta). As conexões revogadas antes desta mudança precisam reconectar uma vez.

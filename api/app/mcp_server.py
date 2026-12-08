@@ -1650,11 +1650,13 @@ def _resolve_bearer(raw: str) -> Optional[McpTokenRecord]:
     return resolve_mcp_token(raw)
 
 
-def _unauthorized(request: Request) -> JSONResponse:
+def _unauthorized(request: Request, token_sent: bool) -> JSONResponse:
+    # RFC 6750 3.1: sem credencial no pedido, o desafio nao traz codigo de erro.
+    error = 'error="invalid_token", ' if token_sent else ""
     try:
-        challenge = f'Bearer resource_metadata="{resource_metadata_url(request)}", scope="mcp:read"'
+        challenge = f'Bearer {error}resource_metadata="{resource_metadata_url(request)}", scope="mcp:read"'
     except HTTPException:  # Lambda sem MCP_PUBLIC_BASE_URL: 401 sem descoberta; o 503 fica so no /oauth e /.well-known
-        challenge = 'Bearer scope="mcp:read"'
+        challenge = f'Bearer {error}scope="mcp:read"'
     return JSONResponse(
         {"detail": "Token MCP inválido, revogado ou expirado."},
         status_code=401,
@@ -1855,7 +1857,7 @@ async def mcp_post(request: Request) -> Response:
     raw_token = _bearer(request)
     record = await run_in_threadpool(_resolve_bearer, raw_token) if raw_token else None  # 503 propaga
     if record is None:
-        return _unauthorized(request)
+        return _unauthorized(request, bool(raw_token))
 
     too_big = JSONResponse({"detail": "Corpo grande demais."}, status_code=413)
     declared = request.headers.get("content-length", "")
