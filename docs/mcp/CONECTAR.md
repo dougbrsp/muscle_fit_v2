@@ -87,6 +87,7 @@ As ferramentas desta seção são somente leitura. As de escrita estão na seç�
 | `progressao_exercicio` | Treino | `exercise_id` (inteiro, obrigatório), `window` (valores do enum `WindowKind`, veja abaixo), `date_from` e `date_to` (datas; obrigatórias com `custom`), `limit` (inteiro) | "Como está a evolução do supino reto nos últimos 90 dias?" |
 | `listar_treinos` | Treino | `window` (mesmos valores de `progressao_exercicio`), `date_from`, `date_to`, `limit`, `offset` | "Quais treinos fiz entre 1 e 7 de dezembro?" |
 | `exercicios_sem_progressao` | Treino | nenhum | "Em quais exercícios estou parado há mais tempo?" |
+| `recuperacao_muscular` | Treino | `reference_date` (data, opcional, de hoje até 7 dias atrás), `muscle_group_ids` (texto, opcional, até 50 ids separados por vírgula) | "Quais grupos estão recuperados hoje?" |
 | `nutricao_hoje` | Nutrição | `user_id` (opcional) | "Quanto ainda posso comer hoje?" |
 | `nutricao_dia` | Nutrição | `local_date` (data, obrigatória), `user_id` (opcional) | "Como foi meu diário de nutrição em 15/11?" |
 | `plano_alimentar` | Nutrição | nenhum | "Qual é o meu plano alimentar atual?" |
@@ -228,9 +229,43 @@ Os ids (`915`, `3301`) são ilustrativos. Use os que as respostas devolvem.
   - **Nutrição:** `nutricao_dia` com `local_date`, um dia por chamada. Para sete dias, são até sete chamadas.
   - **Medidas:** `medidas_corporais` com `date_from` e `date_to`.
   - **Check-ins:** `checkins_diarios` com `date_from` e `date_to`. Dia sem check-in não aparece na lista.
+  - **Recuperação:** `recuperacao_muscular` com `reference_date`, um dia por chamada (seção 3.6).
 - **Paginação com `next_offset`.** `listar_treinos`, `medidas_corporais` e `checkins_diarios` trazem `next_offset`. Para a próxima página, envie esse valor como `offset`, mantendo os demais argumentos. `null` indica que a lista acabou. Uma página vazia com `has_more` verdadeiro também devolve `next_offset` nulo: não há próximo offset a seguir.
 - **Sem paginação em `composicao_corporal`.** A ferramenta não tem filtro de data nem `offset`: devolve até `limit` registros, com o teto da rota, mais recentes primeiro. Para um período específico, ela não resolve sozinha.
 - **Erro 413.** Quando a resposta passa de 3.000.000 bytes, o servidor devolve `Erro 413 (erro): Resposta grande demais; nada foi truncado.` Não há resultado parcial. Pagine com `next_offset` ou reduza `limit`, `days` ou a janela de datas, e tente de novo.
+
+### 3.6 Recuperação muscular (`recuperacao_muscular`)
+
+Chama `GET /analytics/muscle-recovery` com `formato=resumo` (fixo, o agente não escolhe) e devolve o que o motor de recuperação do app calcula (`MuscleRecoveryService`). Nada é recalculado no MCP.
+
+- **Datas.** Sem `reference_date`, o retrato é o de agora. Com ela, aceita de hoje até 7 dias atrás (D-7 incluído), no fuso do usuário; o retrato é o do fim daquele dia local (23:59:59), sem nenhum treino posterior e com o TSB do Intervals.icu vigente na data. Data futura ou anterior a D-7 dá erro de validação (422).
+- **Filtro.** `muscle_group_ids` com ids do MuscleFit separados por vírgula (até 50). Id inexistente dá erro de validação (422) com os ids recusados.
+- **Corpo.** `reference_date` e `reference_at` (instante do retrato, hora local), `timezone`, `days` (janela em dias, a mesma das telas e da geração de ficha: `RECOVERY_LOOKBACK_DAYS`, hoje 28), `disponivel` e `motivo`, `global_readiness_adjustment` (ajuste global do TSB, `null` sem dado) e `items`, um por grupo:
+  - `muscle_group_id`, `muscle_group`, `ultima_sessao_em`, `motivo`;
+  - `recuperacao`: `valor` em `escala` `0-100 %`, `classificacao` (sempre `null`: o app não classifica a recuperação isoladamente; a cor do grupo é a da prontidão), `referencia_em`, `dados_suficientes`, `horas_estimadas`, `horas_restantes`, `horas_desde_ultimo_estimulo`;
+  - `prontidao`: `valor` em `escala` `READY|REDUCED_DOSE|NO_DIRECT_WORK`, `classificacao` (cor do app: `green`, `yellow`, `red`), `referencia_em`, `dados_suficientes`, `orientacao`, `rpe_maximo`, `multiplicador_volume`, `sinais_bloqueantes` (códigos).
+- **Dados insuficientes.** Grupo sem sessão na janela sai com `dados_suficientes: false`, valores `null` e `motivo` (`sem_sessao_do_grupo` ou, para grupo pedido no filtro e ausente do retrato, `sem_treino_na_janela`). Ausência não é 0% nem 100%. Sem nenhum grupo, `items` é `[]` e `motivo` é `sem_treinos_na_janela`.
+- **Dia não reconstruído.** Se algum insumo de um dia passado não puder ser lido, a resposta vem com `disponivel: false`, `motivo: insumo_indisponivel_na_data` e `items: null`, nunca com o estado atual.
+- **O que não é reconstruído.** As contribuições exercício→músculo e o catálogo de técnicas são os atuais; uma série editada depois da data entra com o valor editado.
+
+Exemplo (JSON expandido; a resposta real vem na forma compacta da seção 3.5):
+
+```json
+{"days":28,"reference_date":"2026-12-05","reference_at":"2026-12-05T23:59:59","timezone":"America/Sao_Paulo",
+ "disponivel":true,"motivo":null,"global_readiness_adjustment":null,
+ "items":[{"muscle_group_id":3,"muscle_group":"Peitoral","motivo":null,"ultima_sessao_em":"2026-12-05T18:05:00",
+   "recuperacao":{"valor":41.3,"escala":"0-100 %","classificacao":null,"referencia_em":"2026-12-05T23:59:59","dados_suficientes":true,
+     "horas_estimadas":48.0,"horas_restantes":42.1,"horas_desde_ultimo_estimulo":5.9},
+   "prontidao":{"valor":"NO_DIRECT_WORK","escala":"READY|REDUCED_DOSE|NO_DIRECT_WORK","classificacao":"red","referencia_em":"2026-12-05T23:59:59",
+     "dados_suficientes":true,"orientacao":"avoid","rpe_maximo":7,"multiplicador_volume":0.0,"sinais_bloqueantes":[]}},
+  {"muscle_group_id":7,"muscle_group":"Costas","motivo":"sem_treino_na_janela","ultima_sessao_em":null,
+   "recuperacao":{"valor":null,"escala":"0-100 %","classificacao":null,"referencia_em":"2026-12-05T23:59:59","dados_suficientes":false,
+     "horas_estimadas":null,"horas_restantes":null,"horas_desde_ultimo_estimulo":null},
+   "prontidao":{"valor":null,"escala":"READY|REDUCED_DOSE|NO_DIRECT_WORK","classificacao":null,"referencia_em":"2026-12-05T23:59:59",
+     "dados_suficientes":false,"orientacao":null,"rpe_maximo":null,"multiplicador_volume":null,"sinais_bloqueantes":null}}]}
+```
+
+Os números do exemplo são ilustrativos.
 
 ## 4. Erros
 

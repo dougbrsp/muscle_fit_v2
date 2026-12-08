@@ -67,6 +67,13 @@ from starlette.concurrency import run_in_threadpool
 from . import mcp_compact, mcp_write_log
 from .cors_config import cors_allowed_origins
 from .domain.nutrition.diary import MEAL_MAX_ITEMS
+from .domain.recovery_history import (
+    READINESS_STATUS_SCALE,
+    RECOVERY_HISTORY_MAX_DAYS_BACK,
+    RECOVERY_MUSCLE_GROUP_IDS_MAX,
+    RECOVERY_MUSCLE_GROUP_IDS_MAX_LENGTH,
+    RECOVERY_PCT_SCALE,
+)
 from .mcp_oauth import resource_metadata_url
 from .mcp_oauth_store import MCP_OAUTH_ACCESS_PREFIX, resolve_oauth_access_token
 from .mcp_tokens import McpTokenRecord, resolve_mcp_token
@@ -150,6 +157,7 @@ class Tool:
     app: str  # 'core' (app.main) | 'engines' (app.main_engines)
     params: tuple[Param, ...] = field(default_factory=tuple)
     method: str = "GET"
+    fixed_query: tuple[tuple[str, str], ...] = ()  # sempre enviados; nunca vem do agente
 
     @property
     def write(self) -> bool:
@@ -184,7 +192,7 @@ class Tool:
         if unknown:
             raise ToolInputError(f"Argumento(s) desconhecido(s): {', '.join(unknown)}.")
         path_values: dict[str, str] = {}
-        query: list[tuple[str, str]] = []
+        query: list[tuple[str, str]] = list(self.fixed_query)
         body: dict[str, Any] = {}
         local: dict[str, Any] = {}
         for p in self.params:
@@ -412,6 +420,35 @@ def _build_tools() -> tuple[Tool, ...]:
             "treino",
             "/analytics/dashboard/exercises/progression-stall",
             "engines",
+        ),
+        Tool(
+            "recuperacao_muscular",
+            "Recuperação e prontidão por grupo muscular, como o MuscleFit calcula (motor de recuperação): "
+            f"recuperacao.valor em {RECOVERY_PCT_SCALE} com horas estimadas/restantes, e prontidao.valor "
+            f"{READINESS_STATUS_SCALE} com a cor do app em prontidao.classificacao, RPE máximo e sinais "
+            "bloqueantes. dados_suficientes=false "
+            "traz valores nulos (sem dado, não é 'recuperado'). Sem reference_date, o agora; com ela (hoje até "
+            f"D-{RECOVERY_HISTORY_MAX_DAYS_BACK}), o retrato no fim daquele dia, sem treinos posteriores; "
+            "disponivel=false quando o dia não pôde "
+            f"ser reconstruído. {DATES_NOTE}",
+            "treino",
+            "/analytics/muscle-recovery",
+            "engines",
+            (
+                Param(
+                    "reference_date",
+                    "date",
+                    f"Opcional. Dia do retrato, de hoje até {RECOVERY_HISTORY_MAX_DAYS_BACK} dias atrás. {DATES_NOTE}",
+                ),
+                Param(
+                    "muscle_group_ids",
+                    "str",
+                    "Opcional. Ids de grupo muscular do MuscleFit separados por vírgula (ex.: '3,7'), "
+                    f"até {RECOVERY_MUSCLE_GROUP_IDS_MAX}. Id inexistente é recusado.",
+                    max_length=RECOVERY_MUSCLE_GROUP_IDS_MAX_LENGTH,
+                ),
+            ),
+            fixed_query=(("formato", "resumo"),),
         ),
         Tool(
             "nutricao_hoje",

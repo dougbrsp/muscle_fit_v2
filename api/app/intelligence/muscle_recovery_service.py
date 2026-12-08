@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
+from ..db import DataApiError
 from ..domain import e1rm
+from ..domain.recovery_history import (  # noqa: F401 - reexporta o contrato do dono
+    READINESS_STATUS_SCALE,
+    RECOVERY_HISTORY_MAX_DAYS_BACK,
+    RECOVERY_PCT_SCALE,
+)
 from . import wellness_freshness
 from .base import IntelligenceServiceBase
 from .volume_service import VolumeService
@@ -40,6 +46,19 @@ RECOVERY_MAX_HOURS = 72.0
 # os sinais vêm sempre da última sessão de cada grupo.
 RECOVERY_LOOKBACK_DAYS = 28
 RECOVERY_GROUP_LIMIT = 100
+
+# --- Retrato em data passada (#473) ------------------------------------------
+# Quantos dias para tras o retrato pode ser reconstruido (hoje ate D-7,
+# inclusive, no fuso do usuario). O instante de um dia passado e o fim do dia
+# local; hoje e o "agora" (caminho atual, sem corte).
+RECOVERY_END_OF_DAY = time(23, 59, 59)
+# Limite de dias, escalas do retrato resumido e filtro de grupos: contrato leve
+# em `domain/recovery_history.py` (reexportado aqui; o MCP interpola de la).
+# Classificacao da prontidao (cor do grupo no app): READY=green, REDUCED_DOSE=yellow, NO_DIRECT_WORK=red.
+
+
+class RecoveryQueryError(ValueError):
+    """Parametro de consulta do retrato fora do contrato (a rota responde 422)."""
 
 
 def _reduced_dose_sets_rule() -> str:
@@ -596,6 +615,8 @@ class MuscleRecoveryService(IntelligenceServiceBase):
         # M52: o wellness lido estava velho demais (> WELLNESS_MAX_AGE_DAYS)?
         # Mesmo memo/chave do TSB acima; quem expoe o ajuste le daqui.
         self._global_wellness_stale_by_user: dict[int | None, bool] = {}
+        # #473: wellness vigente numa data passada, por (user_id, data).
+        self._wellness_as_of: dict[tuple[int, date], tuple[float | None, dict[str, Any] | None, bool]] = {}
 
     def _get_personal_coefficient(self, muscle_group_id: int | None, user_id: int | None = None) -> float:
         """Coeficiente pessoal de recuperacao: NEUTRO (1,00) para todos.
@@ -649,7 +670,35 @@ class MuscleRecoveryService(IntelligenceServiceBase):
         self._global_wellness_stale_by_user[user_id] = stale
         return resultado
 
-    def get_global_readiness_adjustment(self, user_id: int | None = None) -> dict[str, Any] | None:
+    def _tsb_state(
+        self, user_id: int | None, as_of_date: date | None = None
+    ) -> tuple[float | None, dict[str, Any] | None, bool]:
+        """(tsb aplicado, linha de wellness, velha?) do fator global.
+
+        Sem `as_of_date`, o caminho de sempre (`_get_global_tsb`). Com ela
+        (#473): a linha de `intervals_wellness` vigente NAQUELA data (a mais
+        recente com `wellness_date <= as_of_date`), com a idade maxima medida
+        contra ela. Falha de leitura propaga: num dia passado, "sem TSB" nao
+        pode ser confundido com "fator neutro"."""
+        if as_of_date is None:
+            tsb, wellness = self._get_global_tsb(user_id=user_id)
+            return tsb, wellness, self._global_wellness_stale_by_user.get(user_id, False)
+        key = (int(user_id), as_of_date)
+        if key not in self._wellness_as_of:
+            row = self.fetch_one(
+                "SELECT w.*, u.timezone AS user_timezone FROM intervals_wellness w "
+                "JOIN users u ON u.id = w.user_id "
+                "WHERE w.user_id = %s AND w.wellness_date <= %s ORDER BY w.wellness_date DESC LIMIT 1",
+                (user_id, as_of_date),
+            ) or None
+            stale = wellness_freshness.is_row_stale(row, today=as_of_date)
+            tsb = row.get("form_tsb") if (row and not stale) else None
+            self._wellness_as_of[key] = ((float(tsb) if tsb is not None else None), row, stale)
+        return self._wellness_as_of[key]
+
+    def get_global_readiness_adjustment(
+        self, user_id: int | None = None, as_of_date: date | None = None
+    ) -> dict[str, Any] | None:
         """Payload de transparencia (nivel raiz da resposta da API) do
         ajuste global aplicado por `apply_global_readiness_factor`. `None`
         quando nao ha dado do Intervals.icu sincronizado.
@@ -658,11 +707,11 @@ class MuscleRecoveryService(IntelligenceServiceBase):
         dado, mas antigo demais para ser aplicado. Vem com `stale=True`,
         `factor=1.0` (o fator que de fato foi aplicado: neutro), o TSB
         ignorado em `form_tsb` e a data do ultimo wellness."""
-        tsb, wellness = self._get_global_tsb(user_id=user_id)
+        tsb, wellness, stale = self._tsb_state(user_id, as_of_date)
         if not wellness:
             return None
         max_age_days = wellness_freshness.WELLNESS_MAX_AGE_DAYS
-        if self._global_wellness_stale_by_user.get(user_id, False):
+        if stale:
             ignored_tsb = wellness.get("form_tsb")
             return {
                 "form_tsb": round(float(ignored_tsb), 2) if ignored_tsb is not None else None,
@@ -682,7 +731,7 @@ class MuscleRecoveryService(IntelligenceServiceBase):
         }
 
     def _overview_datasets(
-        self, days: int, user_id: int, history_days: int | None
+        self, days: int, user_id: int, history_days: int | None, as_of: datetime | None = None
     ) -> dict[str, Any] | None:
         """Insumos do overview lidos de forma agregada (M20).
 
@@ -697,12 +746,19 @@ class MuscleRecoveryService(IntelligenceServiceBase):
             # `volume_service` substituido por um dublê (testes): nada a
             # otimizar, e o dublê nao sabe o que fazer com `datasets`.
             return None
-        if cache.get((days, user_id, history_days)) is not None:
+        if as_of is None and cache.get((days, user_id, history_days)) is not None:
             return None
         from .recovery_read_model import fetch_overview_datasets
 
+        # #473: retrato passado le a janela alargada ate hoje; o overview corta.
+        widen = self.volume_service.as_of_widen_days(user_id, as_of)
         try:
-            datasets = fetch_overview_datasets(self.volume_service, days, user_id, history_days)
+            datasets = fetch_overview_datasets(
+                self.volume_service,
+                days + widen,
+                user_id,
+                history_days + widen if history_days is not None else None,
+            )
         except Exception:  # noqa: BLE001 - ver docstring
             logger.exception("Leitura agregada da recuperacao falhou; usando a leitura antiga")
             return None
@@ -728,8 +784,14 @@ class MuscleRecoveryService(IntelligenceServiceBase):
         history_days: int | None = None,
         aggregated_read: bool = True,
         now_local: datetime | None = None,
+        as_of: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        """`now_local` (opcional): o "agora" na parede do usuario (naive) contra
+        """`as_of` (#473, opcional): retrato reconstruido num instante passado
+        (ver `VolumeService.get_muscle_group_overview`); o TSB global e o
+        vigente na data de `as_of` (`_tsb_state`). Exige `user_id` e ignora
+        `overview_rows`. Omitido, nada muda.
+
+        `now_local` (opcional): o "agora" na parede do usuario (naive) contra
         o qual `hours_since_trained` e medido - repassado a
         `VolumeService.get_muscle_group_overview`. Quem vai PROJETAR o retrato
         (congelamento da ficha) obtem esse instante uma vez com `user_now` e o
@@ -776,7 +838,9 @@ class MuscleRecoveryService(IntelligenceServiceBase):
         # (não no default da assinatura) para valer o valor vigente do módulo.
         days = RECOVERY_LOOKBACK_DAYS if days is None else days
         limit = RECOVERY_GROUP_LIMIT if limit is None else limit
-        if overview_rows is not None:
+        if as_of is not None and user_id is None:
+            raise RecoveryQueryError("Retrato em data passada exige o usuario.")
+        if overview_rows is not None and as_of is None:
             rows = overview_rows
         else:
             rows = self.volume_service.get_muscle_group_overview(
@@ -784,13 +848,17 @@ class MuscleRecoveryService(IntelligenceServiceBase):
                 limit=limit,
                 user_id=user_id,
                 history_days=history_days,
-                datasets=self._overview_datasets(days, user_id, history_days)
+                datasets=self._overview_datasets(days, user_id, history_days, as_of)
                 if (aggregated_read and user_id is not None)
                 else None,
                 now_local=now_local,
+                as_of=as_of,
             )
         items: list[dict[str, Any]] = []
-        tsb, _wellness = self._get_global_tsb(user_id=user_id)
+        if as_of is None:
+            tsb, _wellness = self._get_global_tsb(user_id=user_id)
+        else:
+            tsb = self._tsb_state(user_id, as_of.date())[0]
 
         for row in rows:
             session_dose = float(row.get("session_dose") or 0.0)
@@ -926,6 +994,138 @@ class MuscleRecoveryService(IntelligenceServiceBase):
             items.append(item)
 
         return items
+
+    @staticmethod
+    def reference_instant(reference_date: date | None, now_local: datetime) -> datetime | None:
+        """Instante do retrato pedido (#473). `None` = hoje (o caminho atual,
+        sem corte). Dia passado = fim do dia local. Fora de hoje..D-7 (no fuso
+        do usuario, `now_local`) -> `RecoveryQueryError`."""
+        today = now_local.date()
+        if reference_date is None or reference_date == today:
+            return None
+        if reference_date > today:
+            raise RecoveryQueryError("reference_date no futuro.")
+        if (today - reference_date).days > RECOVERY_HISTORY_MAX_DAYS_BACK:
+            raise RecoveryQueryError(
+                f"reference_date anterior a D-{RECOVERY_HISTORY_MAX_DAYS_BACK} "
+                f"({(today - timedelta(days=RECOVERY_HISTORY_MAX_DAYS_BACK)).isoformat()})."
+            )
+        return datetime.combine(reference_date, RECOVERY_END_OF_DAY)
+
+    @staticmethod
+    def snapshot_group(
+        item: dict[str, Any], reference_at: str, motivo_sem_dado: str = "sem_sessao_do_grupo"
+    ) -> dict[str, Any]:
+        """Um grupo do retrato resumido (#473): recuperacao e prontidao
+        separadas, como o modelo ja devolve, cada uma com valor, escala,
+        classificacao do app, horario de referencia e `dados_suficientes`.
+        Sem sessao do grupo o modelo responde READY/100 por convencao; aqui
+        isso vira `dados_suficientes: false` com valores nulos - ausencia de
+        dado nunca vira "recuperado". A recuperacao nao tem classificacao
+        propria no app (a cor do grupo vem da prontidao): `classificacao` nula."""
+        has_data = float(item.get("session_dose") or 0.0) > 0.0
+
+        def value(key: str) -> Any:
+            return item.get(key) if has_data else None
+
+        return {
+            "muscle_group_id": item.get("muscle_group_id"),
+            "muscle_group": item.get("muscle_group"),
+            "motivo": None if has_data else motivo_sem_dado,
+            "ultima_sessao_em": value("last_session_at"),
+            "recuperacao": {
+                "valor": value("recovery_pct"),
+                "escala": RECOVERY_PCT_SCALE,
+                "classificacao": None,
+                "referencia_em": reference_at,
+                "dados_suficientes": has_data,
+                "horas_estimadas": value("estimated_recovery_hours"),
+                "horas_restantes": value("remaining_hours"),
+                "horas_desde_ultimo_estimulo": value("hours_since_trained"),
+            },
+            "prontidao": {
+                "valor": value("readiness_status"),
+                "escala": READINESS_STATUS_SCALE,
+                "classificacao": value("status"),
+                "referencia_em": reference_at,
+                "dados_suficientes": has_data,
+                "orientacao": value("guidance"),
+                "rpe_maximo": value("max_rpe"),
+                "multiplicador_volume": value("volume_multiplier"),
+                "sinais_bloqueantes": [signal.get("code") for signal in item.get("blocking_signals") or []]
+                if has_data
+                else None,
+            },
+        }
+
+    def get_recovery_snapshot(
+        self,
+        user_id: int,
+        days: int | None = None,
+        reference_date: date | None = None,
+        muscle_group_ids: list[int] | None = None,
+        resumo: bool = False,
+    ) -> dict[str, Any]:
+        """Retrato de `GET /analytics/muscle-recovery` com data de referencia
+        (hoje ate D-7), filtro por grupo e formato resumido (#473). O calculo e
+        sempre `get_recovery_overview`; este metodo so corta, filtra e projeta.
+
+        Ids de grupo inexistentes e datas fora do intervalo levantam
+        `RecoveryQueryError`. Num dia passado, se algum insumo nao puder ser
+        lido na data (leitura falhou), o dia sai `disponivel: false` - nunca
+        preenchido com o estado atual."""
+        # Janela unica do modelo (B3), a mesma das telas e da geracao de ficha.
+        days = RECOVERY_LOOKBACK_DAYS if days is None else days
+        now = self.user_now(user_id)
+        as_of = self.reference_instant(reference_date, now)
+        names = self.volume_service.muscle_group_names_by_id() if muscle_group_ids else {}
+        unknown = [gid for gid in muscle_group_ids or [] if gid not in names]
+        if unknown:
+            raise RecoveryQueryError(f"muscle_group_ids inexistentes: {', '.join(map(str, unknown))}.")
+
+        reference_at = as_of or now
+        body: dict[str, Any] = {
+            "days": days,
+            "reference_date": reference_at.date().isoformat(),
+            "reference_at": reference_at.isoformat(timespec="seconds"),
+            "timezone": self.volume_service._user_timezone_name(user_id),
+            "disponivel": True,
+            "motivo": None,
+        }
+        try:
+            items = self.get_recovery_overview(
+                days=days, user_id=user_id, now_local=None if as_of else now, as_of=as_of
+            )
+            adjustment = self.get_global_readiness_adjustment(
+                user_id=user_id, as_of_date=as_of.date() if as_of else None
+            )
+        except DataApiError as exc:
+            # So falha de leitura do banco vira dia indisponivel (nunca o estado
+            # atual); erro de programacao e RecoveryQueryError propagam.
+            if as_of is None:
+                raise
+            # So o tipo: a mensagem do DataApiError carrega o SQL e os parametros.
+            logger.warning("Retrato de recuperacao em %s indisponivel (%s)", as_of.date(), type(exc).__name__)
+            return body | {"disponivel": False, "motivo": "insumo_indisponivel_na_data", "items": None}
+
+        if muscle_group_ids:
+            wanted = set(muscle_group_ids)
+            items = [item for item in items if item.get("muscle_group_id") in wanted]
+        body["global_readiness_adjustment"] = adjustment
+        if not resumo:
+            return body | {"items": items}
+
+        reference_iso = body["reference_at"]
+        groups = [self.snapshot_group(item, reference_iso) for item in items]
+        present = {item.get("muscle_group_id") for item in items}
+        groups += [
+            self.snapshot_group({"muscle_group_id": gid, "muscle_group": names.get(gid)}, reference_iso, "sem_treino_na_janela")
+            for gid in muscle_group_ids or []
+            if gid not in present
+        ]
+        if not groups:
+            body["motivo"] = "sem_treinos_na_janela"
+        return body | {"items": groups}
 
     def get_consecutive_day_recovery_checks(self, days: int = 7, user_id: int | None = None) -> list[dict[str, Any]]:
         """Avalia, para cada grupo muscular, todo PAR de dias-calendario
