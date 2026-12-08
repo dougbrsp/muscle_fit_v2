@@ -871,7 +871,8 @@ def _permitido(rota: str, papel: str, tipo: str = "session") -> bool:
 
 def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_e_5a_e_1_do_164():
     com_permissao, _ = _rotas_convertidas()
-    assert len(com_permissao) == 400
+    assert len(com_permissao) == 401
+    # +1 do #453 (POST /exercises/import)
     # + 1 do #467 (ROTA_NOVA_DUPLICAR_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #444 (ROTA_NOVA_ALIMENTOS_BARCODE, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #421 (ROTA_NOVA_REINICIO_PROGRESSAO, so em ROTAS_NOVAS_POS_RETRATO)
@@ -889,8 +890,8 @@ def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_
     # + 1 do #195 (ROTA_NOVA_ALIMENTOS_LISTA, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #216 (ROTA_NOVA_REGISTRO_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #396 (ROTA_NOVA_PAINEL_SEM_PROGRESSAO, no 2E (57 = 56 + 1) e em ROTAS_NOVAS_POS_RETRATO)
-    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 2 + 1 + 1 + 1 == 400
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 48 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
+    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 2 + 1 + 1 + 1 + 1 == 401
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 49 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
     assert len(_rotas_2f3()) == 42
     assert len(_rotas_2f2()) == 59
     assert len(_rotas_2f1()) == 29

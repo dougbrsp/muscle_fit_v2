@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import io
-from typing import Any, Dict, List, Optional
+import math
+from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
@@ -1190,19 +1191,47 @@ def _require_muscle_group_exists(cursor, muscle_group_id: int) -> None:
         raise HTTPException(status_code=404, detail="Grupo muscular não encontrado.")
 
 
-def _clean_contribution_weight(value: Any, field: str) -> float:
+def contribution_weight(value: Any, field: str) -> float:
+    """Núcleo puro do peso da contribuição (ValueError). A rota PUT converte
+    em 422 e o import (#453) junta nas pendências, com a mesma mensagem."""
     try:
         weight = float(value)
     except (TypeError, ValueError):
-        raise HTTPException(status_code=422, detail=f"{field} deve ser numérico.")
+        raise ValueError(f"{field} deve ser numérico.") from None
 
-    if weight < _MUSCLE_CONTRIBUTION_WEIGHT_MIN or weight > _MUSCLE_CONTRIBUTION_WEIGHT_MAX:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field} deve estar entre {_MUSCLE_CONTRIBUTION_WEIGHT_MIN} e {_MUSCLE_CONTRIBUTION_WEIGHT_MAX}.",
+    if not math.isfinite(weight) or weight < _MUSCLE_CONTRIBUTION_WEIGHT_MIN or weight > _MUSCLE_CONTRIBUTION_WEIGHT_MAX:
+        raise ValueError(
+            f"{field} deve estar entre {_MUSCLE_CONTRIBUTION_WEIGHT_MIN} e {_MUSCLE_CONTRIBUTION_WEIGHT_MAX}."
         )
 
     return weight
+
+
+def contribution_role(value: Any) -> str:
+    """Núcleo puro do papel da contribuição (ValueError), mesmo uso do peso."""
+    role = _clean_text(value).upper()
+    if role not in _MUSCLE_CONTRIBUTION_ROLES:
+        raise ValueError(f"role deve ser um de {sorted(_MUSCLE_CONTRIBUTION_ROLES)}.")
+    return role
+
+
+def contribution_primary_error(roles: Iterable[Optional[str]]) -> Optional[str]:
+    """Núcleo puro: exatamente uma contribuição PRIMARY por exercício. Devolve
+    a mensagem do erro ou None. Só o import (#453) aplica; a duplicação e o
+    PUT por grupo não (decisão de 2026-12-08, ver ADR 0063)."""
+    primaries = sum(role == "PRIMARY" for role in roles)
+    if primaries == 0:
+        return "informe uma contribuição PRIMARY."
+    if primaries > 1:
+        return "só uma contribuição PRIMARY por exercício."
+    return None
+
+
+def _clean_contribution_weight(value: Any, field: str) -> float:
+    try:
+        return contribution_weight(value, field)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @muscle_contributions_router.get("/{mapping_id}", dependencies=[Depends(require_permission("exercicios.catalogo", "ver"))])
@@ -1239,12 +1268,10 @@ def list_muscle_contributions(
 
 def clean_muscle_contribution(item: Dict[str, Any]) -> tuple[str, float, float]:
     """`(role, stimulus_weight, fatigue_weight)` validados (422), sem I/O."""
-    role = _clean_text(item.get("role")).upper()
-    if role not in _MUSCLE_CONTRIBUTION_ROLES:
-        raise HTTPException(
-            status_code=422,
-            detail=f"role deve ser um de {sorted(_MUSCLE_CONTRIBUTION_ROLES)}.",
-        )
+    try:
+        role = contribution_role(item.get("role"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     stimulus_weight = _clean_contribution_weight(item.get("stimulus_weight"), "stimulus_weight")
     fatigue_weight = _clean_contribution_weight(item.get("fatigue_weight"), "fatigue_weight")

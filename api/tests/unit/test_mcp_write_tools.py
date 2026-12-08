@@ -306,10 +306,14 @@ def test_ferramentas_de_escrita_conferem_com_o_openapi_do_app_real():
     for tool in mcp_server.all_tools():
         if not tool.write:
             continue
+        if any(p.kind == "json" for p in tool.params):
+            continue  # corpo inteiro = model_json_schema() da rota: conferido em test_mcp_exercise_tools.py
         op = spec["paths"].get(tool.path, {}).get(tool.method.lower())
         assert op is not None, f"{tool.name}: {tool.method} {tool.path} não existe"
         path_params = {p["name"] for p in op.get("parameters", []) if p["in"] == "path"}
         corpo = resolve(op["requestBody"]["content"]["application/json"]["schema"])
+        if "properties" not in corpo:
+            continue  # rota com corpo Dict livre (manutenção do catálogo, #453): conferido em test_mcp_exercise_tools.py
         enviados = {p.name for p in tool.params if p.in_body}
         assert enviados <= set(corpo["properties"]), f"{tool.name}: {enviados - set(corpo['properties'])}"
         assert set(corpo.get("required", [])) <= {p.name for p in tool.params if p.in_body and p.required}, tool.name
