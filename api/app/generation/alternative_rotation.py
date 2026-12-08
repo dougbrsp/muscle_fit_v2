@@ -8,7 +8,11 @@ ficha gerada usa UMA, em rotacao pela ordem cadastrada, uma opcao por semana
 Modelo (sem ficha, a semana da propria geracao).
 
 Python puro: sem banco, sem FastAPI, sem relogio (datas chegam por parametro).
-Quem consome: `mode_b.py` (escolha da opcao e auditoria), `freeze_mode_b.py`,
+Issue #483: a geracao pode receber a semana escolhida (`week_option_index`,
+`offered_weeks`, `week_reference`, `cycle_length`); a base nao muda.
+
+Quem consome: `mode_b.py` (escolha da opcao e auditoria; base e dia da ficha
+para a rota `GET /workout-plan-templates/{id}/rotation-weeks`), `freeze_mode_b.py`,
 `plan_goal_stamp.py` e `engine_service.py` (reconhecer a linha da ficha como
 uma das opcoes da posicao). Nenhum deles reimplementa indice, ordem ou formato.
 """
@@ -16,10 +20,17 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timedelta
+from math import lcm
 from typing import Any, Mapping, Optional
 
 MAX_OPTIONS = 3  # opcoes por posicao (a do item + ate 2 alternativas)
 DAYS_PER_WEEK = 7
+# #483: teto da semana escolhida na geracao. A semana cresce com o tempo desde a
+# primeira ficha (semana 105 = 2 anos), entao o teto e largo (~38 anos); nao e o ciclo.
+MAX_ROTATION_WEEK = 2000
+NO_ROTATION_CYCLE = 1  # ciclo de um Modelo sem posicao com alternativas
+ROTATION_SOURCE_AUTO = "auto"  # semana calculada pela data da ficha
+ROTATION_SOURCE_USER = "user"  # semana escolhida pelo usuario na geracao
 
 # Auditoria: chave propria do `generation_audit` (nao entra em `substitutions[]`).
 KIND_ALTERNATIVE_ROTATION = "ALTERNATIVE_ROTATION"
@@ -50,12 +61,88 @@ def rotation_week(base_day: Optional[date | datetime], plan_day: date | datetime
     return (week_monday(plan_day) - week_monday(base)).days // DAYS_PER_WEEK + 1
 
 
+def week_option_index(week: int, n_options: int) -> int:
+    """Indice 0-based da opcao na semana `week`: (semana - 1) modulo N; semana
+    <= 0 cai por modulo (nao negativo). N <= 1 sempre da 0."""
+    return (week - 1) % n_options if n_options > 1 else 0
+
+
 def option_index(base_day: Optional[date | datetime], plan_day: date | datetime, n_options: int) -> tuple[int, int]:
-    """`(indice 0-based da opcao da semana, numero da semana da rotacao)`.
-    Indice = (semana - 1) modulo N; data anterior a base cai por modulo (nao
-    negativo). N <= 1 sempre da 0."""
+    """`(indice 0-based da opcao da semana, numero da semana da rotacao)`."""
     week = rotation_week(base_day, plan_day)
-    return ((week - 1) % n_options if n_options > 1 else 0), week
+    return week_option_index(week, n_options), week
+
+
+def cycle_length(counts: Any) -> int:
+    """Semanas ate a rotacao inteira se repetir: mmc do numero de opcoes de cada
+    posicao (2 e 3 opcoes -> 6). Sem posicao com alternativas: `NO_ROTATION_CYCLE`."""
+    rotating = [int(n) for n in counts if int(n) > 1]
+    return lcm(*rotating) if rotating else NO_ROTATION_CYCLE
+
+
+def cycle_position(week: int, length: int) -> int:
+    """Posicao 1-based da semana no ciclo de `length` semanas."""
+    return week_option_index(week, length) + 1
+
+
+def rotation_week_monday(base_day: Optional[date | datetime], plan_day: date | datetime, week: int) -> date:
+    """Segunda-feira da semana `week` da rotacao (base `None`: a data da ficha)."""
+    base = plan_day if base_day is None else base_day
+    try:
+        return week_monday(base) + timedelta(weeks=week - 1)
+    except OverflowError as exc:  # data perto de 9999 + semana alta
+        raise ValueError("Semana da rotação fora do intervalo de datas suportado.") from exc
+
+
+def _sunday(monday: date) -> date:
+    try:
+        return monday + timedelta(days=DAYS_PER_WEEK - 1)
+    except OverflowError as exc:  # segunda em 9999-12-27 ou depois
+        raise ValueError("Semana da rotação fora do intervalo de datas suportado.") from exc
+
+
+def first_offered_week(week: int, length: int) -> int:
+    """Semana >= 1 com a mesma posicao no ciclo que `week` (data anterior a base
+    da semana <= 0, que o seletor nao aceita; as opcoes de cada posicao sao as mesmas)."""
+    return cycle_position(week, length) if week < 1 else week
+
+
+def offered_weeks(base_day: Optional[date | datetime], plan_day: date | datetime, length: int) -> dict[str, Any]:
+    """Seletor de semana da geracao (#483): a semana padrao (a do gerador para
+    `plan_day`) e `length` semanas consecutivas a partir dela, com segunda,
+    domingo e posicao no ciclo. Sem rotacao (`length` <= 1): lista vazia."""
+    default = first_offered_week(rotation_week(base_day, plan_day), max(length, NO_ROTATION_CYCLE))
+    weeks = []
+    if length > NO_ROTATION_CYCLE:
+        for week in range(default, min(default + length, MAX_ROTATION_WEEK + 1)):
+            monday = rotation_week_monday(base_day, plan_day, week)
+            weeks.append(
+                {
+                    "week": week,
+                    "monday": monday.isoformat(),
+                    "sunday": _sunday(monday).isoformat(),
+                    "cycle_position": cycle_position(week, length),
+                }
+            )
+    return {
+        "has_rotation": length > NO_ROTATION_CYCLE,
+        "default_week": default,
+        "cycle_length": length,
+        "weeks": weeks,
+    }
+
+
+def week_reference(
+    base_day: Optional[date | datetime], plan_day: date | datetime, chosen_week: Optional[int]
+) -> dict[str, Any]:
+    """`generation_audit.rotation` da ficha: semana aplicada, a segunda dela e se
+    veio da data (`auto`) ou da escolha do usuario (`user`)."""
+    week = rotation_week(base_day, plan_day) if chosen_week is None else int(chosen_week)
+    return {
+        "week": week,
+        "monday": rotation_week_monday(base_day, plan_day, week).isoformat(),
+        "source": ROTATION_SOURCE_AUTO if chosen_week is None else ROTATION_SOURCE_USER,
+    }
 
 
 def export_for_frontend() -> dict[str, Any]:
@@ -118,6 +205,18 @@ def item_options(item: Any) -> list[Pair]:
             return [first]
         options.append(pair)
     return options[:MAX_OPTIONS]
+
+
+def template_cycle_length(template: Any) -> int:
+    """`cycle_length` do Modelo inteiro: todas as posicoes de equipamento de
+    todos os slots (os mesmos itens que a geracao do Modo B gira)."""
+    counts = [
+        len(item_options(item))
+        for slot in (_get(template, "slots") or [])
+        for item in (_get(slot, "items") or [])
+        if _get(item, "item_kind") == "equipment"
+    ]
+    return cycle_length(counts)
 
 
 def circular_order(n_options: int, start: int) -> list[int]:

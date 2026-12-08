@@ -4,7 +4,7 @@ from typing import Any, ClassVar, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from .domain.training_goal import optional_goal_value
-from .generation.alternative_rotation import MAX_OPTIONS
+from .generation.alternative_rotation import MAX_OPTIONS, MAX_ROTATION_WEEK
 from .domain.training_history import compose_rpe_target, normalize_rpe_target
 from .domain.prescription_defaults import DEFAULT_MAX_REST_SECONDS, DEFAULT_MIN_REST_SECONDS
 from .domain.set_measures import MEASURE_UNKNOWN, item_validation_message, parse_measure
@@ -437,6 +437,10 @@ class WorkoutPlanGenerateIn(BaseModel):
     # no popup "Gerar novo plano"); None (padrão) = continua automaticamente
     # a partir da sequência do último plano salvo com este template_id.
     template_slot_sequence: Optional[int] = None
+    # #483: semana da rotacao das alternativas escolhida na geracao (Modo B).
+    # Ausente = a semana da data da ficha (como antes). Dono da conta:
+    # `generation/alternative_rotation.py`; a base da rotacao nao muda.
+    rotation_week: Optional[int] = Field(default=None, ge=1, le=MAX_ROTATION_WEEK)
 
 
 class SlotItemAlternativeIn(BaseModel):

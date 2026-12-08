@@ -113,6 +113,7 @@ def _dispatch_plan_generation(payload: WorkoutPlanGenerateIn, user_id: int) -> d
                 min_rest_seconds=payload.min_rest_seconds,
                 max_rest_seconds=payload.max_rest_seconds,
                 plan_time=plan_time,
+                rotation_week=payload.rotation_week,
             )
         except WorkoutPlanGenerationError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc

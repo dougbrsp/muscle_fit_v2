@@ -23,6 +23,8 @@ export type GenerateFormState = {
   goal?: string | null;
   minRestSeconds?: number | null;
   maxRestSeconds?: number | null;
+  /** #483: semana da rotação já filtrada por `rotationWeekToSend`; null = automática, fica fora do payload. */
+  rotationWeek?: number | null;
 };
 
 /**
@@ -54,6 +56,8 @@ export function buildGeneratePayload(form: GenerateFormState): WorkoutPlanGenera
     max_rest_seconds: form.maxRestSeconds ?? DEFAULT_MAX_REST_SECONDS,
     template_id: Number(form.templateId),
     template_slot_sequence: slot && slot !== AUTO_SLOT_VALUE ? Number(slot) : null,
+    // Ausente = semana automática do backend; só vai quando o usuário escolheu outra semana.
+    ...(form.rotationWeek != null ? { rotation_week: form.rotationWeek } : {}),
   };
 }
 

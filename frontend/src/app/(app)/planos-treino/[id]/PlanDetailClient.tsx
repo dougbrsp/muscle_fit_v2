@@ -46,6 +46,8 @@ import { indexSwapOptions, type ExerciseSwapOptionsResponse, type SwapEligibilit
 import { ExercisesTable } from '../ExercisesTable';
 import { MuscleActivationPreview } from '../MuscleActivationPreview';
 import { GenerationWarnings } from '../GenerationWarnings';
+import { rotationAuditByMapping } from '@/lib/alternative-rotation';
+import { rotationReference } from '@/lib/rotation-week';
 import { PlanMuscleMap } from '../PlanMuscleMap';
 import { BRAND } from '@/theme';
 import { formatDateOrDash } from '@/lib/format';
@@ -256,6 +258,10 @@ export function PlanDetailClient() {
   }
 
   const rawPayload = (planQuery.data.raw_payload || {}) as Partial<WorkoutPlanDraft>;
+  // #483: semana e selo "Opção X de N" lidos do `generation_audit` gravado, sem recalcular.
+  const rotationAudit = rotationAuditByMapping(rawPayload);
+  const hasRotationInfo =
+    rotationReference(rawPayload) != null || Array.from(rotationAudit.values()).some((e) => e.isFallback);
   const gymOptions = (gymsQuery.data?.items || []).map((g) => ({ value: String(g.id), label: g.name }));
 
   // Mesma condição do backend (`services.refresh_plan_prescription`): ficha
@@ -349,8 +355,8 @@ export function PlanDetailClient() {
         </Stack>
       </Paper>
 
-      {(rawPayload.generation_summary || (rawPayload.excluded_due_to_recovery?.length ?? 0) > 0) && (
-        <GenerationWarnings draft={rawPayload as WorkoutPlanDraft} />
+      {(rawPayload.generation_summary || (rawPayload.excluded_due_to_recovery?.length ?? 0) > 0 || hasRotationInfo) && (
+        <GenerationWarnings draft={rawPayload as WorkoutPlanDraft} rotationAudit={rotationAudit} />
       )}
 
       <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
@@ -380,6 +386,7 @@ export function PlanDetailClient() {
               : null
           }
           onSwapEquipment={canSwapEquipment ? setSwapTarget : undefined}
+          rotationAudit={rotationAudit}
         />
       </Paper>
 
