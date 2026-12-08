@@ -33,10 +33,11 @@ const LEGEND: ReadonlyArray<{ key: RingPart['key']; label: string; color: string
 // (`weekly_budget.day_balance`) e a tela não julga se passar da meta é bom ou ruim.
 const BARRA_CHEIA = 100;
 
-/** Só lê o bloco da API: a linha de balanço de gordura/carboidrato -> chave do ajuste. */
+/** Só lê o bloco da API: a linha de balanço de gordura/carboidrato/proteína -> chave do ajuste. */
 export function macroAdjustment(ajuste: NutritionTargetAdjustment | null | undefined, field: string): MacroTargetAdjustment | undefined {
   if (field === 'total_fat_g') return ajuste?.fat_g;
   if (field === 'carbohydrates_g') return ajuste?.carbs_g;
+  if (field === 'protein_g') return ajuste?.protein_g;
   return undefined;
 }
 

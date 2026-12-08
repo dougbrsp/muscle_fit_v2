@@ -126,6 +126,7 @@ describe('MobileTargetVsIntake: meta ajustada (#472)', () => {
   const ajuste = (is_adjusted: boolean) => ({
     fat_g: { base: 60.4, adjusted: 70.2, is_adjusted },
     carbs_g: { base: 200, adjusted: 200, is_adjusted: false },
+    protein_g: { base: 150, adjusted: 150, is_adjusted: false },
   });
   const rows = [linha('total_fat_g', { target: 70.2 }), linha('carbohydrates_g', { target: 200 })];
 
@@ -139,5 +140,13 @@ describe('MobileTargetVsIntake: meta ajustada (#472)', () => {
     const markup = html(createElement(MobileTargetVsIntake, { day: { ...dia(rows), target_adjustment: ajuste(false) } as NutritionDay }));
     expect(markup).not.toContain('ajustada');
     expect(markup).not.toContain('meta-base');
+  });
+
+  it('proteína ajustada: meta ajustada, "ajustada" e meta-base na proteína', () => {
+    const proteina = { base: 150, adjusted: 127.5, is_adjusted: true };
+    const day = { ...dia([linha('protein_g', { target: 127.5 })]), target_adjustment: { ...ajuste(false), protein_g: proteina } };
+    const markup = html(createElement(MobileTargetVsIntake, { day: day as NutritionDay }));
+    expect(markup).toMatch(/Meta[^<]*12[78][^<]*ajustada \(meta-base 150/);
+    expect(markup.match(/ajustada/g)?.length).toBe(1);
   });
 });

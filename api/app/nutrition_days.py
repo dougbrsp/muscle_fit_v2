@@ -371,8 +371,9 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
     if tardia is not None:
         treino["late_activity"] = tardia
     totais = day_totals(linhas)
-    # #472: o saldo usa a meta de gordura/carboidratos ajustada pelo dono `macro_swap`; `target` segue a meta-base gravada.
-    meta_ajustada, ajuste = adjust_day_targets(target_of(meta), totais)
+    # #472: o saldo usa a meta de gordura/carboidratos/proteína ajustada pelo dono `macro_swap` (com espaço, sobra e
+    # vigência por data do dia); `target` segue a meta-base gravada.
+    meta_ajustada, ajuste = adjust_day_targets(target_of(meta), totais, local_date)
     balanco = day_balance(meta_ajustada, totais, meta.get("tdee_kcal") if meta else None)
     return {
         "user": usuario,
