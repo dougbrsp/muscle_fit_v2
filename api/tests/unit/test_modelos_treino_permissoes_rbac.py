@@ -33,7 +33,7 @@ from app.access import DEFAULT_GRANTS_BY_GROUP
 from app.access import service as access_service
 from app.access.service import FORBIDDEN_DETAIL
 from app.security import Identity, get_current_identity
-from tests.unit.test_access_guarda_cobertura_rotas import _iter_api_routes
+from tests.unit.test_access_guarda_cobertura_rotas import ROTA_NOVA_SEMANAS_ROTACAO, _iter_api_routes
 from tests.unit.test_access_paridade_guards import (
     CONTRATO_2F1,
     MODULO_2F1,
@@ -131,6 +131,8 @@ def _rotas_vivas() -> list[tuple[str, str, str]]:
             if getattr(route.endpoint, "__module__", "") != MODULO_2F1:
                 continue
             for metodo in sorted(route.methods - {"HEAD", "OPTIONS"}):
+                if f"{metodo} {route.path}" == ROTA_NOVA_SEMANAS_ROTACAO:  # #483: nao e de gestao, teste proprio
+                    continue
                 vivas.append((nome, metodo, route.path))
     return vivas
 
@@ -234,6 +236,14 @@ def test_as_rotas_vivas_sao_exatamente_as_29_do_contrato():
     assert len(GET_DRAFT) == 1 and len(GESTAO_GET_VER) == 9
     assert len(DRAFTS_IA) == len(VIVAS) - len(SEM_IA) >= 1
     assert set(CORPOS) <= set(CONTRATO_2F1)
+
+
+def test_semanas_da_rotacao_exigem_modelos_treino_ver_sem_acessar_dados(ctx):
+    clients, state, perms, dados = ctx
+    _como(state, SEM_GRUPO)
+    resp = clients["main"].get("/workout-plan-templates/1/rotation-weeks")
+    _negado(resp, dados)
+    assert perms.consultas == [(SEM_GRUPO,)]
 
 
 @pytest.mark.parametrize("rota", VIVAS, ids=IDS)
