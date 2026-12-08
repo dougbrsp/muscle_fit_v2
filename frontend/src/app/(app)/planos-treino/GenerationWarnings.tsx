@@ -7,6 +7,7 @@ import { formatInsufficientVolumeGroup } from '@/lib/generation-warnings-format'
 import type { WorkoutPlanDraft } from '@/lib/workout-plans-types';
 import { exerciseWithGroupLabel, recoveryExcludedGroups } from '@/lib/generation-warnings';
 import { BRAND } from '@/theme';
+import { RotationWeekLine } from './RotationWeekSelect';
 
 type Props = {
   draft: Pick<
@@ -46,6 +47,8 @@ export function GenerationWarnings({ draft, rotationAudit }: Props) {
 
   return (
     <Stack gap="sm">
+      <RotationWeekLine source={draft} />
+
       {draft.generation_summary && (
         <Alert color="brand" variant="light" icon={<IconInfoCircle />} title="Resumo da geração">
           <Text size="sm" c={BRAND.textPrimary} style={{ whiteSpace: 'pre-wrap' }}>

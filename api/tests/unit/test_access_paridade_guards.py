@@ -92,6 +92,7 @@ from tests.unit.test_access_guarda_cobertura_rotas import (
     ROTAS_NOVAS_PERFIS_RESISTENCIA,
     ROTA_NOVA_COMPARACAO_PLANO,
     ROTA_NOVA_DIAGNOSTICO,
+    ROTA_NOVA_SEMANAS_ROTACAO,
     ROTA_NOVA_REDUNDANCIA,
     ROTAS_NOVAS_RECEITAS,
     ROTAS_NOVAS_FASES,
@@ -672,6 +673,8 @@ def _rotas_2f1() -> dict[str, list[tuple[str, str]]]:
                 continue
             for metodo in sorted(route.methods - {"HEAD", "OPTIONS"}):
                 chave = f"{metodo} {route.path}"
+                if chave == ROTA_NOVA_SEMANAS_ROTACAO:  # #483: pos-retrato, teste proprio
+                    continue
                 if chave in com_permissao:
                     rotas[chave] = com_permissao[chave]
     return rotas
@@ -871,7 +874,7 @@ def _permitido(rota: str, papel: str, tipo: str = "session") -> bool:
 
 def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_e_5a_e_1_do_164():
     com_permissao, _ = _rotas_convertidas()
-    assert len(com_permissao) == 401
+    assert len(com_permissao) == 402
     # +1 do #453 (POST /exercises/import)
     # + 1 do #467 (ROTA_NOVA_DUPLICAR_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #444 (ROTA_NOVA_ALIMENTOS_BARCODE, so em ROTAS_NOVAS_POS_RETRATO)
@@ -890,8 +893,8 @@ def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_
     # + 1 do #195 (ROTA_NOVA_ALIMENTOS_LISTA, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #216 (ROTA_NOVA_REGISTRO_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #396 (ROTA_NOVA_PAINEL_SEM_PROGRESSAO, no 2E (57 = 56 + 1) e em ROTAS_NOVAS_POS_RETRATO)
-    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 2 + 1 + 1 + 1 + 1 == 401
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 49 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
+    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 2 + 1 + 1 + 1 + 1 + 1 == 402  # + 1 do #483
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 50 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
     assert len(_rotas_2f3()) == 42
     assert len(_rotas_2f2()) == 59
     assert len(_rotas_2f1()) == 29
@@ -1278,6 +1281,7 @@ def test_o_conjunto_convertido_no_2f1_e_exatamente_o_das_29_rotas_do_modulo():
         for route in _iter_api_routes(app):
             if getattr(route.endpoint, "__module__", "") == MODULO_2F1:
                 vivas |= {f"{m} {route.path}" for m in route.methods - {"HEAD", "OPTIONS"}}
+    vivas.discard(ROTA_NOVA_SEMANAS_ROTACAO)  # #483: pos-retrato, teste proprio
     assert vivas == set(CONTRATO_2F1), sorted(vivas ^ set(CONTRATO_2F1))
     retrato = carregar_retrato()["rotas"]
     for rota in rotas:
@@ -1321,7 +1325,7 @@ def test_helpers_publicos_leem_o_escopo_minimo_das_rotas_do_2f1():
             else:
                 assert min_scope_of(call) is None
                 sem_minimo += 1
-    assert com_todos == 1 and com_alunos == 26 and sem_minimo == 2
+    assert com_todos == 1 and com_alunos == 26 and sem_minimo == 3  # #483: + rotation-weeks (me_router)
 
 
 def test_paridade_das_29_rotas_do_2f1_sem_divergencia_de_acesso():
@@ -1583,7 +1587,7 @@ def test_paridade_das_11_rotas_do_3a_admin_e_token_mestre_permitidos_regular_pt_
         - {ROTA_NOVA_TREINO, ROTA_NOVA_TREINO_EQUIP, ROTA_NOVA_ACADEMIA_FABRICANTE, ROTA_NOVA_ALIMENTOS_LISTA,
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
         *ROTAS_NOVAS_PERFIS_RESISTENCIA, ROTA_NOVA_REDUNDANCIA,
-        ROTA_NOVA_DIAGNOSTICO, ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES,
+        ROTA_NOVA_DIAGNOSTICO, ROTA_NOVA_SEMANAS_ROTACAO, ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES,
         *ROTAS_NOVAS_TREINO_PREVISTO, *ROTAS_NOVAS_TREINO_AO_VIVO, ROTA_NOVA_PAINEL_SEM_PROGRESSAO,
         ROTA_NOVA_REINICIO_PROGRESSAO, ROTA_NOVA_ALIMENTOS_BARCODE, ROTA_NOVA_DUPLICAR_EXERCICIO}
     ):
@@ -1769,3 +1773,17 @@ def test_rota_nova_do_164_tem_a_mesma_permissao_da_irma_get_e_decisao_de_usuario
                         ("admin", "master_token")):
         assert decisao_nova("autenticado", declaradas, permissoes_do_papel(papel, tipo), tipo) is True, (papel, tipo)
     assert decisao_nova("autenticado", declaradas, EffectivePermissions(), "session") is False
+
+
+def test_rota_nova_do_483_semanas_da_rotacao_usa_a_leitura_do_modelo_do_me_router():
+    """Mesma declaracao das rotas do `me_router` (`modelos.treino`/ver, sem escopo minimo):
+    o aluno chega ao Modelo atribuido; a posse (404) e `get_template_if_assigned` no handler."""
+    vivas = _declaradas_com_escopo()
+    assert vivas[ROTA_NOVA_SEMANAS_ROTACAO] == [("modelos.treino", "ver", None)]
+    assert ROTA_NOVA_SEMANAS_ROTACAO not in carregar_retrato()["rotas"]
+    for papel in ("regular", "personal_trainer", "admin"):
+        permitido = decisao_nova(
+            "autenticado", vivas[ROTA_NOVA_SEMANAS_ROTACAO], permissoes_do_papel(papel, "session"), "session"
+        )
+        assert permitido is True, papel
+    assert decisao_nova("autenticado", vivas[ROTA_NOVA_SEMANAS_ROTACAO], EffectivePermissions(), "session") is False

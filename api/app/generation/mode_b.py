@@ -728,6 +728,19 @@ def _first_plan_base_day(conn: Any, user_id: int, template_id: Any) -> Optional[
     return time_windows.db_instant_to_user_date(created, time_windows.user_timezone(conn, user_id))
 
 
+def rotation_reference_days(
+    conn: Any, user_id: int, template_id: Any, plan_date: Optional[Any]
+) -> tuple[Optional[date], date]:
+    """`(base, dia da ficha)` da rotacao: base = primeira ficha do usuario com o
+    Modelo; dia = `plan_date` ou hoje do usuario. Unica fonte para a geracao e
+    para o seletor de semana (#483), que assim oferecem a mesma semana padrao."""
+    from ..intelligence.dashboard import time_windows
+
+    base_day = _first_plan_base_day(conn, user_id, template_id)
+    plan_day = _as_date(plan_date) if plan_date else time_windows.user_today_for(conn, user_id)
+    return base_day, plan_day
+
+
 def _pick_rotation_option(
     options: list[rotation.Pair], predicted: int, gym_id: Optional[int], reserved: set[int]
 ) -> tuple[int, str]:
@@ -763,6 +776,7 @@ def generate_plan_draft_from_equipment_template(
     min_rest_seconds: int,
     max_rest_seconds: int,
     plan_time: Optional[str] = None,
+    rotation_week: Optional[int] = None,
 ) -> dict[str, Any]:
     """Rascunho do Modo B. Mesmo contrato de dict do motor v2 (o restante do
     pipeline de `POST /workout-plans/generate` nao muda), com `llm_used=false`
@@ -851,17 +865,21 @@ def generate_plan_draft_from_equipment_template(
             # So consulta o banco quando algum item do slot tem alternativas.
             options_by_position = [rotation.item_options(item) for item in items]
             rotation_records: list[Optional[dict[str, Any]]] = [None] * len(items)
-            base_day: Optional[date] = None
-            plan_day: Optional[date] = None
-            if any(len(options) > 1 for options in options_by_position):
-                from ..intelligence.dashboard import time_windows
-
-                base_day = _first_plan_base_day(conn, user_id, template.get("id"))
-                plan_day = _as_date(plan_date) if plan_date else time_windows.user_today_for(conn, user_id)
+            week_reference: Optional[dict[str, Any]] = None
+            # #483: a semana vai na auditoria sempre que o MODELO gira (qualquer slot).
+            model_rotates = rotation.template_cycle_length(template if template.get("slots") else {"slots": [slot]}) > 1
+            if model_rotates or any(len(options) > 1 for options in options_by_position):
+                base_day, plan_day = rotation_reference_days(conn, user_id, template.get("id"), plan_date)
+                # #483: semana escolhida pelo usuario (ou a da data); a base nao muda.
+                try:
+                    week_reference = rotation.week_reference(base_day, plan_day, rotation_week)
+                except ValueError as exc:
+                    raise WorkoutPlanGenerationError(str(exc)) from exc
             for position, item in enumerate(items):
                 options = options_by_position[position]
                 if len(options) > 1:
-                    predicted, week = rotation.option_index(base_day, plan_day, len(options))
+                    week = week_reference["week"]
+                    predicted = rotation.week_option_index(week, len(options))
                     reserved = {int(other["mapping_id"]) for other in items[position + 1 :] if other.get("mapping_id")}
                     reserved |= {int(r.mapping_id) for r in resolved if r.mapping_id}
                     chosen, why = _pick_rotation_option(options, predicted, gym_id, reserved)
@@ -1203,6 +1221,8 @@ def generate_plan_draft_from_equipment_template(
                         if any(rotation_records)
                         else {}
                     ),
+                    # #483: semana da rotacao aplicada (Modelo com rotacao, em qualquer slot).
+                    **({"rotation": week_reference} if week_reference else {}),
                 },
             },
         }

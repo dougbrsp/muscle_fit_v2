@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { GenerationWarnings } from '@/app/(app)/planos-treino/GenerationWarnings';
+import { RotationWeekSelect, useRotationWeekChoice } from '@/app/(app)/planos-treino/RotationWeekSelect';
 import { ApiError, apiFetch } from '@/lib/api';
 import type { AsyncJob } from '@/lib/analytics-types';
 import { EquipmentSwapModal } from '@/app/(app)/planos-treino/EquipmentSwapModal';
@@ -81,6 +82,8 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
   });
   const templates = assignedQuery.data?.items || [];
   const selectedTemplate = templates.find((t) => String(t.id) === templateId) || null;
+  // #483: semana da rotação; Modelo ou data novos voltam ao padrão do backend.
+  const rotation = useRotationWeekChoice(templateId, planDate);
 
   function resetDraft() {
     setJobId(null);
@@ -156,6 +159,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
         goal,
         minRestSeconds: minRest,
         maxRestSeconds: maxRest,
+        rotationWeek: rotation.toSend,
       }),
     );
   }
@@ -282,6 +286,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
                 setTemplateId(v || '');
                 blurActive();
                 setTemplateSlotSequence(AUTO_SLOT_VALUE);
+                rotation.reset();
               }}
               searchable
               withAsterisk
@@ -307,9 +312,21 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
                 blurActive();
               }} clearable searchable />
             <Group grow align="flex-start">
-              <TextInput size="md" label="Data do plano" type="date" value={planDate} onChange={(e) => setPlanDate(e.currentTarget.value)} />
+              <TextInput size="md" label="Data do plano" type="date" value={planDate} onChange={(e) => {
+                setPlanDate(e.currentTarget.value);
+                rotation.reset();
+              }}
+              />
               <TextInput size="md" label="Hora pretendida" type="time" value={planTime} onChange={(e) => setPlanTime(e.currentTarget.value)} />
             </Group>
+            <RotationWeekSelect
+              size="md"
+              data={rotation.query.data}
+              isLoading={rotation.query.isLoading}
+              isError={rotation.query.isError}
+              value={rotation.choice}
+              onChange={rotation.setChoice}
+            />
             <Textarea
               size="md"
               label="Objetivo (opcional)"
