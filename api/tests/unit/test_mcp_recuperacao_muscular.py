@@ -189,3 +189,22 @@ def test_token_de_leitura_de_treino_sem_escrita_ve_a_ferramenta(mcp, monkeypatch
     monkeypatch.setitem(RECORDS, "mfp_so-treino", McpTokenRecord(5, 7, "regular", "read", ("treino",)))
     nomes = {t["name"] for t in rpc(mcp, "tools/list", token="mfp_so-treino").json()["result"]["tools"]}
     assert "recuperacao_muscular" in nomes
+
+
+def test_chamada_direta_sem_params_novos_segue_o_caminho_antigo(monkeypatch):
+    """Como o teste de paridade: a funcao da rota chamada sem FastAPI; os
+    defaults dos params novos sao None (nao `Query`) e o caminho e o de 14 dias."""
+    visto = {}
+
+    def overview(self, days, user_id):
+        visto["days"] = days
+        return []
+
+    def snapshot(self, **kw):
+        raise AssertionError("caminho novo nao deve ser usado")
+
+    monkeypatch.setattr(MuscleRecoveryService, "get_recovery_overview", overview)
+    monkeypatch.setattr(MuscleRecoveryService, "get_global_readiness_adjustment", lambda self, user_id: None)
+    monkeypatch.setattr(MuscleRecoveryService, "get_recovery_snapshot", snapshot)
+    body = dashboard_modules.muscle_recovery(identity=IDENTIDADE)
+    assert body["days"] == 14 and visto["days"] == 14 and set(body) == {"days", "items", "global_readiness_adjustment"}

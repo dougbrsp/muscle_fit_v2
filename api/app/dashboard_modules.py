@@ -72,11 +72,12 @@ def training_volume_by_split_day(
 @router.get("/muscle-recovery")
 def muscle_recovery(
     # Sem `days`: 14 na resposta de sempre; no retrato (#473), a janela do motor.
-    days: Optional[int] = Query(default=None, ge=1, le=3650),
+    # Annotated: o default Python e None (chamada direta, sem FastAPI, segue o caminho antigo).
+    days: Annotated[Optional[int], Query(ge=1, le=3650)] = None,
     identity: Identity = Depends(require_permission("dashboards", "ver")),
-    reference_date: Optional[date] = Query(default=None),
+    reference_date: Annotated[Optional[date], Query()] = None,
     muscle_group_ids: Annotated[Optional[str], Query(pattern=RECOVERY_MUSCLE_GROUP_IDS_PATTERN)] = None,
-    formato: Literal["completo", "resumo"] = "completo",
+    formato: Annotated[Literal["completo", "resumo"], Query()] = "completo",
 ):
     """Parametros opcionais (#473): `reference_date` (hoje ate
     D-`RECOVERY_HISTORY_MAX_DAYS_BACK`, no fuso do usuario), `muscle_group_ids`
