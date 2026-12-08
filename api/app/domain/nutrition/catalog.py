@@ -42,7 +42,8 @@ R4, R5). Nasceu no Lote L3a: até ali o vocabulário do catálogo não tinha don
   data da consulta, o motivo e a citação/licença. Hoje só os campos `*` ("em
   reavaliação") da TACO 4ª ed., preenchidos com o equivalente do USDA FoodData
   Central por decisão do usuário (2026-10-17, `FieldSourceReason`); `NA` e
-  célula vazia continuam NULL. Coluna `food_items.field_sources_json` NULL =
+  célula vazia continuam NULL, exceto o `NA` dos óleos, azeites e sais, que a
+  migração 137 grava como 0 sem proveniência (ADR 0066: é a própria TACO). Coluna `food_items.field_sources_json` NULL =
   todos os valores são da fonte da linha.
 
 Defaults de desenho, SEM fonte bibliográfica: `ML_BASIS_MAX_DENSITY_G_PER_ML`

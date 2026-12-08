@@ -9,8 +9,11 @@ memória dos testes unitários):
   `meals -> users` e `meal_items -> meals` (CASCADE de verdade);
 - refeição com as linhas REAIS da TACO (seed da 081): os nutrientes gravados
   por item são os do motor (DECIMAL arredondado pela coluna), com o snapshot
-  JSON e a hora (TIME) voltando certos; o óleo entra com proteína e carbo 0
-  inferidos e o sal deixa a energia do total incompleta (NULL ≠ 0);
+  JSON e a hora (TIME) voltando certos; o iogurte sabor abacaxi (450, todo NULL
+  na TACO) grava NULL, nunca 0, e o coco verde (591) deixa a energia do total
+  incompleta (NULL ≠ 0). A inferência de macro ausente (óleos) saiu daqui: a
+  migração 137 grava 0 nos óleos e sais, e ela fica nos testes unitários do
+  `meal_math`;
 - preview não grava; `GET /nutrition/days/{date}` materializa a meta de hoje e
   a segunda leitura não regrava; o dia que congelou SEM meta é gravado UMA vez
   (`INSERT ... ON DUPLICATE KEY UPDATE id = id`) com `target_backfilled`;
@@ -47,7 +50,8 @@ TABELAS = ("meal_items", "meals", "nutrition_days", "nutrition_daily_targets", "
            "activities", "intervals_activities", "intervals_sync_runs")
 USUARIOS = ("admin_diario", "aluno_diario", "outro_diario")
 # Linhas da TACO 4ª ed. (seed da 081) pelo `source_id` (o id muda ao recarregar).
-TACO_ARROZ, TACO_OLEO_SOJA, TACO_SAL_GROSSO = "3", "272", "517"
+# 450 e 591 seguem todo NULL depois da 137 (que zera só óleos e sais); a 084 preenche 457 e 458, não eles.
+TACO_ARROZ, TACO_IOGURTE_ABACAXI, TACO_COCO_VERDE = "3", "450", "591"
 
 
 def _modulo(nome: str) -> dict:
@@ -94,7 +98,7 @@ def _taco(raw) -> dict[str, int]:
     with raw.cursor() as cur:
         cur.execute(
             "SELECT id, source_id FROM food_items WHERE source = 'taco' AND source_id IN (%s, %s, %s)",
-            (TACO_ARROZ, TACO_OLEO_SOJA, TACO_SAL_GROSSO),
+            (TACO_ARROZ, TACO_IOGURTE_ABACAXI, TACO_COCO_VERDE),
         )
         return {linha["source_id"]: int(linha["id"]) for linha in cur.fetchall()}
 
@@ -164,7 +168,7 @@ def test_fluxo_do_diario_identico_nos_dois_backends(usuarios, raw, monkeypatch, 
         corpo = {
             "local_date": HOJE.isoformat(), "meal_slot": "lunch", "eaten_at": "12:30",
             "items": [{"food_id": taco[TACO_ARROZ], "quantity": 150, "unit": "g"},
-                      {"food_id": taco[TACO_OLEO_SOJA], "quantity": 1, "unit": "colher_sopa"}],
+                      {"food_id": taco[TACO_IOGURTE_ABACAXI], "quantity": 100, "unit": "g"}],
         }
         preview = aluno.post("/nutrition/meals/preview", json=corpo)
         assert preview.status_code == 200, (backend, preview.text)
@@ -176,9 +180,10 @@ def test_fluxo_do_diario_identico_nos_dois_backends(usuarios, raw, monkeypatch, 
         assert criada.status_code == 201, (backend, criada.text)
         refeicao = criada.json()
         assert refeicao["eaten_at"] == "12:30"
-        oleo = refeicao["items"][1]
-        assert oleo["nutrients"]["protein_g"] == 0.0 and oleo["nutrients"]["sodium_mg"] is None
-        assert refeicao["totals"]["incomplete_fields"] == ["sodium_mg"]
+        iogurte = refeicao["items"][1]
+        assert iogurte["nutrients"]["protein_g"] is None and iogurte["nutrients"]["sodium_mg"] is None
+        # Arroz conhece os 6 campos; o iogurte nenhum: o total marca os 6 como incompletos.
+        assert set(refeicao["totals"]["incomplete_fields"]) == set(mm.NUTRIENT_FIELDS)
         with raw.cursor() as cur:
             cur.execute(
                 "SELECT energy_kcal, protein_g, sodium_mg, amount, catalog_snapshot_json, limitations_json "
@@ -191,13 +196,15 @@ def test_fluxo_do_diario_identico_nos_dois_backends(usuarios, raw, monkeypatch, 
             mm.resolve_amount(150, "g", "g"),
         )
         assert itens[0]["energy_kcal"] == Decimal(str(round(arroz_motor.nutrients.energy_kcal, 2)))  # = motor
-        assert itens[1]["protein_g"] == Decimal("0.00") and itens[1]["sodium_mg"] is None  # NULL, nunca 0
-        assert "macro_inferred_zero:protein_g" in json.loads(itens[1]["limitations_json"])
+        assert itens[1]["protein_g"] is None and itens[1]["sodium_mg"] is None  # NULL, nunca 0
+        assert "nutrient_unknown:protein_g" in json.loads(itens[1]["limitations_json"])
 
-        # Sal: energia do total incompleta (soma do que se conhece + campo marcado).
-        com_sal = aluno.post("/nutrition/meals/preview", json={**corpo, "items": [
-            *corpo["items"], {"food_id": taco[TACO_SAL_GROSSO], "quantity": 1, "unit": "g"}]}).json()
-        assert "energy_kcal" in com_sal["totals"]["incomplete_fields"]
+        # Coco verde (todo NULL): energia do total incompleta (soma do que se conhece + campo marcado); só com arroz não.
+        so_arroz = aluno.post("/nutrition/meals/preview", json={**corpo, "items": corpo["items"][:1]}).json()
+        assert "energy_kcal" not in so_arroz["totals"]["incomplete_fields"]
+        com_coco = aluno.post("/nutrition/meals/preview", json={**corpo, "items": [
+            *corpo["items"][:1], {"food_id": taco[TACO_COCO_VERDE], "quantity": 100, "unit": "g"}]}).json()
+        assert "energy_kcal" in com_coco["totals"]["incomplete_fields"]
 
         primeiro = aluno.get(f"/nutrition/days/{HOJE.isoformat()}")
         assert primeiro.status_code == 200, (backend, primeiro.text)

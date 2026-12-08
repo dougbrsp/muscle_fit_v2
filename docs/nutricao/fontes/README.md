@@ -22,7 +22,7 @@ mapa dos motores [`FONTES_DA_VERDADE.md`](../../motores/FONTES_DA_VERDADE.md) §
 
 | Na planilha | No seed | Por quê |
 |---|---|---|
-| `NA` | NULL | "não aplicável" na legenda da TACO (ex.: proteína e carboidrato dos óleos) |
+| `NA` | NULL (no seed da 081) | "não aplicável" na legenda da TACO (ex.: proteína e carboidrato dos óleos). Desde a ADR 0066 a migração 137 grava 0 no `NA` dos óleos e azeites (259, 260, 267–272: proteína, carboidrato, fibra e sódio) e dos sais (516, 517: energia, proteína, carboidrato, gordura total e fibra), sem `field_sources_json` (o 0 é a leitura da própria TACO, não outra fonte); o resto do `NA` continua NULL |
 | `*` | NULL (no seed da 081) | "as análises estão sendo reavaliadas" na legenda (itens 450 e 591 sem nenhum dos 6 campos; 457 e 458 sem energia nem macros; 280, 330, 331, 415, 416 e 417 só sem fibra). Desde o M85 a 084 preenche os 2 leites com o USDA (seção abaixo) |
 | célula vazia | NULL | "valores em branco nesta tabela: análises não solicitadas" (ex.: fibra de carnes) |
 | `Tr` | 0 | traço: valor arredondado que cai entre 0 e a última casa da publicação, ou abaixo do limite de quantificação |
@@ -107,7 +107,7 @@ Continuam NULL (motivo por item em `SEM_EQUIVALENTE` do gerador): 450 iogurte sa
 iogurte de frutas mais próximo do FDC, "Yogurt, fruit, low fat, 9 g protein/8 oz", fdcId 170889, ~99 kcal, é outro
 produto — os iogurtes de sabor da própria TACO têm ~68–70 kcal: morango 451, pêssego 452), 591 coco verde (o FDC só
 tem a polpa madura e a água de coco) e a fibra de 280, 330, 331, 415, 416 e 417 (preparações e produtos industriais
-sem par no FDC). O sódio dos leites e tudo o que a TACO mediu continuam da TACO; `NA` e vazio continuam NULL.
+sem par no FDC). O sódio dos leites e tudo o que a TACO mediu continuam da TACO; `NA` e vazio continuam NULL, exceto o `NA` dos óleos, azeites e sais, que a 137 grava como 0 (ADR 0066).
 
 Para refazer (só antes de a 084 ser aplicada; depois, migração nova):
 
