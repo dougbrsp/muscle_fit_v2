@@ -134,6 +134,9 @@ class FakeCursor:
             db.overrides.append(tuple(params))
         elif sql.startswith("DELETE FROM equipment_exercise_technique_overrides"):
             db.overrides.append(("DEL", *params))
+        elif sql.startswith("SELECT id, name, is_active FROM exercise_catalog WHERE name = %s"):
+            found = [r for r in db.exercises.values() if r["name"] == params[0]]
+            self._result = {k: found[0][k] for k in ("id", "name", "is_active")} if found else None
         else:
             raise AssertionError(f"SQL inesperado: {sql}")
 
@@ -296,6 +299,8 @@ def test_nome_repetido_e_409_e_desfaz(ctx):
     antes = db.state()
     resp = client.post(f"/exercises/{ORIGEM}/duplicate", json=_corpo(name="Supino reto"))
     assert resp.status_code == 409 and resp.json()["detail"] == "Já existe um exercício com esse nome."
+    existente = next(r for r in db.exercises.values() if r["name"] == "Supino reto")
+    assert resp.json()["atual"]["id"] == existente["id"]
     _sem_escrita(db, antes)
     assert db.rollbacks == 1 and calls["reclassify"] == []
 

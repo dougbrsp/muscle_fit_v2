@@ -622,6 +622,9 @@ try:
     app.include_router(exercise_catalog_admin_router)
     app.include_router(equipment_types_router)
     app.include_router(external_mappings_router)
+    from app.exercise_import import router as exercise_import_router  # #453: import de exercicio
+
+    app.include_router(exercise_import_router)
 except Exception as exc:
     import logging
     logging.getLogger("fitness.exercise_catalog_admin").exception(

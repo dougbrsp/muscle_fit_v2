@@ -77,7 +77,7 @@ O token pessoal (`mfp_...`, seções 1 e 2) continua valendo para Claude Code, C
 
 ## 3. Ferramentas
 
-As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, e as do treino ao vivo na seção 3.3. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
+As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, as do treino ao vivo na seção 3.3 e as do catálogo de exercícios na seção 3.7. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
 
 | Ferramenta | Domínio | Parâmetros | Exemplos de perguntas |
 |---|---|---|---|
@@ -87,6 +87,7 @@ As ferramentas desta seção são somente leitura. As de escrita estão na seç�
 | `progressao_exercicio` | Treino | `exercise_id` (inteiro, obrigatório), `window` (valores do enum `WindowKind`, veja abaixo), `date_from` e `date_to` (datas; obrigatórias com `custom`), `limit` (inteiro) | "Como está a evolução do supino reto nos últimos 90 dias?" |
 | `listar_treinos` | Treino | `window` (mesmos valores de `progressao_exercicio`), `date_from`, `date_to`, `limit`, `offset` | "Quais treinos fiz entre 1 e 7 de dezembro?" |
 | `exercicios_sem_progressao` | Treino | nenhum | "Em quais exercícios estou parado há mais tempo?" |
+| `recuperacao_muscular` | Treino | `reference_date` (data, opcional, de hoje até 7 dias atrás), `muscle_group_ids` (texto, opcional, até 50 ids separados por vírgula) | "Quais grupos estão recuperados hoje?" |
 | `nutricao_hoje` | Nutrição | `user_id` (opcional) | "Quanto ainda posso comer hoje?" |
 | `nutricao_dia` | Nutrição | `local_date` (data, obrigatória), `user_id` (opcional) | "Como foi meu diário de nutrição em 15/11?" |
 | `plano_alimentar` | Nutrição | nenhum | "Qual é o meu plano alimentar atual?" |
@@ -228,9 +229,92 @@ Os ids (`915`, `3301`) são ilustrativos. Use os que as respostas devolvem.
   - **Nutrição:** `nutricao_dia` com `local_date`, um dia por chamada. Para sete dias, são até sete chamadas.
   - **Medidas:** `medidas_corporais` com `date_from` e `date_to`.
   - **Check-ins:** `checkins_diarios` com `date_from` e `date_to`. Dia sem check-in não aparece na lista.
+  - **Recuperação:** `recuperacao_muscular` com `reference_date`, um dia por chamada (seção 3.6).
 - **Paginação com `next_offset`.** `listar_treinos`, `medidas_corporais` e `checkins_diarios` trazem `next_offset`. Para a próxima página, envie esse valor como `offset`, mantendo os demais argumentos. `null` indica que a lista acabou. Uma página vazia com `has_more` verdadeiro também devolve `next_offset` nulo: não há próximo offset a seguir.
 - **Sem paginação em `composicao_corporal`.** A ferramenta não tem filtro de data nem `offset`: devolve até `limit` registros, com o teto da rota, mais recentes primeiro. Para um período específico, ela não resolve sozinha.
 - **Erro 413.** Quando a resposta passa de 3.000.000 bytes, o servidor devolve `Erro 413 (erro): Resposta grande demais; nada foi truncado.` Não há resultado parcial. Pagine com `next_offset` ou reduza `limit`, `days` ou a janela de datas, e tente de novo.
+
+### 3.6 Recuperação muscular (`recuperacao_muscular`)
+
+Chama `GET /analytics/muscle-recovery` com `formato=resumo` (fixo, o agente não escolhe) e devolve o que o motor de recuperação do app calcula (`MuscleRecoveryService`). Nada é recalculado no MCP.
+
+- **Datas.** Sem `reference_date`, o retrato é o de agora. Com ela, aceita de hoje até 7 dias atrás (D-7 incluído), no fuso do usuário; o retrato é o do fim daquele dia local (23:59:59), sem nenhum treino posterior e com o TSB do Intervals.icu vigente na data. Data futura ou anterior a D-7 dá erro de validação (422).
+- **Filtro.** `muscle_group_ids` com ids do MuscleFit separados por vírgula (até 50). Id inexistente dá erro de validação (422) com os ids recusados.
+- **Corpo.** `reference_date` e `reference_at` (instante do retrato, hora local), `timezone`, `days` (janela em dias, a mesma das telas e da geração de ficha: `RECOVERY_LOOKBACK_DAYS`, hoje 28), `disponivel` e `motivo`, `global_readiness_adjustment` (ajuste global do TSB, `null` sem dado) e `items`, um por grupo:
+  - `muscle_group_id`, `muscle_group`, `ultima_sessao_em`, `motivo`;
+  - `recuperacao`: `valor` em `escala` `0-100 %`, `classificacao` (sempre `null`: o app não classifica a recuperação isoladamente; a cor do grupo é a da prontidão), `referencia_em`, `dados_suficientes`, `horas_estimadas`, `horas_restantes`, `horas_desde_ultimo_estimulo`;
+  - `prontidao`: `valor` em `escala` `READY|REDUCED_DOSE|NO_DIRECT_WORK`, `classificacao` (cor do app: `green`, `yellow`, `red`), `referencia_em`, `dados_suficientes`, `orientacao`, `rpe_maximo`, `multiplicador_volume`, `sinais_bloqueantes` (códigos).
+- **Dados insuficientes.** Grupo sem sessão na janela sai com `dados_suficientes: false`, valores `null` e `motivo` (`sem_sessao_do_grupo` ou, para grupo pedido no filtro e ausente do retrato, `sem_treino_na_janela`). Ausência não é 0% nem 100%. Sem nenhum grupo, `items` é `[]` e `motivo` é `sem_treinos_na_janela`.
+- **Dia não reconstruído.** Se algum insumo de um dia passado não puder ser lido, a resposta vem com `disponivel: false`, `motivo: insumo_indisponivel_na_data` e `items: null`, nunca com o estado atual.
+- **O que não é reconstruído.** As contribuições exercício→músculo e o catálogo de técnicas são os atuais; uma série editada depois da data entra com o valor editado.
+
+Exemplo (JSON expandido; a resposta real vem na forma compacta da seção 3.5):
+
+```json
+{"days":28,"reference_date":"2026-12-05","reference_at":"2026-12-05T23:59:59","timezone":"America/Sao_Paulo",
+ "disponivel":true,"motivo":null,"global_readiness_adjustment":null,
+ "items":[{"muscle_group_id":3,"muscle_group":"Peitoral","motivo":null,"ultima_sessao_em":"2026-12-05T18:05:00",
+   "recuperacao":{"valor":41.3,"escala":"0-100 %","classificacao":null,"referencia_em":"2026-12-05T23:59:59","dados_suficientes":true,
+     "horas_estimadas":48.0,"horas_restantes":42.1,"horas_desde_ultimo_estimulo":5.9},
+   "prontidao":{"valor":"NO_DIRECT_WORK","escala":"READY|REDUCED_DOSE|NO_DIRECT_WORK","classificacao":"red","referencia_em":"2026-12-05T23:59:59",
+     "dados_suficientes":true,"orientacao":"avoid","rpe_maximo":7,"multiplicador_volume":0.0,"sinais_bloqueantes":[]}},
+  {"muscle_group_id":7,"muscle_group":"Costas","motivo":"sem_treino_na_janela","ultima_sessao_em":null,
+   "recuperacao":{"valor":null,"escala":"0-100 %","classificacao":null,"referencia_em":"2026-12-05T23:59:59","dados_suficientes":false,
+     "horas_estimadas":null,"horas_restantes":null,"horas_desde_ultimo_estimulo":null},
+   "prontidao":{"valor":null,"escala":"READY|REDUCED_DOSE|NO_DIRECT_WORK","classificacao":null,"referencia_em":"2026-12-05T23:59:59",
+     "dados_suficientes":false,"orientacao":null,"rpe_maximo":null,"multiplicador_volume":null,"sinais_bloqueantes":null}}]}
+```
+
+Os números do exemplo são ilustrativos.
+
+### 3.7 Catálogo de exercícios (administração)
+
+Ferramentas do domínio Treino para consultar e manter o catálogo canônico de exercícios (#453, ADR 0063). O catálogo é de todos os usuários: quem decide é a permissão da rota (RBAC) para a identidade do token. As leituras pedem a permissão de ver o catálogo, e o resto pede a de editar catálogos (`admin.catalogos`). Um usuário sem ela recebe 403 (`permissao`), mesmo com token de escrita.
+
+**Leitura** (qualquer token com o domínio Treino):
+
+| Ferramenta | Rota | Argumentos |
+|---|---|---|
+| `buscar_exercicios_catalogo` | `GET /exercises` | `query`, `active_only`, `limit`, `offset` (paginada, `next_offset`) |
+| `obter_exercicio_catalogo` | `GET /exercises/{exercise_id}` | `exercise_id`\*. Traz aliases, mapeamentos externos, contribuições e equipamentos, cada um com o `id` usado pelas ferramentas de manutenção (`external_mappings`, `equipment_links`). |
+| `listar_grupos_musculares`, `listar_equipamentos`, `listar_tipos_equipamento`, `listar_provedores_mapeamento` | `GET /muscle-groups`, `/equipment`, `/equipment-types`, `/exercise-external-mappings/providers` | ids e nomes para montar o cadastro |
+| `sugestoes_campos_biomecanicos` | `GET /exercises` (paginado pelo servidor) | nenhum. Até `SUGGESTION_MAX_VALUES` valores por campo livre (`api/app/mcp_server.py`). Valor fora da lista é aceito e aparece em `valores_novos` na prévia. |
+
+**Prévia, cadastro e duplicação** (só token com **escrita**; a prévia também, porque mostra o rascunho de um cadastro administrativo):
+
+| Ferramenta | Rota | Argumentos | Efeito |
+|---|---|---|---|
+| `previsualizar_cadastro_exercicio` | `POST /exercises/import?dry_run=true` | `dados`\* (o JSON do import; schema = `ExerciseImportIn`, `api/app/exercise_import.py`) | Nada é gravado. Devolve bloqueantes, avisos, valores novos e a estimativa de lançamentos reclassificados. Sem `idempotency_key`. O `dry_run` é fixado pelo servidor. |
+| `cadastrar_exercicio` | `POST /exercises/import` | `dados`\*, `idempotency_key`\* | Grava exercício, contribuições, mapeamentos, equipamentos e aliases numa transação só, e depois reclassifica os lançamentos sem vínculo. |
+| `previsualizar_duplicacao_exercicio` | `POST /exercises/{exercise_id}/duplicate?dry_run=true` | `exercise_id`\*, `dados`\* (schema = `ExerciseDuplicateIn`, `api/app/exercise_catalog_admin.py`) | Prévia da variante, como acima. |
+| `duplicar_exercicio` | `POST /exercises/{exercise_id}/duplicate` | `exercise_id`\*, `dados`\*, `idempotency_key`\* | Cria a variante numa transação. |
+
+**Manutenção** (só token com **escrita**; rotas existentes do app, sem alteração):
+
+| Ferramenta | Rota | Argumentos |
+|---|---|---|
+| `editar_exercicio` | `PUT /exercises/{exercise_id}` | `exercise_id`\* e só os campos a mudar: `name`, `body_position`, `movement`, `trajectory`, `biomechanical_pattern`, `primary_joint`, `resistance_vector`, `keywords`, `description`, `execution_description`, `is_unilateral`, `is_compound`, `default_measure` e os campos do laboral |
+| `adicionar_alias` | `POST /exercises/{exercise_id}/aliases` | `exercise_id`\*, `alias`\*, `source` |
+| `adicionar_mapeamento_externo` | `POST /exercises/{exercise_id}/external-mappings` | `exercise_id`\*, `provider`\*, `external_name`\*, `external_id`, `mapping_status`, `source`, `notes` |
+| `editar_mapeamento_externo` | `PUT /exercises/external-mappings/{mapping_row_id}` | `mapping_row_id`\* e os mesmos campos, só os que mudam |
+| `vincular_equipamento` | `POST /equipment-exercises` | `exercise_id`\*, `equipment_id`\*, `notes`, `load_convention` |
+| `ajustar_vinculo_equipamento` | `PUT /equipment-exercises/{link_id}` | `link_id`\*, `notes`, `load_convention` (ao menos um) |
+| `ajustar_contribuicao` | `PUT /muscle-contributions/{mapping_id}/{muscle_group_id}` | `mapping_id`\* (o id do exercício), `muscle_group_id`\*, `role`\*, `stimulus_weight`\*, `fatigue_weight`\* |
+
+- **Confirmação antes de gravar.** As descrições mandam o agente chamar a prévia (cadastro e duplicação) ou ler o estado atual com `obter_exercicio_catalogo` (manutenção), mostrar a diferença ao usuário e só gravar com a aprovação explícita dele. O servidor não confere essa aprovação: é salvaguarda de conversa.
+- **Sem controle de versão na manutenção.** O PUT de exercício, de mapeamento e de contribuição não tem `version`. Se outra pessoa editar no meio, a última gravação vence.
+- **Fora do agente.** Inativar (`is_active`) e remover alias, mapeamento, contribuição ou vínculo não têm ferramenta: as ferramentas recusam `is_active` como argumento desconhecido. Faça pelo app.
+- Faixas, papéis e vocabulários (pesos, `role`, `load_convention`, `default_measure`, `movement`) são validados pela rota. O `inputSchema` de `ajustar_contribuicao` traz os papéis aceitos.
+
+**Erros do catálogo:**
+
+| Código | Ferramenta | O que significa | O que fazer |
+|---|---|---|---|
+| **422** com `pendencias` | `cadastrar_exercicio`, `duplicar_exercicio` | O rascunho tem problemas. `pendencias` (no `structuredContent`) lista **todos** de uma vez. Nada foi gravado. | Corrija todos os itens, mostre a nova prévia e grave com chave nova. |
+| **409** com `atual` | `cadastrar_exercicio`, `duplicar_exercicio`, `editar_exercicio` | Já existe exercício com esse nome (o nome é único). Em cadastro e duplicação, `atual` traz o exercício existente. Nada foi gravado. | Use o existente, ou escolha outro nome e grave com chave nova. |
+
+**Depois de um 504 ou erro de rede no cadastro ou na duplicação.** O 504 significa resultado desconhecido: a rota pode ter concluído a gravação depois do prazo. Não repita às cegas. Chame `buscar_exercicios_catalogo` com o nome exato e `active_only=false`. Se o exercício aparece, a gravação aconteceu: não repita. Se não aparece, repita com **chave nova**. Se mesmo assim ele já existir, a repetição dá 409 com `atual` e nada é duplicado. Na manutenção, leia `obter_exercicio_catalogo` antes de repetir.
+
 
 ## 4. Erros
 

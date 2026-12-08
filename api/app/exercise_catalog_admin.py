@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from . import security
@@ -33,8 +34,9 @@ from .domain import movement_patterns
 from .domain.set_measures import MEASURE_UNKNOWN, item_validation_message, parse_measure
 from .equipment_exercises import normalize_link_payload, normalize_load_convention_field, upsert_equipment_exercise
 from .exercise_mapping_canonical import reclassify_after_catalog_change
-from .exercise_mapping_catalog import clean_muscle_contribution, upsert_muscle_contribution_row
+from .exercise_mapping_catalog import contribution_role, contribution_weight, upsert_muscle_contribution_row
 from .load_conventions import load_convention_select_expr
+from .observability import log_event
 from .training_safety_admin import (
     EquipmentExerciseSafetyIn,
     _ensure_codes as ensure_safety_codes,
@@ -75,17 +77,25 @@ def _clean_optional(value: Any) -> Optional[str]:
 DEFAULT_MEASURE_FIELD = "default_measure"
 
 
+def default_measure_value(value: Any) -> Optional[str]:
+    """Núcleo puro de `clean_default_measure` (ValueError, mesma mensagem)."""
+    if _clean_optional(value) is None:
+        return None
+    measure = parse_measure(value)
+    if measure is None:
+        raise ValueError(f"default_measure: {item_validation_message(MEASURE_UNKNOWN)}.")
+    return measure.value
+
+
 def clean_default_measure(value: Any) -> Optional[str]:
     """`exercise_catalog.default_measure` (089; Lote T2): sugestão de medida
     do exercício para o editor do Modelo. Vazio/None = sem sugestão (NULL);
     valor fora do vocabulário do dono (`set_measures.parse_measure`) = 400,
     nunca gravado."""
-    if _clean_optional(value) is None:
-        return None
-    measure = parse_measure(value)
-    if measure is None:
-        raise HTTPException(status_code=400, detail=f"default_measure: {item_validation_message(MEASURE_UNKNOWN)}.")
-    return measure.value
+    try:
+        return default_measure_value(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _store_default_measure(cursor, exercise_id: int, item: Dict[str, Any], value: Optional[str]) -> None:
@@ -99,42 +109,56 @@ def _store_default_measure(cursor, exercise_id: int, item: Dict[str, Any], value
     )
 
 
-def clean_movement(value: Any) -> Optional[str]:
-    """`exercise_catalog.movement` (#460, ADR 0062): rótulo canônico do dono
-    (`domain/movement_patterns.py`; aceita rótulo ou código). Vazio/None =
-    NULL; fora da taxonomia = 422, nunca gravado."""
+def movement_value(value: Any) -> Optional[str]:
+    """Núcleo puro de `clean_movement` (ValueError, mesma mensagem)."""
     text = _clean_optional(value)
     if text is None:
         return None
     label = movement_patterns.normalize_movement(text)
     if label is None:
-        raise HTTPException(status_code=422, detail="movement: movimento desconhecido.")
+        raise ValueError("movement: movimento desconhecido.")
     return label
+
+
+def clean_movement(value: Any) -> Optional[str]:
+    """`exercise_catalog.movement` (#460, ADR 0062): rótulo canônico do dono
+    (`domain/movement_patterns.py`; aceita rótulo ou código). Vazio/None =
+    NULL; fora da taxonomia = 422, nunca gravado."""
+    try:
+        return movement_value(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def laboral_values(item: Dict[str, Any]) -> Dict[str, Any]:
+    """Núcleo puro de `clean_laboral_fields` (`LaboralDefaultError`, um
+    `ValueError`, com a mensagem do dono)."""
+    cleaned: Dict[str, Any] = {}
+    if laboral_domain.FLAG_FIELD in item:
+        cleaned[laboral_domain.FLAG_FIELD] = int(_clean_bool(item.get(laboral_domain.FLAG_FIELD), False))
+    if laboral_domain.DEFAULT_SETS_FIELD in item:
+        cleaned[laboral_domain.DEFAULT_SETS_FIELD] = laboral_domain.clean_default_sets(
+            item.get(laboral_domain.DEFAULT_SETS_FIELD)
+        )
+    if laboral_domain.DEFAULT_REPS_FIELD in item:
+        cleaned[laboral_domain.DEFAULT_REPS_FIELD] = laboral_domain.clean_default_reps(
+            item.get(laboral_domain.DEFAULT_REPS_FIELD)
+        )
+    if laboral_domain.DEFAULT_LOAD_FIELD in item:
+        cleaned[laboral_domain.DEFAULT_LOAD_FIELD] = laboral_domain.clean_default_load(
+            item.get(laboral_domain.DEFAULT_LOAD_FIELD)
+        )
+    return cleaned
 
 
 def clean_laboral_fields(item: Dict[str, Any]) -> Dict[str, Any]:
     """Flag `is_laboral` e padrões do laboral (099; M100) que vieram no
     payload, já validados pelo dono (`domain/laboral.py`); fora dos limites =
     400, nunca gravado. Campo ausente não entra (PUT parcial)."""
-    cleaned: Dict[str, Any] = {}
     try:
-        if laboral_domain.FLAG_FIELD in item:
-            cleaned[laboral_domain.FLAG_FIELD] = int(_clean_bool(item.get(laboral_domain.FLAG_FIELD), False))
-        if laboral_domain.DEFAULT_SETS_FIELD in item:
-            cleaned[laboral_domain.DEFAULT_SETS_FIELD] = laboral_domain.clean_default_sets(
-                item.get(laboral_domain.DEFAULT_SETS_FIELD)
-            )
-        if laboral_domain.DEFAULT_REPS_FIELD in item:
-            cleaned[laboral_domain.DEFAULT_REPS_FIELD] = laboral_domain.clean_default_reps(
-                item.get(laboral_domain.DEFAULT_REPS_FIELD)
-            )
-        if laboral_domain.DEFAULT_LOAD_FIELD in item:
-            cleaned[laboral_domain.DEFAULT_LOAD_FIELD] = laboral_domain.clean_default_load(
-                item.get(laboral_domain.DEFAULT_LOAD_FIELD)
-            )
+        return laboral_values(item)
     except laboral_domain.LaboralDefaultError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return cleaned
 
 
 def _store_laboral(cursor, exercise_id: int, cleaned: Dict[str, Any]) -> None:
@@ -232,13 +256,21 @@ def list_exercises(
     }
 
 
-def _clean_new_exercise(item: Dict[str, Any]) -> tuple[str, Optional[str], Dict[str, Any], Optional[str]]:
-    """`(name, default_measure, laboral, movement)` validados (400/422), sem I/O."""
+def _clean_name(item: Dict[str, Any]) -> str:
     name = _clean_text(item.get("name"))
     if not name:
         raise HTTPException(status_code=400, detail="name é obrigatório.")
+    return name
+
+
+class NameTakenError(HTTPException):
+    """409 de nome repetido; a duplicacao acrescenta `atual` ao corpo."""
+
+
+def _clean_new_exercise(item: Dict[str, Any]) -> tuple[str, Optional[str], Dict[str, Any], Optional[str]]:
+    """`(name, default_measure, laboral, movement)` validados (400/422), sem I/O."""
     return (
-        name,
+        _clean_name(item),
         clean_default_measure(item.get(DEFAULT_MEASURE_FIELD)),
         clean_laboral_fields(item),
         clean_movement(item.get("movement")),
@@ -279,7 +311,7 @@ def _insert_exercise(cursor, item: Dict[str, Any]) -> int:
     except Exception as exc:
         if not is_duplicate_key_error(exc):
             raise
-        raise HTTPException(status_code=409, detail="Já existe um exercício com esse nome.") from exc
+        raise NameTakenError(status_code=409, detail="Já existe um exercício com esse nome.") from exc
 
     exercise_id = cursor.lastrowid
     _store_default_measure(cursor, exercise_id, item, default_measure)
@@ -357,58 +389,123 @@ ExerciseDuplicateIn = create_model(
 )
 
 
+def _duplicate_pendencias(exercise_id: int, payload: ExerciseDuplicateIn) -> tuple[list, Dict[str, Any], list]:
+    """Valida o corpo inteiro pelos nucleos dos donos, sem I/O, e devolve
+    `(links, item, pendencias)`. Cada pendencia leva o status que a rota ja
+    devolvia; a primeira (na ordem de antes) decide o status e o `detail`."""
+    pendencias: List[Dict[str, Any]] = []
+
+    def check(campo: str, status: int, fn, *args):
+        try:
+            return fn(*args)
+        except HTTPException as exc:
+            pendencias.append({"campo": campo, "motivo": exc.detail, "status": exc.status_code})
+        except ValueError as exc:
+            pendencias.append({"campo": campo, "motivo": str(exc), "status": status})
+        return None
+
+    links = []
+    for index, link in enumerate(payload.equipment_links):
+        campo = f"equipment_links[{index}]"
+        fields = link.model_dump(exclude_unset=True, exclude={"safety"})
+        # `exercise_id` so satisfaz a validacao; o vinculo usa o id novo.
+        normalized = check(campo, 400, normalize_link_payload, {**fields, "exercise_id": exercise_id})
+        convention = check(f"{campo}.load_convention", 400, normalize_load_convention_field, fields)
+        if link.safety is not None:
+            check(f"{campo}.safety", 400, ensure_safety_codes, link.safety)
+        if normalized is not None and convention is not None:
+            equipment_id, _, notes, notes_provided = normalized
+            links.append((equipment_id, notes, notes_provided, *convention, link.safety))
+
+    item = payload.model_dump(exclude_unset=True, exclude={"muscle_contributions", "equipment_links"})
+    # Mesma ordem de `_clean_new_exercise`.
+    check("name", 400, _clean_name, item)
+    check(DEFAULT_MEASURE_FIELD, 400, clean_default_measure, item.get(DEFAULT_MEASURE_FIELD))
+    check("laboral", 400, clean_laboral_fields, item)
+    check("movement", 422, clean_movement, item.get("movement"))
+    # Mesmos nucleos e status de `clean_muscle_contribution`, campo a campo.
+    for index, contribution in enumerate(payload.muscle_contributions):
+        campo = f"muscle_contributions[{index}]"
+        check(f"{campo}.role", 422, contribution_role, contribution.role)
+        for field in ("stimulus_weight", "fatigue_weight"):
+            check(f"{campo}.{field}", 422, contribution_weight, getattr(contribution, field), field)
+    return links, item, pendencias
+
+
+def _exercise_by_name(name: str) -> Optional[Dict[str, Any]]:
+    with _connect() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT id, name, is_active FROM exercise_catalog WHERE name = %s", (name,))
+            row = cursor.fetchone()
+    return _row_jsonable(row) if row else None
+
+
 @router.post("/{exercise_id}/duplicate")
 def duplicate_exercise(
     exercise_id: int,
     payload: ExerciseDuplicateIn,
     request: Request,
+    dry_run: bool = Query(default=False),
     identity: security.Identity = Depends(require_permission("admin.catalogos", "editar")),
 ):
     """Cria um exercicio novo a partir do corpo (copia editada do original),
     com contribuicoes musculares e vinculos com equipamento (e o override de
-    seguranca do par), numa transacao so: qualquer erro desfaz tudo."""
+    seguranca do par), numa transacao so: qualquer erro desfaz tudo.
+    `dry_run=true` (#453): previa sem escrita (`status: "previa"`). Erro de
+    validacao: status e `detail` de antes + `pendencias` (todas); 409 + `atual`."""
     if any(link.safety is not None for link in payload.equipment_links):
         require_additional_permission(request, identity, "admin.seguranca_treino", "editar")
 
-    links = []
-    for link in payload.equipment_links:
-        fields = link.model_dump(exclude_unset=True, exclude={"safety"})
-        try:
-            # `exercise_id` so satisfaz a validacao; o vinculo usa o id novo.
-            equipment_id, _, notes, notes_provided = normalize_link_payload({**fields, "exercise_id": exercise_id})
-            convention, convention_provided = normalize_load_convention_field(fields)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if link.safety is not None:
-            ensure_safety_codes(link.safety)
-        links.append((equipment_id, notes, notes_provided, convention, convention_provided, link.safety))
+    links, item, pendencias = _duplicate_pendencias(exercise_id, payload)
+    # So contagens e status no log: nada de nome nem texto livre.
+    counts = {"contributions": len(payload.muscle_contributions), "equipment": len(links)}
+    if dry_run:
+        from .exercise_import import previa_da_duplicacao  # exercise_import importa este modulo
 
-    item = payload.model_dump(exclude_unset=True, exclude={"muscle_contributions", "equipment_links"})
-    _clean_new_exercise(item)
-    for contribution in payload.muscle_contributions:
-        clean_muscle_contribution(contribution.model_dump())
+        log_event("catalog.duplicate", user_id=identity.user_id, status=200, dry_run=True, **counts)
+        return previa_da_duplicacao(exercise_id, payload, item, links, pendencias)
+    if pendencias:
+        log_event("catalog.duplicate", user_id=identity.user_id, status=pendencias[0]["status"], dry_run=False, **counts)
+        return JSONResponse(
+            status_code=pendencias[0]["status"],
+            content={
+                "detail": pendencias[0]["motivo"],
+                "pendencias": [{"campo": p["campo"], "motivo": p["motivo"], "tipo": "bloqueante"} for p in pendencias],
+            },
+        )
 
-    with _connect() as conn:
-        with conn.cursor() as cursor:
-            _require_exercise_exists(cursor, exercise_id)
-            new_id = _insert_exercise(cursor, item)
-            for contribution in payload.muscle_contributions:
-                upsert_muscle_contribution_row(
-                    cursor, new_id, contribution.muscle_group_id, contribution.model_dump()
+    try:
+        with _connect() as conn:
+            with conn.cursor() as cursor:
+                _require_exercise_exists(cursor, exercise_id)
+                new_id = _insert_exercise(cursor, item)
+                for contribution in payload.muscle_contributions:
+                    upsert_muscle_contribution_row(
+                        cursor, new_id, contribution.muscle_group_id, contribution.model_dump()
+                    )
+            for equipment_id, notes, notes_provided, convention, convention_provided, safety in links:
+                link_row = upsert_equipment_exercise(
+                    conn, equipment_id, new_id, notes, notes_provided, convention, convention_provided
                 )
-        for equipment_id, notes, notes_provided, convention, convention_provided, safety in links:
-            link_row = upsert_equipment_exercise(
-                conn, equipment_id, new_id, notes, notes_provided, convention, convention_provided
-            )
-            if safety is not None:
-                with conn.cursor() as cursor:
-                    write_equipment_exercise_safety(cursor, int(link_row["id"]), safety, identity.user_id)
-        with conn.cursor() as cursor:
-            cursor.execute("SELECT * FROM exercise_catalog WHERE id = %s", (new_id,))
-            row = cursor.fetchone()
+                if safety is not None:
+                    with conn.cursor() as cursor:
+                        write_equipment_exercise_safety(cursor, int(link_row["id"]), safety, identity.user_id)
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT * FROM exercise_catalog WHERE id = %s", (new_id,))
+                row = cursor.fetchone()
+    except NameTakenError as exc:
+        log_event("catalog.duplicate", user_id=identity.user_id, status=409, dry_run=False, **counts)
+        # Depois do rollback: leitura curta de quem ja tem o nome (null numa corrida).
+        return JSONResponse(
+            status_code=409, content={"detail": exc.detail, "atual": _exercise_by_name(_clean_text(item.get("name")))}
+        )
 
     # Depois do commit, uma vez: nome/contribuicoes novos mudam o matching.
-    reclassify_after_catalog_change("exercises.duplicate")
+    reclassificacao = reclassify_after_catalog_change("exercises.duplicate")
+    log_event(
+        "catalog.duplicate", user_id=identity.user_id, item_id=new_id, status=200, dry_run=False,
+        reclassificacao=reclassificacao, **counts,
+    )
     return {"status": "ok", "item": _row_jsonable(row)}
 
 
@@ -724,6 +821,23 @@ def get_exercise_detail(
 # ---------------------------------------------------------------------------
 
 
+def insert_alias(cursor, exercise_id: int, alias: str, source: Optional[str]) -> int:
+    """Insere um apelido e devolve o id (409 se repetido). Usado pelo POST e
+    pelo import (#453); quem chama faz o commit e o `reclassify`."""
+    try:
+        cursor.execute(
+            "INSERT INTO exercise_aliases (exercise_id, alias, source) VALUES (%s, %s, %s)",
+            (exercise_id, alias, source),
+        )
+    except Exception as exc:
+        # So UNIQUE (exercise_id, alias), como na Aurora (029): o mesmo
+        # apelido em OUTRO exercicio e aceito (decisao 2026-09-14).
+        if not is_duplicate_key_error(exc):
+            raise
+        raise HTTPException(status_code=409, detail="Este apelido já está cadastrado para este exercício.") from exc
+    return cursor.lastrowid
+
+
 @router.get("/{exercise_id}/aliases", dependencies=[Depends(require_permission("exercicios.catalogo", "ver"))])
 def list_exercise_aliases(
     exercise_id: int,
@@ -755,19 +869,7 @@ def create_exercise_alias(
     with _connect() as conn:
         with conn.cursor() as cursor:
             _require_exercise_exists(cursor, exercise_id)
-            try:
-                cursor.execute(
-                    "INSERT INTO exercise_aliases (exercise_id, alias, source) VALUES (%s, %s, %s)",
-                    (exercise_id, alias, source),
-                )
-            except Exception as exc:
-                # So UNIQUE (exercise_id, alias), como na Aurora (029): o mesmo
-                # apelido em OUTRO exercicio e aceito (decisao 2026-09-14).
-                if not is_duplicate_key_error(exc):
-                    raise
-                raise HTTPException(status_code=409, detail="Este apelido já está cadastrado para este exercício.") from exc
-
-            alias_id = cursor.lastrowid
+            alias_id = insert_alias(cursor, exercise_id, alias, source)
             cursor.execute(
                 "SELECT id, exercise_id, alias, source, created_at FROM exercise_aliases WHERE id = %s",
                 (alias_id,),
@@ -819,6 +921,30 @@ def list_exercise_external_mappings(
     return {"items": _rows_jsonable(rows)}
 
 
+def insert_external_mapping(cursor, exercise_id: int, item: Dict[str, Any]) -> int:
+    """Insere um mapeamento externo (provider e external_name ja validados
+    por quem chama) e devolve o id. Usado pelo POST e pelo import (#453)."""
+    cursor.execute(
+        """
+        INSERT INTO exercise_external_mappings (
+            exercise_id, provider, external_id, external_name, mapping_status, source, notes, is_active
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            exercise_id,
+            _clean_text(item.get("provider")),
+            _clean_optional(item.get("external_id")),
+            _clean_text(item.get("external_name")),
+            _clean_text(item.get("mapping_status"), "CONFIRMED"),
+            _clean_optional(item.get("source")),
+            _clean_optional(item.get("notes")),
+            _clean_bool(item.get("is_active"), True),
+        ),
+    )
+    return cursor.lastrowid
+
+
 @router.post("/{exercise_id}/external-mappings", dependencies=[Depends(require_permission("admin.catalogos", "editar"))])
 def create_exercise_external_mapping(
     exercise_id: int,
@@ -835,25 +961,7 @@ def create_exercise_external_mapping(
     with _connect() as conn:
         with conn.cursor() as cursor:
             _require_exercise_exists(cursor, exercise_id)
-            cursor.execute(
-                """
-                INSERT INTO exercise_external_mappings (
-                    exercise_id, provider, external_id, external_name, mapping_status, source, notes, is_active
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    exercise_id,
-                    provider,
-                    _clean_optional(item.get("external_id")),
-                    external_name,
-                    _clean_text(item.get("mapping_status"), "CONFIRMED"),
-                    _clean_optional(item.get("source")),
-                    _clean_optional(item.get("notes")),
-                    _clean_bool(item.get("is_active"), True),
-                ),
-            )
-            mapping_row_id = cursor.lastrowid
+            mapping_row_id = insert_external_mapping(cursor, exercise_id, item)
             cursor.execute(
                 "SELECT * FROM exercise_external_mappings WHERE id = %s",
                 (mapping_row_id,),

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
-from typing import Annotated, Optional
+from datetime import date
+from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from . import services
 from .intelligence.volume_comparison import PERIOD_GRANULARITIES
 from .request_models import MuscleGroupBodyMapIn
 from .intelligence import BodyCompositionTrendService, MuscleRecoveryService, VolumeService
+from .domain.recovery_history import RECOVERY_MUSCLE_GROUP_IDS_PATTERN
+from .intelligence.muscle_recovery_service import RecoveryQueryError
 from .access import require_permission
 from .security import Identity, get_current_identity
 
@@ -68,12 +71,39 @@ def training_volume_by_split_day(
 
 @router.get("/muscle-recovery")
 def muscle_recovery(
-    days: int = Query(default=14, ge=1, le=3650),
+    # Sem `days`: 14 na resposta de sempre; no retrato (#473), a janela do motor.
+    # Annotated: o default Python e None (chamada direta, sem FastAPI, segue o caminho antigo).
+    days: Annotated[Optional[int], Query(ge=1, le=3650)] = None,
     identity: Identity = Depends(require_permission("dashboards", "ver")),
+    reference_date: Annotated[Optional[date], Query()] = None,
+    muscle_group_ids: Annotated[Optional[str], Query(pattern=RECOVERY_MUSCLE_GROUP_IDS_PATTERN)] = None,
+    formato: Annotated[Literal["completo", "resumo"], Query()] = "completo",
 ):
+    """Parametros opcionais (#473): `reference_date` (hoje ate
+    D-`RECOVERY_HISTORY_MAX_DAYS_BACK`, no fuso do usuario), `muscle_group_ids`
+    (ids separados por virgula, ate `RECOVERY_MUSCLE_GROUP_IDS_MAX`) e
+    `formato=resumo` (recuperacao e prontidao separadas por grupo). Dono:
+    `MuscleRecoveryService.get_recovery_snapshot`.
+
+    Janela sem `days`: com qualquer parametro novo, a unica do motor
+    (`RECOVERY_LOOKBACK_DAYS`, 28 dias); sem eles, o caminho antigo com 14 dias
+    e a resposta de sempre."""
+    if reference_date is not None or muscle_group_ids is not None or formato != "completo":
+        service = MuscleRecoveryService()
+        try:
+            return service.get_recovery_snapshot(
+                user_id=identity.user_id,
+                days=days,
+                reference_date=reference_date,
+                muscle_group_ids=[int(v) for v in muscle_group_ids.split(",")] if muscle_group_ids else None,
+                resumo=formato == "resumo",
+            )
+        except RecoveryQueryError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     # Multiusuario Parte 4: Identity agora disponivel - propaga user_id para
     # o fator global de TSB (fecha a ressalva documentada na Parte 2, ver
     # IntelligenceServiceBase.get_latest_intervals_wellness).
+    days = 14 if days is None else days
     service = MuscleRecoveryService()
     return {
         "days": days,

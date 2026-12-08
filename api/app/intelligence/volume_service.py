@@ -1369,7 +1369,11 @@ class VolumeService(IntelligenceServiceBase):
         return dose
 
     def _compute_session_dose_context(
-        self, history_items: list[dict[str, Any]], user_id: int | None = None, history_days: int | None = None
+        self,
+        history_items: list[dict[str, Any]],
+        user_id: int | None = None,
+        history_days: int | None = None,
+        use_cache: bool = True,
     ) -> dict[str, Any]:
         """Pre-processa o historico (grao `(exercicio, sessao)`) para dar
         suporte ao modelo v2: ranking de ocorrencias por exercicio (is_new) e
@@ -1382,7 +1386,9 @@ class VolumeService(IntelligenceServiceBase):
         inteiro.
         """
         cache_key = (user_id, history_days)
-        cached = self._dose_context_cache.get(cache_key) if user_id is not None else None
+        # `use_cache=False`: historico cortado num instante passado (#473).
+        use_cache = use_cache and user_id is not None
+        cached = self._dose_context_cache.get(cache_key) if use_cache else None
         if cached is not None:
             return cached
 
@@ -1473,7 +1479,7 @@ class VolumeService(IntelligenceServiceBase):
             "reference_e1rm_by_identity_session": reference_e1rm_by_identity_session,
             "performance_ratio_by_session": performance_ratio_by_session,
         }
-        if user_id is not None:
+        if use_cache:
             self._dose_context_cache[cache_key] = context
         return context
 
@@ -1485,7 +1491,14 @@ class VolumeService(IntelligenceServiceBase):
         history_days: int | None = None,
         datasets: dict[str, Any] | None = None,
         now_local: datetime | None = None,
+        as_of: datetime | None = None,
     ) -> list[dict[str, Any]]:
+        """`as_of` (#473, opcional): retrato reconstruido num instante passado
+        (parede do usuario, naive). Todo insumo lido e cortado em `as_of` - a
+        janela `days` e o `history_days` passam a contar da data de `as_of` e
+        nenhuma serie posterior entra -, e `as_of` vira o "agora". `datasets`
+        informados com `as_of` precisam cobrir a janela alargada
+        (`as_of_widen_days`). Omitido, nada muda."""
         # Import tardio: muscle_recovery_service importa VolumeService no
         # topo do modulo, entao um import de topo aqui criaria um ciclo.
         from .muscle_recovery_service import MuscleRecoveryService
@@ -1505,10 +1518,12 @@ class VolumeService(IntelligenceServiceBase):
         # sempre foi) limita SO a leitura de historico - ver
         # `_fetch_full_history_sets`.
         cache_key = (days, user_id, history_days)
-        cached = self._overview_cache.get(cache_key)
+        # Retrato passado nunca le nem grava o cache (chave sem instante).
+        cached = self._overview_cache.get(cache_key) if as_of is None else None
         if cached is not None:
             return copy.deepcopy(cached[:limit])
 
+        widen = self.as_of_widen_days(user_id, as_of)
         if datasets is not None:
             # Caminho AGREGADO (M20): os quatro insumos ja vieram prontos de
             # `intelligence/recovery_read_model.py`, em 3 consultas que
@@ -1518,8 +1533,10 @@ class VolumeService(IntelligenceServiceBase):
             contributions_by_mapping = datasets["contributions_by_mapping"]
             muscle_group_names_by_id = datasets["muscle_group_names_by_id"]
         else:
-            raw_sets = self._fetch_window_sets(days, user_id=user_id)
-            all_rows = self._fetch_full_history_sets(user_id=user_id, history_days=history_days)
+            raw_sets = self._fetch_window_sets(days + widen, user_id=user_id)
+            all_rows = self._fetch_full_history_sets(
+                user_id=user_id, history_days=history_days + widen if history_days is not None else None
+            )
             history_items = self._history_items_from_sets(all_rows)
 
             # Contribuicoes explicitas por mapping (Fase 2 da reforma de
@@ -1540,8 +1557,11 @@ class VolumeService(IntelligenceServiceBase):
                 else {}
             )
 
+        if as_of is not None:
+            raw_sets, history_items = self._cut_at(raw_sets, history_items, as_of, days, history_days)
+
         context = self._compute_session_dose_context(
-            history_items, user_id=user_id, history_days=history_days
+            history_items, user_id=user_id, history_days=history_days, use_cache=as_of is None
         )
 
         self._ensure_set_units(raw_sets)
@@ -1747,7 +1767,7 @@ class VolumeService(IntelligenceServiceBase):
         # ------------------------------------------------------------
         # Hora LOCAL do usuario (naive), a mesma convencao dos horarios de
         # treino gravados - nunca o relogio UTC do servidor.
-        now = self._user_now(user_id, now_local)
+        now = as_of if as_of is not None else self._user_now(user_id, now_local)
 
         for item in history_items:
             activity_id = item["activity_id"]
@@ -2000,8 +2020,41 @@ class VolumeService(IntelligenceServiceBase):
             )
 
         results.sort(key=lambda r: (r["volume_kg"], r["sets_count"]), reverse=True)
+        if as_of is not None:
+            return results[:limit]
         self._overview_cache[cache_key] = results
         return copy.deepcopy(results[:limit])
+
+    def as_of_widen_days(self, user_id: int | None, as_of: datetime | None) -> int:
+        """Dias entre hoje e a data de `as_of` (#473): as leituras contam a
+        janela a partir de hoje, entao um retrato passado le esse tanto a mais
+        e corta em `_cut_at`."""
+        if as_of is None:
+            return 0
+        return max((self._user_today(user_id) - as_of.date()).days, 0)
+
+    def _cut_at(
+        self,
+        raw_sets: list[dict[str, Any]],
+        history_items: list[dict[str, Any]],
+        as_of: datetime,
+        days: int,
+        history_days: int | None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Corte de `as_of` (#473), pelo MESMO instante com que o modelo
+        ordena as sessoes (`_session_sort_key`): nada posterior a `as_of`, e
+        as janelas contadas da data de `as_of` (mesma conta de `_days_ago`)."""
+        window_start = as_of.date() - timedelta(days=int(days))
+        history_start = as_of.date() - timedelta(days=int(history_days)) if history_days is not None else None
+
+        def keep(row: dict[str, Any], start: date | None) -> bool:
+            instant = self._session_sort_key(row)
+            return instant <= as_of and (start is None or instant.date() >= start)
+
+        return (
+            [row for row in raw_sets if keep(row, window_start)],
+            [item for item in history_items if keep(item, history_start)],
+        )
 
     def get_equivalent_sets_by_activity(
         self, limit: int = 400, user_id: int | None = None, training_goal: str | None = None

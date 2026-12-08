@@ -294,8 +294,8 @@ def test_toda_ferramenta_de_leitura_aponta_para_rota_get_real_com_os_mesmos_para
     # FastAPI novo agrupa routers em _IncludedRouter (sem path_regex): o OpenAPI do app real e a fonte.
     paths = {nome: a.openapi()["paths"] for nome, a in apps.items()}
     for tool in mcp_server.all_tools():
-        if tool.write:
-            continue  # escrita: conferida em test_mcp_write_tools.py (corpo e parâmetros)
+        if tool.write or tool.preview:
+            continue  # escrita: conferida em test_mcp_write_tools.py; prévia: test_mcp_exercise_tools.py
         op = paths[tool.app].get(tool.path, {}).get("get")
         assert op is not None, f"{tool.name}: GET {tool.path} não existe em {tool.app}"
         reais = {p["name"] for p in op.get("parameters", []) if p["in"] == "query"}

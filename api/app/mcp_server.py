@@ -55,7 +55,7 @@ import logging
 import math
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Callable, Optional
 from urllib.parse import urlencode
@@ -67,6 +67,13 @@ from starlette.concurrency import run_in_threadpool
 from . import mcp_compact, mcp_write_log
 from .cors_config import cors_allowed_origins
 from .domain.nutrition.diary import MEAL_MAX_ITEMS
+from .domain.recovery_history import (
+    READINESS_STATUS_SCALE,
+    RECOVERY_HISTORY_MAX_DAYS_BACK,
+    RECOVERY_MUSCLE_GROUP_IDS_MAX,
+    RECOVERY_MUSCLE_GROUP_IDS_MAX_LENGTH,
+    RECOVERY_PCT_SCALE,
+)
 from .mcp_oauth import resource_metadata_url
 from .mcp_oauth_store import MCP_OAUTH_ACCESS_PREFIX, resolve_oauth_access_token
 from .mcp_tokens import McpTokenRecord, resolve_mcp_token
@@ -128,7 +135,7 @@ DATES_NOTE = "Datas em AAAA-MM-DD, no fuso horário do usuário."
 @dataclass(frozen=True)
 class Param:
     name: str
-    kind: str  # 'int' | 'date' | 'str' | 'enum'
+    kind: str  # 'int' | 'date' | 'str' | 'enum' | 'json' (objeto validado pela rota; `schema` do modelo dela)
     description: str
     required: bool = False
     in_path: bool = False
@@ -136,6 +143,7 @@ class Param:
     in_body: bool = False  # escrita: vai no corpo JSON
     local: bool = False  # escrita: so o servidor usa (precondicao); nunca vai para a rota
     max_length: int = MAX_STRING_ARG_LENGTH  # 'str' e 'text'
+    schema: Optional[dict[str, Any]] = field(default=None, compare=False)  # 'json': model_json_schema() da rota
 
 
 _IDEMPOTENCY_KEY = "idempotency_key"
@@ -150,13 +158,20 @@ class Tool:
     app: str  # 'core' (app.main) | 'engines' (app.main_engines)
     params: tuple[Param, ...] = field(default_factory=tuple)
     method: str = "GET"
+    # Previa (#453): POST com `dry_run=true` fixado pelo servidor; nao grava, logo sem mcp_write_log nem
+    # idempotency_key, mas so aparece para token write (mostra rascunho de cadastro administrativo).
+    preview: bool = False
+    fixed_query: tuple[tuple[str, str], ...] = ()  # sempre enviados; nunca vem do agente
 
     @property
     def write(self) -> bool:
-        return self.method != "GET"
+        return self.method != "GET" and not self.preview
 
     def input_schema(self) -> dict[str, Any]:
         schema = _object_schema(self.params)
+        for prop in schema["properties"].values():  # $ref do modelo aponta para #/$defs: sobe para a raiz
+            if "$defs" in prop:
+                schema.setdefault("$defs", {}).update(prop.pop("$defs"))
         if self.write:
             schema["properties"][_IDEMPOTENCY_KEY] = {
                 "type": "string",
@@ -184,7 +199,7 @@ class Tool:
         if unknown:
             raise ToolInputError(f"Argumento(s) desconhecido(s): {', '.join(unknown)}.")
         path_values: dict[str, str] = {}
-        query: list[tuple[str, str]] = []
+        query: list[tuple[str, str]] = list(self.fixed_query)
         body: dict[str, Any] = {}
         local: dict[str, Any] = {}
         for p in self.params:
@@ -195,6 +210,8 @@ class Tool:
             value = _validate(p, args[p.name])
             if p.in_path:
                 path_values[p.name] = value
+            elif p.in_body and p.kind == "json":
+                body.update(value)  # o objeto e o corpo inteiro da rota
             elif p.in_body:
                 body[p.name] = int(value) if p.kind == "int" else value
             elif p.local:
@@ -203,7 +220,7 @@ class Tool:
                 query.append((p.name, ("true" if value else "false") if p.kind == "bool" else value))
         if self.name == "registrar_composicao" and not set(body) - {"local_date", "notes"}:
             raise ToolInputError("Informe ao menos um valor da composição (ex.: weight_kg); só a data não registra nada.")
-        return self.path.format(**path_values), urlencode(query), (body if self.write else None), local
+        return self.path.format(**path_values), urlencode(query), (body if self.method != "GET" else None), local
 
 
 class ToolInputError(ValueError):
@@ -243,6 +260,8 @@ def _param_schema(p: Param) -> dict[str, Any]:
         }
     if p.kind == "quick":
         return {**_object_schema(_QUICK_PARAMS), "description": p.description}
+    if p.kind == "json":
+        return {**(p.schema or {"type": "object"}), "description": p.description}
     kind = {"int": "integer", "number": "number", "bool": "boolean"}.get(p.kind, "string")
     spec: dict[str, Any] = {"type": kind, "description": p.description}
     if p.kind == "date":
@@ -299,6 +318,10 @@ def _validate(p: Param, raw: Any) -> Any:
         return [_validate_object(_ITEM_PARAMS, item, f"{p.name}[{i}]") for i, item in enumerate(raw)]
     if p.kind == "quick":
         return _validate_object(_QUICK_PARAMS, raw, p.name)
+    if p.kind == "json":  # so transporte: tipo e tamanho; o conteudo quem valida e a rota
+        if not isinstance(raw, dict) or len(_dumps(raw).encode()) > MAX_RPC_REQUEST_BYTES:
+            raise ToolInputError(f"{p.name} deve ser um objeto JSON de até {MAX_RPC_REQUEST_BYTES} bytes.")
+        return raw
     if p.kind == "text":
         if not isinstance(raw, str) or len(raw) > p.max_length:
             raise ToolInputError(f"{p.name} deve ser um texto de até {p.max_length} caracteres.")
@@ -414,6 +437,35 @@ def _build_tools() -> tuple[Tool, ...]:
             "engines",
         ),
         Tool(
+            "recuperacao_muscular",
+            "Recuperação e prontidão por grupo muscular, como o MuscleFit calcula (motor de recuperação): "
+            f"recuperacao.valor em {RECOVERY_PCT_SCALE} com horas estimadas/restantes, e prontidao.valor "
+            f"{READINESS_STATUS_SCALE} com a cor do app em prontidao.classificacao, RPE máximo e sinais "
+            "bloqueantes. dados_suficientes=false "
+            "traz valores nulos (sem dado, não é 'recuperado'). Sem reference_date, o agora; com ela (hoje até "
+            f"D-{RECOVERY_HISTORY_MAX_DAYS_BACK}), o retrato no fim daquele dia, sem treinos posteriores; "
+            "disponivel=false quando o dia não pôde "
+            f"ser reconstruído. {DATES_NOTE}",
+            "treino",
+            "/analytics/muscle-recovery",
+            "engines",
+            (
+                Param(
+                    "reference_date",
+                    "date",
+                    f"Opcional. Dia do retrato, de hoje até {RECOVERY_HISTORY_MAX_DAYS_BACK} dias atrás. {DATES_NOTE}",
+                ),
+                Param(
+                    "muscle_group_ids",
+                    "str",
+                    "Opcional. Ids de grupo muscular do MuscleFit separados por vírgula (ex.: '3,7'), "
+                    f"até {RECOVERY_MUSCLE_GROUP_IDS_MAX}. Id inexistente é recusado.",
+                    max_length=RECOVERY_MUSCLE_GROUP_IDS_MAX_LENGTH,
+                ),
+            ),
+            fixed_query=(("formato", "resumo"),),
+        ),
+        Tool(
             "nutricao_hoje",
             "Painel de nutrição de hoje (data local do usuário): metas do dia, consumido e restante em kcal e "
             "macros em gramas. Consumo é o que o usuário registrou; metas vêm do motor de nutrição.",
@@ -482,6 +534,7 @@ def _build_tools() -> tuple[Tool, ...]:
         ),
         *_build_write_tools(),
         *_build_workout_tools(),
+        *_build_catalog_tools(),
     )
 
 
@@ -838,6 +891,313 @@ def _build_workout_tools() -> tuple[Tool, ...]:
     )
 
 
+_PREVIEW_QUERY = urlencode([("dry_run", "true")])
+_SUGESTOES_TOOL = "sugestoes_campos_biomecanicos"
+SUGGESTION_MAX_VALUES = 50  # por campo, os mais usados (decisao do usuario, #453 secao 2.1 ponto 9)
+# Pagina pequena: GET /exercises devolve ec.* (textos longos) e cada pagina passa pelo teto de resposta.
+_SUGGESTION_PAGE_SIZE = 100
+# Teto de paginas lidas por chamada (50 x 100 = 5 mil exercicios); acima, devolve o parcial com `truncado: true`.
+SUGGESTION_MAX_PAGES = 50
+_CATALOG_NOTE = "Catálogo de exercícios; a rota exige a permissão de ver o catálogo (RBAC) para a identidade do token."
+_APPROVAL_NOTE = (
+    "Cadastro administrativo no catálogo, que afeta todos os usuários. Antes, chame {previa} com os mesmos dados, "
+    "mostre a prévia ao usuário e só chame esta ferramenta depois da aprovação explícita dele. Exige "
+    "idempotency_key: uma nova por ação; repita a mesma só ao tentar de novo a mesma ação. Erro 422 traz todas as "
+    "pendências em `pendencias`; 409 traz o exercício já existente em `atual`."
+)
+_PREVIEW_NOTE = (
+    "Prévia: nada é gravado. Devolve bloqueantes, avisos e valores novos (biomecânicos fora das sugestões) do "
+    "que {escrita} gravaria; mostre ao usuário antes de gravar."
+)
+
+
+async def _sugestoes_biomecanicas(record: McpTokenRecord) -> tuple[int, bytes]:
+    """Pagina GET /exercises e devolve, por campo livre, os valores distintos mais usados (sem textos longos)."""
+    from collections import Counter
+
+    from .exercise_import import FREE_TEXT_FIELDS  # campos livres do dono do import
+
+    counts = {f: Counter() for f in FREE_TEXT_FIELDS}
+    offset = 0
+    truncado = False
+    for page_number in range(SUGGESTION_MAX_PAGES):
+        query = urlencode([("active_only", "false"), ("limit", _SUGGESTION_PAGE_SIZE), ("offset", offset)])
+        status, raw = await _route("core", "GET", "/exercises", query, record)
+        if status != 200:
+            return status, raw
+        page = json.loads(raw) if raw else {}
+        items = [i for i in (page.get("items") if isinstance(page, dict) else None) or [] if isinstance(i, dict)]
+        for item in items:
+            for f, c in counts.items():
+                if isinstance(item.get(f), str) and item[f]:
+                    c[item[f]] += 1
+        offset += len(items)
+        if not items or offset >= int(page.get("total") or 0):
+            break
+        truncado = page_number == SUGGESTION_MAX_PAGES - 1
+    out: dict[str, Any] = {f: [v for v, _ in c.most_common(SUGGESTION_MAX_VALUES)] for f, c in counts.items()}
+    if truncado:
+        out["truncado"] = True
+    return 200, _json_bytes(out)
+
+
+def _build_catalog_tools() -> tuple[Tool, ...]:
+    # Schemas gerados dos modelos das rotas (fonte unica do contrato); a regra fica na rota.
+    from .exercise_catalog_admin import ExerciseDuplicateIn
+    from .exercise_import import ExerciseImportIn
+
+    exercise_id = Param("exercise_id", "int", "Id do exercício no catálogo.", required=True, in_path=True)
+    importar = Param(
+        "dados", "json", "Exercício no formato do import MuscleFit (corpo inteiro da rota).", required=True,
+        in_body=True, schema=ExerciseImportIn.model_json_schema(),
+    )
+    duplicar = Param(
+        "dados", "json", "Variante: campos do exercício novo (corpo inteiro da rota).", required=True,
+        in_body=True, schema=ExerciseDuplicateIn.model_json_schema(),
+    )
+    return (
+        Tool(
+            "buscar_exercicios_catalogo",
+            f"Busca exercícios do catálogo por texto (nome, palavras-chave, movimento, padrão, descrição). "
+            f"{_PAGE_NOTE} {_CATALOG_NOTE}",
+            "treino",
+            "/exercises",
+            "core",
+            (
+                Param("query", "str", "Opcional. Texto buscado.", max_length=255),
+                Param("active_only", "bool", "Opcional. Só exercícios ativos (padrão da rota: true)."),
+                Param("limit", "int", _LIMIT),
+                Param("offset", "int", _OFFSET),
+            ),
+        ),
+        Tool(
+            "obter_exercicio_catalogo",
+            f"Detalha um exercício do catálogo: aliases, mapeamentos, contribuições e equipamentos. {_CATALOG_NOTE}",
+            "treino",
+            "/exercises/{exercise_id}",
+            "core",
+            (exercise_id,),
+        ),
+        Tool(
+            "listar_grupos_musculares",
+            f"Grupos musculares do catálogo (id e nome). {_CATALOG_NOTE}",
+            "treino",
+            "/muscle-groups",
+            "core",
+        ),
+        Tool(
+            "listar_equipamentos",
+            f"Equipamentos do catálogo (id e nome). {_CATALOG_NOTE}",
+            "treino",
+            "/equipment",
+            "core",
+            (
+                Param("query", "str", "Opcional. Texto buscado no nome.", max_length=255),
+                Param("active_only", "bool", "Opcional. Só equipamentos ativos (padrão da rota: true)."),
+            ),
+        ),
+        Tool("listar_tipos_equipamento", f"Tipos de equipamento. {_CATALOG_NOTE}", "treino", "/equipment-types", "core"),
+        Tool(
+            "listar_provedores_mapeamento",
+            f"Provedores de mapeamento externo de exercícios. {_CATALOG_NOTE}",
+            "treino",
+            "/exercise-external-mappings/providers",
+            "core",
+        ),
+        Tool(
+            _SUGESTOES_TOOL,
+            f"Sugestões para os campos biomecânicos de texto livre: até {SUGGESTION_MAX_VALUES} valores distintos "
+            f"por campo, os mais usados no catálogo (ativos e inativos). Valor fora da lista é aceito e aparece em "
+            f"valores_novos na prévia. Catálogo grande demais: lista parcial com truncado: true. {_CATALOG_NOTE}",
+            "treino",
+            "/exercises",
+            "core",
+        ),
+        Tool(
+            "previsualizar_cadastro_exercicio",
+            _PREVIEW_NOTE.format(escrita="cadastrar_exercicio"),
+            "treino",
+            "/exercises/import",
+            "core",
+            (importar,),
+            method="POST",
+            preview=True,
+        ),
+        Tool(
+            "cadastrar_exercicio",
+            "Cadastra um exercício canônico no catálogo. " + _APPROVAL_NOTE.format(previa="previsualizar_cadastro_exercicio"),
+            "treino",
+            "/exercises/import",
+            "core",
+            (importar,),
+            method="POST",
+        ),
+        Tool(
+            "previsualizar_duplicacao_exercicio",
+            _PREVIEW_NOTE.format(escrita="duplicar_exercicio"),
+            "treino",
+            "/exercises/{exercise_id}/duplicate",
+            "core",
+            (exercise_id, duplicar),
+            method="POST",
+            preview=True,
+        ),
+        Tool(
+            "duplicar_exercicio",
+            "Cria uma variante de um exercício do catálogo a partir dele. "
+            + _APPROVAL_NOTE.format(previa="previsualizar_duplicacao_exercicio"),
+            "treino",
+            "/exercises/{exercise_id}/duplicate",
+            "core",
+            (exercise_id, duplicar),
+            method="POST",
+        ),
+        *_build_catalog_maintenance_tools(exercise_id),
+    )
+
+
+# Etapa 3 (#453 secao 7.3): rotas existentes, corpo Dict sem modelo pydantic, entao os campos aceitos sao uma
+# allowlist explicita (build recusa o resto). `is_active` fica de fora de proposito: inativar e a etapa 4 (7.5).
+_MAINTENANCE_NOTE = (
+    "Manutenção administrativa do catálogo, que afeta todos os usuários. Antes, leia o estado atual com "
+    "obter_exercicio_catalogo, mostre ao usuário a diferença (valor atual -> novo) de cada campo e só chame esta "
+    "ferramenta depois da aprovação explícita dele. Campo ausente não muda. Sem controle de versão: se outra pessoa "
+    "editou no meio, a última gravação vence. Exige idempotency_key: uma nova por ação; repita a mesma só ao tentar "
+    "de novo a mesma ação. A rota valida os valores."
+)
+
+
+def _build_catalog_maintenance_tools(exercise_id: Param) -> tuple[Tool, ...]:
+    from .domain.laboral import DEFAULT_LOAD_FIELD, DEFAULT_REPS_FIELD, DEFAULT_SETS_FIELD, FLAG_FIELD
+    from .exercise_import import ALIAS_MAX_LENGTH, EXERCISE_TEXT_LIMITS, MAPPING_TEXT_LIMITS
+    from .exercise_mapping_catalog import _MUSCLE_CONTRIBUTION_ROLES
+
+    roles = tuple(sorted(_MUSCLE_CONTRIBUTION_ROLES))  # vocabulario do dono, nao copiado
+
+    def text(name: str, desc: str, limit: int = MAX_RPC_REQUEST_BYTES, required: bool = False) -> Param:
+        return Param(name, "text", desc, required=required, in_body=True, max_length=limit)
+
+    def body(name: str, kind: str, desc: str) -> Param:
+        return Param(name, kind, desc, in_body=True)
+
+    notes = text("notes", "Opcional. Observação; texto vazio limpa.")
+    provider = text("provider", "Provedor (veja listar_provedores_mapeamento).", MAPPING_TEXT_LIMITS["provider"])
+    external_name = text("external_name", "Nome do exercício no provedor.", MAPPING_TEXT_LIMITS["external_name"])
+    external_id = text("external_id", "Opcional. Id do exercício no provedor.", MAPPING_TEXT_LIMITS["external_id"])
+    mapping_status = body("mapping_status", "str", "Opcional. Situação do mapeamento (padrão da rota: CONFIRMED).")
+    source = text("source", "Opcional. Origem do dado.")
+    # 'text' e nao 'str': texto vazio limpa o campo (null nao chega a rota, build descarta None).
+    load_convention = text(
+        "load_convention", "Opcional. Convenção de registro da carga do par; vazio limpa; a rota valida.",
+        MAX_STRING_ARG_LENGTH,
+    )
+    exercicio = tuple(
+        text(f, "Opcional. Campo biomecânico (veja sugestoes_campos_biomecanicos).", EXERCISE_TEXT_LIMITS[f])
+        for f in ("body_position", "trajectory", "biomechanical_pattern", "primary_joint", "resistance_vector")
+    )
+    return (
+        Tool(
+            "editar_exercicio",
+            "Edita campos de um exercício do catálogo (PUT parcial). " + _MAINTENANCE_NOTE,
+            "treino",
+            "/exercises/{exercise_id}",
+            "core",
+            (
+                exercise_id,
+                text("name", "Opcional. Nome novo (único no catálogo; 409 se já existir).", EXERCISE_TEXT_LIMITS["name"]),
+                *exercicio,
+                text("movement", "Opcional. Padrão de movimento canônico; vazio limpa; a rota valida.", MAX_STRING_ARG_LENGTH),
+                text("keywords", "Opcional. Palavras-chave (entram no matcher de lançamentos)."),
+                text("description", "Opcional. Descrição curta."),
+                text("execution_description", "Opcional. Descrição de execução revisada (grava como revisão humana)."),
+                body("is_unilateral", "bool", "Opcional. Exercício unilateral."),
+                body("is_compound", "bool", "Opcional. Exercício composto."),
+                text("default_measure", "Opcional. Medida padrão da série; vazio limpa; a rota valida.", MAX_STRING_ARG_LENGTH),
+                body(FLAG_FIELD, "bool", "Opcional. Exercício laboral."),
+                body(DEFAULT_SETS_FIELD, "int", "Opcional. Séries padrão do laboral."),
+                body(DEFAULT_REPS_FIELD, "int", "Opcional. Repetições padrão do laboral."),
+                body(DEFAULT_LOAD_FIELD, "number", "Opcional. Carga padrão do laboral em kg."),
+            ),
+            method="PUT",
+        ),
+        Tool(
+            "adicionar_alias",
+            "Adiciona um alias (nome alternativo) ao exercício; o alias entra no matcher. " + _MAINTENANCE_NOTE,
+            "treino",
+            "/exercises/{exercise_id}/aliases",
+            "core",
+            (exercise_id, text("alias", "Nome alternativo.", ALIAS_MAX_LENGTH, required=True), source),
+            method="POST",
+        ),
+        Tool(
+            "adicionar_mapeamento_externo",
+            "Adiciona um mapeamento do exercício para o nome dele num provedor externo. " + _MAINTENANCE_NOTE,
+            "treino",
+            "/exercises/{exercise_id}/external-mappings",
+            "core",
+            (
+                exercise_id,
+                replace(provider, required=True),
+                replace(external_name, required=True),
+                external_id, mapping_status, source, notes,
+            ),
+            method="POST",
+        ),
+        Tool(
+            "editar_mapeamento_externo",
+            "Edita um mapeamento externo (id em external_mappings de obter_exercicio_catalogo). " + _MAINTENANCE_NOTE,
+            "treino",
+            "/exercises/external-mappings/{mapping_row_id}",
+            "core",
+            (
+                Param("mapping_row_id", "int", "Id do mapeamento externo.", required=True, in_path=True),
+                provider, external_name, external_id, mapping_status, source, notes,
+            ),
+            method="PUT",
+        ),
+        Tool(
+            "vincular_equipamento",
+            "Vincula um equipamento ao exercício (reativa o vínculo se já existiu). " + _MAINTENANCE_NOTE,
+            "treino",
+            "/equipment-exercises",
+            "core",
+            (
+                Param("exercise_id", "int", "Id do exercício no catálogo.", required=True, in_body=True),
+                Param("equipment_id", "int", "Id do equipamento (veja listar_equipamentos).", required=True, in_body=True),
+                notes, load_convention,
+            ),
+            method="POST",
+        ),
+        Tool(
+            "ajustar_vinculo_equipamento",
+            "Ajusta notes e load_convention de um vínculo equipamento-exercício (id em equipment_links de "
+            "obter_exercicio_catalogo); o par não muda. " + _MAINTENANCE_NOTE,
+            "treino",
+            "/equipment-exercises/{link_id}",
+            "core",
+            (Param("link_id", "int", "Id do vínculo.", required=True, in_path=True), notes, load_convention),
+            method="PUT",
+        ),
+        Tool(
+            "ajustar_contribuicao",
+            "Cria ou substitui a contribuição de um grupo muscular no exercício (papel e pesos); muda o volume "
+            "contado nos motores e o matcher. " + _MAINTENANCE_NOTE,
+            "treino",
+            "/muscle-contributions/{mapping_id}/{muscle_group_id}",
+            "core",
+            (
+                Param("mapping_id", "int", "Id do exercício no catálogo.", required=True, in_path=True),
+                Param("muscle_group_id", "int", "Id do grupo muscular (veja listar_grupos_musculares).", required=True,
+                      in_path=True),
+                Param("role", "enum", "Papel do grupo no exercício.", required=True, in_body=True, enum=roles),
+                Param("stimulus_weight", "number", "Peso de estímulo; a rota valida a faixa.", required=True, in_body=True),
+                Param("fatigue_weight", "number", "Peso de fadiga; a rota valida a faixa.", required=True, in_body=True),
+            ),
+            method="PUT",
+        ),
+    )
+
+
 _TOOLS: Optional[tuple[Tool, ...]] = None
 
 
@@ -1177,7 +1537,16 @@ def _with_next_offset(payload: Any) -> Any:
         # Pagina vazia com has_more nao avanca: None evita laço do agente.
         avanca = payload["has_more"] and bool(payload["items"])
         return {**payload, "next_offset": payload["offset"] + len(payload["items"]) if avanca else None}
+    if (  # rotas que trazem `total` em vez de `has_more` (ex.: GET /exercises)
+        isinstance(payload, dict) and "has_more" not in payload and isinstance(payload.get("total"), int)
+        and isinstance(payload.get("offset"), int) and isinstance(payload.get("items"), list)
+    ):
+        fim = payload["offset"] + len(payload["items"])
+        return {**payload, "next_offset": fim if payload["items"] and fim < payload["total"] else None}
     return payload
+
+
+_PENDENCIAS_TEXT_MAX = 2000  # corte do texto; a lista completa vai no structuredContent
 
 
 def _tool_result(status: int, payload: Any) -> dict[str, Any]:
@@ -1189,6 +1558,9 @@ def _tool_result(status: int, payload: Any) -> dict[str, Any]:
         if isinstance(motivo, str):  # conflitos do proprio servidor (idempotencia, versao)
             structured["motivo"] = motivo
             detail = f"{motivo}: {detail}"
+        if isinstance(payload, dict) and "pendencias" in payload:  # 422 do import/duplicacao (#453): todas as pendencias
+            structured["pendencias"] = payload["pendencias"]
+            detail = f"{detail} Pendências: {json.dumps(payload['pendencias'], ensure_ascii=False, default=str)[:_PENDENCIAS_TEXT_MAX]}"
         if isinstance(payload, dict) and "atual" in payload:  # ja_existe / conflito_versao / sessao_ativa: registro atual
             structured["atual"] = payload["atual"]
             atual = json.dumps(payload["atual"], ensure_ascii=False, default=str)
@@ -1344,7 +1716,7 @@ def _discover(rpc_id: Any) -> JSONResponse:
 
 
 def _visible(tool: Tool, record: McpTokenRecord) -> bool:
-    return tool.domain in record.domains and (not tool.write or record.access == "write")
+    return tool.domain in record.domains and (not (tool.write or tool.preview) or record.access == "write")
 
 
 def _find_tool(name: Any, record: McpTokenRecord) -> Optional[Tool]:
@@ -1448,9 +1820,14 @@ async def _tools_call(rpc_id: Any, params: dict[str, Any], record: McpTokenRecor
             if tool.write:
                 status, result = await _write(tool, call_args, key, path, body or {}, local, record, target_user_id)
             else:
-                read = (lambda: _sessao_treino(path, record)) if tool.name == "sessao_treino" else (
-                    lambda: _route(tool.app, "GET", path, query, record)
-                )
+                if tool.preview:  # dry_run fixado aqui: o cliente nao o envia (argumento desconhecido)
+                    read = lambda: _route(tool.app, tool.method, path, "&".join(q for q in (query, _PREVIEW_QUERY) if q), record, body)  # noqa: E731
+                elif tool.name == "sessao_treino":
+                    read = lambda: _sessao_treino(path, record)  # noqa: E731
+                elif tool.name == _SUGESTOES_TOOL:
+                    read = lambda: _sugestoes_biomecanicas(record)  # noqa: E731
+                else:
+                    read = lambda: _route(tool.app, "GET", path, query, record)  # noqa: E731
                 status, payload = await _guarded(read)
                 result = await _read_result(status, _with_next_offset(payload), started + DISPATCH_TIMEOUT_SECONDS)
                 if result.get("isError") and status < 300:

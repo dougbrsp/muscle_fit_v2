@@ -240,50 +240,62 @@ def load_mapping_rows(query_fn: Optional[QueryFn] = None) -> List[Dict[str, Any]
 
     out = []
     for row in rows:
-        primary_group = fix_text(row.get("primary_group"))
-        if not primary_group or normalize(primary_group) in ("outros", "other", "others"):
-            continue
-
         exercise_id = row["id"]
-        amazfit_names = amazfit_names_by_exercise.get(exercise_id, [])
-
-        strong_keys = set()
-        weak_keys = set()
-
-        matching_material = [row.get("exercise_name")]
-        matching_material.extend(aliases_by_exercise.get(exercise_id, []))
-        matching_material.extend(amazfit_names)
-        for value in matching_material:
-            if not value:
-                continue
-            for part in split_values(value):
-                key = normalize(part)
-                if len(key) >= 3:
-                    strong_keys.add(key)
-
-        if row.get("keywords"):
-            for value in split_values(row.get("keywords")):
-                key = normalize(value)
-                if len(key) >= 3:
-                    weak_keys.add(key)
-
-        out.append(
-            {
-                "id": exercise_id,
-                "exercise_name": fix_text(row.get("exercise_name")),
-                "amazfit_name": fix_text(amazfit_names[0]) if amazfit_names else None,
-                "primary_group": fix_text(primary_group),
-                "secondary_group": fix_text(row.get("secondary_group")),
-                "primary_muscles": fix_text(row.get("primary_muscles")),
-                "secondary_muscles": fix_text(row.get("secondary_muscles")),
-                "status": "confirmed",
-                "source": "exercise_catalog",
-                "strong_keys": sorted(strong_keys),
-                "weak_keys": sorted(weak_keys),
-            }
+        line = linha_do_pool(
+            row,
+            aliases_by_exercise.get(exercise_id, []),
+            amazfit_names_by_exercise.get(exercise_id, []),
         )
+        if line is not None:
+            out.append(line)
 
     return out
+
+
+def linha_do_pool(row: Dict[str, Any], aliases: List[str], amazfit_names: List[str]) -> Optional[Dict[str, Any]]:
+    """Linha do pool de matching a partir de um exercicio ja lido (`id`,
+    `exercise_name`, `keywords`, `primary_group`, `secondary_group`,
+    `primary_muscles`, `secondary_muscles`), dos aliases e dos nomes AMAZFIT
+    ativos. None = fora do pool (sem grupo PRIMARY ou grupo "Outros").
+    Mesma regra para o catalogo (`load_mapping_rows`) e para o rascunho da
+    previa do import/duplicacao (#453)."""
+    primary_group = fix_text(row.get("primary_group"))
+    if not primary_group or normalize(primary_group) in ("outros", "other", "others"):
+        return None
+
+    strong_keys = set()
+    weak_keys = set()
+
+    matching_material = [row.get("exercise_name")]
+    matching_material.extend(aliases)
+    matching_material.extend(amazfit_names)
+    for value in matching_material:
+        if not value:
+            continue
+        for part in split_values(value):
+            key = normalize(part)
+            if len(key) >= 3:
+                strong_keys.add(key)
+
+    if row.get("keywords"):
+        for value in split_values(row.get("keywords")):
+            key = normalize(value)
+            if len(key) >= 3:
+                weak_keys.add(key)
+
+    return {
+        "id": row["id"],
+        "exercise_name": fix_text(row.get("exercise_name")),
+        "amazfit_name": fix_text(amazfit_names[0]) if amazfit_names else None,
+        "primary_group": fix_text(primary_group),
+        "secondary_group": fix_text(row.get("secondary_group")),
+        "primary_muscles": fix_text(row.get("primary_muscles")),
+        "secondary_muscles": fix_text(row.get("secondary_muscles")),
+        "status": "confirmed",
+        "source": "exercise_catalog",
+        "strong_keys": sorted(strong_keys),
+        "weak_keys": sorted(weak_keys),
+    }
 
 
 def match_mapping(original_name: Any, mapped_name: Any, mappings: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
@@ -475,6 +487,79 @@ def reclassify_exercises(
             "unresolved_examples": unresolved_examples,
         }
     )
+
+
+def lancamentos_sem_vinculo(
+    query_fn: Optional[QueryFn] = None,
+    limit: int = MISSING_RECLASSIFY_LIMIT,
+    page_size: int = RECLASSIFY_PAGE_SIZE,
+) -> List[Dict[str, Any]]:
+    """`(id, original_name)` dos exercicios com `mapping_id IS NULL`, mais
+    recentes primeiro: o mesmo escopo e o mesmo teto que
+    `reclassify_after_catalog_change` reprocessa. SOMENTE LEITURA, em paginas
+    (limite de 1 MiB por resultado da Data API)."""
+    run_query = query_fn or query
+    out: List[Dict[str, Any]] = []
+    last_id: Any = None
+    while len(out) < limit:
+        batch = min(page_size, limit - len(out))
+        if last_id is None:
+            rows = run_query(
+                "SELECT id, original_name FROM `exercises` WHERE mapping_id IS NULL ORDER BY id DESC LIMIT %s",
+                (batch,),
+            )
+        else:
+            rows = run_query(
+                "SELECT id, original_name FROM `exercises` WHERE mapping_id IS NULL AND id < %s "
+                "ORDER BY id DESC LIMIT %s",
+                (last_id, batch),
+            )
+        rows = fix_obj(rows)
+        out.extend(rows)
+        if len(rows) < batch:
+            break
+        last_id = rows[-1]["id"]
+    return out
+
+
+RECLASSIFY_PREVIEW_EXAMPLES = 20  # mesmo corte de `examples` em reclassify_exercises
+
+
+def candidatos_de_reclassificacao(
+    linha_do_rascunho: Optional[Dict[str, Any]],
+    lancamentos: List[Dict[str, Any]],
+    pool: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Previa (#453), pura: quantos lancamentos sem vinculo a reclassificacao
+    apos o commit ligaria ao exercicio do rascunho. Roda o MESMO
+    `match_mapping` sobre `pool + [rascunho]` (o rascunho entra por ultimo,
+    como a linha nova) e conta quem casa com o rascunho. `linha_do_rascunho`
+    vem de `linha_do_pool` (None = fora do pool: nada a capturar)."""
+    analisados = lancamentos[:MISSING_RECLASSIFY_LIMIT]
+    capturariam = 0
+    # So nomes distintos: sem `id` nem dado de lancamento de outro usuario.
+    exemplos: List[str] = []
+    if linha_do_rascunho is not None:
+        com_rascunho = [*pool, linha_do_rascunho]
+        for item in analisados:
+            original = item.get("original_name")
+            # Quem nao casa com o rascunho sozinho nao pode escolhe-lo no pool
+            # inteiro: o pre-filtro so poupa tempo, nao muda o resultado.
+            if match_mapping(original, None, [linha_do_rascunho]) is None:
+                continue
+            match = match_mapping(original, None, com_rascunho)
+            if match is None or match.get("id") != linha_do_rascunho["id"]:
+                continue
+            capturariam += 1
+            if len(exemplos) < RECLASSIFY_PREVIEW_EXAMPLES and original not in exemplos:
+                exemplos.append(original)
+    return {
+        "lancamentos_sem_vinculo_analisados": len(analisados),
+        "capturariam": capturariam,
+        "exemplos": exemplos,
+        "teto": MISSING_RECLASSIFY_LIMIT,
+        "no_pool": linha_do_rascunho is not None,
+    }
 
 
 def reclassify_after_catalog_change(source: str) -> Optional[Dict[str, Any]]:
