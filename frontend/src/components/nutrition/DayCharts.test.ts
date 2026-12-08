@@ -149,3 +149,36 @@ describe('WeekStrip', () => {
     expect(markup).not.toContain('semana válida');
   });
 });
+
+describe('TargetVsIntakeCard: meta ajustada (#472)', () => {
+  const ajuste = (is_adjusted: boolean) => ({
+    fat_g: { base: 60.4, adjusted: 70.2, is_adjusted },
+    carbs_g: { base: 200, adjusted: 200, is_adjusted: false },
+    protein_g: { base: 150, adjusted: 150, is_adjusted: false },
+  });
+  const rows = [linha('total_fat_g', { target: 70.2 }), linha('carbohydrates_g', { target: 200 })];
+
+  it('ajustada: selo "ajustada" e meta-base só na gordura', () => {
+    const markup = html(createElement(TargetVsIntakeCard, { day: { ...dia(rows), target_adjustment: ajuste(true) } as NutritionDay }));
+    expect(markup.match(/ajustada/g)?.length).toBe(1);
+    expect(markup).toMatch(/meta-base[^<]*60/);
+    expect(markup).toMatch(/Meta: <b>[^<]*70/);
+  });
+
+  it('sem ajuste (ou sem bloco): sem selo nem meta-base', () => {
+    for (const day of [{ ...dia(rows), target_adjustment: ajuste(false) }, dia(rows)]) {
+      const markup = html(createElement(TargetVsIntakeCard, { day: day as NutritionDay }));
+      expect(markup).not.toContain('ajustada');
+      expect(markup).not.toContain('meta-base');
+    }
+  });
+
+  it('proteína ajustada: selo e meta-base na proteína, valores da API sem cálculo', () => {
+    const proteina = { base: 150, adjusted: 127.5, is_adjusted: true };
+    const day = { ...dia([linha('protein_g', { target: 127.5 })]), target_adjustment: { ...ajuste(false), protein_g: proteina } };
+    const markup = html(createElement(TargetVsIntakeCard, { day: day as NutritionDay }));
+    expect(markup.match(/ajustada/g)?.length).toBe(1);
+    expect(markup).toMatch(/meta-base[^<]*150/);
+    expect(markup).toMatch(/Meta: <b>[^<]*12[78]/);
+  });
+});

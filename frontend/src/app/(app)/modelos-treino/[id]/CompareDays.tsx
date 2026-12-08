@@ -1,13 +1,27 @@
 'use client';
 
-import { Alert, Badge, Group, Skeleton, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
+import { Alert, Badge, Group, SegmentedControl, Skeleton, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
 
 import type { MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
 import type { SlotState } from '@/lib/workout-plan-template-form';
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
 import { BRAND } from '@/theme';
 
-import { buildCompare, buildDayList, normalizePair, orderPair, togglePair, type CompareSlot, type ComparePair } from './compareDaysModel';
+import {
+  buildCompare,
+  buildDayList,
+  buildMovementCompare,
+  normalizePair,
+  orderPair,
+  togglePair,
+  type CompareSlot,
+  type ComparePair,
+  type MovementEntry,
+} from './compareDaysModel';
+import type { ResistanceInfo } from './compareWeeksModel';
+import { CompareWeeks } from './CompareWeeks';
+
+export type CompareView = 'movimento' | 'musculo';
 
 export type CompareDaysProps = {
   evaluation: MethodologyVolumeEvaluation | null | undefined;
@@ -23,9 +37,93 @@ export type CompareDaysProps = {
   muscleGroupNameById?: ReadonlyMap<number, string>;
   selectedPair: ComparePair | null;
   onSelectedPairChange: (pair: ComparePair) => void;
+  /** Padrão de movimento pronto (API) do par da opção da semana; null = sem classificação. */
+  movement?: (pair: SlotItemAlternative) => string | null | undefined;
+  /** Consulta dos padrões (equipment-exercises) pendente ou com falha: não afirmar "Sem classificação". */
+  movementLoading?: boolean;
+  movementError?: boolean;
+  view: CompareView;
+  onViewChange: (view: CompareView) => void;
+  /** Nº de semanas da rotação (Entre semanas). */
+  rotationWeeks: number;
+  /** Perfil de resistência pronto (API) do par; undefined = par fora dos dados carregados. */
+  resistance?: (pair: SlotItemAlternative) => ResistanceInfo | undefined;
+  mode: CompareMode;
+  onModeChange: (mode: CompareMode) => void;
+  /** localId do dia escolhido em Entre semanas; null = primeiro dia com itens. */
+  weeksDay: string | null;
+  onWeeksDayChange: (localId: string) => void;
 };
 
+export type CompareMode = 'semanas' | 'dias';
+
 export function CompareDays(props: CompareDaysProps) {
+  const { mode } = props;
+  return (
+    <Stack gap="md">
+      <SegmentedControl
+        aria-label="Modo do Comparar"
+        data-testid="compare-mode-toggle"
+        value={mode}
+        onChange={(v) => props.onModeChange(v as CompareMode)}
+        data={[
+          { value: 'semanas', label: 'Entre semanas' },
+          { value: 'dias', label: 'Entre dias' },
+        ]}
+        style={{ alignSelf: 'flex-start' }}
+      />
+      {mode === 'semanas' ? (
+        <CompareWeeks
+          draftSlots={props.draftSlots}
+          weeks={props.rotationWeeks}
+          exerciseName={props.exerciseName}
+          movement={props.movement}
+          resistance={props.resistance}
+          muscleGroupNameById={props.muscleGroupNameById}
+          pairsLoading={props.movementLoading}
+          pairsError={props.movementError}
+          day={props.weeksDay}
+          onDayChange={props.onWeeksDayChange}
+        />
+      ) : (
+        <CompareBetweenDays {...props} />
+      )}
+    </Stack>
+  );
+}
+
+function MovementCell({ entries }: { entries: MovementEntry[] }) {
+  if (entries.length === 0) return <>—</>;
+  return (
+    <Stack gap={2}>
+      {entries.map((e) => (
+        <Text key={e.key} size="sm" c={BRAND.textPrimary} style={{ overflowWrap: 'anywhere' }}>
+          {e.title}
+          {e.note && (
+            <Text span size="xs" c="dimmed" fs="italic">
+              {' '}
+              ({e.note})
+            </Text>
+          )}
+          {e.summary && (
+            <Text span size="sm" c={BRAND.textMuted}>
+              {' '}
+              · {e.summary}
+            </Text>
+          )}
+          {e.rotation && (
+            <Text span size="xs" c="dimmed">
+              {' '}
+              · {e.rotation}
+            </Text>
+          )}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
+function CompareBetweenDays(props: CompareDaysProps) {
   const { slots, selectedPair, onSelectedPairChange } = props;
   const pair = normalizePair(selectedPair, slots);
   const state = buildCompare({ ...props, pair });
@@ -73,12 +171,95 @@ export function CompareDays(props: CompareDaysProps) {
       </Stack>
 
       <Stack gap="sm" style={{ flex: 1, minWidth: 260 }}>
-        {shown && (
-          <Title order={4} c={BRAND.textPrimary}>
-            {nameOf(shown[0])} × {nameOf(shown[1])}
-          </Title>
+        <Group justify="space-between" wrap="wrap" gap="sm">
+          {shown && (
+            <Title order={4} c={BRAND.textPrimary}>
+              {nameOf(shown[0])} × {nameOf(shown[1])}
+            </Title>
+          )}
+          <SegmentedControl
+            size="xs"
+            aria-label="Vista do Comparar"
+            data-testid="compare-view-toggle"
+            value={props.view}
+            onChange={(v) => props.onViewChange(v as CompareView)}
+            data={[
+              { value: 'movimento', label: 'Por movimento' },
+              { value: 'musculo', label: 'Por músculo' },
+            ]}
+          />
+        </Group>
+        {shown && props.view === 'movimento' && props.movementError && (
+          <Alert color="red" role="alert">
+            Não foi possível carregar os padrões de movimento dos exercícios. Tente de novo.
+          </Alert>
         )}
-        {shown && (
+        {shown && props.view === 'movimento' && !props.movementError && props.movementLoading && (
+          <Skeleton height={140} aria-label="Carregando padrões de movimento" />
+        )}
+        {shown && props.view === 'movimento' && !props.movementError && !props.movementLoading && (() => {
+          const rows = buildMovementCompare({
+            itemsA: props.draftSlots[shown[0] - 1]?.items ?? [],
+            itemsB: props.draftSlots[shown[1] - 1]?.items ?? [],
+            week: props.rotationWeek,
+            exerciseName: props.exerciseName,
+            movement: props.movement,
+            muscleGroupNameById: props.muscleGroupNameById,
+          });
+          if (rows.length === 0)
+            return (
+              <Text size="sm" c={BRAND.textMuted}>
+                Os dois dias estão sem exercícios.
+              </Text>
+            );
+          return (
+            <>
+              <Table.ScrollContainer minWidth={420}>
+                <Table withRowBorders data-testid="compare-movement-table" aria-describedby="compare-movement-legend">
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th scope="col">Padrão de movimento</Table.Th>
+                      <Table.Th scope="col">{nameOf(shown[0])}</Table.Th>
+                      <Table.Th scope="col">{nameOf(shown[1])}</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {rows.map((r) => (
+                      <Table.Tr
+                        key={r.key}
+                        data-testid={`compare-movement-row-${r.key}`}
+                        data-both={r.both || undefined}
+                        style={r.both ? { background: 'rgba(255,149,0,0.12)' } : undefined}
+                      >
+                        <Table.Th scope="row" style={{ fontWeight: 500 }}>
+                          <Group gap="xs">
+                            {r.label}
+                            {r.both && (
+                              <Badge size="xs" color="orange" variant="light">
+                                nos dois dias
+                              </Badge>
+                            )}
+                          </Group>
+                        </Table.Th>
+                        <Table.Td>
+                          <MovementCell entries={r.a} />
+                        </Table.Td>
+                        <Table.Td>
+                          <MovementCell entries={r.b} />
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+              <Text size="xs" c={BRAND.textMuted} id="compare-movement-legend" data-testid="compare-movement-legend">
+                Exercício da opção desta semana e séries planejadas. Laranja e selo &quot;nos dois dias&quot; = padrão
+                presente nos dois dias (é informação, não erro nem redundância). &quot;—&quot; = padrão ausente no dia.
+              </Text>
+            </>
+          );
+        })()}
+        {shown && props.view === 'musculo' && (
           <Group align="flex-start" wrap="wrap" gap="lg" data-testid="compare-exercise-lists">
             {shown.map((seq) => {
               const rows = buildDayList({
@@ -150,7 +331,24 @@ export function CompareDays(props: CompareDaysProps) {
                 : 'Indisponível: sem dados de volume para este rascunho.'}
           </Alert>
         )}
-        {state.kind === 'ready' && shown && (
+        {state.kind === 'ready' && shown && props.view === 'movimento' && (
+          <Stack gap={2} data-testid="compare-muscle-summary">
+            <Text size="xs" fw={600} c={BRAND.textPrimary}>
+              Séries diretas por músculo ({nameOf(shown[0])} | {nameOf(shown[1])})
+            </Text>
+            {state.rows.length === 0 ? (
+              <Text size="xs" c={BRAND.textMuted}>
+                Nenhum grupo com séries diretas nestes dois dias.
+              </Text>
+            ) : (
+              <Text size="xs" c={BRAND.textMuted}>
+                {state.rows.map((r) => `${r.groupName} ${r.a ?? '—'} | ${r.b ?? '—'}`).join(' · ')}
+                {(!state.evaluatedA || !state.evaluatedB) && ' ("—" = dia fora do ciclo avaliado, sem dado)'}
+              </Text>
+            )}
+          </Stack>
+        )}
+        {state.kind === 'ready' && shown && props.view === 'musculo' && (
           <>
             {state.rows.length === 0 ? (
               <Text size="sm" c={BRAND.textMuted}>

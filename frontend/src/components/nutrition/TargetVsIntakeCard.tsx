@@ -11,7 +11,7 @@ import { nutrientField, nutritionNotice } from '@/lib/nutrition-constants';
 import { diaryCycleInfo, diaryCycleText } from '@/lib/nutrition-cycle-policy';
 import { formatKcal, formatSignedKcal, formatTotal, formatWithUnit, shareToPercent } from '@/lib/nutrition-format';
 import { macroRows, ringParts, type RingPart } from '@/lib/nutrition-dashboard';
-import type { BalanceRow, NutritionDay } from '@/lib/nutrition-types';
+import type { BalanceRow, MacroTargetAdjustment, NutritionDay, NutritionTargetAdjustment } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
 import { BRAND } from '@/theme';
 
@@ -32,6 +32,14 @@ const LEGEND: ReadonlyArray<{ key: RingPart['key']; label: string; color: string
 // Largura máxima da barra (100% da meta). Só apresentação: a fração vem do motor
 // (`weekly_budget.day_balance`) e a tela não julga se passar da meta é bom ou ruim.
 const BARRA_CHEIA = 100;
+
+/** Só lê o bloco da API: a linha de balanço de gordura/carboidrato/proteína -> chave do ajuste. */
+export function macroAdjustment(ajuste: NutritionTargetAdjustment | null | undefined, field: string): MacroTargetAdjustment | undefined {
+  if (field === 'total_fat_g') return ajuste?.fat_g;
+  if (field === 'carbohydrates_g') return ajuste?.carbs_g;
+  if (field === 'protein_g') return ajuste?.protein_g;
+  return undefined;
+}
 
 function BalanceLine({ row }: { row: BalanceRow }) {
   const campo = nutrientField(row.field);
@@ -66,7 +74,7 @@ function BalanceLine({ row }: { row: BalanceRow }) {
  * Um macro do dia (kcal, proteína, carboidrato, gordura): rosca consumido × a consumir e os mesmos
  * números em texto (consumido, meta, falta/acima). Tudo vem do motor (`BalanceRow`): a tela não calcula saldo.
  */
-function MacroTile({ row }: { row: BalanceRow }) {
+function MacroTile({ row, ajuste }: { row: BalanceRow; ajuste?: MacroTargetAdjustment }) {
   const campo = nutrientField(row.field);
   const unidade = campo?.unit ?? '';
   const nome = campo?.label ?? row.field;
@@ -93,7 +101,20 @@ function MacroTile({ row }: { row: BalanceRow }) {
           <>
             <Text size="xs" c={BRAND.textMuted}>
               Meta: <b>{formatWithUnit(row.target, unidade, 0)}</b>
+              {ajuste?.is_adjusted && (
+                <>
+                  {' '}
+                  <Badge size="xs" color="yellow" variant="light">
+                    ajustada
+                  </Badge>
+                </>
+              )}
             </Text>
+            {ajuste?.is_adjusted && (
+              <Text size="xs" c="dimmed">
+                meta-base {formatWithUnit(ajuste.base, unidade, 0)}
+              </Text>
+            )}
             {row.excess != null && row.excess > 0 ? (
               <Text size="xs" c={BRAND.textMuted}>
                 Acima da meta: <b>{formatWithUnit(row.excess, unidade, 0)}</b>
@@ -156,7 +177,7 @@ export function TargetVsIntakeCard({ day }: { day: NutritionDay }) {
         <NutritionLimitations items={day.target_notices} title="Meta do dia" tone="info" />
         <SimpleGrid cols={{ base: 2, md: 4 }} spacing="xs">
           {macroRows(day.balance.rows).map((row) => (
-            <MacroTile key={row.field} row={row} />
+            <MacroTile key={row.field} row={row} ajuste={macroAdjustment(day.target_adjustment, row.field)} />
           ))}
         </SimpleGrid>
         <Group gap="md" wrap="wrap" aria-label="Legenda do gráfico">

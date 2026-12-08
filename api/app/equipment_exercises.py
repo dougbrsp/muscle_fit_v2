@@ -50,6 +50,7 @@ from .access import require_permission
 from .db import get_conn
 from .db_helpers import connect_or_503, DB_UNAVAILABLE_RDS
 from .gym_equipment_sync import resolve_fk_referenced_table, sync_gym_equipment_for_equipment
+from .domain import resistance_profile
 from .load_conventions import (
     current_schema,
     has_load_convention_column,
@@ -208,6 +209,31 @@ def serialize_link_row(row: Mapping[str, Any]) -> Dict[str, Any]:
         if flag in result and result[flag] is not None:
             result[flag] = bool(result[flag])
     return result
+
+
+_RP_COLUMNS = ("source", "mechanism", "trajectory", "profile", "line", "direction_changes")
+_RP_NONE = {"resistance_signature": None, "resistance_label": None, "resistance_status": None, "resistance_reliable": None}
+
+
+def _with_resistance_summary(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """Troca as colunas `rp_*` do LEFT JOIN pelo resumo do dono (`resistance_profile`).
+    Sem perfil ou `rejected`: tudo null."""
+    out = {k: v for k, v in row.items() if not k.startswith("rp_")}
+    status = row.get("rp_status")
+    if status is None or status == resistance_profile.REJECT_STATUS:
+        return {**out, **_RP_NONE}
+    profile = {c: row.get(f"rp_{c}") for c in _RP_COLUMNS}
+    try:
+        return {
+            **out,
+            "resistance_signature": resistance_profile.signature(profile),
+            "resistance_label": resistance_profile.signature_label(profile),
+            "resistance_status": status,
+            "resistance_reliable": resistance_profile.is_reliable(status),
+        }
+    except resistance_profile.ResistanceProfileError:
+        logger.warning("perfil de resistencia invalido; equipment_exercise_id=%s", row.get("id"))
+        return {**out, **_RP_NONE}
 
 
 # ---------------------------------------------------------------------------
@@ -503,6 +529,10 @@ def list_equipment_exercises(
             eqex.exercise_id,
             ec.name AS exercise_name,
             ec.default_measure AS default_measure,
+            ec.movement AS exercise_movement,
+            rpf.source AS rp_source, rpf.mechanism AS rp_mechanism, rpf.trajectory AS rp_trajectory,
+            rpf.profile AS rp_profile, rpf.line AS rp_line, rpf.direction_changes AS rp_direction_changes,
+            rpf.status AS rp_status,
             (
                 SELECT exm.external_name
                 FROM exercise_external_mappings exm
@@ -514,6 +544,7 @@ def list_equipment_exercises(
         FROM equipment_exercises eqex
         JOIN equipment eq ON eq.id = eqex.equipment_id
         JOIN exercise_catalog ec ON ec.id = eqex.exercise_id
+        LEFT JOIN equipment_exercise_resistance_profiles rpf ON rpf.equipment_exercise_id = eqex.id
         LEFT JOIN muscle_groups pg ON pg.id = (
             SELECT emc_pri.muscle_group_id
             FROM exercise_muscle_contributions emc_pri
@@ -540,7 +571,7 @@ def list_equipment_exercises(
             cursor.execute(sql, tuple(params))
             rows = cursor.fetchall()
 
-    return {"items": [serialize_link_row(row) for row in rows]}
+    return {"items": [serialize_link_row(_with_resistance_summary(row)) for row in rows]}
 
 
 @router.post("/equipment-exercises", dependencies=[Depends(require_permission("admin.catalogos", "editar"))])

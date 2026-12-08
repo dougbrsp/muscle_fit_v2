@@ -10,6 +10,7 @@ import type {
   ExerciseMuscleContribution,
 } from '@/lib/exercise-catalog-admin-types';
 import type { LoadConvention } from '@/lib/equipment-exercises-types';
+import { MOVEMENT_OPTIONS } from '@/lib/movement-patterns';
 import { parseMeasure } from '@/lib/set-measures';
 import type { EquipmentExerciseSafety } from '@/lib/training-safety';
 
@@ -88,7 +89,8 @@ export function initialDuplicateState(
     originalName: detail.name || '',
     name: `${detail.name || ''} (cópia)`,
     body_position: detail.body_position || '',
-    movement: detail.movement || '',
+    // Valor legado fora do espelho vira '' (o POST /duplicate recusa com 422).
+    movement: MOVEMENT_OPTIONS.some((o) => o.value === detail.movement) ? (detail.movement as string) : '',
     trajectory: detail.trajectory || '',
     biomechanical_pattern: detail.biomechanical_pattern || '',
     primary_joint: detail.primary_joint || '',

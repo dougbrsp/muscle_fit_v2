@@ -1,4 +1,5 @@
 import type { MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
+import { MOVEMENT_OPTIONS, NO_MOVEMENT_LABEL } from '@/lib/movement-patterns';
 import type { ItemState } from '@/lib/workout-plan-template-form';
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
 
@@ -140,4 +141,69 @@ export function buildDayList(input: {
       rotation: rotationBadgeText(planned),
     };
   });
+}
+
+export type MovementEntry = { key: string; title: string; note: string | null; summary: string | null; rotation: string | null };
+
+export type MovementRow = {
+  /** Código do padrão (espelho); 'none' = sem classificação, 'cardio' e 'unresolved' = linhas fora dos padrões. */
+  key: string;
+  /** Rótulo para exibição. */
+  label: string;
+  a: MovementEntry[];
+  b: MovementEntry[];
+  /** Padrão canônico presente nos dois dias: destaque informativo, nunca erro. */
+  both: boolean;
+};
+
+export const MOVEMENT_CARDIO_LABEL = 'Cardio';
+export const MOVEMENT_UNRESOLVED_LABEL = 'Ainda não resolvido';
+
+/**
+ * Agrupa os itens dos dois dias pelo movimento (rótulo canônico, chaveado pelo código do espelho) pronto do exercício da opção da semana
+ * (`movement`, vindo da API). Só agrupa pelo rótulo: nenhuma regra ou contagem nova.
+ */
+export function buildMovementCompare(input: {
+  itemsA: ItemState[];
+  itemsB: ItemState[];
+  week: number;
+  exerciseName?: (pair: SlotItemAlternative) => string | null | undefined;
+  movement?: (pair: SlotItemAlternative) => string | null | undefined;
+  muscleGroupNameById?: ReadonlyMap<number, string>;
+}): MovementRow[] {
+  const codeByLabel = new Map(MOVEMENT_OPTIONS.map((o) => [o.value, o.code]));
+  const known = new Set(MOVEMENT_OPTIONS.map((o) => o.code));
+  const rows = new Map<string, MovementRow>();
+  const order = [...MOVEMENT_OPTIONS.map((o) => o.code), 'none', 'cardio', 'unresolved'];
+  const labels: Record<string, string> = {
+    ...Object.fromEntries(MOVEMENT_OPTIONS.map((o) => [o.code, o.label])),
+    none: NO_MOVEMENT_LABEL,
+    cardio: MOVEMENT_CARDIO_LABEL,
+    unresolved: MOVEMENT_UNRESOLVED_LABEL,
+  };
+  const add = (items: ItemState[], side: 'a' | 'b') => {
+    const list = buildDayList({ items, week: input.week, exerciseName: input.exerciseName, muscleGroupNameById: input.muscleGroupNameById });
+    items.forEach((item, i) => {
+      const state = resolutionState(item);
+      const pair = plannedOptionForWeek(item, input.week).pair;
+      let key: string;
+      if (state === 'cardio') key = 'cardio';
+      else if (state !== 'resolved' || !pair) key = 'unresolved';
+      else {
+        // Rótulo fora do espelho (ou lookup ainda sem dado) cai em "Sem classificação".
+        const label = input.movement?.(pair);
+        key = (label && codeByLabel.get(label)) || 'none';
+      }
+      const row = rows.get(key) ?? { key, label: labels[key] ?? key, a: [], b: [], both: false };
+      const { key: k, title, note, summary, rotation } = list[i];
+      row[side].push({ key: k, title, note, summary, rotation });
+      rows.set(key, row);
+    });
+  };
+  add(input.itemsA, 'a');
+  add(input.itemsB, 'b');
+  return order
+    .map((k) => rows.get(k))
+    .filter((r): r is MovementRow => !!r)
+    .map((r) => ({ ...r, both: known.has(r.key) && r.a.length > 0 && r.b.length > 0 }));
 }

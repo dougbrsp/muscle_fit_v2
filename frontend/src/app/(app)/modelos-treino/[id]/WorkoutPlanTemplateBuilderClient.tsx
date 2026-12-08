@@ -163,7 +163,8 @@ import { TemplateSettingsView, type TemplateSettingsSubview } from './TemplateSe
 import { WeekOverview, type WeekOverviewSelection } from './WeekOverview';
 import { itemKey } from './weekOverviewModel';
 import { ItemSidePanel, type LeaveRequest } from './ItemSidePanel';
-import { CompareDays } from './CompareDays';
+import { CompareDays, type CompareMode, type CompareView } from './CompareDays';
+import type { ResistanceInfo } from './compareWeeksModel';
 import { normalizePair, type ComparePair } from './compareDaysModel';
 
 // Em leitura todos os cards ficam expandidos (sem tocar no estado persistido).
@@ -895,6 +896,9 @@ export function WorkoutPlanTemplateBuilderClient() {
   const [selection, setSelection] = useState<{ slotLocalId: string; itemLocalId: string } | null>(null);
   // Por localId: reordenar os dias não troca os dias escolhidos.
   const [comparePair, setComparePair] = useState<[string, string] | null>(null);
+  const [compareView, setCompareView] = useState<CompareView>('movimento');
+  const [compareMode, setCompareMode] = useState<CompareMode>('semanas');
+  const [compareWeeksDay, setCompareWeeksDay] = useState<string | null>(null);
   const [panelPending, setPanelPending] = useState(false);
   const [leaveRequest, setLeaveRequest] = useState<LeaveRequest | null>(null);
   const { ref: desktopHeaderRef, height: desktopHeaderHeight } = useElementSize<HTMLDivElement>();
@@ -1018,9 +1022,13 @@ export function WorkoutPlanTemplateBuilderClient() {
   });
   const exerciseLabelByPair = new Map<string, string>();
   const equipmentInfoByPair = new Map<string, { photo_url: string | null; equipment_name: string }>();
+  const movementByPair = new Map<string, string | null>();
+  const resistanceByPair = new Map<string, ResistanceInfo>();
   for (const q of weekExerciseQueries) {
     for (const m of q.data?.items ?? []) {
       equipmentInfoByPair.set(`${m.equipment_id}:${m.exercise_id}`, m);
+      movementByPair.set(`${m.equipment_id}:${m.exercise_id}`, m.exercise_movement ?? null);
+      resistanceByPair.set(`${m.equipment_id}:${m.exercise_id}`, m);
       // Mesmo rótulo do Select do card.
       exerciseLabelByPair.set(
         `${m.equipment_id}:${m.exercise_id}`,
@@ -1984,6 +1992,17 @@ export function WorkoutPlanTemplateBuilderClient() {
             muscleGroupNameById={muscleGroupNameById}
             selectedPair={compareSelectedPair}
             onSelectedPairChange={changeComparePair}
+            movement={(pair) => movementByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
+            movementLoading={weekExerciseQueries.some((q) => q.isPending)}
+            movementError={weekExerciseQueries.some((q) => q.isError)}
+            view={compareView}
+            onViewChange={setCompareView}
+            rotationWeeks={maxRotationOptions}
+            mode={compareMode}
+            onModeChange={setCompareMode}
+            weeksDay={compareWeeksDay}
+            onWeeksDayChange={setCompareWeeksDay}
+            resistance={(pair) => resistanceByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
           />
         </Paper>
       )}

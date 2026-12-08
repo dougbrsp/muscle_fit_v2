@@ -55,6 +55,7 @@ from .domain.nutrition.energy_expenditure import (
     tdee_breakdown_from_stored,
 )
 from .domain.nutrition.subject import resolve_subject
+from .domain.nutrition.macro_swap import adjust_day_targets
 from .domain.nutrition.weekly_budget import complete_energy_kcal, day_balance, target_macros, week_days, week_report
 from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
@@ -370,7 +371,10 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
     if tardia is not None:
         treino["late_activity"] = tardia
     totais = day_totals(linhas)
-    balanco = day_balance(target_of(meta), totais, meta.get("tdee_kcal") if meta else None)
+    # #472: o saldo usa a meta de gordura/carboidratos/proteína ajustada pelo dono `macro_swap` (com espaço, sobra e
+    # vigência por data do dia); `target` segue a meta-base gravada.
+    meta_ajustada, ajuste = adjust_day_targets(target_of(meta), totais, local_date)
+    balanco = day_balance(meta_ajustada, totais, meta.get("tdee_kcal") if meta else None)
     return {
         "user": usuario,
         "local_date": local_date.isoformat(),
@@ -378,6 +382,7 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
         "target": meta,
         "target_action": acao.value,
         "target_notices": nutrition_labels.limitation_items(diary_target_notice(acao)),
+        "target_adjustment": ajuste.to_dict() if ajuste else None,
         "meals": refeicoes,
         "totals": totals_public(totais),
         "balance": balance_public(balanco),

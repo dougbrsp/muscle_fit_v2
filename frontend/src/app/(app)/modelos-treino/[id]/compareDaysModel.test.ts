@@ -5,7 +5,15 @@ import { FIXTURE_EVALUATION, FIXTURE_GROUP_WITHIN } from '@/lib/methodology-volu
 
 import { newItem, type ItemState } from '@/lib/workout-plan-template-form';
 
-import { buildCompare, buildDayList, normalizePair, orderPair, togglePair, type CompareSlot } from './compareDaysModel';
+import {
+  buildCompare,
+  buildDayList,
+  buildMovementCompare,
+  normalizePair,
+  orderPair,
+  togglePair,
+  type CompareSlot,
+} from './compareDaysModel';
 
 const slots = (names: string[]): CompareSlot[] => names.map((name, i) => ({ sequence: i + 1, name, hasItems: true }));
 const grp = (id: number, name: string, sess: Record<number, number>): MethodologyGroupEvaluation => ({
@@ -123,5 +131,67 @@ describe('buildDayList', () => {
   it('nome não resolvido cai no id; dia vazio dá lista vazia', () => {
     expect(buildDayList({ items: [eq()], week: 1 })[0].title).toBe('Exercício #10');
     expect(buildDayList({ items: [], week: 1 })).toEqual([]);
+  });
+});
+
+describe('buildMovementCompare', () => {
+  const eq = (mapping_id: number, over: Partial<ItemState> = {}): ItemState => ({
+    ...newItem('equipment'),
+    muscle_group_id: 1,
+    mapping_id,
+    equipment_id: 20,
+    sets_count: 3,
+    reps_target: '8-10',
+    ...over,
+  });
+  const name = (p: { equipment_id: number; mapping_id: number }) => `E${p.equipment_id} — X${p.mapping_id}`;
+  const patterns: Record<number, string | null> = {
+    1: 'Empurrar horizontal',
+    2: 'Empurrar horizontal',
+    3: 'Puxar horizontal',
+    4: 'Empurrar vertical',
+    5: null,
+    6: 'Rótulo desconhecido',
+  };
+  const movement = (p: { mapping_id: number }) => patterns[p.mapping_id];
+  const run = (itemsA: ItemState[], itemsB: ItemState[], week = 1) =>
+    buildMovementCompare({ itemsA, itemsB, week, exerciseName: name, movement, muscleGroupNameById: new Map([[1, 'Peitoral']]) });
+
+  it('ordem do dono, só movimentos presentes, vários por padrão e presente nos dois', () => {
+    const rows = run([eq(3), eq(1), eq(2, { sets_count: 4 })], [eq(1), eq(4)]);
+    expect(rows.map((r) => [r.key, r.label, r.both])).toEqual([
+      ['empurrar_horizontal', 'Empurrar horizontal', true],
+      ['empurrar_vertical', 'Empurrar vertical', false],
+      ['puxar_horizontal', 'Puxar horizontal', false],
+    ]);
+    expect(rows[0].a.map((e) => [e.title, e.summary])).toEqual([
+      ['E20 — X1', '3 × 8-10'],
+      ['E20 — X2', '4 × 8-10'],
+    ]);
+    expect(rows[1].a).toEqual([]);
+  });
+
+  it('movimento null ou fora do espelho vira Sem classificação, sem destaque nos dois', () => {
+    const rows = run([eq(5)], [eq(6)]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ key: 'none', label: 'Sem classificação', both: false });
+    expect(rows[0].a).toHaveLength(1);
+    expect(rows[0].b).toHaveLength(1);
+  });
+
+  it('não resolvido fica separado com a nota da Semana; cardio em linha própria, ambos no fim', () => {
+    const rows = run([{ ...newItem('equipment'), muscle_group_id: 1 }, newItem('cardio')], [eq(1)]);
+    expect(rows.map((r) => r.key)).toEqual(['empurrar_horizontal', 'cardio', 'unresolved']);
+    expect(rows[2]).toMatchObject({ label: 'Ainda não resolvido', both: false });
+    expect(rows[2].a[0]).toMatchObject({ title: 'Peitoral', note: 'a ficha resolve o exercício' });
+    expect(rows[1].a[0].title).toBe('Cardio');
+  });
+
+  it('usa a opção da semana da rotação', () => {
+    const item = eq(1, { alternatives: [{ mapping_id: 3, equipment_id: 21 }] });
+    expect(run([item], [], 1).map((r) => r.key)).toEqual(['empurrar_horizontal']);
+    const w2 = run([item], [], 2);
+    expect(w2.map((r) => r.key)).toEqual(['puxar_horizontal']);
+    expect(w2[0].a[0]).toMatchObject({ title: 'E21 — X3', rotation: 'Opção 2 de 2' });
   });
 });

@@ -1012,8 +1012,19 @@ export type NutritionDayEnergyDetail = {
   energy?: AdaptiveEnergyState | null;
 };
 
+/** Meta de um macro após o ajuste do dia (valores sem arredondar; `base` é a meta gravada). */
+export type MacroTargetAdjustment = { base: number; adjusted: number; is_adjusted: boolean };
+export type NutritionTargetAdjustment = {
+  fat_g: MacroTargetAdjustment;
+  carbs_g: MacroTargetAdjustment;
+  /** Ausente em backend anterior ao transbordo para a proteína. */
+  protein_g?: MacroTargetAdjustment;
+};
+
 /** `GET /nutrition/days/{date}`. */
 export type NutritionDay = {
+  /** Null sem meta; ausente em backend antigo. A meta ajustada já vem em `balance.rows[].target`. */
+  target_adjustment?: NutritionTargetAdjustment | null;
   user: NutritionPlanUser;
   local_date: string;
   today: string;

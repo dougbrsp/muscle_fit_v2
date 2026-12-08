@@ -1,17 +1,21 @@
 'use client';
 
-import { Alert, Badge, Button, Group, Loader, Modal, Paper, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core';
+import { Alert, Badge, Button, Group, Loader, Modal, Paper, Select, Stack, Switch, Table, Text, TextInput, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconAlertTriangle, IconCopy, IconPencil, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import type { ExerciseListResponse, ExerciseUpsertResponse } from '@/lib/exercise-catalog-admin-types';
+import { MOVEMENT_OPTIONS, NO_MOVEMENT_LABEL } from '@/lib/movement-patterns';
 import { isRepBased, measureLabel } from '@/lib/set-measures';
 import { BRAND } from '@/theme';
 import { ExecutionDescriptionBackfillPanel } from './ExecutionDescriptionBackfillPanel';
 import { DuplicateExerciseModal } from './DuplicateExerciseModal';
 import { ExerciseDetailDrawer } from './ExerciseDetailDrawer';
+
+const NO_MOVEMENT = '__sem_classificacao__';
+const MOVEMENT_FILTER_OPTIONS = [...MOVEMENT_OPTIONS, { value: NO_MOVEMENT, label: NO_MOVEMENT_LABEL }];
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -48,7 +52,11 @@ export function ExercisesPanel({
     },
   });
 
-  const items = exercisesQuery.data?.items || [];
+  // Filtro client-side sobre a lista carregada (a busca traz até 500 itens, sem paginação).
+  const [movementFilter, setMovementFilter] = useState<string | null>(null);
+  const items = (exercisesQuery.data?.items || []).filter((e) =>
+    !movementFilter ? true : movementFilter === NO_MOVEMENT ? !e.movement : e.movement === movementFilter,
+  );
 
   function runSearch() {
     setAppliedSearch(search.trim());
@@ -132,6 +140,16 @@ export function ExercisesPanel({
             <Button variant="default" leftSection={<IconSearch size={16} />} onClick={runSearch}>
               Buscar
             </Button>
+            <Select
+              label="Movimento"
+              placeholder="Todos"
+              clearable
+              searchable
+              data={MOVEMENT_FILTER_OPTIONS}
+              value={movementFilter}
+              onChange={setMovementFilter}
+              w={220}
+            />
             <Switch
               label="Somente ativos"
               checked={activeOnly}
