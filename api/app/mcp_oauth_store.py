@@ -33,9 +33,12 @@ from .security import _auth_backend_unavailable
 logger = logging.getLogger(__name__)
 
 MCP_OAUTH_ACCESS_TTL_SECONDS = 3600
+# ADR 0064: chamada paralela do cliente com o access anterior logo apos renovar (o Muse renova
+# ~25 s antes do vencimento) nao toma 401. Vale so para o access, nunca para refresh nem codigo.
+MCP_OAUTH_ACCESS_EXPIRY_GRACE_SECONDS = 120
 MCP_OAUTH_REFRESH_TTL_DAYS = 30
 # ADR 0061: cobre o teto de 29 s do API Gateway REST/Lambda (com ate 20 s de retomada do Aurora
-# pela Data API) mais o retry do cliente; reapresentacao depois disso revoga a conexao.
+# pela Data API) mais o retry do cliente; reapresentacao depois disso so e recusada (ADR 0064).
 MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS = 60
 MCP_OAUTH_CODE_TTL_SECONDS = 60
 MCP_OAUTH_REQUEST_TTL_SECONDS = 600
@@ -422,10 +425,11 @@ _SELECT_ROTATION = "SELECT revoked_at, replaced_by FROM mcp_oauth_tokens WHERE i
 
 def _supersede_successor(cur, row: dict, now: datetime) -> int | None:
     """Reapresentacao de um refresh ja trocado (retry ou corrida perdida). Dentro de
-    MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS, revoga o sucessor ainda nao trocado e os access vivos
-    da conexao, para que o par emitido em seguida seja a unica cadeia viva (ADR 0061). Devolve o
-    id do sucessor revogado, ou None quando nao ha o que tolerar (a conexao ja foi revogada se
-    for reuso fora da janela ou cadeia bifurcada)."""
+    MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS, revoga o sucessor ainda nao trocado, para que o refresh
+    emitido em seguida seja a unica cadeia viva (ADR 0061); os access ja emitidos valem ate vencer
+    (ADR 0064). Devolve o
+    id do sucessor revogado, ou None quando nao ha o que tolerar (reuso fora da janela ou cadeia
+    bifurcada: so recusa, sem revogar a conexao nem a cadeia viva, ADR 0064)."""
     # Releitura travada: a linha do _lookup_token pode ser anterior a rotacao concorrente
     # (snapshot do REPEATABLE READ), e a trava serializa retries simultaneos do mesmo refresh.
     cur.execute(_SELECT_ROTATION, (row["id"],))
@@ -434,27 +438,17 @@ def _supersede_successor(cur, row: dict, now: datetime) -> int | None:
     if successor_id is None:  # revogado por outro motivo: nunca tolera
         return None
     if now - fresh["revoked_at"] > timedelta(seconds=MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS):
-        _revoke_connection(cur, row["connection_id"])
-        logger.warning("mcp_oauth: reuso de refresh revogou a conexao %s", row["connection_id"])
+        logger.warning("mcp_oauth: reuso de refresh recusado na conexao %s", row["connection_id"])
         return None
     cur.execute(_SELECT_ROTATION, (successor_id,))
     successor = cur.fetchone()
     if successor is None or successor["revoked_at"] is not None:
-        # O sucessor ja foi trocado: duas cadeias disputam a conexao.
-        _revoke_connection(cur, row["connection_id"])
-        logger.warning("mcp_oauth: cadeia de refresh bifurcada revogou a conexao %s", row["connection_id"])
+        # O sucessor ja foi trocado: a cadeia viva segue a dele; o reapresentado so e recusado.
+        logger.warning("mcp_oauth: reuso de refresh recusado (cadeia bifurcada) na conexao %s", row["connection_id"])
         return None
     cur.execute(
         "UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE id = %s AND revoked_at IS NULL",
         (now, successor_id),
-    )
-    # Nenhuma coluna liga o access ao refresh do mesmo par (created_at e do relogio do banco, por
-    # statement, e ids nao sao garantidamente consecutivos); com uma so cadeia por conexao, os
-    # access vivos sao todos dela. Custo: no maximo um 401 seguido de renovacao.
-    cur.execute(
-        "UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE connection_id = %s AND kind = %s "
-        "AND revoked_at IS NULL",
-        (now, row["connection_id"], KIND_ACCESS),
     )
     logger.info("mcp_oauth: refresh reapresentado na janela substituiu a cadeia da conexao %s", row["connection_id"])
     return successor_id
@@ -465,7 +459,7 @@ def refresh(refresh_raw: str, client_id: str) -> OAuthTokens | None:
     MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS depois da troca (resposta perdida no timeout ou
     renovacao concorrente do cliente) substitui o sucessor ainda nao trocado por um par novo,
     mantendo uma so cadeia viva (ADR 0061); fora da janela, ou se o sucessor ja foi trocado, o
-    reuso revoga a conexao inteira."""
+    reuso so e recusado, sem revogar a conexao (ADR 0064)."""
     if not refresh_raw or not refresh_raw.startswith(MCP_OAUTH_REFRESH_PREFIX):
         return None
     now = _now()
@@ -478,9 +472,8 @@ def refresh(refresh_raw: str, client_id: str) -> OAuthTokens | None:
                 row["replaced_by"] is None  # revogado por outro motivo: nunca tolera
                 or now - row["revoked_at"] > timedelta(seconds=MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS)
             ):
-                if row["replaced_by"] is not None:  # reuso fora da janela: o refresh vazou
-                    _revoke_connection(cur, row["connection_id"])
-                    logger.warning("mcp_oauth: reuso de refresh revogou a conexao %s", row["connection_id"])
+                if row["replaced_by"] is not None:  # reuso fora da janela: recusa sem revogar (ADR 0064)
+                    logger.warning("mcp_oauth: reuso de refresh recusado na conexao %s", row["connection_id"])
                 return None
             if (
                 row["oauth_client_id"] != client_id
@@ -519,8 +512,9 @@ def refresh(refresh_raw: str, client_id: str) -> OAuthTokens | None:
 
 
 def resolve_oauth_access_token(raw: str) -> McpTokenRecord | None:
-    """Access token cru -> registro da conexao, ou None (invalido, expirado, revogado, conexao
-    revogada, usuario inativo ou com troca de senha pendente). Falha de banco levanta o 503."""
+    """Access token cru -> registro da conexao, ou None (invalido, expirado ha mais de
+    MCP_OAUTH_ACCESS_EXPIRY_GRACE_SECONDS, revogado, conexao revogada, usuario inativo ou com troca
+    de senha pendente). Falha de banco levanta o 503."""
     if not raw or not raw.startswith(MCP_OAUTH_ACCESS_PREFIX):
         return None
     try:
@@ -531,7 +525,7 @@ def resolve_oauth_access_token(raw: str) -> McpTokenRecord | None:
                     not row
                     or row["kind"] != KIND_ACCESS
                     or row["revoked_at"] is not None
-                    or row["expires_at"] <= _now()
+                    or row["expires_at"] + timedelta(seconds=MCP_OAUTH_ACCESS_EXPIRY_GRACE_SECONDS) <= _now()
                     or not _connection_usable(row)
                 ):
                     return None
