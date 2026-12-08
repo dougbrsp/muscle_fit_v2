@@ -82,5 +82,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0060](0060-equipamento-unico-por-nome-e-fabricante.md) | Equipamento único por nome e fabricante: índice funcional (migração 135) no lugar de UNIQUE(name) | Aceita | 2026-12-06 |
 | [0061](0061-mcp-oauth-renovacao-refresh.md) | Renovação do OAuth do MCP tolera a reapresentação do refresh por 60 s: um par novo substitui o sucessor, uma só cadeia viva; fora da janela ou com o sucessor já trocado, revoga a conexão (issue #465) | Proposta | 2026-12-07 |
 | [0062](0062-padrao-de-movimento-canonico.md) | Movimento do exercício padronizado: `exercise_catalog.movement` guarda um de 20 rótulos do dono `domain/movement_patterns.py`, sem coluna nova; migração 136 reescreve o catálogo (issue #460) | Proposta | 2026-12-07 |
+| [0063](0063-cadastro-exercicios-via-mcp.md) | Cadastro e manutenção de exercícios do catálogo via MCP: rotas novas com transação e prévia `dry_run` sem escrita, MCP fino com schema do modelo da rota, prévia só com token write, duplicação aditiva sobre a rota da #467, domínio `treino` (issue #453) | Proposta | 2026-12-08 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

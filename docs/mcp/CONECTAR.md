@@ -77,7 +77,7 @@ O token pessoal (`mfp_...`, seções 1 e 2) continua valendo para Claude Code, C
 
 ## 3. Ferramentas
 
-As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, e as do treino ao vivo na seção 3.3. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
+As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, as do treino ao vivo na seção 3.3 e as do catálogo de exercícios na seção 3.7. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
 
 | Ferramenta | Domínio | Parâmetros | Exemplos de perguntas |
 |---|---|---|---|
@@ -266,6 +266,55 @@ Exemplo (JSON expandido; a resposta real vem na forma compacta da seção 3.5):
 ```
 
 Os números do exemplo são ilustrativos.
+
+### 3.7 Catálogo de exercícios (administração)
+
+Ferramentas do domínio Treino para consultar e manter o catálogo canônico de exercícios (#453, ADR 0063). O catálogo é de todos os usuários: quem decide é a permissão da rota (RBAC) para a identidade do token. As leituras pedem a permissão de ver o catálogo, e o resto pede a de editar catálogos (`admin.catalogos`). Um usuário sem ela recebe 403 (`permissao`), mesmo com token de escrita.
+
+**Leitura** (qualquer token com o domínio Treino):
+
+| Ferramenta | Rota | Argumentos |
+|---|---|---|
+| `buscar_exercicios_catalogo` | `GET /exercises` | `query`, `active_only`, `limit`, `offset` (paginada, `next_offset`) |
+| `obter_exercicio_catalogo` | `GET /exercises/{exercise_id}` | `exercise_id`\*. Traz aliases, mapeamentos externos, contribuições e equipamentos, cada um com o `id` usado pelas ferramentas de manutenção (`external_mappings`, `equipment_links`). |
+| `listar_grupos_musculares`, `listar_equipamentos`, `listar_tipos_equipamento`, `listar_provedores_mapeamento` | `GET /muscle-groups`, `/equipment`, `/equipment-types`, `/exercise-external-mappings/providers` | ids e nomes para montar o cadastro |
+| `sugestoes_campos_biomecanicos` | `GET /exercises` (paginado pelo servidor) | nenhum. Até `SUGGESTION_MAX_VALUES` valores por campo livre (`api/app/mcp_server.py`). Valor fora da lista é aceito e aparece em `valores_novos` na prévia. |
+
+**Prévia, cadastro e duplicação** (só token com **escrita**; a prévia também, porque mostra o rascunho de um cadastro administrativo):
+
+| Ferramenta | Rota | Argumentos | Efeito |
+|---|---|---|---|
+| `previsualizar_cadastro_exercicio` | `POST /exercises/import?dry_run=true` | `dados`\* (o JSON do import; schema = `ExerciseImportIn`, `api/app/exercise_import.py`) | Nada é gravado. Devolve bloqueantes, avisos, valores novos e a estimativa de lançamentos reclassificados. Sem `idempotency_key`. O `dry_run` é fixado pelo servidor. |
+| `cadastrar_exercicio` | `POST /exercises/import` | `dados`\*, `idempotency_key`\* | Grava exercício, contribuições, mapeamentos, equipamentos e aliases numa transação só, e depois reclassifica os lançamentos sem vínculo. |
+| `previsualizar_duplicacao_exercicio` | `POST /exercises/{exercise_id}/duplicate?dry_run=true` | `exercise_id`\*, `dados`\* (schema = `ExerciseDuplicateIn`, `api/app/exercise_catalog_admin.py`) | Prévia da variante, como acima. |
+| `duplicar_exercicio` | `POST /exercises/{exercise_id}/duplicate` | `exercise_id`\*, `dados`\*, `idempotency_key`\* | Cria a variante numa transação. |
+
+**Manutenção** (só token com **escrita**; rotas existentes do app, sem alteração):
+
+| Ferramenta | Rota | Argumentos |
+|---|---|---|
+| `editar_exercicio` | `PUT /exercises/{exercise_id}` | `exercise_id`\* e só os campos a mudar: `name`, `body_position`, `movement`, `trajectory`, `biomechanical_pattern`, `primary_joint`, `resistance_vector`, `keywords`, `description`, `execution_description`, `is_unilateral`, `is_compound`, `default_measure` e os campos do laboral |
+| `adicionar_alias` | `POST /exercises/{exercise_id}/aliases` | `exercise_id`\*, `alias`\*, `source` |
+| `adicionar_mapeamento_externo` | `POST /exercises/{exercise_id}/external-mappings` | `exercise_id`\*, `provider`\*, `external_name`\*, `external_id`, `mapping_status`, `source`, `notes` |
+| `editar_mapeamento_externo` | `PUT /exercises/external-mappings/{mapping_row_id}` | `mapping_row_id`\* e os mesmos campos, só os que mudam |
+| `vincular_equipamento` | `POST /equipment-exercises` | `exercise_id`\*, `equipment_id`\*, `notes`, `load_convention` |
+| `ajustar_vinculo_equipamento` | `PUT /equipment-exercises/{link_id}` | `link_id`\*, `notes`, `load_convention` (ao menos um) |
+| `ajustar_contribuicao` | `PUT /muscle-contributions/{mapping_id}/{muscle_group_id}` | `mapping_id`\* (o id do exercício), `muscle_group_id`\*, `role`\*, `stimulus_weight`\*, `fatigue_weight`\* |
+
+- **Confirmação antes de gravar.** As descrições mandam o agente chamar a prévia (cadastro e duplicação) ou ler o estado atual com `obter_exercicio_catalogo` (manutenção), mostrar a diferença ao usuário e só gravar com a aprovação explícita dele. O servidor não confere essa aprovação: é salvaguarda de conversa.
+- **Sem controle de versão na manutenção.** O PUT de exercício, de mapeamento e de contribuição não tem `version`. Se outra pessoa editar no meio, a última gravação vence.
+- **Fora do agente.** Inativar (`is_active`) e remover alias, mapeamento, contribuição ou vínculo não têm ferramenta: as ferramentas recusam `is_active` como argumento desconhecido. Faça pelo app.
+- Faixas, papéis e vocabulários (pesos, `role`, `load_convention`, `default_measure`, `movement`) são validados pela rota. O `inputSchema` de `ajustar_contribuicao` traz os papéis aceitos.
+
+**Erros do catálogo:**
+
+| Código | Ferramenta | O que significa | O que fazer |
+|---|---|---|---|
+| **422** com `pendencias` | `cadastrar_exercicio`, `duplicar_exercicio` | O rascunho tem problemas. `pendencias` (no `structuredContent`) lista **todos** de uma vez. Nada foi gravado. | Corrija todos os itens, mostre a nova prévia e grave com chave nova. |
+| **409** com `atual` | `cadastrar_exercicio`, `duplicar_exercicio`, `editar_exercicio` | Já existe exercício com esse nome (o nome é único). Em cadastro e duplicação, `atual` traz o exercício existente. Nada foi gravado. | Use o existente, ou escolha outro nome e grave com chave nova. |
+
+**Depois de um 504 ou erro de rede no cadastro ou na duplicação.** O 504 significa resultado desconhecido: a rota pode ter concluído a gravação depois do prazo. Não repita às cegas. Chame `buscar_exercicios_catalogo` com o nome exato e `active_only=false`. Se o exercício aparece, a gravação aconteceu: não repita. Se não aparece, repita com **chave nova**. Se mesmo assim ele já existir, a repetição dá 409 com `atual` e nada é duplicado. Na manutenção, leia `obter_exercicio_catalogo` antes de repetir.
+
 
 ## 4. Erros
 
