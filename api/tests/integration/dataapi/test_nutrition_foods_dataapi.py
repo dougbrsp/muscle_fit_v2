@@ -1,4 +1,4 @@
-"""Catálogo de alimentos (L3a, migrações 080/081) contra MySQL 8 real, nos DOIS
+"""Catálogo de alimentos (L3a, migrações 080/081/084/137) contra MySQL 8 real, nos DOIS
 backends (PyMySQL de dev e shim da RDS Data API de produção).
 
 O que este arquivo prova (os testes unitários usam FakeDB e banco em memória):
@@ -20,9 +20,11 @@ O que este arquivo prova (os testes unitários usam FakeDB e banco em memória):
   idêntico nos dois backends;
 - 084 (M85): converge no schema real, preenche SÓ os campos `*` da TACO com o
   USDA (a coluna JSON `field_sources_json` lida nos dois backends) e a escrita
-  passa pelo shim; depois dela o `plan` da 081 (congelada, compara com o próprio
-  seed) enxerga exatamente o bloco dos itens preenchidos (451–500: os 2 leites) — por isso os testes
-  da 081 conferem `_plano_081_depois_da_084()` e não `[]`.
+  passa pelo shim; a 137 zera o `NA` da TACO nos óleos e sais (259, 260, 267–272,
+  516, 517). Depois delas o `plan` da 081 (congelada, compara com o próprio
+  seed) enxerga exatamente 3 blocos: 251–300 e 501–550 pela 137 e 451–500 pela
+  084 (os 2 leites) — por isso os testes da 081 conferem
+  `_plano_081_depois_da_084()` e não `[]`.
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ from tests.support.dataapi_backend import BACKENDS, use_backend
 
 MIGRACOES = ("080_food_catalog.py", "081_food_catalog_seed_taco.py")
 M084 = "084_food_items_taco_usda_reavaliacao.py"
+M137 = "137_taco_na_zero_oleos_sais.py"
 USUARIOS = ("admin_alimentos", "aluno_alimentos", "outro_alimentos")
 
 
@@ -50,10 +53,11 @@ def _modulo(nome: str) -> dict:
 
 
 def _plano_081_depois_da_084() -> list:
-    """O que o `plan` da 081 devolve com a 084 aplicada: os blocos (de 50) que
-    contêm os itens preenchidos pela 084 — o resto converge."""
+    """O que o `plan` da 081 devolve com a 084 e a 137 aplicadas: os blocos (de 50) que
+    contêm os itens preenchidos pela 084 ou zerados pela 137 — o resto converge."""
     seed = _modulo(MIGRACOES[1])
     preenchidos = {registro["source_id"] for registro in _modulo(M084)["fills"]()}
+    preenchidos |= set(_modulo(M137)["all_ids"]())
     return [
         seed["upsert_statement"](bloco)
         for bloco in seed["blocks"](seed["seed_records"]())
@@ -105,8 +109,9 @@ def _sem_volateis(valor):
 def test_080_e_081_convergem_no_schema_real(raw):
     assert _modulo(MIGRACOES[0])["plan"](m.MigrationDB(raw)) == []
     plano_081 = _modulo(MIGRACOES[1])["plan"](m.MigrationDB(raw))
-    assert plano_081 == _plano_081_depois_da_084() and len(plano_081) == 1
+    assert plano_081 == _plano_081_depois_da_084() and len(plano_081) == 3  # blocos 251–300 (137), 451–500 (084), 501–550 (137)
     assert _modulo(M084)["plan"](m.MigrationDB(raw)) == []
+    assert _modulo(M137)["plan"](m.MigrationDB(raw)) == []
     with raw.cursor() as cur:
         cur.execute(
             "SELECT INDEX_TYPE, COLUMN_NAME FROM information_schema.STATISTICS "
@@ -157,6 +162,7 @@ def test_081_grava_os_12_blocos_pelo_shim_da_data_api(raw, dataapi_db):
     finally:
         seed["up"](m.MigrationDB(raw))  # devolve a TACO inteira para os outros testes
         _modulo(M084)["up"](m.MigrationDB(raw))  # e os campos `*` preenchidos pela 084
+        _modulo(M137)["up"](m.MigrationDB(raw))  # e os "NA" zerados pela 137
     with raw.cursor() as cur:
         cur.execute("SELECT COUNT(*) AS n FROM food_items WHERE source = 'taco'")
         assert cur.fetchone()["n"] == 597
@@ -173,12 +179,13 @@ def test_081_e_idempotente_no_banco_real(raw):
     raw.commit()
     try:
         statements = seed["plan"](m.MigrationDB(raw))
-        # O bloco do 561 (551–597) + o da 084 (451–500), que a 081 enxerga como divergente.
+        # O bloco do 561 (551–597) + os da 084 e da 137, que a 081 enxerga como divergentes.
         assert statements[:-1] == _plano_081_depois_da_084() and "561" in statements[-1][1]
         seed["up"](m.MigrationDB(raw))
         raw.commit()
     finally:
         _modulo(M084)["up"](m.MigrationDB(raw))  # a 081 reexecutada devolveu os `*` a NULL
+        _modulo(M137)["up"](m.MigrationDB(raw))  # e os "NA" zerados a NULL
         assert seed["plan"](m.MigrationDB(raw)) == _plano_081_depois_da_084()
         assert _modulo(M084)["plan"](m.MigrationDB(raw)) == []
 
@@ -203,7 +210,7 @@ def test_084_preenche_so_os_campos_em_reavaliacao_no_schema_real(raw):
     assert leite["sodium_mg"] == Decimal("63.76") and leite["fiber_g"] is None  # TACO medido / NA
     origem = catalog.parse_field_sources(leite["field_sources_json"])
     assert [(o.source.value, o.source_id) for o in origem] == [("usda", "172217")]
-    assert linhas["517"]["energy_kcal"] is None and linhas["517"]["field_sources_json"] is None  # sal: NA
+    assert linhas["517"]["energy_kcal"] == Decimal("0.00") and linhas["517"]["field_sources_json"] is None  # sal: NA -> 0 pela 137
     assert linhas["591"]["energy_kcal"] is None and linhas["591"]["field_sources_json"] is None  # sem equivalente
     assert linhas["450"]["energy_kcal"] is None and linhas["450"]["field_sources_json"] is None  # sem valor (usuário)
 
