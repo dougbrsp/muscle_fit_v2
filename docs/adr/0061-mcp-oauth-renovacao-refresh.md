@@ -1,6 +1,6 @@
 # ADR 0061: Renovação do OAuth do MCP tolera a reapresentação do refresh por 60 s
 
-- **Status**: Proposta, 2026-12-07. Decisão 3 (e o ramo "sucessor já trocado" da decisão 1) revista pela [ADR 0064](0064-mcp-oauth-tolerancia-access-e-reuso-sem-revogar.md): o reuso fora da janela e a cadeia bifurcada só recusam, sem revogar a conexão; com isso o P3 abaixo deixa de existir. A revogação dos access vivos na substituição dentro da janela (decisão 1 e linha "Access do sucessor" da tabela) também foi revista pela ADR 0064: só o refresh sucessor é revogado, e os access já emitidos valem até vencer.
+- **Status**: Proposta, 2026-12-07. Decisão 3 (e o ramo "sucessor já trocado" da decisão 1) revista pela [ADR 0064](0064-mcp-oauth-tolerancia-access-e-reuso-sem-revogar.md): o reuso fora da janela e a cadeia bifurcada só recusam, sem revogar a conexão; com isso o P3 abaixo deixa de existir. A revogação dos access vivos na substituição dentro da janela (decisão 1 e linha "Access do sucessor" da tabela) também foi revista pela ADR 0064: só o refresh sucessor é revogado, e os access já emitidos valem até vencer. **Substituído pela [ADR 0067](0067-mcp-oauth-access-24h-refresh-sem-revogacao-por-reuso.md) no ponto da rotação e do reuso**: a janela de 60 s, a substituição do sucessor, a cadeia única e a cadeia bifurcada deixam de existir; todo refresh válido apresentado, mesmo já trocado, gera um par novo sem revogar nada. O access passa a durar 24 h. O resto desta ADR segue valendo.
 - **Data**: 2026-12-07
 - **Relaciona-se a**: #465; #417 (lote 4, OAuth do MCP); `api/app/mcp_oauth_store.py` (`refresh`).
 
@@ -58,11 +58,11 @@
 ## Como um cliente deve renovar
 
 - Requisição: `POST <base>/oauth/token`, `Content-Type: application/x-www-form-urlencoded`, com `grant_type=refresh_token`, `refresh_token=<refresh atual>` e `client_id=<o mesmo da autorização>`. Sem segredo: o cliente é público (`token_endpoint_auth_method` `none`).
-- Validades: o access dura 1 h (`expires_in` = 3600). O refresh dura 30 dias, com janela deslizante: cada renovação emite um refresh novo de 30 dias e estende a conexão.
+- Validades (substituído pela ADR 0067: o access dura 24 h, `expires_in` = 86400): o access dura 1 h (`expires_in` = 3600). O refresh dura 30 dias, com janela deslizante: cada renovação emite um refresh novo de 30 dias e estende a conexão.
 - Quando renovar: ao receber 401 do `/mcp` ou pouco antes de vencer o `expires_in`.
 - A cada renovação, substitua os DOIS tokens (access e refresh). O refresh usado deixa de valer.
 - Uma renovação por vez (single-flight): as outras chamadas esperam o resultado dela e usam o par novo, em vez de renovar em paralelo com o mesmo refresh.
-- Retry da mesma renovação (resposta perdida) só até 60 s depois da primeira tentativa. Depois disso, reapresentar o refresh já usado é recusado com `invalid_grant` (antes da ADR 0064, revogava a conexão).
+- (Substituído pela ADR 0067: reapresentar um refresh já trocado gera um par novo, de qualquer idade.) Retry da mesma renovação (resposta perdida) só até 60 s depois da primeira tentativa. Depois disso, reapresentar o refresh já usado é recusado com `invalid_grant` (antes da ADR 0064, revogava a conexão).
 - `invalid_grant`: descarte os tokens e peça nova autorização ao usuário, uma vez, sem repetir a renovação em loop.
 - Nunca registre access nem refresh em log.
 - Claude e ChatGPT já renovam sozinhos (não verificado de ponta a ponta). As conexões revogadas antes desta mudança precisam reconectar uma vez.

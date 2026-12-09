@@ -82,7 +82,7 @@ class FakeStore:
         acc, ref = f"mfa_a{n}", f"mfr_r{n}"
         self.access[acc] = McpTokenRecord(n, info["user_id"], "regular", info["access"], info["domains"])
         self.refreshes[ref] = info
-        return store.OAuthTokens(acc, ref, 3600, info["access"])
+        return store.OAuthTokens(acc, ref, store.MCP_OAUTH_ACCESS_TTL_SECONDS, info["access"])
 
     def exchange_code(self, code, client_id, redirect_uri, verifier):
         info = self.codes.pop(code, None)  # uso unico
@@ -369,7 +369,7 @@ def test_token_pkce_reuso_refresh_e_grant_invalido(client):
     body = ok.json()
     assert ok.status_code == 200 and ok.headers["cache-control"] == "no-store"
     assert body["token_type"] == "Bearer" and body["access_token"].startswith("mfa_") and body["refresh_token"].startswith("mfr_")
-    assert body["expires_in"] == 3600 and body["scope"] == "mcp:read mcp:write"
+    assert body["expires_in"] == 86400 and body["scope"] == "mcp:read mcp:write"
     reuso = _token(client, **{**base, "code": code}, code_verifier=VERIFIER)
     assert reuso.status_code == 400 and reuso.json()["error"] == "invalid_grant"
 
