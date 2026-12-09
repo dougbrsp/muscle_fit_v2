@@ -1,6 +1,6 @@
 # ADR 0064: OAuth do MCP tolera o access por 120 s após vencer, não revoga access na substituição e só recusa o reuso de refresh
 
-- **Status**: Proposta, 2026-12-08. Revê a decisão 3 e a revogação dos access na decisão 1 da [ADR 0061](0061-mcp-oauth-renovacao-refresh.md).
+- **Status**: Proposta, 2026-12-08. Revê a decisão 3 e a revogação dos access na decisão 1 da [ADR 0061](0061-mcp-oauth-renovacao-refresh.md). **Decisões 3 e 4 substituídas pela [ADR 0067](0067-mcp-oauth-access-24h-refresh-sem-revogacao-por-reuso.md)**: o reuso de refresh já trocado, de qualquer idade, gera um par novo em vez de ser recusado, e não há mais substituição de sucessor. A tolerância de 120 s do access (decisões 1 e 2) segue valendo.
 - **Data**: 2026-12-08
 - **Relaciona-se a**: ADR 0061 (#465); `api/app/mcp_oauth_store.py` (`resolve_oauth_access_token`, `refresh`, `_supersede_successor`); `api/app/mcp_server.py` (`_unauthorized`).
 

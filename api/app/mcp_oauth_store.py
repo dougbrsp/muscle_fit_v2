@@ -32,17 +32,19 @@ from .security import _auth_backend_unavailable
 
 logger = logging.getLogger(__name__)
 
-MCP_OAUTH_ACCESS_TTL_SECONDS = 3600
+# ADR 0067: 24 h. O Muse roda workers com cache proprio de tokens; access curto forcava renovacoes
+# concorrentes do mesmo refresh.
+MCP_OAUTH_ACCESS_TTL_SECONDS = 86400
 # ADR 0064: chamada paralela do cliente com o access anterior logo apos renovar (o Muse renova
 # ~25 s antes do vencimento) nao toma 401. Vale so para o access, nunca para refresh nem codigo.
 MCP_OAUTH_ACCESS_EXPIRY_GRACE_SECONDS = 120
 MCP_OAUTH_REFRESH_TTL_DAYS = 30
-# ADR 0061: cobre o teto de 29 s do API Gateway REST/Lambda (com ate 20 s de retomada do Aurora
-# pela Data API) mais o retry do cliente; reapresentacao depois disso so e recusada (ADR 0064).
-MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS = 60
 MCP_OAUTH_CODE_TTL_SECONDS = 60
 MCP_OAUTH_REQUEST_TTL_SECONDS = 600
 MCP_OAUTH_REQUEST_CLEANUP_LIMIT = 100  # linhas apagadas por create_request
+MCP_OAUTH_TOKEN_CLEANUP_LIMIT = 100  # linhas apagadas por refresh
+# Margem apos o vencimento: um refresh vencido e recusado pelo vencimento, nao por ter sumido.
+MCP_OAUTH_TOKEN_CLEANUP_MARGIN = timedelta(days=1)
 MCP_OAUTH_ACCESS_PREFIX = "mfa_"
 MCP_OAUTH_REFRESH_PREFIX = "mfr_"
 MCP_OAUTH_RANDOM_BYTES = 32
@@ -420,94 +422,52 @@ def exchange_code(
     return tokens
 
 
-_SELECT_ROTATION = "SELECT revoked_at, replaced_by FROM mcp_oauth_tokens WHERE id = %s FOR UPDATE"
-
-
-def _supersede_successor(cur, row: dict, now: datetime) -> int | None:
-    """Reapresentacao de um refresh ja trocado (retry ou corrida perdida). Dentro de
-    MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS, revoga o sucessor ainda nao trocado, para que o refresh
-    emitido em seguida seja a unica cadeia viva (ADR 0061); os access ja emitidos valem ate vencer
-    (ADR 0064). Devolve o
-    id do sucessor revogado, ou None quando nao ha o que tolerar (reuso fora da janela ou cadeia
-    bifurcada: so recusa, sem revogar a conexao nem a cadeia viva, ADR 0064)."""
-    # Releitura travada: a linha do _lookup_token pode ser anterior a rotacao concorrente
-    # (snapshot do REPEATABLE READ), e a trava serializa retries simultaneos do mesmo refresh.
-    cur.execute(_SELECT_ROTATION, (row["id"],))
-    fresh = cur.fetchone()
-    successor_id = fresh and fresh["replaced_by"]
-    if successor_id is None:  # revogado por outro motivo: nunca tolera
-        return None
-    if now - fresh["revoked_at"] > timedelta(seconds=MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS):
-        logger.warning("mcp_oauth: reuso de refresh recusado na conexao %s", row["connection_id"])
-        return None
-    cur.execute(_SELECT_ROTATION, (successor_id,))
-    successor = cur.fetchone()
-    if successor is None or successor["revoked_at"] is not None:
-        # O sucessor ja foi trocado: a cadeia viva segue a dele; o reapresentado so e recusado.
-        logger.warning("mcp_oauth: reuso de refresh recusado (cadeia bifurcada) na conexao %s", row["connection_id"])
-        return None
-    cur.execute(
-        "UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE id = %s AND revoked_at IS NULL",
-        (now, successor_id),
-    )
-    logger.info("mcp_oauth: refresh reapresentado na janela substituiu a cadeia da conexao %s", row["connection_id"])
-    return successor_id
-
-
 def refresh(refresh_raw: str, client_id: str) -> OAuthTokens | None:
-    """Rotaciona o refresh. Reapresentar um refresh ja trocado ate
-    MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS depois da troca (resposta perdida no timeout ou
-    renovacao concorrente do cliente) substitui o sucessor ainda nao trocado por um par novo,
-    mantendo uma so cadeia viva (ADR 0061); fora da janela, ou se o sucessor ja foi trocado, o
-    reuso so e recusado, sem revogar a conexao (ADR 0064)."""
+    """Emite um par novo para todo refresh valido apresentado, inclusive um ja trocado, de
+    qualquer idade (ADR 0067): workers do cliente com cache proprio reapresentam refresh antigo.
+    Nada e revogado na rotacao; `replaced_by` so rastreia o ultimo sucessor. Recusa: outro
+    client_id, refresh vencido, conexao inutilizavel ou refresh revogado por outro motivo.
+
+    Risco aceito (ADR 0067): refresh vazado vale ate vencer (janela deslizante) ou ate a conexao
+    ser revogada no Perfil."""
     if not refresh_raw or not refresh_raw.startswith(MCP_OAUTH_REFRESH_PREFIX):
         return None
     now = _now()
     with transaction() as conn:
         with conn.cursor() as cur:
             row = _lookup_token(cur, refresh_raw)
-            if not row or row["kind"] != KIND_REFRESH:
-                return None
-            if row["revoked_at"] is not None and (
-                row["replaced_by"] is None  # revogado por outro motivo: nunca tolera
-                or now - row["revoked_at"] > timedelta(seconds=MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS)
-            ):
-                if row["replaced_by"] is not None:  # reuso fora da janela: recusa sem revogar (ADR 0064)
-                    logger.warning("mcp_oauth: reuso de refresh recusado na conexao %s", row["connection_id"])
-                return None
             if (
-                row["oauth_client_id"] != client_id
+                not row
+                or row["kind"] != KIND_REFRESH
+                # revoked_at com replaced_by: rotacao do codigo anterior a ADR 0067, segue valido
+                or (row["revoked_at"] is not None and row["replaced_by"] is None)
+                or row["oauth_client_id"] != client_id
                 or row["expires_at"] <= now
                 or not _connection_usable(row)
             ):
                 return None
-            superseded_id = None
-            rotated = row["revoked_at"] is not None
-            if not rotated:
-                cur.execute(
-                    "UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE id = %s AND revoked_at IS NULL",
-                    (now, row["id"]),
-                )
-                rotated = cur.rowcount == 0  # outra rotacao venceu a corrida agora mesmo
-            if rotated:
-                superseded_id = _supersede_successor(cur, row, now)
-                if superseded_id is None:
-                    return None
             tokens, new_refresh_id = _issue_pair(cur, row["connection_id"], row["access"], now)
-            if superseded_id is None:
-                cur.execute(
-                    "UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id = %s",
-                    (new_refresh_id, row["id"]),
-                )
-            else:  # apresentado e sucessor revogado apontam o novo: reapresentar qualquer um cai aqui
-                cur.execute(
-                    "UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id IN (%s, %s)",
-                    (new_refresh_id, row["id"], superseded_id),
-                )
+            cur.execute(  # so rastreio; corrida concorrente: o ultimo sucessor vence
+                "UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id = %s",
+                (new_refresh_id, row["id"]),
+            )
             cur.execute(  # janela deslizante: a conexao vive enquanto houver refresh vivo
                 "UPDATE mcp_tokens SET expires_at = %s WHERE id = %s",
                 (_refresh_expires_at(now), row["connection_id"]),
             )
+            connection_id = row["connection_id"]
+    # Limpeza oportunista (a tabela so crescia: 2 linhas por renovacao; sem FK em replaced_by), em
+    # transacao propria e best-effort: falha ou deadlock nao desfaz o par ja emitido.
+    try:
+        with transaction() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM mcp_oauth_tokens WHERE connection_id = %s AND expires_at < %s "
+                    f"LIMIT {int(MCP_OAUTH_TOKEN_CLEANUP_LIMIT)}",  # constante inteira: sem LIMIT ligado
+                    (connection_id, now - MCP_OAUTH_TOKEN_CLEANUP_MARGIN),
+                )
+    except Exception as exc:  # noqa: BLE001 - best-effort: a limpeza nunca derruba o refresh
+        logger.warning("limpeza de tokens OAuth falhou: %s", type(exc).__name__)  # so o tipo, sem dados
     return tokens
 
 
