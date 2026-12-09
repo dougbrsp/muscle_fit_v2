@@ -1,8 +1,10 @@
-"""Gasto adaptativo em SOMBRA (Lote A da nutrição adaptativa): só LEITURA.
+"""Gasto adaptativo (nasceu como SOMBRA no Lote A; hoje também governa a meta no plano adaptativo): só LEITURA.
 
 Lê o histórico do aluno-alvo (refeições, TMB gravada, pesagens, atividades do Intervals e a sincronização), monta a
-entrada diária e roda `adaptive_energy.replay(...)` em memória, a cada leitura do dashboard. Nada é gravado, nenhuma
-meta é alterada e nenhum modo de gasto muda: o bloco só informa o que o gasto adaptativo estimaria (`applied: false`).
+entrada diária e roda `adaptive_energy.replay(...)` em memória, a cada leitura do dashboard. Este módulo nada grava. O
+bloco informa o que o gasto adaptativo estima: com plano adaptativo PUBLICADO e em uso, `applied: true` (o estado governa
+a meta do plano vigente, `adjustment_usage` = `live`); sem ele (plano legado ou rascunho) segue sombra, `applied: false`
+(`preview`), e a meta e o modo de gasto do plano não mudam.
 
 Regra dos motores (`docs/motores/FONTES_DA_VERDADE.md` §3.7): este módulo só faz SQL, alinhamento por dia e chamadas ao
 dono (nenhuma regra, limiar, precedência ou constante de exibição mora aqui). As contas são de `domain/nutrition/adaptive_energy` (estimador), `weight_trend` (peso), `activity_energy`

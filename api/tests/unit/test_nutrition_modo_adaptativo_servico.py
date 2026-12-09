@@ -453,7 +453,8 @@ def test_previa_informa_simulacao_no_rascunho_e_em_uso_no_plano_vigente_e_nada_n
     vigente = admin.post(f"/nutrition/plans/{rascunho['id']}/preview").json()
     assert vigente["adjustment_usage"] == labels.ADJUSTMENT_USAGE_LIVE
     publicada = json.loads(db.plans[rascunho["id"]]["published_preview_json"])
-    assert publicada["adjustment_usage"] == labels.ADJUSTMENT_USAGE_PREVIEW  # gravada ANTES de publicar: ainda simulação
+    assert publicada["adjustment_usage"] == labels.ADJUSTMENT_USAGE_LIVE  # gravada antes de publicar, mas registra o uso do plano publicado
+    assert publicada["adjustment_usage_label"] == labels.ADJUSTMENT_USAGE_LABELS[labels.ADJUSTMENT_USAGE_LIVE]
     legado = admin.post(f"/nutrition/plans/{_rascunho(admin, strategy='bulking')['id']}/preview").json()
     assert legado["adjustment_usage"] is None and legado["adjustment_usage_label"] is None
 

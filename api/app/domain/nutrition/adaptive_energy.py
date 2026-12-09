@@ -63,7 +63,8 @@ Regras (todas as constantes abaixo são nomeadas; nada é escrito na conta):
   como zero; dia não confirmado fica fora da média e, se for hoje, o ajuste
   é 0 com a flag `activity_pending`. Para a META do dia (`estimate_for_day`), hoje e o dia anterior não confirmado
   (até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`) usam o ajuste PROVISÓRIO: mesma fórmula, piso
-  `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL`, com a atividade importada e o treino lançado só no app (#364).
+  `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL`, com a atividade importada e o treino lançado só no app (#364). Só hoje
+  ainda pode receber o ajuste do treino PREVISTO (#385 L95a, `planned_training_adjustment`), quando maior que o provisório.
 - adaptive-v4 (#385 L93): eventos conhecidos do plano (`detect_plan_events`: troca de estratégia e mudança de meta
   >= `EVENT_TARGET_CHANGE_KCAL`) entram nas janelas de 28 e 42 dias como degrau na regressão do peso, com
   `EVENT_TRANSITION_DAYS` dias de pesagem descartados (`weight_trend.assess_window`). Decisão do usuário: degrau por
@@ -1270,7 +1271,8 @@ def estimate_for_day(
     """Gasto estimado de `day` a partir dos estados do `replay` (um por dia, em ordem).
 
     - Dia PASSADO (`day < today`): o estado DAQUELE dia (a janela que terminava nele), com o ajuste pela atividade
-      que valeu (0 + `activity_pending` se o dia não foi confirmado). Sem estado para o dia: `None`.
+      que valeu (confirmado). Se o dia não foi confirmado: 0 + `activity_pending`, salvo o provisório (abaixo). Sem
+      estado para o dia: `None`.
     - Hoje e dia futuro: a BASE do estado mais recente até hoje, flag `day_in_progress`; ajuste 0 (`day_open`),
       exceto o provisório de hoje (abaixo).
     - Sem base (sem TMB): `None` (a meta já não é calculável sem TMB).
@@ -1278,7 +1280,11 @@ def estimate_for_day(
       não confirmado (até `ACTIVITY_PROVISIONAL_MAX_AGE_DAYS`) usam o ajuste provisório (mesma fórmula, piso
       `ACTIVITY_PROVISIONAL_ADJUSTMENT_MIN_KCAL`, teto atual) contra a média dos dias CONFIRMADOS; sem atividade ou sem
       média, 0 (`no_data`); nesse caso o retrato ainda informa a atividade do dia (só exibição, fora do hash).
-      Dia confirmado usa o ajuste confirmado (`ADJUSTMENT_STATE_CONFIRMED`). Nada disso toca o `replay`/calibração."""
+      Dia confirmado usa o ajuste confirmado (`ADJUSTMENT_STATE_CONFIRMED`).
+    - `planned_training_days` (#385 L95a; só vem quando o plano aplica o treino previsto): SÓ para hoje, o ajuste do treino
+      previsto (`planned_training_adjustment`) vale se maior que o ajuste já em uso (0 ou provisório; não soma com ele,
+      estado `ADJUSTMENT_STATE_PLANNED`); histórico curto demais gera `FLAG_PLANNED_TRAINING_HISTORY_SHORT`.
+    Nada disso toca o `replay`/calibração."""
     por_dia = {estado.day: estado for estado in states}
     aberto = day >= today
     if aberto:

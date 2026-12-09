@@ -294,3 +294,29 @@ describe('AdaptiveEnergyCard', () => {
     }
   });
 });
+
+describe('AdaptiveEnergyCard: selo único', () => {
+  const titulo = () => host.querySelector('h4')?.textContent ?? '';
+  const disponivel = (extra: Partial<AdaptiveEnergy>, estado: Partial<AdaptiveEnergyState> = {}): AdaptiveEnergy => ({
+    available: true,
+    applied: true,
+    state: { ...ESTADO, ...estado },
+    days: [],
+    ...extra,
+  });
+
+  it('com o uso da API: título sem "em sombra" e um único selo (o da API), mesmo com applied false', async () => {
+    await montar(disponivel({ applied: false, adjustment_usage: 'live', adjustment_usage_label: 'Em uso no seu plano vigente' }));
+    expect(titulo()).toBe('Gasto adaptativo');
+    expect(host.querySelector('[data-testid="adaptativo-uso"]')?.textContent).toBe('Em uso no seu plano vigente');
+    expect(host.querySelector('[data-testid="adaptativo-selo"]')).toBeNull();
+    expect(texto()).not.toContain('em sombra');
+  });
+
+  it('sem o uso da API: comportamento antigo (título e selo seguem applied)', async () => {
+    await montar(disponivel({ applied: false }));
+    expect(titulo()).toBe('Gasto adaptativo (em sombra)');
+    expect(host.querySelector('[data-testid="adaptativo-uso"]')).toBeNull();
+    expect(host.querySelector('[data-testid="adaptativo-selo"]')?.textContent).toContain('ainda não altera suas metas');
+  });
+});

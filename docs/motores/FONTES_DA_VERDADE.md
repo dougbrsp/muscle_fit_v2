@@ -8390,6 +8390,8 @@ Regra: no modo adaptativo, a estimativa de gasto de hoje e do dia anterior ainda
 **O que cada tela mostra.**
 - Evolução: `AdaptiveEnergyCard.tsx` lê o retrato (estado, atividade provisória e as duas origens); `nutrition_energy_service.block_of(..., estimate=)` usa o mesmo retrato da meta. Selo de uso: em uso ou simulação (`nutrition_energy_service.adjustment_usage_public`).
 - Prévia do plano: `PlanPreview.tsx`, uso × simulação informado por `nutrition_plans._preview_payload`.
+- Retrato gravado na publicação (#370): `nutrition_plans.published_preview` grava o uso do plano publicado (`adjustment_usage` = em uso, `live`) pelo helper dono `nutrition_energy_service.adjustment_usage_public(True)`; legado segue sem o campo.
+- Treino previsto: `estimate_for_day` aplica `planned_training_adjustment` (`planned_training_days`, estado `ADJUSTMENT_STATE_PLANNED`) só para hoje e só quando maior que o provisório (não soma); regra já registrada na seção 94 (linha "Adaptativo", `FONTES_DA_VERDADE.md:7425`).
 - Atividade por dia: `ActivityDayList.tsx` mostra o total provisório do dia pendente.
 - Invalidação no cliente: `invalidateNutritionAfterActivityChange` (`frontend/src/lib/nutrition-api.ts`), chamada ao concluir, editar e excluir treino, invalida diário, painel e check-in. A sincronização do Intervals é um job agendado que o frontend não dispara: a atividade importada aparece na leitura seguinte (cache do cliente de 60 s).
 
