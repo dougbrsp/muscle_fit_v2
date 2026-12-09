@@ -111,7 +111,7 @@ export function AdaptiveEnergyStatus({ state: s }: { state: AdaptiveEnergyState 
 
 /**
  * Gasto adaptativo: só exibe o que o motor calculou (`adaptive_energy` do dashboard). Em sombra ou em uso no plano
- * conforme `energy.applied` (título e selo seguem o mesmo campo). Sem o bloco, nada aparece; indisponível, só um aviso curto.
+ * conforme `energy.adjustment_usage_label` (título e selo seguem esse campo; só caem em `energy.applied` quando ele falta). Sem o bloco, nada aparece; indisponível, só um aviso curto.
  */
 export function AdaptiveEnergyCard({ energy }: { energy: AdaptiveEnergy | null | undefined }) {
   const [aberto, { toggle }] = useDisclosure(false);
@@ -120,7 +120,7 @@ export function AdaptiveEnergyCard({ energy }: { energy: AdaptiveEnergy | null |
   const titulo = (
     <Group justify="space-between" gap="xs" wrap="wrap">
       <Title order={4} c={BRAND.textPrimary}>
-        {energy.applied ? 'Gasto adaptativo' : 'Gasto adaptativo (em sombra)'}
+        {energy.adjustment_usage_label || energy.applied ? 'Gasto adaptativo' : 'Gasto adaptativo (em sombra)'}
       </Title>
       {/* Um só selo de uso: o da API; o antigo (`applied`) só quando a API não manda (payload antigo). */}
       {energy.adjustment_usage_label ? (

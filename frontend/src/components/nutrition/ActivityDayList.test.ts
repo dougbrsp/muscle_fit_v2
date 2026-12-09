@@ -115,6 +115,16 @@ describe('ActivityDayList', () => {
     }
   });
 
+  it('dia confirmado ou excluída: sem selo "importada" nem total provisório', async () => {
+    await montarDia({ day: '2026-11-04', sync_status: 'confirmed', provisional_active_kcal: 420, activities: [{ ...BASE, source: 'intervals_icu' }] });
+    expect(sel('adaptativo-atividade-importada')).toBeNull();
+    expect(sel('adaptativo-dia-provisorio')).toBeNull();
+    await act(async () => root?.unmount());
+    host.innerHTML = '';
+    await montarDia({ day: '2026-11-04', sync_status: 'pending', provisional_eligible: true, provisional_active_kcal: 420, activities: [{ ...BASE, source: 'intervals_icu', excluded: true }] });
+    expect(sel('adaptativo-atividade-importada')).toBeNull();
+  });
+
   it('excluir invalida as leituras de nutrição, inclusive o check-in', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const spy = vi.spyOn(client, 'invalidateQueries');

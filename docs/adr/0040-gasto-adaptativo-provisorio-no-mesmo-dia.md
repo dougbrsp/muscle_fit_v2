@@ -51,6 +51,7 @@ Do Tech Lead:
 - O plano adaptativo lê as sessões do app duas vezes por carga (meta e histórico), com janelas diferentes.
 - Sessão do app sem peso e sem calorias fica fora do provisório sem aviso.
 - O `published_preview_json` gravado na publicação leva `adjustment_usage = preview` (sem leitor hoje).
+  - Nota de 2026-12-09: a partir da #370, o retrato do plano adaptativo grava `live`; o legado continua None; retratos já gravados não são reescritos.
 - O detalhe do dia do Diário (`nutrition_days.py`) ainda não envia `provisional_eligible`; fica para a entrega seguinte.
 
 ### Resolvido em 2026-11-29
