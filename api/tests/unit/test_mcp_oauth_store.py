@@ -232,10 +232,6 @@ class _Cur:
                         **u,
                     }
                 ]
-        elif q.startswith("SELECT revoked_at, replaced_by FROM mcp_oauth_tokens WHERE id"):
-            assert q.endswith("FOR UPDATE")
-            o = db.otokens[params[0] - 1] if 0 < params[0] <= len(db.otokens) else None
-            self._rows = [dict(o)] if o else []
         elif q.startswith("UPDATE mcp_oauth_tokens SET revoked_at = %s WHERE connection_id"):
             hit = [
                 o
@@ -245,17 +241,13 @@ class _Cur:
             for o in hit:
                 o["revoked_at"] = params[0]
             self.rowcount = len(hit)
-        elif q.startswith("UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id IN"):
-            for tid in params[1:]:
-                db.otokens[tid - 1]["replaced_by"] = params[0]
-        elif q.startswith("UPDATE mcp_oauth_tokens SET revoked_at = %s"):
-            o = db.otokens[params[1] - 1]
-            ok = o["revoked_at"] is None
-            if ok:
-                o["revoked_at"] = params[0]
-            self.rowcount = int(ok)
+        elif q.startswith("DELETE FROM mcp_oauth_tokens"):
+            assert "connection_id = %s" in q and "LIMIT" in q
+            velhos = [o for o in db.otokens if o["connection_id"] == params[0] and o["expires_at"] < params[1]]
+            for o in velhos[: store.MCP_OAUTH_TOKEN_CLEANUP_LIMIT]:
+                db.otokens.remove(o)
         elif q.startswith("UPDATE mcp_oauth_tokens SET replaced_by"):
-            db.otokens[params[1] - 1]["replaced_by"] = params[0]
+            next(o for o in db.otokens if o["id"] == params[1])["replaced_by"] = params[0]
         elif q.startswith("UPDATE mcp_tokens SET expires_at"):
             db.token(params[1])["expires_at"] = params[0]
         elif q.startswith("UPDATE mcp_tokens SET revoked_at"):
@@ -520,23 +512,38 @@ def test_refresh_rotaciona(db):
     t2 = store.refresh(t1.refresh_token, CLIENT)
     assert t2 and t2.refresh_token != t1.refresh_token and t2.access == "write"
     old = db.otokens[1]
-    assert old["revoked_at"] is not None and old["replaced_by"] == 4
+    assert old["revoked_at"] is None and old["replaced_by"] == 4  # ADR 0067: rotacao nao revoga
+    assert t2.expires_in == 86400
     assert store.resolve_oauth_access_token(t2.access_token).token_id == 1
     assert store.refresh(t2.refresh_token, "outro") is None
     assert store.refresh(t1.access_token, CLIENT) is None  # access nao serve de refresh
 
 
-def test_reuso_de_refresh_fora_da_janela_so_recusa(db):
+def test_reuso_de_refresh_ja_trocado_gera_par_novo_sem_revogar(db):
     t1 = _tokens(db)
     t2 = store.refresh(t1.refresh_token, CLIENT)
-    # ADR 0064: reuso fora da janela recusa sem revogar a conexao nem a cadeia viva.
-    db.otokens[1]["revoked_at"] = store._now() - timedelta(
-        seconds=store.MCP_OAUTH_REFRESH_REUSE_GRACE_SECONDS + 1
-    )
-    assert store.refresh(t1.refresh_token, CLIENT) is None
+    t3 = store.refresh(t1.refresh_token, CLIENT)  # ADR 0067: reuso de qualquer idade renova
+    assert t3 and t3.refresh_token != t2.refresh_token
     assert db.tokens[0]["revoked_at"] is None
+    assert all(o["revoked_at"] is None for o in db.otokens)
     assert store.resolve_oauth_access_token(t2.access_token) is not None
     assert store.refresh(t2.refresh_token, CLIENT) is not None
+
+
+def test_refresh_apaga_so_linhas_vencidas_da_propria_conexao(db):
+    t1 = _tokens(db)
+    t2 = store.refresh(t1.refresh_token, CLIENT)  # 4 linhas da conexao
+    margem = store.MCP_OAUTH_TOKEN_CLEANUP_MARGIN
+    outra = {"id": 99, "connection_id": 2, "kind": "access", "token_hash": "x", "revoked_at": None,
+             "replaced_by": None, "expires_at": store._now() - margem - timedelta(days=9)}
+    db.otokens.append(outra)
+    db.otokens[0]["expires_at"] = store._now() - margem - timedelta(seconds=1)  # vencida alem da margem
+    db.otokens[1]["expires_at"] = store._now() - margem + timedelta(seconds=60)  # vencida, dentro da margem
+    assert store.refresh(t2.refresh_token, CLIENT)
+    restantes = [o["token_hash"] for o in db.otokens]
+    assert len(db.otokens) == 6 and outra in db.otokens  # 4 -1 apagada +2 do par novo, +1 de outra conexao
+    assert len([o for o in db.otokens if o["connection_id"] == db.tokens[0]["id"]]) == 5
+    assert restantes.count("x") == 1
 
 
 def test_refresh_expirado(db):
@@ -638,3 +645,20 @@ def test_migracao_idempotente():
     assert len(m.plan_down(pronto)) == 6
     with pytest.raises(m.McpOAuthMigrationError):
         m.plan(_SchemaDb(set(), set()))
+
+
+def test_limpeza_falhando_nao_desfaz_o_refresh(db, monkeypatch):
+    t1 = _tokens(db)
+    real = _Cur.execute
+
+    def quebra_delete(self, sql, params=None):
+        if sql.startswith("DELETE"):
+            raise RuntimeError("deadlock")
+        return real(self, sql, params)
+
+    monkeypatch.setattr(_Cur, "execute", quebra_delete)
+    avisos = []
+    monkeypatch.setattr(store.logger, "warning", lambda *a: avisos.append(a))
+    t2 = store.refresh(t1.refresh_token, CLIENT)
+    assert t2 is not None and len(db.otokens) == 4  # par novo persistido
+    assert avisos == [("limpeza de tokens OAuth falhou: %s", "RuntimeError")]  # so o tipo
