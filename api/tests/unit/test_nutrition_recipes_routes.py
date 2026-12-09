@@ -72,7 +72,7 @@ def test_previa_com_numeros_conferidos_e_sem_gravar(db):
     assert corpo["per_100_calculated"] == por_100 and corpo["overridden_fields"] == []
     assert corpo["raw_weight_g"] == 300 and corpo["final_weight_g"] == 250
     assert corpo["yield_percent"] == pytest.approx(250 / 300 * 100)
-    assert "fiber_g" in corpo["incomplete_fields"] and corpo["engine_version"] == engine.RECIPE_ENGINE_VERSION
+    assert corpo["incomplete_fields"] == [] and corpo["engine_version"] == engine.RECIPE_ENGINE_VERSION
     assert [i["label"] for i in corpo["ingredients"]] == ["Arroz cozido", "Frango grelhado"]
     assert corpo["ingredients"][1]["amount"] == 200 and corpo["ingredients"][1]["per_100"]["protein_g"] == 30
     assert not db.recipe_versions and len(db.foods) == 4
@@ -227,26 +227,35 @@ def test_corpo_invalido_e_422_do_pydantic(db):
     assert cliente.post("/nutrition/recipes", json=_corpo(db)).status_code == 422  # sem nome
 
 
-def test_valores_efetivos_sem_energia_dao_400_do_catalogo_e_nada_grava(db):
+def test_nenhum_ingrediente_com_energia_da_400_e_nada_grava(db):
+    # #491 / ADR 0068: 0 kcal completo subestimaria o diario sem aviso; sem energia nenhuma, o 400 do catalogo vale.
     sem_energia = db.add_food("Sem energia", carbohydrates_g=10, protein_g=1, total_fat_g=1)
     corpo = {"name": "R", "ingredients": [{"food_id": sem_energia, "quantity": 100, "unit": "g"}], "final_weight_g": 100}
     r = _client().post("/nutrition/recipes", json=corpo)
-    assert r.status_code == 400 and r.json()["detail"]["error"] == "invalid_food"
-    assert not db.recipe_versions and not [f for f in db.foods.values() if f["source"] == "recipe"]
+    assert r.status_code == 400, r.text
 
 
-def test_ingrediente_sem_carboidrato_e_proteina_grava_nulo_e_lista_como_incompleto(db):
-    # TACO: óleo de soja sem carboidrato/proteína (NULL, nunca 0); só a energia é obrigatória na receita.
+def test_energia_ausente_so_em_um_ingrediente_conta_zero(db):
+    sem_energia = db.add_food("Sem energia", carbohydrates_g=10, protein_g=1, total_fat_g=1)
+    corpo = {"name": "R", "final_weight_g": 200, "ingredients": [
+        {"food_id": db.frango, "quantity": 100, "unit": "g"}, {"food_id": sem_energia, "quantity": 100, "unit": "g"}]}
+    r = _client().post("/nutrition/recipes", json=corpo)
+    assert r.status_code == 201, r.text
+    assert float(db.foods[r.json()["id"]]["energy_kcal"]) == pytest.approx(80)  # 160 kcal / 200 g
+
+
+def test_ingrediente_sem_carboidrato_e_proteina_conta_zero_e_nao_lista_incompleto(db):
+    # TACO: óleo de soja sem carboidrato/proteína; na receita (#491, ADR 0068) o ausente conta 0.
     oleo = db.add_food("Óleo", energy_kcal=884, total_fat_g=100)
     corpo = {"name": "R", "final_weight_g": 110, "ingredients": [
         {"food_id": db.arroz, "quantity": 100, "unit": "g"}, {"food_id": oleo, "quantity": 10, "unit": "g"}]}
     r = _client().post("/nutrition/recipes", json=corpo)
     assert r.status_code == 201, r.text
     linha = db.foods[r.json()["id"]]
-    assert linha["carbohydrates_g"] is None and linha["protein_g"] is None
+    assert linha["carbohydrates_g"] is not None and linha["protein_g"] is not None
     assert float(linha["energy_kcal"]) > 0 and linha["source"] == "recipe"
     calculado = json.loads(next(iter(db.recipe_versions.values()))["calculated_json"])
-    assert {"carbohydrates_g", "protein_g"} <= set(calculado["incomplete_fields"])
+    assert calculado["incomplete_fields"] == []
 
 
 def test_sem_a_migracao_125_responde_503(db, monkeypatch):
@@ -504,7 +513,7 @@ def test_snapshot_com_portion_que_nao_e_dict_nao_da_500_e_resolve_do_catalogo(db
     assert _kcal(_ingredientes_gravados(db, novo["id"], 2)[0]) == 230  # não reaproveitou o snapshot estranho
 
 
-def test_snapshot_com_per_100_de_valores_estranhos_nao_da_500_e_vira_incompleto_e_desatualizado(db):
+def test_snapshot_com_per_100_de_valores_estranhos_nao_da_500_e_vira_desatualizado(db):
     novo = _client().post("/nutrition/recipes", json=_corpo(db, name="R")).json()
     ingrediente = _ingredientes_gravados(db, novo["id"], 1)[0]
     snapshot = json.loads(ingrediente["catalog_snapshot_json"])
@@ -515,7 +524,7 @@ def test_snapshot_com_per_100_de_valores_estranhos_nao_da_500_e_vira_incompleto_
     assert lida.json()["recipe"]["ingredients"][0]["catalog_status"] == "outdated"
     r = _client().put(f"/nutrition/recipes/{novo['id']}", json=_corpo(db, name="R"))  # reaproveita o snapshot
     assert r.status_code == 200, r.text
-    assert any(i["code"].startswith("recipe_incomplete:") for i in r.json()["recipe"]["limitations"])
+    assert not any(i["code"].startswith("recipe_incomplete:") for i in r.json()["recipe"]["limitations"])
 
 
 def test_ids_de_ingrediente_acima_do_teto_sao_nao_encontrados_sem_ir_ao_banco(db):

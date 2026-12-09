@@ -16,8 +16,10 @@ Decisões (defaults de desenho, SEM fonte bibliográfica):
 - Substituição manual (`apply_overrides`): valor `None` = sem substituição (vale o calculado); campo fora de
   `catalog.PER_100_FIELDS` é erro; `bool` não é número. O calculado é preservado ao lado do efetivo.
 - A energia entra por nome (`energy_kcal` em `catalog.PER_100_FIELDS`), como qualquer outro campo.
-- Nutriente que algum ingrediente não informa (`None`) nunca vira zero: o campo fica em `incomplete_fields`, o valor
-  por 100 g dele é `None` e o total é só um mínimo.
+- Nutriente que algum ingrediente não informa (`None`) CONTA 0 na receita (issue #491, ADR 0068): total e por 100 g
+  saem para todos os campos de `PER_100_FIELDS`; `incomplete_fields`/`missing_by_field` ficam vazios e não há
+  `LIMIT_INCOMPLETE` (constante mantida só para versões antigas gravadas). O diário e as refeições seguem marcando
+  incompleto (`meal_math`).
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ from .meal_math import (
     sum_scaled_fields,
 )
 
-RECIPE_ENGINE_VERSION: Final[str] = "recipe-v1"
+RECIPE_ENGINE_VERSION: Final[str] = "recipe-v2"
 RECIPE_MAX_INGREDIENTS: Final[int] = diary.MEAL_MAX_ITEMS
 RECIPE_YIELD_MIN_SHARE: Final[float] = 0.10
 RECIPE_YIELD_MAX_SHARE: Final[float] = 5.0
@@ -189,13 +191,16 @@ def calculate_recipe(
             raise RecipeError(ERR_YIELD_IMPLAUSIBLE)
         rendimento = razao * YIELD_PERCENT_SCALE
 
-    totais, faltam = sum_scaled_fields([(i.amount, i.per_100) for i in ingredients], catalog.PER_100_FIELDS)
-    incompletos = tuple(campo for campo in catalog.PER_100_FIELDS if faltam[campo])
-    por_100: dict[str, Optional[float]] = {}
-    for campo in catalog.PER_100_FIELDS:
-        total = totais[campo]
-        por_100[campo] = None if campo in incompletos or total is None else per_reference_from_serving(total, peso_final)
-    limitacoes.extend(f"{LIMIT_INCOMPLETE}:{campo}" for campo in incompletos)
+    # Issue #491: nutriente ausente no ingrediente conta 0 (só na receita; o diário segue marcando incompleto).
+    # Exceção (ADR 0068): energia que NENHUM ingrediente informa fica None, e a rota devolve o 400 do catálogo.
+    somas, _ = sum_scaled_fields([(i.amount, i.per_100) for i in ingredients], catalog.PER_100_FIELDS)
+    totais: dict[str, Optional[float]] = {
+        campo: (somas[campo] if campo == "energy_kcal" else somas[campo] or 0.0) for campo in catalog.PER_100_FIELDS
+    }
+    por_100: dict[str, Optional[float]] = {
+        campo: per_reference_from_serving(total, peso_final) for campo, total in totais.items()
+    }
+    incompletos: tuple[str, ...] = ()  # contrato mantido (lista vazia): ausência não limita mais o resultado
     checagem = _atwater_of(por_100)
     avisos = (WARN_ATWATER,) if checagem is not None and not checagem.consistent else ()
     return RecipeResult(
@@ -206,7 +211,7 @@ def calculate_recipe(
         final_weight_source=FINAL_WEIGHT_SOURCE_AUTO if automatico else FINAL_WEIGHT_SOURCE_INFORMED,
         yield_percent=rendimento,
         incomplete_fields=incompletos,
-        missing_by_field={campo: tuple(ingredients[i].label for i in faltam[campo]) for campo in incompletos},
+        missing_by_field={},
         atwater=checagem,
         limitations=tuple(limitacoes),
         warnings=avisos,
