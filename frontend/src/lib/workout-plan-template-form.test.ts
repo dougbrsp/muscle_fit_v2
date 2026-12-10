@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addOptionPatch,
+  duplicateSlot,
   canAddOption,
   countSlotSafetyWarnings,
   hydrateSlotsWithItemIds,
@@ -1072,5 +1073,66 @@ describe('alternativas da posição (#356)', () => {
     expect(got.map((w) => w.option_index)).toEqual([undefined, 3]);
     expect(safetyWarningsForItem(all, 0, 1, s.items[1])).toEqual([]);
     expect(countSlotSafetyWarnings(all, 0, s)).toBe(1);
+  });
+});
+
+describe('duplicateSlot', () => {
+  const build = (): SlotState[] => {
+    const mk = (name: string): SlotState => {
+      const slot = newSlot(0);
+      slot.name = name;
+      const item = { ...newItem('equipment'), mapping_id: 1, equipment_id: 2, sets_count: 3, rpe_targets_by_set: [7, 8, 9], alternatives: [{ mapping_id: 3, equipment_id: 4 }] };
+      slot.items = [item, { ...newItem('equipment'), sets_count: 2 }];
+      return slot;
+    };
+    return [mk('A'), mk('B'), mk('C')];
+  };
+
+  it('insere a cópia logo após o original e mantém o nome', () => {
+    const slots = build();
+    const out = duplicateSlot(slots, slots[1].localId);
+    expect(out).toHaveLength(4);
+    expect(out.map((s) => s.name)).toEqual(['A', 'B', 'B', 'C']);
+    expect(out[1]).toBe(slots[1]);
+    expect(out[3]).toBe(slots[2]);
+  });
+
+  it('cópia profunda: alterar a cópia não toca o original (alternativas e RPE por série)', () => {
+    const slots = build();
+    const out = duplicateSlot(slots, slots[0].localId);
+    const copy = out[1];
+    copy.items[0].alternatives!.push({ mapping_id: 9, equipment_id: 9 });
+    copy.items[0].alternatives![0].mapping_id = 99;
+    copy.items[0].rpe_targets_by_set.push(10);
+    copy.items[0].sets_count = 8;
+    copy.items.pop();
+    expect(slots[0].items).toHaveLength(2);
+    expect(slots[0].items[0].alternatives).toEqual([{ mapping_id: 3, equipment_id: 4 }]);
+    expect(slots[0].items[0].rpe_targets_by_set).toEqual([7, 8, 9]);
+    expect(slots[0].items[0].sets_count).toBe(3);
+  });
+
+  it('localIds novos e únicos no slot e nos itens', () => {
+    const slots = build();
+    const out = duplicateSlot(slots, slots[0].localId);
+    const ids = out.flatMap((s) => [s.localId, ...s.items.map((i) => i.localId)]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(out[1].localId).not.toBe(slots[0].localId);
+    out[1].items.forEach((it, i) => expect(it.localId).not.toBe(slots[0].items[i].localId));
+  });
+
+  it('não muta a entrada; localId desconhecido devolve o mesmo array', () => {
+    const slots = build();
+    const snapshot = JSON.stringify(slots);
+    duplicateSlot(slots, slots[0].localId);
+    expect(slots).toHaveLength(3);
+    expect(JSON.stringify(slots)).toBe(snapshot);
+    expect(duplicateSlot(slots, 'nao-existe')).toBe(slots);
+  });
+
+  it('não checa limite de slots (fica no Builder)', () => {
+    let slots: SlotState[] = Array.from({ length: 30 }, (_, i) => newSlot(i));
+    slots = duplicateSlot(slots, slots[0].localId);
+    expect(slots).toHaveLength(31);
   });
 });

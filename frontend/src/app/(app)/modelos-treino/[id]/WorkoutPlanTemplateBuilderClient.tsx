@@ -12,6 +12,7 @@ import {
   Menu,
   Modal,
   Paper,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
@@ -104,6 +105,7 @@ import {
 import {
   countSlotSafetyWarnings,
   hydrateSlots,
+  duplicateSlot,
   hydrateSlotsWithItemIds,
   mapSavedItemServerIds,
   newItem,
@@ -159,7 +161,7 @@ import { DiscardTemplateDraftModal, TemplateDraftBanner } from './TemplateDraftB
 import { TemplateVersionHistoryPanel } from './TemplateVersionHistory';
 import { RedundancyDiagnosticPanel } from './RedundancyDiagnosticPanel';
 import { PeriodizationDraftPanel } from './PeriodizationDraftPanel';
-import { SlotDragPreview, SlotEditor } from './SlotEditor';
+import { SlotDayDetails, SlotDragPreview, SlotEditor } from './SlotEditor';
 import { RotationWeekSelector, clampRotationWeek } from './RotationWeekSelector';
 import { maxOptionsInSlots, slotsForRotationWeek } from '@/lib/alternative-rotation';
 import type { SortableData } from './sortable';
@@ -464,6 +466,27 @@ export function WorkoutPlanTemplateBuilderClient() {
   useEffect(() => {
     if (initialized) return;
     if (isNew) {
+      // Id -> "novo" na mesma instância (#494): volta aos valores iniciais antes de semear.
+      setName('');
+      setDescription('');
+      setTrainingTypeId(null);
+      setVolumeMode('percent_budget');
+      setCountingMode(DEFAULT_COUNTING_MODE);
+      setTrainingGoal(null);
+      setIsActive(true);
+      setVisibility(null);
+      setSlots([]);
+      setGrid(defaultGrid(GRID_MAX_COLS));
+      setSavedSlotCount(0);
+      setItemServerIds(new Map());
+      setItemIdsFromDraft(false);
+      setCollapsedSlotIds(new Set());
+      setCollapsedItemIds(new Set());
+      setExpandedItemIds(new Set());
+      setWarnings([]);
+      setSafetyWarnings([]);
+      setDraftUpdatedAt(null);
+      setPeriodizationSeed(null);
       // A marca na URL é obrigatória: sem ela um "Novo modelo" comum jamais
       // herda um rascunho que tenha sobrado da sessão.
       const fromPeriodization =
@@ -530,11 +553,13 @@ export function WorkoutPlanTemplateBuilderClient() {
 
   // Id já hidratado: no render da troca A -> B os efeitos de persistência não gravam os colapsos de A em B.
   const hydratedIdRef = useRef(numericId);
+  // "Novo" -> id logo após publicar o modelo novo (POST): é o mesmo rascunho em tela, não rehidrata.
+  const justPublishedRef = useRef(false);
   // Persiste os slots recolhidos por POSIÇÃO (o `localId` muda a cada
   // carregamento). Reordenar slots move a posição junto. Modelo novo não grava.
   useEffect(() => {
     if (!initialized || !numericId) return;
-    if (hydratedIdRef.current != null && hydratedIdRef.current !== numericId) return;
+    if (hydratedIdRef.current !== numericId && !justPublishedRef.current) return;
     writeCollapsedPositions(numericId, serializeCollapsed(slots, collapsedSlotIds));
   }, [initialized, numericId, slots, collapsedSlotIds]);
 
@@ -542,7 +567,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   // removidos somem da lista; item ainda não salvo só entra após o save.
   useEffect(() => {
     if (!initialized || !numericId || itemIdsFromDraft) return;
-    if (hydratedIdRef.current != null && hydratedIdRef.current !== numericId) return;
+    if (hydratedIdRef.current !== numericId && !justPublishedRef.current) return;
     writeCollapsedItemIds(numericId, serializeCollapsedItems(slots, collapsedItemIds, itemServerIds));
   }, [initialized, numericId, slots, collapsedItemIds, itemServerIds, itemIdsFromDraft]);
 
@@ -844,6 +869,7 @@ export function WorkoutPlanTemplateBuilderClient() {
         // reabrir depois.
         clearPeriodizationSeed();
         setPeriodizationSeed(null);
+        justPublishedRef.current = true;
         router.replace(`/modelos-treino/${data.id}`);
       } else {
         await qc.invalidateQueries({ queryKey: ['workout-plan-template', numericId] });
@@ -905,6 +931,8 @@ export function WorkoutPlanTemplateBuilderClient() {
   const [compareWeeksDay, setCompareWeeksDay] = useState<string | null>(null);
   const [panelPending, setPanelPending] = useState(false);
   const [leaveRequest, setLeaveRequest] = useState<LeaveRequest | null>(null);
+  // #494: Semana em Lista (cards) ou Grade (a grade de `SlotEditor` de sempre).
+  const [weekLayout, setWeekLayout] = useState<'lista' | 'grade'>('lista');
   const { ref: desktopHeaderRef, height: desktopHeaderHeight } = useElementSize<HTMLDivElement>();
 
   // Derivada de `slots` a cada render: rehidratação (reverter, descartar) e troca de modo trocam os
@@ -915,7 +943,7 @@ export function WorkoutPlanTemplateBuilderClient() {
     ? selectedSlot.items.findIndex((it) => it.localId === selection?.itemLocalId)
     : -1;
   const selectedItem = selectedSlot && selectedItemIndex >= 0 ? selectedSlot.items[selectedItemIndex] : null;
-  const panelMounted = isDesktop && desktopTab === 'semana' && selectedItem != null;
+  const panelMounted = isDesktop && desktopTab === 'semana' && weekLayout === 'lista' && selectedItem != null;
 
   // Trocar de seleção, de aba ou fechar com edição pendente no painel passa pelo `leaveRequest`:
   // só segue depois de Aplicar ou Descartar. Sem painel montado não há pendência a perder.
@@ -985,10 +1013,12 @@ export function WorkoutPlanTemplateBuilderClient() {
       notifications.show({ color: 'red', message: errorMessage(error, 'Não foi possível duplicar o modelo.') });
     },
   });
-  // A instância segue montada entre dois ids (`useDynamicRouteParam`): de um id salvo para outro, rehidrata.
-  // Novo -> id (publicar o modelo novo) não rehidrata: é o mesmo rascunho em tela.
+  // A instância segue montada entre ids (`useDynamicRouteParam`): id -> id, id -> "novo" e "novo" -> id
+  // rehidratam. Exceção: "novo" -> id logo após publicar o modelo novo, que é o mesmo rascunho em tela.
   useEffect(() => {
-    if (hydratedIdRef.current != null && numericId != null && numericId !== hydratedIdRef.current) {
+    const published = justPublishedRef.current && hydratedIdRef.current == null;
+    justPublishedRef.current = false;
+    if (numericId !== hydratedIdRef.current && !published) {
       setSelection(null);
       setPanelPending(false);
       setComparePair(null);
@@ -1006,6 +1036,9 @@ export function WorkoutPlanTemplateBuilderClient() {
     closeDiscardChanges();
     setSelection(null);
     setPanelPending(false);
+    setComparePair(null);
+    setLeaveRequest(null);
+    closeRedundancy();
     setInitialized(false);
   }
 
@@ -1016,12 +1049,16 @@ export function WorkoutPlanTemplateBuilderClient() {
     if (focusDaySeq == null || desktopTab !== 'semana') return;
     const day = weekColumnRef.current?.querySelectorAll<HTMLElement>('[data-testid="week-slot"]')[focusDaySeq - 1];
     day?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    day?.querySelector<HTMLElement>('input, button, [tabindex]')?.focus({ preventScroll: true });
+    // Alvo habilitado; sem nenhum (somente leitura), o próprio card (`tabIndex={-1}`).
+    (day?.querySelector<HTMLElement>('input:not([disabled]), button:not([disabled])') ?? day)?.focus({
+      preventScroll: true,
+    });
     setFocusDaySeq(null);
   }, [focusDaySeq, desktopTab]);
   function editDay(sequence: number) {
     guardedLeave(() => {
       setDesktopTab('semana');
+      setWeekLayout('lista');
       setFocusDaySeq(sequence);
     });
   }
@@ -1051,10 +1088,20 @@ export function WorkoutPlanTemplateBuilderClient() {
   }
 
   // Na Semana, dia com exercícios só sai com confirmação (na grade segue como hoje).
+  const [removeSlotRequest, setRemoveSlotRequest] = useState<{ localId: string; count: number } | null>(null);
   function removeWeekSlot(localId: string) {
     const count = slots.find((s) => s.localId === localId)?.items.length ?? 0;
-    if (count > 0 && !window.confirm(`Remover este dia e os ${count} exercício(s) dele?`)) return;
-    removeSlot(localId);
+    if (count > 0) setRemoveSlotRequest({ localId, count });
+    else removeSlot(localId);
+  }
+  function confirmRemoveWeekSlot() {
+    if (removeSlotRequest) removeSlot(removeSlotRequest.localId);
+    setRemoveSlotRequest(null);
+  }
+
+  function duplicateWeekSlot(localId: string) {
+    if (!canAddSlot(grid, slots.length)) return;
+    setSlots((prev) => duplicateSlot(prev, localId));
   }
 
   // Setas da Semana: reordena dentro do slot, no mesmo `setSlots` do arraste da grade.
@@ -1404,6 +1451,31 @@ export function WorkoutPlanTemplateBuilderClient() {
       </Stack>
     </Alert>
   );
+  // Linhas/Colunas: na grade (celular e Semana › Grade) e sozinhas em Configurações › Grade (#494).
+  const gridLayoutSelects = (
+    <>
+    <Select
+      size="xs"
+      label="Linhas"
+      data={GRID_ROW_OPTIONS}
+      value={String(grid.rows)}
+      onChange={(v) => v && resizeGrid({ rows: Number(v) })}
+      allowDeselect={false}
+      disabled={legacyOverflow}
+      w={80}
+    />
+    <Select
+      size="xs"
+      label="Colunas"
+      data={GRID_COL_OPTIONS}
+      value={String(grid.cols)}
+      onChange={(v) => v && resizeGrid({ cols: Number(v) })}
+      allowDeselect={false}
+      disabled={legacyOverflow}
+      w={80}
+    />
+    </>
+  );
   const slotGridPaper = (
     <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
       <Group justify="space-between" mb="sm" align="flex-end" wrap="wrap">
@@ -1417,26 +1489,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           </Text>
         </div>
         <Group gap="xs" align="flex-end" wrap="wrap">
-          <Select
-            size="xs"
-            label="Linhas"
-            data={GRID_ROW_OPTIONS}
-            value={String(grid.rows)}
-            onChange={(v) => v && resizeGrid({ rows: Number(v) })}
-            allowDeselect={false}
-            disabled={legacyOverflow}
-            w={80}
-          />
-          <Select
-            size="xs"
-            label="Colunas"
-            data={GRID_COL_OPTIONS}
-            value={String(grid.cols)}
-            onChange={(v) => v && resizeGrid({ cols: Number(v) })}
-            allowDeselect={false}
-            disabled={legacyOverflow}
-            w={80}
-          />
+          {gridLayoutSelects}
           <Button
             size="xs"
             variant="subtle"
@@ -1899,107 +1952,146 @@ export function WorkoutPlanTemplateBuilderClient() {
   );
   const weekView = (
     <Stack gap="xs">
-      {compactWeekSelector}
+      <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+        {compactWeekSelector}
+        {/* Troca de vista desmonta o painel do item: passa pelo mesmo pedido de saída. */}
+        <SegmentedControl
+          size="xs"
+          aria-label="Vista da semana"
+          value={weekLayout}
+          onChange={(v) => {
+            const next = v as 'lista' | 'grade';
+            if (next !== weekLayout) guardedLeave(() => setWeekLayout(next));
+          }}
+          data={[
+            { value: 'lista', label: 'Lista' },
+            { value: 'grade', label: 'Grade' },
+          ]}
+        />
+      </Group>
       {muscleGroupsQuery.isError && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
           {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
         </Alert>
       )}
-      {legacyOverflow && (
-        <Alert color="yellow" icon={<IconAlertTriangle size={16} />}>
-          Este modelo tem {slots.length} slots, acima do máximo de {MAX_TEMPLATE_SLOTS}. Ele continua editável, mas não
-          é possível adicionar slots nem mudar a grade.
-        </Alert>
+      {weekLayout === 'grade' && (
+        // A grade de sempre (mesmos `SlotEditor` e handlers); nenhum dado do dia é editável só aqui.
+        <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {slotGridPaper}
+        </fieldset>
       )}
-      <Box style={{ display: 'flex', gap: 'var(--mantine-spacing-md)', height: desktopColumnHeight, minHeight: 360 }}>
-        {/* Mesmo nó com e sem seleção: o scroll da lista se mantém ao selecionar. */}
-        <Box
-          ref={weekColumnRef}
-          data-testid="desktop-week-column"
-          style={{ flex: '1 1 65%', minWidth: 0, overflowY: 'auto', paddingRight: 4 }}
-        >
-          <WeekOverview
-            slots={slots}
-            rotationWeek={rotationWeek}
-            readOnly={readOnly}
-            volumeMode={volumeMode}
-            selectedItemKey={selectedSlot && selectedItem ? itemKey(selectedSlot.localId, selectedItem.localId) : null}
-            onSelectItem={selectWeekItem}
-            exerciseName={(pair) => exerciseLabelByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
-            equipmentInfo={(pair) => equipmentInfoByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
-            muscleGroupNameById={muscleGroupNameById}
-            techniqueLabel={getAdvancedTechniqueLabel}
-            safetyWarnings={safetyWarnings}
-            canAddSlot={slotAddAllowed}
-            addSlotBlockedReason={addSlotBlockedReason}
-            onAddSlot={addSlot}
-            onRemoveSlot={removeWeekSlot}
-            onMoveSlot={moveSlot}
-            onAddItem={addItem}
-            onRemoveItem={removeWeekItem}
-            onMoveItem={moveItem}
-          />
-          <Tooltip label="No máximo 3 itens por slot podem ser marcados como priorizados" position="top-start">
-            <Text size="xs" c={BRAND.textMuted} mt="sm">
-              <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> Dica: slots do tipo &quot;descanso&quot;
-              só podem ter itens de cardio. Nome, tipo e dia da semana do slot, objetivo do dia, % em lote e arraste
-              ficam em Configurações › Grade.
-            </Text>
-          </Tooltip>
-        </Box>
-        {panelMounted && selectedSlot && selectedItem && (
-          <Box style={{ flex: '0 0 35%', minWidth: 340, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-            <ItemSidePanel
-              selectionKey={itemKey(selectedSlot.localId, selectedItem.localId)}
-              slotLocalId={selectedSlot.localId}
-              item={selectedItem}
-              itemIndex={selectedItemIndex}
-              volumeMode={volumeMode}
-              readOnly={readOnly}
-              equipmentContext={{
-                safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
-                activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                directShare: itemDirectShareByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                volumeMode,
-                trainingGoals,
-                templateGoal: trainingGoal ?? null,
-                slotSequence: selectedSlotIndex + 1,
-                methodologyEvaluation: methodologyVolumeQuery.data,
-                methodologyPending: methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending,
-                muscleGroupOptions,
-                muscleGroupNameById,
-              }}
-              percentContext={{
-                slotType: selectedSlot.slot_type,
-                trainingTypeId,
-                trainingGoals,
-                templateGoal: trainingGoal ?? null,
-                muscleGroupOptions,
-                activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
-                muscleGroupNameById,
-              }}
-              onApply={updateItem}
-              onRemove={removeSelectedItem}
-              onPendingChange={setPanelPending}
-              leaveRequest={leaveRequest}
-              onClose={() => {
-                setSelection(null);
-                setPanelPending(false);
-              }}
-            />
+      {weekLayout === 'lista' && (
+        <>
+          {legacyOverflow && (
+            <Alert color="yellow" icon={<IconAlertTriangle size={16} />}>
+              Este modelo tem {slots.length} slots, acima do máximo de {MAX_TEMPLATE_SLOTS}. Ele continua editável, mas não
+              é possível adicionar slots nem mudar a grade.
+            </Alert>
+          )}
+          <Box style={{ display: 'flex', gap: 'var(--mantine-spacing-md)', height: desktopColumnHeight, minHeight: 360 }}>
+            {/* Mesmo nó com e sem seleção: o scroll da lista se mantém ao selecionar. */}
+            <Box
+              ref={weekColumnRef}
+              data-testid="desktop-week-column"
+              style={{ flex: '1 1 65%', minWidth: 0, overflowY: 'auto', paddingRight: 4 }}
+            >
+              <DndContext
+                sensors={dndSensors}
+                collisionDetection={slotAwareCollision}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+                onDragCancel={() => setActiveDragSlotId(null)}
+              >
+                <WeekOverview
+                  slots={slots}
+                  rotationWeek={rotationWeek}
+                  readOnly={readOnly}
+                  volumeMode={volumeMode}
+                  selectedItemKey={selectedSlot && selectedItem ? itemKey(selectedSlot.localId, selectedItem.localId) : null}
+                  onSelectItem={selectWeekItem}
+                  exerciseName={(pair) => exerciseLabelByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
+                  equipmentInfo={(pair) => equipmentInfoByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
+                  muscleGroupNameById={muscleGroupNameById}
+                  techniqueLabel={getAdvancedTechniqueLabel}
+                  safetyWarnings={safetyWarnings}
+                  canAddSlot={slotAddAllowed}
+                  addSlotBlockedReason={addSlotBlockedReason}
+                  onAddSlot={addSlot}
+                  onRemoveSlot={removeWeekSlot}
+                  onMoveSlot={moveSlot}
+                  onDuplicateSlot={duplicateWeekSlot}
+                  onChangeSlot={updateSlot}
+                  renderDayDetails={(slot) => (
+                    <SlotDayDetails
+                      slot={slot}
+                      volumeMode={volumeMode}
+                      trainingGoals={trainingGoals}
+                      templateGoal={trainingGoal}
+                      onChangeSlot={(patch) => updateSlot(slot.localId, patch)}
+                      onApplyBatchPct={(draft) => applyBatchPctToSlot(slot.localId, draft)}
+                    />
+                  )}
+                  onAddItem={addItem}
+                  onRemoveItem={removeWeekItem}
+                  onMoveItem={moveItem}
+                />
+              </DndContext>
+            </Box>
+            {panelMounted && selectedSlot && selectedItem && (
+              <Box style={{ flex: '0 0 35%', minWidth: 340, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+                <ItemSidePanel
+                  selectionKey={itemKey(selectedSlot.localId, selectedItem.localId)}
+                  slotLocalId={selectedSlot.localId}
+                  item={selectedItem}
+                  itemIndex={selectedItemIndex}
+                  volumeMode={volumeMode}
+                  readOnly={readOnly}
+                  equipmentContext={{
+                    safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
+                    activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                    priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                    directShare: itemDirectShareByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                    volumeMode,
+                    trainingGoals,
+                    templateGoal: trainingGoal ?? null,
+                    slotSequence: selectedSlotIndex + 1,
+                    methodologyEvaluation: methodologyVolumeQuery.data,
+                    methodologyPending: methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending,
+                    muscleGroupOptions,
+                    muscleGroupNameById,
+                  }}
+                  percentContext={{
+                    slotType: selectedSlot.slot_type,
+                    trainingTypeId,
+                    trainingGoals,
+                    templateGoal: trainingGoal ?? null,
+                    muscleGroupOptions,
+                    activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                    priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+                    safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
+                    muscleGroupNameById,
+                  }}
+                  onApply={updateItem}
+                  onRemove={removeSelectedItem}
+                  onPendingChange={setPanelPending}
+                  leaveRequest={leaveRequest}
+                  onClose={() => {
+                    setSelection(null);
+                    setPanelPending(false);
+                  }}
+                />
+              </Box>
+            )}
           </Box>
-        )}
-      </Box>
+        </>
+      )}
     </Stack>
   );
 
   return (
     <Stack gap="md">
       <DesktopEditorHeader
-        // `useElementSize` tipa o ref como `RefObject<T | null>`; o cabeçalho quer `Ref<T>` (mesmo cast do FloatingPanel).
+        // `useElementSize` tipa o ref como `RefObject<T | null>`; o cabeçalho quer `Ref<T>`.
         ref={desktopHeaderRef as RefObject<HTMLDivElement>}
         name={name}
         onNameCommit={setName}
@@ -2153,13 +2245,46 @@ export function WorkoutPlanTemplateBuilderClient() {
             )
           }
           grid={
+            // Só o layout (#494): os dados de cada dia ficam na Semana (Lista ou Grade).
             <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-              {slotGridPaper}
+              <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+                <Title order={3} c={BRAND.textPrimary}>
+                  Grade do ciclo
+                </Title>
+                <Text size="xs" c={BRAND.textMuted} mb="sm">
+                  Linhas e colunas da Semana › Grade, lida linha por linha: a 1ª posição é o Dia 1 do ciclo.
+                </Text>
+                {legacyOverflow && (
+                  <Alert color="yellow" icon={<IconAlertTriangle size={16} />} mb="sm">
+                    Este modelo tem {slots.length} slots, acima do máximo de {MAX_TEMPLATE_SLOTS}. Não é possível mudar
+                    a grade.
+                  </Alert>
+                )}
+                <Group gap="xs" align="flex-end" wrap="wrap">
+                  {gridLayoutSelects}
+                </Group>
+              </Paper>
             </fieldset>
           }
         />
       )}
 
+      <Modal opened={removeSlotRequest != null} onClose={() => setRemoveSlotRequest(null)} title="Remover dia">
+        <Stack gap="sm">
+          <Text size="sm">
+            Remover este dia e{' '}
+            {removeSlotRequest?.count === 1 ? 'o exercício dele' : `os ${removeSlotRequest?.count ?? 0} exercícios dele`}?
+          </Text>
+          <Group justify="flex-end" gap="xs">
+            <Button variant="default" onClick={() => setRemoveSlotRequest(null)}>
+              Cancelar
+            </Button>
+            <Button color="red" onClick={confirmRemoveWeekSlot}>
+              Remover dia
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
       <Modal opened={discardChangesOpened} onClose={closeDiscardChanges} title="Descartar alterações">
         <Stack gap="sm">
           <Text size="sm">

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { newItem, type ItemState } from '@/lib/workout-plan-template-form';
+import { estimateSlotTime } from '@/lib/template-time-estimate';
+import { newItem, newSlot, type SlotState, type ItemState } from '@/lib/workout-plan-template-form';
 import {
+  ENGINE_PICKS_LABEL,
+  daySummary,
+  daySummaryText,
+  showsSlotTime,
+  weekTotals,
   dayLabel,
   equipmentThumb,
   itemKey,
@@ -77,5 +83,64 @@ describe('equipmentThumb', () => {
     for (const t of [equipmentThumb('cardio', pair, lookup), equipmentThumb('resolved', null, lookup), equipmentThumb('resolved', pair, () => undefined)]) {
       expect(t.photoUrl).toBeNull();
     }
+  });
+});
+
+describe('resumo do dia e da semana (#494)', () => {
+  const slotOf = (items: ItemState[]): SlotState => ({ ...newSlot(0), items });
+  const work = (sets: number | null) => eq({ sets_count: sets, reps_target: '8-10' });
+
+  it('ENGINE_PICKS_LABEL texto exato', () => {
+    expect(ENGINE_PICKS_LABEL).toBe('O motor escolhe o exercício na geração da ficha');
+  });
+
+  it('showsSlotTime: só equipment_series com itens', () => {
+    const full = slotOf([work(3)]);
+    expect(showsSlotTime('equipment_series', full)).toBe(true);
+    expect(showsSlotTime('equipment_series', slotOf([]))).toBe(false);
+    expect(showsSlotTime('percent_budget', full)).toBe(false);
+  });
+
+  it('dia vazio e dia de descanso', () => {
+    expect(daySummary('equipment_series', slotOf([]))).toEqual({ exercises: 0, prescribedSets: 0, totalSeconds: null });
+    const rest: SlotState = { ...newSlot(0), slot_type: 'rest' as SlotState['slot_type'], items: [] };
+    expect(daySummary('percent_budget', rest)).toEqual({ exercises: 0, prescribedSets: 0, totalSeconds: null });
+  });
+
+  it('sets_count null vale 0; cardio conta exercício mas fica fora das séries', () => {
+    const cardio = { ...newItem('cardio'), sets_count: 5 };
+    const s = daySummary('equipment_series', slotOf([work(null), work(4), cardio]));
+    expect(s.exercises).toBe(3);
+    expect(s.prescribedSets).toBe(4);
+  });
+
+  it('percent_budget com muscle_group: soma séries e sem tempo', () => {
+    const mg = { ...newItem('muscle_group'), muscle_group_id: 1, sets_count: 3 };
+    expect(daySummary('percent_budget', slotOf([mg, mg]))).toEqual({ exercises: 2, prescribedSets: 6, totalSeconds: null });
+  });
+
+  it('totalSeconds igual ao estimateSlotTime quando mostra tempo', () => {
+    const items = [work(3), work(4)];
+    const s = daySummary('equipment_series', slotOf(items));
+    expect(s.totalSeconds).toBe(estimateSlotTime(items).totalSeconds);
+    expect(s.prescribedSets).toBe(7);
+  });
+
+  it('weekTotals soma os daySummary; tempo null se nenhum dia mostra', () => {
+    const slots = [slotOf([work(3)]), slotOf([]), slotOf([work(2), { ...newItem('cardio') }])];
+    const days = slots.map((s) => daySummary('equipment_series', s));
+    const t = weekTotals('equipment_series', slots);
+    expect(t.exercises).toBe(days.reduce((a, d) => a + d.exercises, 0));
+    expect(t.prescribedSets).toBe(5);
+    expect(t.totalSeconds).toBe((days[0].totalSeconds ?? 0) + (days[2].totalSeconds ?? 0));
+    expect(weekTotals('percent_budget', slots).totalSeconds).toBeNull();
+    expect(weekTotals('equipment_series', [slotOf([])]).totalSeconds).toBeNull();
+    expect(weekTotals('equipment_series', [])).toEqual({ exercises: 0, prescribedSets: 0, totalSeconds: null });
+  });
+
+  it('daySummaryText: singular, plural e zero', () => {
+    expect(daySummaryText({ exercises: 1, prescribedSets: 1 })).toBe('1 exercício · 1 série de trabalho prescrita');
+    expect(daySummaryText({ exercises: 5, prescribedSets: 12 })).toBe('5 exercícios · 12 séries de trabalho prescritas');
+    expect(daySummaryText({ exercises: 0, prescribedSets: 0 })).toBe('0 exercícios · 0 séries de trabalho prescritas');
   });
 });
