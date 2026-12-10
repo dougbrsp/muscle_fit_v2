@@ -133,7 +133,8 @@ export const DesktopEditorHeader = forwardRef<HTMLDivElement, Props>(function De
             <StatusDot status={status} detail={statusDetail} />
             {badges}
           </Group>
-          <Group gap="xs" wrap="nowrap">
+          {/* wrap: perto de 62em as ações quebram linha em vez de espremer o título. */}
+          <Group gap="xs" wrap="wrap" justify="flex-end">
             {actions}
           </Group>
         </Group>

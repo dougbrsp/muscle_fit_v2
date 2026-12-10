@@ -2,10 +2,12 @@
 // `lib/alternative-rotation` (espelho do dono) e os resumos dos formatadores existentes; nenhuma regra nova.
 import { cardioShortDescribe } from '@/lib/cardio-prescription';
 import { itemOptionsCount, optionForWeek } from '@/lib/alternative-rotation';
+import { estimateSlotTime } from '@/lib/template-time-estimate';
 import {
   itemMeasureSummary,
   itemOptions,
   type ItemState,
+  type SlotState,
 } from '@/lib/workout-plan-template-form';
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
 
@@ -55,6 +57,8 @@ export type ResolutionState =
   | 'unset';
 
 export const SHEET_RESOLVES_LABEL = 'a ficha resolve o exercício';
+/** Selo da Semana (#494) para `sheet_resolves`: o exercício sai do motor de geração da ficha. */
+export const ENGINE_PICKS_LABEL = 'O motor escolhe o exercício na geração da ficha';
 
 export function resolutionState(
   item: Pick<ItemState, 'item_kind' | 'muscle_group_id' | 'mapping_id' | 'equipment_id'>,
@@ -97,4 +101,52 @@ export function equipmentThumb(
     photoUrl: found?.photo_url ?? null,
     alt: found?.equipment_name ? `Foto do equipamento ${found.equipment_name}` : 'Equipamento sem foto',
   };
+}
+
+type VolumeMode = 'percent_budget' | 'equipment_series';
+
+/** Mesma condição de exibição do `SlotTotalTime` no `SlotEditor`: `equipment_series` com itens. */
+export function showsSlotTime(volumeMode: VolumeMode, slot: Pick<SlotState, 'items'>): boolean {
+  return volumeMode === 'equipment_series' && slot.items.length > 0;
+}
+
+export type DaySummary = {
+  /** Itens do dia (mesma contagem do `SlotCollapsedSummary`: `items.length`, cardio incluso). */
+  exercises: number;
+  /** Soma de `sets_count` (séries de trabalho prescritas) dos itens não cardio; aquecimento/ajuste fora. */
+  prescribedSets: number;
+  /** `estimateSlotTime(...).totalSeconds` quando `showsSlotTime`; senão null. */
+  totalSeconds: number | null;
+};
+
+/** Resumo do card do dia (#494): só conta e soma valores prescritos; o tempo é o do `estimateSlotTime`. */
+export function daySummary(volumeMode: VolumeMode, slot: Pick<SlotState, 'items'>): DaySummary {
+  let prescribedSets = 0;
+  for (const item of slot.items) {
+    if (item.item_kind !== 'cardio') prescribedSets += item.sets_count ?? 0;
+  }
+  return {
+    exercises: slot.items.length,
+    prescribedSets,
+    totalSeconds: showsSlotTime(volumeMode, slot) ? estimateSlotTime(slot.items).totalSeconds : null,
+  };
+}
+
+/** Faixa de totais da semana (#494): soma dos mesmos valores de `daySummary`; tempo null se nenhum dia o mostra. */
+export function weekTotals(volumeMode: VolumeMode, slots: Pick<SlotState, 'items'>[]): DaySummary {
+  const total: DaySummary = { exercises: 0, prescribedSets: 0, totalSeconds: null };
+  for (const slot of slots) {
+    const day = daySummary(volumeMode, slot);
+    total.exercises += day.exercises;
+    total.prescribedSets += day.prescribedSets;
+    if (day.totalSeconds != null) total.totalSeconds = (total.totalSeconds ?? 0) + day.totalSeconds;
+  }
+  return total;
+}
+
+/** "N exercícios · M séries de trabalho prescritas". */
+export function daySummaryText(summary: Pick<DaySummary, 'exercises' | 'prescribedSets'>): string {
+  const exercises = `${summary.exercises} ${summary.exercises === 1 ? 'exercício' : 'exercícios'}`;
+  const sets = `${summary.prescribedSets} ${summary.prescribedSets === 1 ? 'série de trabalho prescrita' : 'séries de trabalho prescritas'}`;
+  return `${exercises} · ${sets}`;
 }

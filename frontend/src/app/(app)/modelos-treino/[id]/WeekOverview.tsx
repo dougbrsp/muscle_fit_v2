@@ -1,37 +1,63 @@
 'use client';
 
-import { ActionIcon, Badge, Box, Button, Group, Menu, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import {
+  ActionIcon,
+  Badge,
+  Box,
+  Button,
+  Collapse,
+  Group,
+  Menu,
+  Paper,
+  SegmentedControl,
+  Stack,
+  Text,
+  Tooltip,
+} from '@mantine/core';
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import {
   IconAlertTriangle,
   IconArrowDown,
   IconArrowUp,
+  IconChevronDown,
+  IconChevronRight,
+  IconCopy,
+  IconDots,
   IconPlus,
   IconRepeat,
   IconTrash,
 } from '@tabler/icons-react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   safetyWarningsForItem,
   type ItemState,
   type SlotState,
 } from '@/lib/workout-plan-template-form';
+import { SLOT_TYPE_OPTIONS } from '@/lib/workout-plan-templates-types';
 import type {
   SlotItemAlternative,
   TemplateSafetyWarning,
   WorkoutPlanTemplateItemKind,
 } from '@/lib/workout-plan-templates-types';
 import { EquipmentPhoto } from '@/components/EquipmentPhoto';
+import { formatRestSeconds } from '@/lib/template-time-estimate';
 import { BRAND } from '@/theme';
+import { BlurCommitTextInput } from './BlurCommitInputs';
 import { SlotTotalTime } from './SlotTotalTime';
+import { DragHandle, SortableItem, type SortableHandle } from './sortable';
 import {
-  SHEET_RESOLVES_LABEL,
+  ENGINE_PICKS_LABEL,
   dayLabel,
+  daySummary,
+  daySummaryText,
   equipmentThumb,
   itemKey,
   plannedOptionForWeek,
   prescriptionSummary,
   resolutionState,
   rotationBadgeText,
+  showsSlotTime,
+  weekTotals,
 } from './weekOverviewModel';
 
 export type WeekOverviewSelection = { key: string; slotLocalId: string; itemLocalId: string };
@@ -62,6 +88,12 @@ export type WeekOverviewProps = {
   onAddSlot?: () => void;
   onRemoveSlot?: (localId: string) => void;
   onMoveSlot?: (localId: string, direction: -1 | 1) => void;
+  /** Duplicar dia: bloqueado com `canAddSlot` false (motivo em `addSlotBlockedReason`). */
+  onDuplicateSlot?: (localId: string) => void;
+  /** Nome e tipo do dia: o mesmo `updateSlot` da grade. */
+  onChangeSlot?: (localId: string, patch: Partial<SlotState>) => void;
+  /** "Detalhes do dia" (dia da semana, objetivo, % em lote, descanso): componentes da grade, montados pelo builder. */
+  renderDayDetails?: (slot: SlotState) => ReactNode;
   onAddItem?: (slotLocalId: string, kind: WorkoutPlanTemplateItemKind) => void;
   onRemoveItem?: (slotLocalId: string, itemLocalId: string) => void;
   /** Reordena dentro do slot (o builder só tem drag: ligar a `arrayMove` do mesmo `setSlots`). */
@@ -76,8 +108,9 @@ function ItemRow(props: {
   item: ItemState;
   itemIndex: number;
   p: WeekOverviewProps;
+  handle?: SortableHandle;
 }) {
-  const { slot, slotIndex, item, itemIndex, p } = props;
+  const { slot, slotIndex, item, itemIndex, p, handle } = props;
   const planned = plannedOptionForWeek(item, p.rotationWeek);
   const state = resolutionState(item);
   const key = itemKey(slot.localId, item.localId);
@@ -104,10 +137,15 @@ function ItemRow(props: {
       select();
     }
   };
-  const label = [title, state === 'sheet_resolves' ? SHEET_RESOLVES_LABEL : null, summary].filter(Boolean).join(', ');
+  const label = [title, state === 'sheet_resolves' ? ENGINE_PICKS_LABEL : null, summary].filter(Boolean).join(', ');
 
   return (
     <Group gap={4} wrap="nowrap" align="stretch" data-testid="week-item-row">
+      {!p.readOnly && (
+        <Box style={{ display: 'flex', alignItems: 'center' }}>
+          <DragHandle handle={handle} label={`Arrastar ${title} para outra posição do dia`} />
+        </Box>
+      )}
       <Box
         role="option"
         tabIndex={0}
@@ -138,9 +176,9 @@ function ItemRow(props: {
               {title}
             </Text>
             {state === 'sheet_resolves' && (
-              <Text size="xs" c="dimmed" fs="italic" style={WRAP}>
-                {SHEET_RESOLVES_LABEL}
-              </Text>
+              <Badge size="xs" variant="outline" color="gray" maw="100%" style={{ textTransform: 'none' }}>
+                {ENGINE_PICKS_LABEL}
+              </Badge>
             )}
             {(rotation || technique || warnings.length > 0) && (
               <Group gap={4} wrap="wrap">
@@ -204,47 +242,125 @@ function ItemRow(props: {
 }
 
 function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; p: WeekOverviewProps }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
   const rest = slot.slot_type === 'descanso';
   const name = slot.name.trim() || 'Sem nome';
+  const day = dayLabel(slotIndex);
+  const summary = daySummary(p.volumeMode, slot);
+  const canDuplicate = p.canAddSlot ?? true;
   return (
-    <Paper withBorder radius="md" p="sm" style={{ background: BRAND.bgElevated }} data-testid="week-slot">
-      <Group gap="xs" wrap="nowrap" align="center" mb={rest || slot.items.length === 0 ? 0 : 4}>
+    // tabIndex -1: alvo de foco do "Editar este dia" mesmo sem controle habilitado (somente leitura).
+    <Paper withBorder radius="md" p="sm" tabIndex={-1} style={{ background: BRAND.bgElevated }} data-testid="week-slot">
+      <Group gap="xs" wrap="wrap" align="center" mb={4}>
         <Badge size="md" variant="filled" color="brand" style={{ flexShrink: 0 }}>
-          {dayLabel(slotIndex)}
+          {day}
         </Badge>
-        <Text fw={700} c={BRAND.textPrimary} style={{ flex: 1, ...WRAP }}>
-          {name}
-        </Text>
-        {rest && <Badge size="sm" variant="light" color="gray">Descanso</Badge>}
-        {p.volumeMode === 'equipment_series' && !rest && slot.items.length > 0 && <SlotTotalTime items={slot.items} />}
+        <Box style={{ flex: '1 1 160px', minWidth: 0 }}>
+          {p.readOnly ? (
+            <Text fw={700} c={BRAND.textPrimary} style={WRAP}>
+              {name}
+            </Text>
+          ) : (
+            <BlurCommitTextInput
+              aria-label={`Nome do dia ${day}`}
+              placeholder="Nome do dia"
+              size="sm"
+              value={slot.name}
+              onCommit={(v) => p.onChangeSlot?.(slot.localId, { name: v })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+              styles={{ input: { fontWeight: 700 } }}
+            />
+          )}
+        </Box>
+        {p.readOnly ? (
+          rest && <Badge size="sm" variant="light" color="gray">Descanso</Badge>
+        ) : (
+          <SegmentedControl
+            size="xs"
+            aria-label={`Tipo do dia ${day}`}
+            value={slot.slot_type}
+            onChange={(v) => p.onChangeSlot?.(slot.localId, { slot_type: v as SlotState['slot_type'] })}
+            data={SLOT_TYPE_OPTIONS}
+          />
+        )}
+        {showsSlotTime(p.volumeMode, slot) && <SlotTotalTime items={slot.items} />}
         {!p.readOnly && (
-          <Group gap={0} wrap="nowrap">
-            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Mover ${dayLabel(slotIndex)} para cima`}
-              disabled={slotIndex === 0} onClick={() => p.onMoveSlot?.(slot.localId, -1)}>
-              <IconArrowUp size={14} />
-            </ActionIcon>
-            <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Mover ${dayLabel(slotIndex)} para baixo`}
-              disabled={slotIndex === p.slots.length - 1} onClick={() => p.onMoveSlot?.(slot.localId, 1)}>
-              <IconArrowDown size={14} />
-            </ActionIcon>
-            <ActionIcon size="sm" variant="subtle" color="red" aria-label={`Remover ${dayLabel(slotIndex)} ${name}`}
-              onClick={() => p.onRemoveSlot?.(slot.localId)}>
-              <IconTrash size={14} />
-            </ActionIcon>
-          </Group>
+          <Menu withinPortal position="bottom-end">
+            <Menu.Target>
+              <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`Ações do dia ${day} ${name}`}>
+                <IconDots size={16} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item leftSection={<IconArrowUp size={14} />} disabled={slotIndex === 0}
+                onClick={() => p.onMoveSlot?.(slot.localId, -1)}>
+                Mover para cima
+              </Menu.Item>
+              <Menu.Item leftSection={<IconArrowDown size={14} />} disabled={slotIndex === p.slots.length - 1}
+                onClick={() => p.onMoveSlot?.(slot.localId, 1)}>
+                Mover para baixo
+              </Menu.Item>
+              <Menu.Item leftSection={<IconCopy size={14} />} disabled={!canDuplicate}
+                onClick={() => p.onDuplicateSlot?.(slot.localId)}>
+                Duplicar dia
+                {!canDuplicate && p.addSlotBlockedReason && (
+                  <Text size="xs" c="dimmed" maw={240} style={WRAP}>
+                    {p.addSlotBlockedReason}
+                  </Text>
+                )}
+              </Menu.Item>
+              <Menu.Divider />
+              <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={() => p.onRemoveSlot?.(slot.localId)}>
+                Remover dia
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
         )}
       </Group>
+      {(!rest || slot.items.length > 0) && (
+        <Text size="xs" c={BRAND.textMuted} mb={4} data-testid="week-slot-summary">
+          {daySummaryText(summary)}
+        </Text>
+      )}
+      {!p.readOnly && p.renderDayDetails && (
+        <>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            aria-expanded={detailsOpen}
+            aria-controls={detailsId}
+            leftSection={detailsOpen ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
+            onClick={() => setDetailsOpen((o) => !o)}
+          >
+            Detalhes do dia
+          </Button>
+          <Collapse in={detailsOpen} id={detailsId}>
+            <Box pt="xs">{detailsOpen && p.renderDayDetails(slot)}</Box>
+          </Collapse>
+        </>
+      )}
       {!rest && slot.items.length === 0 && (
         <Text size="xs" c="dimmed" mt={4}>Dia sem exercícios.</Text>
       )}
-      {!rest && slot.items.length > 0 && (
-        <Stack gap={2} role="listbox" aria-label={`Exercícios de ${dayLabel(slotIndex)} ${name}`}>
-          {slot.items.map((item, itemIndex) => (
-            <ItemRow key={item.localId} slot={slot} slotIndex={slotIndex} item={item} itemIndex={itemIndex} p={p} />
-          ))}
-        </Stack>
+      {slot.items.length > 0 && (
+        <SortableContext items={slot.items.map((it) => it.localId)} strategy={verticalListSortingStrategy}>
+          <Stack gap={2} role="listbox" aria-label={`Exercícios de ${day} ${name}`}>
+            {slot.items.map((item, itemIndex) => (
+              <SortableItem key={item.localId} id={item.localId} slotLocalId={slot.localId}>
+                {(handle) => (
+                  <ItemRow slot={slot} slotIndex={slotIndex} item={item} itemIndex={itemIndex} p={p} handle={handle} />
+                )}
+              </SortableItem>
+            ))}
+          </Stack>
+        </SortableContext>
       )}
-      {!rest && !p.readOnly && (
+      {/* Descanso aceita só cardio (como o `SlotEditor`): a outra entrada fica desabilitada. */}
+      {!p.readOnly && (
         <Menu withinPortal position="bottom-start">
           <Menu.Target>
             <Button size="compact-xs" variant="subtle" color="gray" mt={4} leftSection={<IconPlus size={12} />}>
@@ -253,14 +369,29 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
           </Menu.Target>
           <Menu.Dropdown>
             {p.volumeMode === 'equipment_series' ? (
-              <Menu.Item onClick={() => p.onAddItem?.(slot.localId, 'equipment')}>Exercício</Menu.Item>
+              <Menu.Item disabled={rest} onClick={() => p.onAddItem?.(slot.localId, 'equipment')}>Exercício</Menu.Item>
             ) : (
-              <Menu.Item onClick={() => p.onAddItem?.(slot.localId, 'muscle_group')}>Grupo muscular</Menu.Item>
+              <Menu.Item disabled={rest} onClick={() => p.onAddItem?.(slot.localId, 'muscle_group')}>
+                Grupo muscular
+              </Menu.Item>
             )}
             <Menu.Item onClick={() => p.onAddItem?.(slot.localId, 'cardio')}>Cardio</Menu.Item>
           </Menu.Dropdown>
         </Menu>
       )}
+    </Paper>
+  );
+}
+
+/** Faixa de totais (#494): soma dos mesmos valores do resumo de cada dia; sem volume ponderado nem metodologia. */
+function WeekTotals({ slots, volumeMode }: Pick<WeekOverviewProps, 'slots' | 'volumeMode'>) {
+  const total = weekTotals(volumeMode, slots);
+  return (
+    <Paper withBorder radius="md" p="sm" style={{ background: BRAND.bgSurface }} data-testid="week-totals">
+      <Text size="sm" c={BRAND.textMuted} style={WRAP}>
+        <Text span fw={700} c={BRAND.textPrimary}>Total da semana:</Text> {daySummaryText(total)}
+        {total.totalSeconds != null && <> · tempo estimado {formatRestSeconds(total.totalSeconds)}</>}
+      </Text>
     </Paper>
   );
 }
@@ -285,6 +416,7 @@ export function WeekOverview(props: WeekOverviewProps) {
           </span>
         </Tooltip>
       )}
+      {slots.length > 0 && <WeekTotals slots={slots} volumeMode={props.volumeMode} />}
     </Stack>
   );
 }

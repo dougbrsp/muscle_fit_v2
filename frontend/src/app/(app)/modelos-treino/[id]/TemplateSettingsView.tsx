@@ -38,7 +38,7 @@ export function TemplateSettingsView({ view, onViewChange, metadata, grid, diagn
           Monte os slots cíclicos (grupo muscular/cardio) que o motor de geração de ficha usará para este modelo.
         </Text>
       </Stack>
-      <section aria-label="Seção das configurações">
+      <section aria-label="Conteúdo da seção">
         {view === 'geral' && metadata}
         {view === 'grade' && grid}
         {view === 'diagnosticos' && diagnostics}
