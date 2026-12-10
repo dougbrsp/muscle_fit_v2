@@ -10,6 +10,7 @@ import {
   Group,
   Loader,
   Menu,
+  Modal,
   Paper,
   Select,
   SimpleGrid,
@@ -35,9 +36,12 @@ import {
 import { SortableContext, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import {
   IconAlertTriangle,
+  IconArrowBackUp,
   IconArrowLeft,
-  IconAppWindow,
   IconChartBar,
+  IconCopy,
+  IconDots,
+  IconExternalLink,
   IconChevronsDown,
   IconChevronsUp,
   IconInfoCircle,
@@ -46,7 +50,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useDisclosure, useElementSize, useMediaQuery, useViewportSize } from '@mantine/hooks';
+import { useDisclosure, useElementSize, useMediaQuery } from '@mantine/hooks';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -112,15 +116,13 @@ import {
 } from '@/lib/workout-plan-template-form';
 import { BRAND } from '@/theme';
 import { AssignTemplateModal } from '../AssignTemplateModal';
-import { IntensityDensityFloatingPanel, INTENSITY_DENSITY_PANEL_ID } from '../IntensityDensityFloatingPanel';
+import { IntensityDensityCard } from '../IntensityDensityFloatingPanel';
 import { IntensityDensityTable } from '../IntensityDensityTable';
-import { RoleActivationFloatingPanel, ROLE_ACTIVATION_PANEL_ID } from '../RoleActivationFloatingPanel';
+import { RoleActivationCard } from '../RoleActivationFloatingPanel';
 import { MethodologyVolumePanel } from '../MethodologyVolumePanel';
 import { useActivationPreviewQuery } from '../useActivationPreviewQuery';
-import { APP_HEADER_HEIGHT, FLOATING_PANEL_GAP } from '@/lib/floating-panel-geometry';
-import { useFloatingPanels } from '../useFloatingPanels';
 import { useMethodologyVolumeQuery } from '../useMethodologyVolumeQuery';
-import { WeeklySetsFloatingPanel, WEEKLY_SETS_PANEL_ID } from '../WeeklySetsFloatingPanel';
+import { WeeklySetsCard } from '../WeeklySetsFloatingPanel';
 import { WeeklyActivationPreviewTable } from '../WeeklyActivationPreviewTable';
 import { buildIntensityDensityByGroup } from '@/lib/intensity-density';
 import { buildItemActivationLookup } from '@/lib/item-activation-summary';
@@ -144,9 +146,16 @@ import {
   trainingGoalDescription,
   useTrainingGoals,
 } from '@/lib/training-goals';
-import { PUBLISH_LABEL, SAVE_DRAFT_LABEL, draftSavedMessage, publishNotice } from '@/lib/template-drafts';
+import {
+  DISCARD_DRAFT_LABEL,
+  PUBLISH_LABEL,
+  SAVE_DRAFT_LABEL,
+  draftBannerText,
+  draftSavedMessage,
+  publishNotice,
+} from '@/lib/template-drafts';
 import { BlurCommitTextInput, BlurCommitTextarea } from './BlurCommitInputs';
-import { TemplateDraftBanner } from './TemplateDraftBanner';
+import { DiscardTemplateDraftModal, TemplateDraftBanner } from './TemplateDraftBanner';
 import { TemplateVersionHistoryPanel } from './TemplateVersionHistory';
 import { RedundancyDiagnosticPanel } from './RedundancyDiagnosticPanel';
 import { PeriodizationDraftPanel } from './PeriodizationDraftPanel';
@@ -165,7 +174,9 @@ import { itemKey } from './weekOverviewModel';
 import { ItemSidePanel, type LeaveRequest } from './ItemSidePanel';
 import { CompareDays, type CompareMode, type CompareView } from './CompareDays';
 import type { ResistanceInfo } from './compareWeeksModel';
-import { normalizePair, type ComparePair } from './compareDaysModel';
+import { compareSelection } from './compareDaysModel';
+import { AnalysesView } from './AnalysesView';
+import { duplicateBlockedReason, editorSnapshotOf, editorStatus } from './editorHeaderModel';
 
 // Em leitura todos os cards ficam expandidos (sem tocar no estado persistido).
 const NO_COLLAPSED_ITEMS: Set<string> = new Set();
@@ -300,27 +311,7 @@ export function WorkoutPlanTemplateBuilderClient() {
     () => buildItemDirectShareLookup(previewSlots, methodologyVolumeQuery.data),
     [previewSlots, methodologyVolumeQuery.data],
   );
-  // Fase 7 (Frente A): janelas flutuantes só no desktop. Leem as MESMAS
-  // queries acima (nenhuma requisição nova); "Séries por grupo" só existe no
-  // Modo B, "Ativação por participação" nos dois modos.
   const isDesktop = useMediaQuery('(min-width: 62em)');
-  const floatingPanels = useFloatingPanels();
-  const availablePanelIds = useMemo(
-    () =>
-      volumeMode === 'equipment_series'
-        ? [WEEKLY_SETS_PANEL_ID, ROLE_ACTIVATION_PANEL_ID, INTENSITY_DENSITY_PANEL_ID]
-        : [ROLE_ACTIVATION_PANEL_ID, INTENSITY_DENSITY_PANEL_ID],
-    [volumeMode],
-  );
-  // #460: no desktop novo as janelas começam fechadas (não cobrem Salvar/Publicar); "Janelas" as abre.
-  const [windowsOpened, setWindowsOpened] = useState(false);
-  const windowClosed = (id: string) => !windowsOpened || floatingPanels.isClosed(id);
-  const closedPanelIds = availablePanelIds.filter(windowClosed);
-  const reopenWindows = () => {
-    setWindowsOpened(true);
-    floatingPanels.reopen(closedPanelIds);
-  };
-  const viewport = useViewportSize();
   // Sempre `false`: no primeiro render `routeId` ainda é `null`. Quem liga o
   // flag no caso "novo" é o efeito de hidratação abaixo.
   const [initialized, setInitialized] = useState(false);
@@ -364,6 +355,9 @@ export function WorkoutPlanTemplateBuilderClient() {
   const [itemServerIds, setItemServerIds] = useState<Map<string, number>>(new Map());
   // Foto dos slots enviados no último save, para casar com os ids da resposta.
   const savedSlotsSnapshot = useRef<SlotState[] | null>(null);
+  // #494: foto do último carregado/salvo (`baseline`) e a do save em andamento; o ponto do cabeçalho compara.
+  const [baseline, setBaseline] = useState<string | null>(null);
+  const savingSnapshot = useRef<string | null>(null);
   // Rascunho do Modelo (migração 067): `updated_at` do rascunho que está no
   // editor, ou `null` quando o editor mostra a versão publicada.
   const [draftUpdatedAt, setDraftUpdatedAt] = useState<string | null>(null);
@@ -409,7 +403,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   }
 
   const [assignOpened, { open: openAssign, close: closeAssign }] = useDisclosure(false);
-  const [redundancyOpen, { toggle: toggleRedundancy }] = useDisclosure(false);
+  const [redundancyOpen, { toggle: toggleRedundancy, close: closeRedundancy }] = useDisclosure(false);
 
   const templateQuery = useQuery({
     queryKey: ['workout-plan-template', numericId],
@@ -534,10 +528,13 @@ export function WorkoutPlanTemplateBuilderClient() {
     setInitialized(true);
   }, [isNew, initialized, templateQuery.data, draftQuery.isPending, draftQuery.data, currentUserQuery.isPending, itemCtrl.canWrite]);
 
+  // Id já hidratado: no render da troca A -> B os efeitos de persistência não gravam os colapsos de A em B.
+  const hydratedIdRef = useRef(numericId);
   // Persiste os slots recolhidos por POSIÇÃO (o `localId` muda a cada
   // carregamento). Reordenar slots move a posição junto. Modelo novo não grava.
   useEffect(() => {
     if (!initialized || !numericId) return;
+    if (hydratedIdRef.current != null && hydratedIdRef.current !== numericId) return;
     writeCollapsedPositions(numericId, serializeCollapsed(slots, collapsedSlotIds));
   }, [initialized, numericId, slots, collapsedSlotIds]);
 
@@ -545,6 +542,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   // removidos somem da lista; item ainda não salvo só entra após o save.
   useEffect(() => {
     if (!initialized || !numericId || itemIdsFromDraft) return;
+    if (hydratedIdRef.current != null && hydratedIdRef.current !== numericId) return;
     writeCollapsedItemIds(numericId, serializeCollapsedItems(slots, collapsedItemIds, itemServerIds));
   }, [initialized, numericId, slots, collapsedItemIds, itemServerIds, itemIdsFromDraft]);
 
@@ -753,12 +751,16 @@ export function WorkoutPlanTemplateBuilderClient() {
   // modelo incompleto, mas o servidor ainda valida o RPE (fora da escala = 422,
   // mostrado com o item apontado). Só para Modelo já publicado.
   const saveDraftMutation = useMutation({
-    mutationFn: () =>
-      apiFetch<WorkoutPlanTemplateDraft>(`/workout-plan-templates/${numericId}/draft`, {
+    mutationFn: () => {
+      const payload = buildPayload();
+      savingSnapshot.current = editorSnapshotOf(payload);
+      return apiFetch<WorkoutPlanTemplateDraft>(`/workout-plan-templates/${numericId}/draft`, {
         method: 'PUT',
-        body: JSON.stringify(buildPayload()),
-      }),
+        body: JSON.stringify(payload),
+      });
+    },
     onSuccess: async (draft) => {
+      setBaseline(savingSnapshot.current);
       setDraftUpdatedAt(draft.updated_at);
       qc.setQueryData(['workout-plan-template-draft', numericId], draft);
       qc.setQueryData<WorkoutPlanTemplateDetail>(['workout-plan-template', numericId], (old) =>
@@ -813,12 +815,14 @@ export function WorkoutPlanTemplateBuilderClient() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       const payload = buildPayload();
+      savingSnapshot.current = editorSnapshotOf(payload);
       savedSlotsSnapshot.current = slots;
       const path = isNew ? '/workout-plan-templates' : `/workout-plan-templates/${numericId}`;
       const method = isNew ? 'POST' : 'PUT';
       return apiFetch<WorkoutPlanTemplateDetail>(path, { method, body: JSON.stringify(payload) });
     },
     onSuccess: async (data) => {
+      setBaseline(savingSnapshot.current);
       await qc.invalidateQueries({ queryKey: ['workout-plan-templates'] });
       setWarnings(data.volume_coverage_warnings || []);
       setSafetyWarnings(data.safety_warnings || []);
@@ -895,7 +899,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   const [settingsView, setSettingsView] = useState<TemplateSettingsSubview>('geral');
   const [selection, setSelection] = useState<{ slotLocalId: string; itemLocalId: string } | null>(null);
   // Por localId: reordenar os dias não troca os dias escolhidos.
-  const [comparePair, setComparePair] = useState<[string, string] | null>(null);
+  const [comparePair, setComparePair] = useState<string[] | null>(null);
   const [compareView, setCompareView] = useState<CompareView>('movimento');
   const [compareMode, setCompareMode] = useState<CompareMode>('semanas');
   const [compareWeeksDay, setCompareWeeksDay] = useState<string | null>(null);
@@ -951,6 +955,75 @@ export function WorkoutPlanTemplateBuilderClient() {
 
   function changeDesktopTab(tab: DesktopEditorTab) {
     if (tab !== desktopTab) guardedLeave(() => setDesktopTab(tab));
+  }
+
+  // #494: estado do cabeçalho. `baseline` nasce na hidratação (e volta a nascer a cada rehidratação).
+  const editorSnapshot = useMemo(
+    () => (initialized ? editorSnapshotOf(buildPayload()) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initialized, name, description, trainingTypeId, volumeMode, countingMode, trainingGoal, isActive, visibility, grid, slots],
+  );
+  useEffect(() => {
+    if (!initialized) setBaseline(null);
+    else if (baseline == null) setBaseline(editorSnapshot);
+  }, [initialized, baseline, editorSnapshot]);
+  const dirty = baseline != null && editorSnapshot !== baseline;
+
+  // #494 Duplicar modelo: mesmo endpoint e permissão (`canDuplicate`) da lista; o servidor copia o que está salvo.
+  const duplicateMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<WorkoutPlanTemplateDetail>(`/workout-plan-templates/${numericId}/duplicate`, { method: 'POST' }),
+    onSuccess: async (data) => {
+      notifications.show({
+        color: 'green',
+        message: 'Cópia criada como privada e sua. Ela já está aberta para editar.',
+      });
+      await qc.invalidateQueries({ queryKey: ['workout-plan-templates'] });
+      router.push(`/modelos-treino/${data.id}`);
+    },
+    onError: (error) => {
+      notifications.show({ color: 'red', message: errorMessage(error, 'Não foi possível duplicar o modelo.') });
+    },
+  });
+  // A instância segue montada entre dois ids (`useDynamicRouteParam`): de um id salvo para outro, rehidrata.
+  // Novo -> id (publicar o modelo novo) não rehidrata: é o mesmo rascunho em tela.
+  useEffect(() => {
+    if (hydratedIdRef.current != null && numericId != null && numericId !== hydratedIdRef.current) {
+      setSelection(null);
+      setPanelPending(false);
+      setComparePair(null);
+      setLeaveRequest(null);
+      closeRedundancy();
+      setInitialized(false);
+    }
+    hydratedIdRef.current = numericId;
+  }, [numericId, closeRedundancy]);
+
+  // #494 Descartar alterações: rehidrata do último carregado/salvo (rascunho do servidor, vigente ou seed).
+  const [discardChangesOpened, { open: openDiscardChanges, close: closeDiscardChanges }] = useDisclosure(false);
+  const [discardDraftOpened, { open: openDiscardDraft, close: closeDiscardDraft }] = useDisclosure(false);
+  function discardChanges() {
+    closeDiscardChanges();
+    setSelection(null);
+    setPanelPending(false);
+    setInitialized(false);
+  }
+
+  // #494 "Editar este dia" (Comparar): volta à Semana e leva o foco até o dia, depois do commit da aba.
+  const [focusDaySeq, setFocusDaySeq] = useState<number | null>(null);
+  const weekColumnRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusDaySeq == null || desktopTab !== 'semana') return;
+    const day = weekColumnRef.current?.querySelectorAll<HTMLElement>('[data-testid="week-slot"]')[focusDaySeq - 1];
+    day?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    day?.querySelector<HTMLElement>('input, button, [tabindex]')?.focus({ preventScroll: true });
+    setFocusDaySeq(null);
+  }, [focusDaySeq, desktopTab]);
+  function editDay(sequence: number) {
+    guardedLeave(() => {
+      setDesktopTab('semana');
+      setFocusDaySeq(sequence);
+    });
   }
 
   function selectWeekItem(next: WeekOverviewSelection) {
@@ -1043,14 +1116,13 @@ export function WorkoutPlanTemplateBuilderClient() {
     [previewSlots],
   );
   const compareGroupNames = useMemo(() => Object.fromEntries(muscleGroupNameById), [muscleGroupNameById]);
-  const compareSelectedPair = normalizePair(
-    comparePair?.map((id) => slots.findIndex((s) => s.localId === id) + 1).filter((seq) => seq > 0),
+  // 0 = dia que não existe mais: `compareSelection` completa o par; menos de 2 guardados = chip removido.
+  const compareSelectedPair = compareSelection(
+    comparePair?.map((id) => slots.findIndex((s) => s.localId === id) + 1) ?? null,
     compareSlots,
   );
-  function changeComparePair(pair: ComparePair) {
-    const a = slots[pair[0] - 1]?.localId;
-    const b = slots[pair[1] - 1]?.localId;
-    if (a && b) setComparePair([a, b]);
+  function changeComparePair(pair: number[]) {
+    setComparePair(pair.map((seq) => slots[seq - 1]?.localId).filter((id): id is string => !!id));
   }
 
   const forbidden = templateQuery.error instanceof ApiError && templateQuery.error.status === 403;
@@ -1115,22 +1187,6 @@ export function WorkoutPlanTemplateBuilderClient() {
       )}
       {/* Fase 4 (PR G): rota DE TOPO própria — nunca /modelos-treino/<id>/…, que a
           CloudFront Function reescreveria para este mesmo builder. Só Modelo salvo. */}
-      {isDesktop && (
-        <Tooltip
-          label={closedPanelIds.length > 0 ? 'Reabrir as janelas fechadas' : 'Todas as janelas estão abertas'}
-          openDelay={400}
-        >
-          <Button
-            variant="light"
-            color="brand"
-            leftSection={<IconAppWindow size={16} />}
-            onClick={reopenWindows}
-            disabled={closedPanelIds.length === 0}
-          >
-            Janelas
-          </Button>
-        </Tooltip>
-      )}
       <Button
         variant="light"
         color="brand"
@@ -1614,44 +1670,6 @@ export function WorkoutPlanTemplateBuilderClient() {
       />
     </Paper>
   );
-  // Abaixo do cabeçalho sticky do editor: y mínimo = header do app + cabeçalho do editor + folga.
-  const windowControls = (id: string, index: number) => {
-    const c = floatingPanels.controls(id);
-    const minY = APP_HEADER_HEIGHT + desktopHeaderHeight + FLOATING_PANEL_GAP;
-    const p = c.state.position ?? { x: viewport.width - (index + 1) * (300 + FLOATING_PANEL_GAP), y: minY };
-    return { ...c, state: { ...c.state, position: { x: p.x, y: Math.max(p.y, minY) } } };
-  };
-  const floatingWindows = (
-    <>
-      {isDesktop && volumeMode === 'equipment_series' && !windowClosed(WEEKLY_SETS_PANEL_ID) && (
-        <WeeklySetsFloatingPanel
-          index={0}
-          controls={windowControls(WEEKLY_SETS_PANEL_ID, 0)}
-          evaluation={methodologyVolumeQuery.data}
-          isPending={methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending}
-          isError={methodologyVolumeQuery.isError}
-        />
-      )}
-      {isDesktop && !windowClosed(ROLE_ACTIVATION_PANEL_ID) && (
-        <RoleActivationFloatingPanel
-          index={volumeMode === 'equipment_series' ? 1 : 0}
-          controls={windowControls(ROLE_ACTIVATION_PANEL_ID, volumeMode === 'equipment_series' ? 1 : 0)}
-          response={activationPreviewQuery.data}
-          isPending={activationPreviewQuery.isFetching && !activationPreviewQuery.data}
-          isError={activationPreviewQuery.isError}
-        />
-      )}
-      {isDesktop && !windowClosed(INTENSITY_DENSITY_PANEL_ID) && (
-        <IntensityDensityFloatingPanel
-          index={volumeMode === 'equipment_series' ? 2 : 1}
-          controls={windowControls(INTENSITY_DENSITY_PANEL_ID, volumeMode === 'equipment_series' ? 2 : 1)}
-          rows={intensityDensityRows}
-          isPending={activationPreviewQuery.isFetching && !activationPreviewQuery.data}
-          isError={activationPreviewQuery.isError}
-        />
-      )}
-    </>
-  );
   const versionHistory = !isNew && numericId && (
     <TemplateVersionHistoryPanel
       templateId={numericId}
@@ -1744,8 +1762,6 @@ export function WorkoutPlanTemplateBuilderClient() {
 
         {previewFullPaper}
 
-        {floatingWindows}
-
         {versionHistory}
 
         {assignModal}
@@ -1753,71 +1769,28 @@ export function WorkoutPlanTemplateBuilderClient() {
     );
   }
 
-  // ---- Desktop (#460): cabeçalho persistente + abas Semana | Comparar | Configurações. ----
+  // ---- Desktop (#460/#494): cabeçalho persistente + abas Semana | Comparar | Análises | Configurações. ----
   // Fase 4 (PR G): rota DE TOPO própria para o diagnóstico de volume — nunca /modelos-treino/<id>/….
+  // #494: abre em nova aba (carga direta no CloudFront: `trailingSlash` do next.config).
+  function openVolumeDiagnostic() {
+    if (numericId) window.open(`/diagnostico-volume/${numericId}/`, '_blank', 'noopener');
+  }
+  function toggleRedundancyInSettings() {
+    // O painel aparece em Configurações › Diagnósticos; abrir leva até lá (respeitando edição pendente).
+    if (redundancyOpen) {
+      toggleRedundancy();
+      return;
+    }
+    guardedLeave(() => {
+      setDesktopTab('config');
+      setSettingsView('diagnosticos');
+      toggleRedundancy();
+    });
+  }
+  const redundancyLabel = redundancyOpen ? 'Ocultar diagnóstico de redundância' : 'Diagnóstico de redundância';
+  const duplicateBlocked = duplicateBlockedReason({ isNew, dirty });
   const desktopActions = (
     <>
-      {periodizationSeed && (
-        <Button variant="light" color="red" leftSection={<IconTrash size={16} />} onClick={discardDraft}>
-          Descartar rascunho
-        </Button>
-      )}
-      <Menu position="bottom-end" withinPortal>
-        <Menu.Target>
-          <Button variant="light" color="brand" leftSection={<IconChartBar size={16} />}>
-            Diagnósticos
-          </Button>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Item
-            leftSection={<IconAppWindow size={14} />}
-            onClick={reopenWindows}
-            disabled={closedPanelIds.length === 0}
-          >
-            {closedPanelIds.length > 0 ? 'Janelas: reabrir as fechadas' : 'Janelas: todas abertas'}
-          </Menu.Item>
-          <Menu.Item
-            onClick={() => numericId && router.push(`/diagnostico-volume/${numericId}`)}
-            disabled={isNew || !numericId}
-          >
-            Diagnóstico de volume
-          </Menu.Item>
-          <Menu.Item
-            onClick={() => {
-              // O painel aparece em Configurações; abrir leva até lá (respeitando edição pendente).
-              if (redundancyOpen) {
-                toggleRedundancy();
-                return;
-              }
-              guardedLeave(() => {
-                setDesktopTab('config');
-                setSettingsView('geral');
-                toggleRedundancy();
-              });
-            }}
-            disabled={isNew || !numericId}
-          >
-            {redundancyOpen ? 'Ocultar diagnóstico de redundância' : 'Diagnóstico de redundância'}
-          </Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
-      <Tooltip
-        label="Publique o modelo primeiro para poder atribuí-lo a usuários."
-        disabled={!(isNew && !periodizationSeed)}
-      >
-        {/* span: Tooltip precisa de um alvo que receba eventos com o botão desabilitado. */}
-        <span>
-          <Button
-            variant="light"
-            color="brand"
-            leftSection={<IconUsers size={16} />}
-            onClick={openAssign}
-            disabled={isNew || !itemCtrl.canAssign}
-          >
-            Atribuir usuários
-          </Button>
-        </span>
-      </Tooltip>
       {/* Modelo novo: só "Publicar modelo" (cria a v1) — nunca existe Modelo sem versão vigente. */}
       {!isNew && !readOnly && (
         <Button
@@ -1834,6 +1807,71 @@ export function WorkoutPlanTemplateBuilderClient() {
           {PUBLISH_LABEL}
         </Button>
       )}
+      <Menu position="bottom-end" withinPortal>
+        <Menu.Target>
+          <Button variant="light" color="brand" leftSection={<IconDots size={16} />}>
+            Mais ações
+          </Button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {/* Item desabilitado não recebe foco nem hover: o motivo fica visível no próprio item. */}
+          <Menu.Item leftSection={<IconUsers size={14} />} onClick={openAssign} disabled={isNew || !itemCtrl.canAssign}>
+            Atribuir usuários
+            {isNew && !periodizationSeed && (
+              <Text size="xs" c="dimmed">
+                Publique o modelo primeiro para poder atribuí-lo a usuários.
+              </Text>
+            )}
+          </Menu.Item>
+          {itemCtrl.canDuplicate && (
+            <Menu.Item
+              leftSection={<IconCopy size={14} />}
+              onClick={() => duplicateMutation.mutate()}
+              disabled={duplicateBlocked != null || !numericId || duplicateMutation.isPending}
+            >
+              Duplicar modelo
+              {duplicateBlocked && (
+                <Text size="xs" c="dimmed">
+                  {duplicateBlocked}
+                </Text>
+              )}
+            </Menu.Item>
+          )}
+          <Menu.Divider />
+          <Menu.Item leftSection={<IconExternalLink size={14} />} onClick={openVolumeDiagnostic} disabled={isNew || !numericId}>
+            Diagnóstico de volume
+          </Menu.Item>
+          <Menu.Item leftSection={<IconChartBar size={14} />} onClick={toggleRedundancyInSettings} disabled={isNew || !numericId}>
+            {redundancyLabel}
+          </Menu.Item>
+          {!readOnly && (
+            <>
+              <Menu.Divider />
+              <Menu.Item
+                leftSection={<IconArrowBackUp size={14} />}
+                onClick={openDiscardChanges}
+                disabled={!dirty || (isNew && !periodizationSeed)}
+              >
+                Descartar alterações
+              </Menu.Item>
+              {periodizationSeed ? (
+                <Menu.Item color="red" leftSection={<IconTrash size={14} />} onClick={discardDraft}>
+                  {DISCARD_DRAFT_LABEL}
+                </Menu.Item>
+              ) : (
+                <Menu.Item
+                  color="red"
+                  leftSection={<IconTrash size={14} />}
+                  onClick={openDiscardDraft}
+                  disabled={draftUpdatedAt == null || discardDraftMutation.isPending}
+                >
+                  {DISCARD_DRAFT_LABEL}
+                </Menu.Item>
+              )}
+            </>
+          )}
+        </Menu.Dropdown>
+      </Menu>
     </>
   );
 
@@ -1855,8 +1893,13 @@ export function WorkoutPlanTemplateBuilderClient() {
   // Altura da viewport abaixo do cabeçalho do app e do cabeçalho persistente: as colunas rolam sozinhas.
   const desktopColumnHeight = `calc(100dvh - var(--app-shell-header-offset, 0rem) - ${desktopHeaderHeight}px - 2.5rem)`;
 
+  // #494: faixa "Prévia: Semana N" (mesmo `rotationWeek`) na Semana, no Comparar e nas Análises.
+  const compactWeekSelector = (
+    <RotationWeekSelector compact maxOptions={maxRotationOptions} week={rotationWeek} onChange={setRotationWeek} />
+  );
   const weekView = (
     <Stack gap="xs">
+      {compactWeekSelector}
       {muscleGroupsQuery.isError && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
           {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
@@ -1871,6 +1914,7 @@ export function WorkoutPlanTemplateBuilderClient() {
       <Box style={{ display: 'flex', gap: 'var(--mantine-spacing-md)', height: desktopColumnHeight, minHeight: 360 }}>
         {/* Mesmo nó com e sem seleção: o scroll da lista se mantém ao selecionar. */}
         <Box
+          ref={weekColumnRef}
           data-testid="desktop-week-column"
           style={{ flex: '1 1 65%', minWidth: 0, overflowY: 'auto', paddingRight: 4 }}
         >
@@ -1957,21 +2001,31 @@ export function WorkoutPlanTemplateBuilderClient() {
       <DesktopEditorHeader
         // `useElementSize` tipa o ref como `RefObject<T | null>`; o cabeçalho quer `Ref<T>` (mesmo cast do FloatingPanel).
         ref={desktopHeaderRef as RefObject<HTMLDivElement>}
-        title={titleContent}
-        titleText={titleText}
+        name={name}
+        onNameCommit={setName}
+        readOnly={readOnly}
+        namePlaceholder={periodizationSeed ? 'Rascunho gerado (não salvo)' : 'Novo modelo de treino'}
+        versionBadge={
+          !isNew &&
+          versionLabel(templateQuery.data?.current_version?.number) && (
+            <Badge variant="outline" color="gray" size="lg" style={{ flexShrink: 0 }}>
+              {versionLabel(templateQuery.data?.current_version?.number)}
+            </Badge>
+          )
+        }
+        status={editorStatus({ readOnly: showReadOnlyNotice, isNew, dirty, hasServerDraft: draftUpdatedAt != null })}
+        statusDetail={
+          draftUpdatedAt ? draftBannerText(draftUpdatedAt, templateQuery.data?.current_version?.number) : undefined
+        }
         onBack={() => router.push('/modelos-treino')}
         tab={desktopTab}
         onTabChange={changeDesktopTab}
         badges={desktopBadges}
         actions={desktopActions}
-        weekSelector={
-          <RotationWeekSelector maxOptions={maxRotationOptions} week={rotationWeek} onChange={setRotationWeek} />
-        }
       />
 
+      {/* #494: o ponto de estado do cabeçalho substitui o banner do rascunho; "Descartar rascunho" está em Mais ações. */}
       {readOnlyNotice}
-
-      {draftBanner}
 
       {periodizationAlert}
 
@@ -1979,6 +2033,7 @@ export function WorkoutPlanTemplateBuilderClient() {
 
       {desktopTab === 'comparar' && (
         <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Box mb="md">{compactWeekSelector}</Box>
           <CompareDays
             evaluation={methodologyVolumeQuery.data}
             isLoading={methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending}
@@ -1992,6 +2047,7 @@ export function WorkoutPlanTemplateBuilderClient() {
             muscleGroupNameById={muscleGroupNameById}
             selectedPair={compareSelectedPair}
             onSelectedPairChange={changeComparePair}
+            onEditDay={editDay}
             movement={(pair) => movementByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}
             movementLoading={weekExerciseQueries.some((q) => q.isPending)}
             movementError={weekExerciseQueries.some((q) => q.isError)}
@@ -2007,6 +2063,41 @@ export function WorkoutPlanTemplateBuilderClient() {
         </Paper>
       )}
 
+      {desktopTab === 'analises' && (
+        <AnalysesView
+          weekSelector={compactWeekSelector}
+          cards={
+            <>
+              {volumeMode === 'equipment_series' && (
+                <WeeklySetsCard
+                  evaluation={methodologyVolumeQuery.data}
+                  isPending={methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending}
+                  isError={methodologyVolumeQuery.isError}
+                />
+              )}
+              <RoleActivationCard
+                response={activationPreviewQuery.data}
+                isPending={activationPreviewQuery.isFetching && !activationPreviewQuery.data}
+                isError={activationPreviewQuery.isError}
+              />
+              <IntensityDensityCard
+                rows={intensityDensityRows}
+                isPending={activationPreviewQuery.isFetching && !activationPreviewQuery.data}
+                isError={activationPreviewQuery.isError}
+              />
+            </>
+          }
+          panels={
+            <Stack gap="md">
+              {methodologyPaper}
+              {intensityPaper}
+              {previewPrimaryPaper}
+              {previewFullPaper}
+            </Stack>
+          }
+        />
+      )}
+
       {desktopTab === 'config' && (
         <TemplateSettingsView
           view={settingsView}
@@ -2017,23 +2108,50 @@ export function WorkoutPlanTemplateBuilderClient() {
             </fieldset>
           }
           diagnostics={
-            safetyAlert || coverageAlert || redundancyPanel ? (
-              <Stack gap="sm">
-                {safetyAlert}
-                {coverageAlert}
-                {redundancyPanel}
-              </Stack>
-            ) : null
-          }
-          analysis={
-            <Stack gap="md">
-              {methodologyPaper}
-              {intensityPaper}
-              {previewPrimaryPaper}
-              {previewFullPaper}
+            <Stack gap="sm">
+              <Group gap="xs" wrap="wrap">
+                <Button
+                  variant="light"
+                  color="brand"
+                  leftSection={<IconExternalLink size={16} />}
+                  onClick={openVolumeDiagnostic}
+                  disabled={isNew || !numericId}
+                >
+                  Diagnóstico de volume
+                </Button>
+                <Button
+                  variant="light"
+                  color="brand"
+                  leftSection={<IconChartBar size={16} />}
+                  onClick={toggleRedundancy}
+                  disabled={isNew || !numericId}
+                  aria-expanded={redundancyOpen}
+                >
+                  {redundancyLabel}
+                </Button>
+              </Group>
+              <Text size="xs" c={BRAND.textMuted}>
+                {isNew
+                  ? 'Os diagnósticos ficam disponíveis depois de publicar o modelo.'
+                  : 'O diagnóstico de volume abre numa nova aba e lê o modelo salvo no servidor, não as alterações em tela.'}
+              </Text>
+              {safetyAlert}
+              {coverageAlert}
+              {!safetyAlert && !coverageAlert && (
+                <Text size="sm" c={BRAND.textMuted}>
+                  Nenhum alerta de segurança ou de cobertura de volume.
+                </Text>
+              )}
+              {redundancyPanel}
             </Stack>
           }
-          history={versionHistory || null}
+          history={
+            versionHistory || (
+              <Text size="sm" c={BRAND.textMuted}>
+                O histórico de versões aparece depois de publicar o modelo.
+              </Text>
+            )
+          }
           grid={
             <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               {slotGridPaper}
@@ -2042,7 +2160,29 @@ export function WorkoutPlanTemplateBuilderClient() {
         />
       )}
 
-      {floatingWindows}
+      <Modal opened={discardChangesOpened} onClose={closeDiscardChanges} title="Descartar alterações">
+        <Stack gap="sm">
+          <Text size="sm">
+            As alterações feitas desde o último carregamento ou salvamento serão perdidas e o editor voltará para{' '}
+            {periodizationSeed ? 'o rascunho gerado' : draftUpdatedAt ? 'o rascunho salvo' : 'a versão publicada'}.
+          </Text>
+          <Group justify="flex-end" gap="xs" wrap="wrap">
+            <Button variant="default" onClick={closeDiscardChanges}>
+              Cancelar
+            </Button>
+            <Button color="red" onClick={discardChanges}>
+              Descartar alterações
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <DiscardTemplateDraftModal
+        opened={discardDraftOpened}
+        onClose={closeDiscardDraft}
+        discarding={discardDraftMutation.isPending}
+        onDiscard={() => discardDraftMutation.mutate()}
+      />
 
       {assignModal}
     </Stack>

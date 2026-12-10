@@ -1,6 +1,20 @@
 'use client';
 
-import { Alert, Badge, Group, SegmentedControl, Skeleton, Stack, Table, Text, Title, UnstyledButton } from '@mantine/core';
+import {
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Pill,
+  SegmentedControl,
+  Skeleton,
+  Stack,
+  Table,
+  Text,
+  Title,
+  UnstyledButton,
+} from '@mantine/core';
+import { IconPencil } from '@tabler/icons-react';
 
 import type { MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
 import type { SlotState } from '@/lib/workout-plan-template-form';
@@ -11,8 +25,8 @@ import {
   buildCompare,
   buildDayList,
   buildMovementCompare,
-  normalizePair,
   orderPair,
+  removeFromPair,
   togglePair,
   type CompareSlot,
   type ComparePair,
@@ -35,8 +49,11 @@ export type CompareDaysProps = {
   rotationWeek: number;
   exerciseName?: (pair: SlotItemAlternative) => string | null | undefined;
   muscleGroupNameById?: ReadonlyMap<number, string>;
-  selectedPair: ComparePair | null;
-  onSelectedPairChange: (pair: ComparePair) => void;
+  /** Escolha já resolvida pelo builder (`compareSelection`): 0 a 2 dias; null com menos de 2 slots. */
+  selectedPair: number[] | null;
+  onSelectedPairChange: (pair: number[]) => void;
+  /** "Editar este dia" (#494): o builder troca para a Semana e leva até o dia. */
+  onEditDay?: (sequence: number) => void;
   /** Padrão de movimento pronto (API) do par da opção da semana; null = sem classificação. */
   movement?: (pair: SlotItemAlternative) => string | null | undefined;
   /** Consulta dos padrões (equipment-exercises) pendente ou com falha: não afirmar "Sem classificação". */
@@ -123,11 +140,30 @@ function MovementCell({ entries }: { entries: MovementEntry[] }) {
   );
 }
 
+function EditDayButton({ sequence, name, onEditDay }: { sequence: number; name: string; onEditDay?: (sequence: number) => void }) {
+  if (!onEditDay) return null;
+  return (
+    <Button
+      size="compact-xs"
+      variant="subtle"
+      color="brand"
+      leftSection={<IconPencil size={12} />}
+      aria-label={`Editar este dia: ${name}`}
+      onClick={() => onEditDay(sequence)}
+    >
+      Editar este dia
+    </Button>
+  );
+}
+
 function CompareBetweenDays(props: CompareDaysProps) {
-  const { slots, selectedPair, onSelectedPairChange } = props;
-  const pair = normalizePair(selectedPair, slots);
-  const state = buildCompare({ ...props, pair });
+  const { slots, selectedPair, onSelectedPairChange, onEditDay } = props;
+  const selected = selectedPair ?? [];
+  const pair: ComparePair | null = selected.length === 2 ? [selected[0], selected[1]] : null;
   const shown = pair ? orderPair(pair) : null;
+  // Escolha parcial (chip removido): nada de números até haver 2 dias; com menos de 2 slots, o aviso de sempre.
+  const state = shown || slots.length < 2 ? buildCompare({ ...props, pair }) : null;
+  const chips = shown ?? selected;
   const nameOf = (seq: number) => {
     const i = slots.findIndex((s) => s.sequence === seq);
     return i >= 0 ? `D${i + 1} ${slots[i].name}` : `Dia ${seq}`;
@@ -140,15 +176,15 @@ function CompareBetweenDays(props: CompareDaysProps) {
           Escolha 2 dias
         </Text>
         {slots.map((s, i) => {
-          const idx = shown ? shown.indexOf(s.sequence) : -1;
+          const idx = chips.indexOf(s.sequence);
           const on = idx >= 0;
           return (
             <UnstyledButton
               key={s.sequence}
               role="checkbox"
               aria-checked={on}
-              disabled={!pair}
-              onClick={() => pair && onSelectedPairChange(togglePair(pair, s.sequence))}
+              disabled={slots.length < 2}
+              onClick={() => onSelectedPairChange(togglePair(selected, s.sequence))}
               p="xs"
               style={{ border: `1px solid ${on ? BRAND.orange : BRAND.border}`, borderRadius: 6 }}
             >
@@ -171,6 +207,26 @@ function CompareBetweenDays(props: CompareDaysProps) {
       </Stack>
 
       <Stack gap="sm" style={{ flex: 1, minWidth: 260 }}>
+        {slots.length >= 2 && (
+          <Group gap="xs" wrap="wrap" data-testid="compare-chips">
+            {chips.map((seq, i) => (
+              <Pill
+                key={seq}
+                size="md"
+                withRemoveButton
+                onRemove={() => onSelectedPairChange(removeFromPair(selected, seq))}
+                removeButtonProps={{ 'aria-label': `Tirar ${nameOf(seq)} da comparação` }}
+              >
+                {i === 0 ? 'A' : 'B'}: {nameOf(seq)}
+              </Pill>
+            ))}
+            {chips.length < 2 && (
+              <Text size="sm" c={BRAND.textMuted}>
+                {chips.length === 0 ? 'Escolha 2 dias na lista para comparar.' : 'Escolha mais um dia na lista para comparar.'}
+              </Text>
+            )}
+          </Group>
+        )}
         <Group justify="space-between" wrap="wrap" gap="sm">
           {shown && (
             <Title order={4} c={BRAND.textPrimary}>
@@ -189,6 +245,10 @@ function CompareBetweenDays(props: CompareDaysProps) {
             ]}
           />
         </Group>
+        <Text size="xs" c={BRAND.textMuted} data-testid="compare-view-help">
+          Por movimento: os exercícios dos dois dias lado a lado, agrupados pelo padrão de movimento. Por músculo: a
+          lista de exercícios de cada dia e as séries diretas por grupo muscular, como a metodologia calcula.
+        </Text>
         {shown && props.view === 'movimento' && props.movementError && (
           <Alert color="red" role="alert">
             Não foi possível carregar os padrões de movimento dos exercícios. Tente de novo.
@@ -219,8 +279,14 @@ function CompareBetweenDays(props: CompareDaysProps) {
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th scope="col">Padrão de movimento</Table.Th>
-                      <Table.Th scope="col">{nameOf(shown[0])}</Table.Th>
-                      <Table.Th scope="col">{nameOf(shown[1])}</Table.Th>
+                      {shown.map((seq) => (
+                        <Table.Th key={seq} scope="col">
+                          <Group gap={4} wrap="wrap">
+                            {nameOf(seq)}
+                            <EditDayButton sequence={seq} name={nameOf(seq)} onEditDay={onEditDay} />
+                          </Group>
+                        </Table.Th>
+                      ))}
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
@@ -270,9 +336,12 @@ function CompareBetweenDays(props: CompareDaysProps) {
               });
               return (
                 <Stack key={seq} gap={4} style={{ flex: '1 1 260px', minWidth: 0 }}>
-                  <Text size="sm" fw={600} c={BRAND.textPrimary} id={`compare-list-${seq}`}>
-                    {nameOf(seq)}
-                  </Text>
+                  <Group gap={4} wrap="wrap">
+                    <Text size="sm" fw={600} c={BRAND.textPrimary} id={`compare-list-${seq}`}>
+                      {nameOf(seq)}
+                    </Text>
+                    <EditDayButton sequence={seq} name={nameOf(seq)} onEditDay={onEditDay} />
+                  </Group>
                   {rows.length === 0 ? (
                     <Text size="sm" c={BRAND.textMuted}>
                       Dia sem exercícios.
@@ -316,13 +385,13 @@ function CompareBetweenDays(props: CompareDaysProps) {
             })}
           </Group>
         )}
-        {state.kind === 'loading' && <Skeleton height={140} aria-label="Carregando comparação" />}
-        {state.kind === 'error' && (
+        {state?.kind === 'loading' && <Skeleton height={140} aria-label="Carregando comparação" />}
+        {state?.kind === 'error' && (
           <Alert color="red" role="alert">
             Não foi possível carregar o volume por dia. Tente de novo.
           </Alert>
         )}
-        {state.kind === 'unavailable' && (
+        {state?.kind === 'unavailable' && (
           <Alert color="gray">
             {state.reason === 'percent_budget'
               ? 'Indisponível: o Modelo por % de orçamento não tem séries diretas por dia.'
@@ -331,7 +400,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
                 : 'Indisponível: sem dados de volume para este rascunho.'}
           </Alert>
         )}
-        {state.kind === 'ready' && shown && props.view === 'movimento' && (
+        {state?.kind === 'ready' && shown && props.view === 'movimento' && (
           <Stack gap={2} data-testid="compare-muscle-summary">
             <Text size="xs" fw={600} c={BRAND.textPrimary}>
               Séries diretas por músculo ({nameOf(shown[0])} | {nameOf(shown[1])})
@@ -348,7 +417,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
             )}
           </Stack>
         )}
-        {state.kind === 'ready' && shown && props.view === 'musculo' && (
+        {state?.kind === 'ready' && shown && props.view === 'musculo' && (
           <>
             {state.rows.length === 0 ? (
               <Text size="sm" c={BRAND.textMuted}>
