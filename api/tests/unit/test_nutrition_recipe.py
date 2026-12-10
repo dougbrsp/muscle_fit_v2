@@ -33,7 +33,7 @@ def test_caso_base_com_numeros_fechados():
     assert r.yield_percent == pytest.approx(150)
     assert r.incomplete_fields == () and r.limitations == () and r.warnings == ()
     assert r.atwater is not None and r.atwater.consistent
-    assert r.engine_version == rc.RECIPE_ENGINE_VERSION == "recipe-v1"
+    assert r.engine_version == rc.RECIPE_ENGINE_VERSION == "recipe-v2"
     assert r.to_dict()["per_100_g"]["energy_kcal"] == r.per_100_g["energy_kcal"]
 
 
@@ -43,21 +43,38 @@ def test_rendimento_abaixo_de_100():
     assert r.per_100_g["energy_kcal"] == pytest.approx(430)
 
 
-def test_ingrediente_sem_fibra_deixa_fibra_incompleta_e_nao_zero():
+def test_ingrediente_sem_fibra_conta_zero_e_nao_limita():
     sem_fibra = {**FRANGO, "fiber_g": None}
     r = rc.calculate_recipe([_ing("arroz", 200, ARROZ), _ing("frango", 100, sem_fibra)], 450)
-    assert r.incomplete_fields == ("fiber_g",)
-    assert r.totals["fiber_g"] == pytest.approx(4)  # mínimo conhecido
-    assert r.per_100_g["fiber_g"] is None
-    assert r.missing_by_field == {"fiber_g": ("frango",)}
-    assert "recipe_incomplete:fiber_g" in r.limitations
-    assert r.per_100_g["protein_g"] is not None
+    assert r.incomplete_fields == () and r.missing_by_field == {}
+    assert r.totals["fiber_g"] == pytest.approx(4)
+    assert r.per_100_g["fiber_g"] == pytest.approx(4 / 4.5)
+    assert not any(x.startswith("recipe_incomplete") for x in r.limitations)
 
 
-def test_campo_que_ninguem_informa_fica_none():
+def test_campo_que_ninguem_informa_fica_zero():
     sem = {**ARROZ, "trans_fat_g": None}
     r = rc.calculate_recipe([_ing("a", 100, sem)], 100)
-    assert r.totals["trans_fat_g"] is None and r.incomplete_fields == ("trans_fat_g",)
+    assert r.totals["trans_fat_g"] == 0 and r.per_100_g["trans_fat_g"] == 0 and r.incomplete_fields == ()
+    assert all(r.per_100_g[c] is not None for c in catalog.PER_100_FIELDS)
+
+
+def test_caso_sorvete_727_acucar_e_sodio_por_100g():
+    # Receita 727 (produção): ingredientes sem açúcar/sódio contribuem 0; peso final 401 g.
+    com = {"energy_kcal": 100, "total_sugars_g": 30.7, "sodium_mg": 177.1}
+    sem = {"energy_kcal": 50}
+    r = rc.calculate_recipe([_ing("leite", 100, com), _ing("cacau", 100, sem)], 401, allow_auto_weight=False)
+    assert r.totals["total_sugars_g"] == pytest.approx(30.7)
+    assert r.per_100_g["total_sugars_g"] == pytest.approx(30.7 / 4.01)  # ~7,66 g/100 g
+    assert r.per_100_g["sodium_mg"] == pytest.approx(177.1 / 4.01)  # ~44,2 mg/100 g
+
+
+def test_diario_continua_marcando_incompleto():
+    from app.domain.nutrition import meal_math as mm
+
+    totais, faltam = mm.sum_scaled_fields([(100, {"fiber_g": None}), (100, {"fiber_g": 2})], ["fiber_g"])
+    assert totais["fiber_g"] == pytest.approx(2) and faltam["fiber_g"] == (0,)
+    assert mm.sum_scaled_fields([(100, {})], ["fiber_g"])[0]["fiber_g"] is None
 
 
 @pytest.mark.parametrize("ingredientes,final,codigo", [
