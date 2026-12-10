@@ -1,16 +1,22 @@
 # Editor desktop de modelos de treino (#460): inventário de controles e destino
 
-Base: `origin/develop`. Só desktop (`isDesktop`, `useMediaQuery('(min-width: 62em)')`, `WorkoutPlanTemplateBuilderClient.tsx:290`). No mobile o layout atual fica intacto: todo controle abaixo continua onde está. Este arquivo é o contrato das próximas tarefas e o checklist do revisor.
+Base: `origin/develop`. Só desktop (`isDesktop`, `useMediaQuery('(min-width: 62em)')`, `WorkoutPlanTemplateBuilderClient.tsx:290` na base). No mobile o layout atual fica intacto: todo controle abaixo continua onde está. Este arquivo é o contrato das próximas tarefas e o checklist do revisor.
+
+Estado desta versão: fatia B1 da #494 (cabeçalho, abas, Análises e Configurações), conferida no código da branch `feat/editor-estrutura-494`. Os destinos são os que o código entrega hoje.
+
+Nota B1 (#494): os itens 3 (Semana) e 4 (painel) da #494 virão nas fatias B2 e B3.
+
+Números de linha: os das linhas 18, 27, 109-117, 121-132 e os citados em `CompareDays.tsx` e `CompareWeeks.tsx` são da branch `feat/editor-estrutura-494`; os demais são da base.
 
 Regra dos motores: o redesenho só consome valores prontos (`.claude/CLAUDE.md`, "Motores: fonte única da verdade"; mapa `docs/motores/FONTES_DA_VERDADE.md`; guarda `api/tests/unit/test_guarda_fontes_da_verdade.py`). Os cálculos locais que já existem estão na seção 8.1. O redesenho não os altera nem cria outro.
 
 Abreviações de destino (componentes novos):
-- **H** = `DesktopEditorHeader.tsx` (cabeçalho persistente).
+- **H** = `DesktopEditorHeader.tsx` (cabeçalho persistente, com as abas).
 - **W** = `WeekOverview.tsx` (aba Semana, lista compacta do ciclo, ~65%).
 - **P** = `ItemSidePanel.tsx` (painel "Editar exercício", ~35%, com a seção indicada).
-- **C** = `CompareDays.tsx` (aba Comparar, só "Por músculo").
-- **S** = `TemplateSettingsView.tsx` (aba Configurações).
-- **S/Grade** = vista secundária "Grade" dentro de S, com a grade configurável atual.
+- **C** = aba Comparar (`CompareDays.tsx`; a vista "Entre semanas" fica em `CompareWeeks.tsx`).
+- **A** = aba Análises (`AnalysesView.tsx`).
+- **S** = aba Configurações (`TemplateSettingsView.tsx`), com sub-vistas **S › Geral**, **S › Grade**, **S › Diagnósticos** e **S › Histórico de versões**. `S/Grade` = S › Grade.
 
 Arquivos citados sem pasta ficam em `frontend/src/app/(app)/modelos-treino/[id]/`. `Builder` = `WorkoutPlanTemplateBuilderClient.tsx`. Arquivos em `../` ficam em `modelos-treino/`. Números de linha são da base atual; os marcados com `~` são aproximados.
 
@@ -19,42 +25,52 @@ Arquivos citados sem pasta ficam em `frontend/src/app/(app)/modelos-treino/[id]/
 | # | Controle | Arquivo:linha | Condição | Estado/handler | Destino no desktop novo |
 |---|---|---|---|---|---|
 | 1 | Voltar (ActionIcon) | Builder:908 | sempre | `router.push('/modelos-treino')` | H, à esquerda do nome |
-| 2 | Título "Novo modelo / Editando: nome / Rascunho gerado (não salvo)" + Badge de versão | Builder:921-930 | novo, salvo, `periodizationSeed`, versão vigente | `name`, `templateQuery.data.current_version` | H: nome do modelo e selo de versão |
-| 3 | Subtítulo explicativo dos slots cíclicos | Builder:932 | sempre | texto fixo | S (descrição curta no topo). Sai do cabeçalho |
-| 4 | Descartar rascunho (periodização) | Builder:936 | só `periodizationSeed` | `discardDraft` (L860; limpa a seed e vai à lista) | H, ação secundária (menu "mais") |
-| 5 | Janelas (reabrir janelas fechadas) | Builder:947 | só desktop | `floatingPanels.reopen(closedPanelIds)`; desabilitado sem janela fechada | H, menu de diagnósticos e prévias |
-| 6 | Diagnóstico de volume | Builder:958 | desabilitado se novo ou sem id | `router.push('/diagnostico-volume/{id}')` | H, menu de diagnósticos |
-| 7 | Diagnóstico de redundância | Builder:967 | desabilitado se novo ou sem id; `aria-expanded` | `redundancyOpen` (`useDisclosure`, L388) | H, menu de diagnósticos; o painel abre em S, seção Diagnósticos |
-| 8 | Atribuir usuários | Builder:976 | desabilitado se novo ou `!itemCtrl.canAssign` | `openAssign` abre o `AssignTemplateModal` | H, ação secundária; modal inalterado |
-| 9 | Salvar rascunho | Builder:987 | `!isNew && !readOnly` | `saveDraftMutation` (L731); loading; desabilitado durante publicação | H, sempre visível em qualquer aba |
-| 10 | Publicar modelo | Builder:997 | `!readOnly`; no novo é o único (cria v1) | `handleSave` (L839) e `saveMutation` (L789) | H, ação primária, sempre visível |
-| 11 | Alerta de somente leitura | Builder:1011 | `showReadOnlyNotice` (L423) | texto novo/salvo | H, faixa abaixo do cabeçalho em qualquer aba |
-| 12 | `TemplateDraftBanner` + botão Descartar rascunho (modal de confirmação) | Builder:1022; `TemplateDraftBanner.tsx:28-63` | `!isNew && draftUpdatedAt`; dentro de `fieldset disabled={readOnly}` | `discardDraftMutation` (L759); botão `:33`; confirmar/cancelar `:45-51` | H, faixa persistente sob o cabeçalho; modal inalterado |
-| 13 | Alerta "Rascunho ainda não salvo" (periodização) | Builder:1032 | só `periodizationSeed` | texto fixo | H, faixa persistente |
-| 14 | Texto "Publique o modelo primeiro para poder atribuí-lo" | Builder:1042 | `isNew && !periodizationSeed` | texto | H, tooltip/aviso junto ao botão Atribuir (#8) |
+| 2 | Título "Novo modelo / Editando: nome / Rascunho gerado (não salvo)" + Badge de versão | Builder:921-930 | novo, salvo, `periodizationSeed`, versão vigente | `name`, `templateQuery.data.current_version` | H: nome editável inline (mesmo `name`), selo de versão ao lado, até 2 linhas. "Editando:" saiu do texto; o placeholder é "Novo modelo de treino" ou "Rascunho gerado (não salvo)" (periodização) |
+| 3 | Subtítulo explicativo dos slots cíclicos | Builder:932 | sempre | texto fixo | S, descrição curta no topo de Configurações (acima das sub-vistas). Sai do cabeçalho |
+| 4 | Descartar rascunho (periodização) | Builder:936 | só `periodizationSeed` | `discardDraft` (L860; limpa a seed e vai à lista) | Mais ações (item direto, sem modal, como no código) |
+| 5 | Janelas (reabrir janelas fechadas) | Builder:947 | só desktop | `floatingPanels.reopen(closedPanelIds)` (base) | Eliminado no desktop: não há botão nem estado de janela. O conteúdo virou cards em A (#113-#115) |
+| 6 | Diagnóstico de volume | Builder:958 | desabilitado se novo ou sem id | `openVolumeDiagnostic`: `window.open('/diagnostico-volume/{id}/', '_blank', 'noopener')` | Mais ações e S › Diagnósticos; abre em nova aba |
+| 7 | Diagnóstico de redundância | Builder:967 | desabilitado se novo ou sem id; `aria-expanded` | `redundancyOpen` (`useDisclosure`, L388); `toggleRedundancyInSettings` | Mais ações, que leva a S › Diagnósticos (painel abre lá). O botão de S › Diagnósticos (`toggleRedundancy`) abre e fecha o mesmo painel |
+| 8 | Atribuir usuários | Builder:976 | desabilitado se novo ou `!itemCtrl.canAssign` | `openAssign` abre o `AssignTemplateModal` | Mais ações; modal inalterado |
+| 9 | Salvar rascunho | Builder:987 | `!isNew && !readOnly` | `saveDraftMutation` (L731) via `requestSave('draft')`; loading; desabilitado durante publicação | H, em todas as abas; oculto em modelo novo e em leitura |
+| 10 | Publicar modelo | Builder:997 | `!readOnly`; no novo é o único (cria v1) | `requestSave('publish')` → `handleSave` (L839) e `saveMutation` (L789) | H, ação primária, em todas as abas |
+| 11 | Alerta de somente leitura | Builder:1011 | `showReadOnlyNotice` (L423) | `readOnlyNotice` | Faixa abaixo do cabeçalho em todas as abas. O ponto de H mostra "Somente leitura" (#122) |
+| 12 | `TemplateDraftBanner` + botão Descartar rascunho (modal de confirmação) | Builder:1022; `TemplateDraftBanner.tsx:28-63` | `!isNew && draftUpdatedAt` | `draftBanner` (só renderizado no mobile) | Desktop: o banner sai do layout. O estado vai para o ponto de H (tooltip com a data do rascunho). "Descartar rascunho" vai para Mais ações e usa o mesmo modal (`DiscardTemplateDraftModal`, `TemplateDraftBanner.tsx`) |
+| 13 | Alerta "Rascunho ainda não salvo" (periodização) | Builder:1032; `periodizationAlert` | só `periodizationSeed` | texto fixo | Faixa abaixo do cabeçalho em todas as abas (não está dentro de H) |
+| 14 | Texto "Publique o modelo primeiro para poder atribuí-lo" | Builder:1042; item de Mais ações | `isNew && !periodizationSeed` | texto | Mais ações, como texto do item "Atribuir usuários" |
 | 15 | Tela de erro de carga/403 + "Voltar para modelos de treino" | Builder:871-893 | `!isNew && templateQuery.isError` | `forbidden` (403) | Antes do layout (inalterado) |
 | 16 | Loader de inicialização | Builder:896 | `!initialized` | `initialized` | Antes do layout (inalterado) |
-| 17 | Abas Semana / Comparar / Configurações | (novo) | desktop | estado de aba; abre em Semana | H (novo) |
-| 18 | `RotationWeekSelector` (Semana 1/2/3, SegmentedControl) | `RotationWeekSelector.tsx:33`; Builder:1386 | só renderiza se `maxOptions > 1` | `rotationWeek`/`setRotationWeek` (L229-233); `clampRotationWeek`; só prévia | H, visível nas 3 abas; mesmo estado em Semana, Comparar e prévias |
+| 17 | Abas: Semana / Comparar / Análises / Configurações | `DesktopEditorHeader.tsx` (SegmentedControl); Builder (`desktopTab`, `changeDesktopTab`) | desktop | estado de aba no builder; abre em Semana; troca passa por `guardedLeave` | H (4 abas, novo) |
+| 18 | `RotationWeekSelector` (Semana 1/2/3, SegmentedControl) | `RotationWeekSelector.tsx:23-70`; Builder:1898 (`compactWeekSelector`) | só renderiza se `maxOptions > 1` | `rotationWeek`/`setRotationWeek` (L229-233); `clampRotationWeek`; só prévia | Fora de H. Faixa "Prévia: Semana N" no topo de Semana, Comparar e Análises, com o mesmo `rotationWeek`. Não aparece em Configurações |
 
-## 2. Metadados e configuração (Builder, Paper de campos)
-
-Hoje no `Paper` de `Builder:1054-1142`, dentro de `<fieldset disabled={readOnly}>`. Tudo vai para S, exceto onde indicado.
+### 1.1 Controles novos do cabeçalho (#494, B1)
 
 | # | Controle | Arquivo:linha | Condição | Estado/handler | Destino |
 |---|---|---|---|---|---|
-| 19 | Nome (`BlurCommitTextInput`, obrigatório) | Builder:1058 | readOnly desabilita | `name`; commit no blur | H (título) e S; um só estado `name` |
-| 20 | Ativo/Inativo (Switch) | Builder:1060 | readOnly desabilita | `isActive` | S |
-| 21 | Visibilidade (Select público/privado) | Builder:1068 | descrição extra se há atribuições; `visibility=null` no novo (backend aplica default) | `visibility`; `modeloTreinoDefaultVisibility` | S |
-| 22 | Descrição (`BlurCommitTextarea`) | Builder:1087 | readOnly desabilita | `description` | S |
-| 23 | Meta de ativação associada (Select) | Builder:1094 | só `volumeMode==='percent_budget'` | `trainingTypeId`; `trainingTypesQuery` | S, seção "Volume e ativação" |
-| 24 | Modo de volume (Select) | Builder:1107 | sempre | `volumeMode`; `handleVolumeModeChange` (L601) | S |
-| 25 | Contagem do volume (Select) | Builder:1117 | só `equipment_series` | `countingMode`; entra no preview de metodologia | S |
-| 26 | Objetivo (Select, valores da API) | Builder:1130 | desabilitado até carregar; erro mostra placeholder | `trainingGoal`; `useTrainingGoals` | S |
-| 27 | `PeriodizationDraftPanel` (badges, justificativa, fontes) | Builder:1146; `PeriodizationDraftPanel.tsx` | só `periodizationSeed` | só leitura | S, seção própria; selo em H |
-| 28 | Alerta "N itens a revisar por segurança" | Builder:1152 | `safetyItemCount > 0` | `safetyWarnings`; `countSlotSafetyWarnings` | H (selo com contagem) + S (detalhe); o aviso por item continua em W e P |
-| 29 | Alerta "Cobertura de volume (não bloqueante)" | Builder:1168 | `warnings.length > 0` | `warnings` (vem da API no save) | S, seção Diagnósticos; selo em H |
-| 30 | Alerta de erro de grupos musculares | Builder:1262 | `muscleGroupsQuery.isError` | `muscleGroupsQuery` | W (faixa no topo da lista) |
+| 121 | Botão "Mais ações" (menu) | Builder, `desktopActions` (~L1793) | sempre no desktop | `Menu` do Mantine | H, à direita, depois de Salvar rascunho e Publicar |
+| 122 | Ponto de estado + rótulo (Salvo / Alterações não salvas / Rascunho não publicado / Somente leitura) | `DesktopEditorHeader.tsx` (`StatusDot`); `editorHeaderModel.ts` (`editorStatus`, `EDITOR_STATUS_LABEL`) | sempre no desktop | `editorStatus({ readOnly, isNew, dirty, hasServerDraft })`; prioridade: leitura > não salvo > rascunho no servidor > salvo | H, após o título. O rótulo fica sempre visível na linha; o tooltip mostra a data do rascunho quando há, e fica desabilitado sem ela |
+| 123 | Editar nome (ícone de lápis) | `DesktopEditorHeader.tsx` (`aria-label="Editar nome do modelo"`) | `!readOnly` | `setEditingName`; commit em `setName` (mesmo `name` de S › Geral) | H, ao lado do título |
+| 124 | Duplicar modelo | Builder, `duplicateMutation` (~L975); `editorHeaderModel.ts` (`duplicateBlockedReason`) | `itemCtrl.canDuplicate`; desabilitado se modelo novo, com alterações pendentes ou sem id | `POST /workout-plan-templates/{id}/duplicate`; ao sucesso, abre a cópia | Mais ações |
+| 125 | Descartar alterações (+ modal de confirmação) | Builder, `discardChanges` e Modal "Descartar alterações" (~L2164) | `!readOnly`; desabilitado sem alterações (`dirty`) ou em modelo novo sem seed | rehidrata do último carregado ou salvo (`setInitialized(false)`) | Mais ações; modal próprio |
+
+## 2. Metadados e configuração (Builder, Paper de campos)
+
+Hoje no `Paper` de `Builder:1054-1142`, dentro de `<fieldset disabled={readOnly}>`. Na B1 o bloco `metadataGrid` (`Builder:1274`) é renderizado em S › Geral. Os campos abaixo vão para S › Geral, exceto onde indicado.
+
+| # | Controle | Arquivo:linha | Condição | Estado/handler | Destino |
+|---|---|---|---|---|---|
+| 19 | Nome (`BlurCommitTextInput`, obrigatório) | Builder:1058 | readOnly desabilita | `name`; commit no blur | H (título editável, #2 e #123) e S › Geral; um só estado `name` |
+| 20 | Ativo/Inativo (Switch) | Builder:1060 | readOnly desabilita | `isActive` | S › Geral |
+| 21 | Visibilidade (Select público/privado) | Builder:1068 | descrição extra se há atribuições; `visibility=null` no novo (backend aplica default) | `visibility`; `modeloTreinoDefaultVisibility` | S › Geral |
+| 22 | Descrição (`BlurCommitTextarea`) | Builder:1087 | readOnly desabilita | `description` | S › Geral |
+| 23 | Meta de ativação associada (Select) | Builder:1094 | só `volumeMode==='percent_budget'` | `trainingTypeId`; `trainingTypesQuery` | S › Geral |
+| 24 | Modo de volume (Select) | Builder:1107 | sempre | `volumeMode`; `handleVolumeModeChange` (L601) | S › Geral |
+| 25 | Contagem do volume (Select) | Builder:1117 | só `equipment_series` | `countingMode`; entra no preview de metodologia | S › Geral |
+| 26 | Objetivo (Select, valores da API) | Builder:1130 | desabilitado até carregar; erro mostra placeholder | `trainingGoal`; `useTrainingGoals` | S › Geral |
+| 27 | `PeriodizationDraftPanel` (badges, justificativa, fontes) | Builder:1372; `PeriodizationDraftPanel.tsx` | só `periodizationSeed` | só leitura | S › Geral. O aviso "Rascunho ainda não salvo" fica na faixa abaixo do cabeçalho (#13); não há selo de periodização em H |
+| 28 | Alerta "N itens a revisar por segurança" | Builder:1152 | `safetyItemCount > 0` | `safetyWarnings`; `countSlotSafetyWarnings` | H (selo com contagem, `desktopBadges`); S › Diagnósticos (alerta completo). O aviso por item continua em W e P |
+| 29 | Alerta "Cobertura de volume (não bloqueante)" | Builder:1168 | `warnings.length > 0` | `warnings` (vem da API no save) | H (selo "Cobertura: N avisos"); S › Diagnósticos (alerta completo) |
+| 30 | Alerta de erro de grupos musculares | Builder:1262 | `muscleGroupsQuery.isError` | `muscleGroupsQuery` | W (faixa no topo da lista, dentro de `weekView`) |
 
 ## 3. Grade e ciclo (Builder)
 
@@ -62,15 +78,15 @@ Hoje no `Paper` de `Builder:1054-1142`, dentro de `<fieldset disabled={readOnly}
 |---|---|---|---|---|---|
 | 31 | Select Linhas | Builder:1196 | desabilitado em `legacyOverflow` | `grid.rows`; `resizeGrid` (L561, bloqueia reduzir abaixo dos slots) | S/Grade |
 | 32 | Select Colunas | Builder:1206 | idem | `grid.cols`; `resizeGrid` | S/Grade |
-| 33 | Recolher todos (slots) | Builder:1216 | desabilitado sem slots | `setAllSlotsCollapsed(true)` (L366) | S/Grade; em W, equivalente age sobre o mesmo `collapsedSlotIds` |
-| 34 | Expandir todos (slots) | Builder:1226 | desabilitado sem slots recolhidos | `setAllSlotsCollapsed(false)` | S/Grade; idem em W |
-| 35 | Adicionar slot (cabeçalho, Tooltip do motivo) | Builder:1239 | desabilitado se `!slotAddAllowed` | `addSlot` (L554); `addSlotBlockedReason` | W ("Adicionar dia") e S/Grade |
-| 36 | Aviso de legado >8 slots | Builder:1255 | `legacyOverflow` | `isLegacyOverflow` | W (faixa) e S/Grade |
-| 37 | Células livres "Dia N (livre)" + Adicionar slot | Builder:~1346-1361 | desktop mostra todas as livres; mobile mostra 1 (L552) | `emptyCellCount`; `addSlot` | S/Grade (inalterado); em W, linha final "Adicionar dia" |
-| 38 | `DndContext`/`SortableContext`/sensores/`DragOverlay`/`SlotDragPreview` de slots | Builder:1268-1385; `SlotEditor.tsx:153` | readOnly: fieldset desabilita | `handleDragStart/handleDragEnd` (L652); `activeDragSlotId`; `slotAwareCollision` | S/Grade (inalterado); W reordena por setas (#46/#47) e DnD próprio reusando `moveSlot` |
+| 33 | Recolher todos (slots) | Builder:1216 | desabilitado sem slots | `setAllSlotsCollapsed(true)` (L366) | S/Grade; em W ainda não há equivalente em `WeekOverview.tsx` (alvo B2) |
+| 34 | Expandir todos (slots) | Builder:1226 | desabilitado sem slots recolhidos | `setAllSlotsCollapsed(false)` | S/Grade; em W ainda não há equivalente (alvo B2) |
+| 35 | Adicionar slot (cabeçalho, Tooltip do motivo) | Builder:1239 | desabilitado se `!slotAddAllowed` | `addSlot` (L554); `addSlotBlockedReason` | W ("Adicionar dia", `WeekOverview.tsx:282`, já na Semana) e S/Grade |
+| 36 | Aviso de legado >8 slots | Builder:1255 | `legacyOverflow` | `isLegacyOverflow` | W (faixa, `weekView`) e S/Grade |
+| 37 | Células livres "Dia N (livre)" + Adicionar slot | Builder:~1346-1361 | desktop mostra todas as livres; mobile mostra 1 (L552) | `emptyCellCount`; `addSlot` | S/Grade (inalterado); em W, o botão "Adicionar dia" já existe (`WeekOverview.tsx:282`) |
+| 38 | `DndContext`/`SortableContext`/sensores/`DragOverlay`/`SlotDragPreview` de slots | Builder:1268-1385; `SlotEditor.tsx:153` | readOnly: fieldset desabilita | `handleDragStart/handleDragEnd` (L652); `activeDragSlotId`; `slotAwareCollision` | S/Grade (inalterado); W move o dia por setas (`onMoveSlot`, `WeekOverview.tsx:223-227`); DnD próprio fica para B2 |
 | 39 | Título "Slots do ciclo" e instrução de leitura da grade | Builder:1190 | sempre | texto | S/Grade |
-| 40 | Estado vazio "Nenhum slot configurado" | Builder:1372 | `slots.length===0` | texto | W (estado vazio com botão adicionar) |
-| 41 | Dica "slots descanso só aceitam cardio" + Tooltip de 3 priorizados | Builder:1378 | sempre | texto | W (rodapé) e S/Grade |
+| 40 | Estado vazio "Nenhum slot configurado" | Builder:1372 | `slots.length===0` | texto | W (estado vazio com botão adicionar; alvo B2, `WeekOverview.tsx` ainda não tem o texto) |
+| 41 | Dica "slots descanso só aceitam cardio" + Tooltip de 3 priorizados | Builder:1378; `weekView` (rodapé) | sempre | texto | Rodapé da Semana continua nesta fatia (pendente para B2). O texto diz que nome, tipo, dia, objetivo do dia, % em lote e arraste ficam em Configurações › Grade. Também S/Grade |
 
 ## 4. Slot (`SlotEditor.tsx`)
 
@@ -165,18 +181,18 @@ Hoje o card tem estado recolhido (`ItemCollapsedSummary`) e expandido. No deskto
 
 | # | Controle | Arquivo:linha | Condição | Estado/handler | Destino |
 |---|---|---|---|---|---|
-| 109 | `MethodologyVolumePanel` (Select Intenção declarada; MultiSelect Grupos-alvo; tabela) | `../MethodologyVolumePanel.tsx:77,91`; Builder:1395 | todos os modos; erro e vazio tratados no painel | `methodologyIntent`, `methodologyTargetGroupIds`; `useMethodologyVolumeQuery` | S, seção "Metodologia de volume" (recolhida por padrão) |
-| 110 | `IntensityDensityTable` | `../IntensityDensityTable.tsx`; Builder:1415 | com preview | `intensityDensityRows` (cálculo local, ver 8.1) | S, seção "Intensidade × Densidade" |
-| 111 | Prévia de ativação semanal, grupos primários (`WeeklyActivationPreviewTable`, `primary_equivalent`) | `../WeeklyActivationPreviewTable.tsx`; Builder:1427 | sempre | `previewSlots`, `volumeMode`, `trainingTypeId` | S, seção "Prévias" |
-| 112 | Prévia de ativação semanal completa | Builder:1438 | sempre | idem | S, seção "Prévias" |
-| 113 | Janela flutuante "Séries por grupo" | `../WeeklySetsFloatingPanel.tsx`; Builder:1455 | só desktop e `equipment_series`; `floatingPanels.isClosed` | `methodologyVolumeQuery`; `useFloatingPanels` | Mantida flutuante (inalterada); reabrir em H (#5) |
-| 114 | Janela flutuante "Ativação por participação" | `../RoleActivationFloatingPanel.tsx`; Builder:1464 | só desktop | `activationPreviewQuery` | Idem |
-| 115 | Janela flutuante "Intensidade × Densidade" | `../IntensityDensityFloatingPanel.tsx`; Builder:1473 | só desktop | `intensityDensityRows` | Idem |
-| 116 | `RedundancyDiagnosticPanel` (diagnóstico do modelo salvo; loading, erro, pares) | `RedundancyDiagnosticPanel.tsx:115`; Builder:1009 | só `redundancyOpen && !isNew && numericId` | `fetchRedundancyDiagnostic` (API) | S, seção Diagnósticos, aberto pelo #7 |
-| 117 | `TemplateVersionHistoryPanel`: Switch "Mostrar arquivadas", Ver, Reverter, Arquivar, Desarquivar | `TemplateVersionHistory.tsx:269,119,129,140,152`; Builder:1482 | só `!isNew && numericId`; ações exigem `canManage` (= `itemCtrl.canWrite`); aviso se há rascunho | `archiveMutation` (L220), `revertMutation` (L237) | S, seção "Histórico de versões" |
-| 118 | Modais de reverter (confirmação, aviso de rascunho descartado) e de ver versão (`TemplateVersionSummary`) | `TemplateVersionHistory.tsx:303,323,337,343,352`; `TemplateVersionSummary.tsx` | confirmar/cancelar | `confirming`, `viewingId`; `onReverted` recarrega o builder (Builder:~1488: `forgetDraft`, `setInitialized(false)`) | S (modais inalterados); `onReverted` continua ligado ao Builder |
-| 119 | Alerta "Reversão bloqueada" | `TemplateVersionHistory.tsx:173` | erro de reversão | `revertError` | S (inalterado) |
-| 120 | `AssignTemplateModal` (MultiSelect Usuários, Atribuir, encerrar atribuição, "Seguindo hoje", "Já seguiram") | `../AssignTemplateModal.tsx:112-224`; Builder:1503 | só `!isNew && numericId`; `assignOpened` | `openAssign`/`closeAssign`; `onAssigned` invalida a query do modelo | H (aberto pelo #8; modal inalterado) |
+| 109 | `MethodologyVolumePanel` (Select Intenção declarada; MultiSelect Grupos-alvo; tabela) | `../MethodologyVolumePanel.tsx:77,91`; Builder:1395 (`methodologyPaper`, L1603) | todos os modos; erro e vazio tratados no painel | `methodologyIntent`, `methodologyTargetGroupIds`; `useMethodologyVolumeQuery` | A, painel "Metodologia de volume por grupo" (`panels`). Sai de S |
+| 110 | `IntensityDensityTable` | `../IntensityDensityTable.tsx`; Builder:1415 (`intensityPaper`, L1623) | com preview | `intensityDensityRows` (cálculo local, ver 8.1) | A, painel "Intensidade × Densidade por grupo". Sai de S |
+| 111 | Prévia de ativação semanal, grupos primários (`WeeklyActivationPreviewTable`, `primary_equivalent`) | `../WeeklyActivationPreviewTable.tsx`; Builder:1427 (`previewPrimaryPaper`, L1642) | sempre | `previewSlots`, `volumeMode`, `trainingTypeId` | A, painel de prévia (`panels`). Sai de S |
+| 112 | Prévia de ativação semanal completa | Builder:1438 (`previewFullPaper`) | sempre | idem | A, painel de prévia (`panels`). Sai de S |
+| 113 | Janela flutuante "Séries por grupo" (agora card fixo) | `../WeeklySetsFloatingPanel.tsx` (`WeeklySetsCard`); Builder:2073 | só `volumeMode === 'equipment_series'` | `methodologyVolumeQuery`; sem estado de janela | A, card "Séries por grupo" (`cards`). Não é mais flutuante; o botão Janelas (#5) foi eliminado |
+| 114 | Janela flutuante "Ativação por participação" (agora card fixo) | `../RoleActivationFloatingPanel.tsx` (`RoleActivationCard`); Builder:2079 | sempre | `activationPreviewQuery` | A, card "Ativação por participação" |
+| 115 | Janela flutuante "Intensidade × Densidade" (agora card fixo) | `../IntensityDensityFloatingPanel.tsx` (`IntensityDensityCard`); Builder:2084 | sempre | `intensityDensityRows` | A, card "Intensidade × Densidade" |
+| 116 | `RedundancyDiagnosticPanel` (diagnóstico do modelo salvo; loading, erro, pares) | `RedundancyDiagnosticPanel.tsx:115`; Builder `redundancyPanel` (L1241) | só `redundancyOpen && !isNew && numericId` | `fetchRedundancyDiagnostic` (API) | S › Diagnósticos, aberto pelo #7 |
+| 117 | `TemplateVersionHistoryPanel`: Switch "Mostrar arquivadas", Ver, Reverter, Arquivar, Desarquivar | `TemplateVersionHistory.tsx:269,119,129,140,152`; Builder `versionHistory` (L1674) | só `!isNew && numericId`; ações exigem `canManage` (= `itemCtrl.canWrite`); aviso se há rascunho | `archiveMutation` (L220), `revertMutation` (L237) | S › Histórico de versões |
+| 118 | Modais de reverter (confirmação, aviso de rascunho descartado) e de ver versão (`TemplateVersionSummary`) | `TemplateVersionHistory.tsx:303,323,337,343,352`; `TemplateVersionSummary.tsx` | confirmar/cancelar | `confirming`, `viewingId`; `onReverted` recarrega o builder (Builder:~1488: `forgetDraft`, `setInitialized(false)`) | S › Histórico de versões (modais inalterados); `onReverted` continua ligado ao Builder |
+| 119 | Alerta "Reversão bloqueada" | `TemplateVersionHistory.tsx:173` | erro de reversão | `revertError` | S › Histórico de versões (inalterado) |
+| 120 | `AssignTemplateModal` (MultiSelect Usuários, Atribuir, encerrar atribuição, "Seguindo hoje", "Já seguiram") | `../AssignTemplateModal.tsx:112-224`; Builder:1503 | só `!isNew && numericId`; `assignOpened` | `openAssign`/`closeAssign`; `onAssigned` invalida a query do modelo | H, aberto por Mais ações › Atribuir usuários (#8); modal inalterado |
 
 ### 8.1 Cálculos locais existentes (apontados, sem alterar)
 
@@ -191,25 +207,38 @@ O redesenho consome os valores já calculados e não duplica nenhum destes. Quem
 - `slotsToPayload`, `canAddSlot`, `gridCapacity`, `isLegacyOverflow` (`@/lib/workout-plan-template-form`): regras de grade e limite de slots (`MAX_TEMPLATE_SLOTS`) no cliente.
 - `countSlotSafetyWarnings` / `safetyWarningsForItem`: só contam e casam avisos que vieram da API.
 
+### 8.2 Controles da aba Comparar
+
+| # | Controle | Arquivo:linha | Condição | Estado/handler | Destino |
+|---|---|---|---|---|---|
+| 126 | Modo do Comparar: Entre semanas / Entre dias (SegmentedControl) | `CompareDays.tsx:81-91` | sempre | `compareMode` (padrão `semanas` no builder, L906) | C, no topo da aba |
+| 127 | Entre semanas: "Escolha o dia" (radio por dia) | `CompareWeeks.tsx:89-115` (`compare-weeks-day-select`) | modo Entre semanas | `compareWeeksDay` (localId; `setCompareWeeksDay`, Builder:2061) | C, coluna à esquerda. A tabela Posição × semanas é só leitura, sem "Editar este dia" |
+| 128 | Entre dias: escolha de 2 dias (checkbox por dia) | `CompareDays.tsx:173-207` (`compare-days`) | modo Entre dias | `comparePair` (localIds, `changeComparePair`); `togglePair` | C, coluna à esquerda |
+| 129 (B1 #494) | Chips A/B removíveis (Pill com botão remover) | `CompareDays.tsx:211-229` (`compare-chips`) | com 2 ou mais dias | `removeFromPair` (sem completar); `compareSelection` completa o par só se um dos dois dias sumiu do modelo | C, acima da comparação |
+| 130 | Vista do Comparar: Por movimento / Por músculo (SegmentedControl) | `CompareDays.tsx:236-246` (`compare-view-toggle`) | modo Entre dias | `compareView` (padrão `movimento` no builder, L905). Ver §10 (ADR 0062) | C, à direita do título do par |
+| 131 (B1 #494) | Linha explicativa dos toggles | `CompareDays.tsx:248-251` (`compare-view-help`) | modo Entre dias | texto fixo (cita as duas vistas) | C, abaixo da vista |
+| 132 (B1 #494) | "Editar este dia" por coluna | `CompareDays.tsx:143-157` (`EditDayButton`) | modo Entre dias; `onEditDay` presente | `editDay` → `guardedLeave` → `setDesktopTab('semana')` e foco no dia (`focusDaySeq`) | C, em cada coluna; leva à Semana |
+
 ## 9. Estados que precisam sobreviver à troca de aba
 
 Todos moram no `WorkoutPlanTemplateBuilderClient` (pai das abas). Nenhuma aba mantém estado próprio nem desmonta o pai com perda. As abas só trocam a vista.
 
 - Rascunho em tela: `slots`, `name`, `description`, `isActive`, `visibility`, `trainingTypeId`, `volumeMode`, `countingMode`, `trainingGoal`, `grid`, `savedSlotCount`.
-- Semana escolhida: `rotationWeekChoice` (derivada `rotationWeek` com `clampRotationWeek`), compartilhada por Semana, Comparar, prévias e H.
+- Semana escolhida: `rotationWeekChoice` (derivada `rotationWeek` com `clampRotationWeek`), compartilhada por Semana, Comparar, Análises e a faixa "Prévia" (H não tem seletor).
 - Estado de rascunho de servidor e de salvamento: `draftUpdatedAt`, `itemIdsFromDraft`, `itemServerIds`, `savedSlotsSnapshot`, `initialized`, `warnings`, `safetyWarnings`, `periodizationSeed`.
 - Seleção (novo): item selecionado em W/P, por `localId` de slot e de item; sobrevive à troca de aba e à reordenação.
 - Edições pendentes do painel P (novo): o painel só grava no rascunho em tela com Aplicar; Cancelar descarta. Trocar de seleção, de aba ou fechar com alterações pendentes não perde dados em silêncio (confirmar ou manter o rascunho do painel).
 - Colapsos: `collapsedSlotIds`, `collapsedItemIds` (persistidos em `localStorage` por modelo via `itemServerIds`), `expandedItemIds` ("Configurações avançadas"), `redundancyOpen`; e, novos, o estado de cada seção recolhível de P.
 - Metodologia: `methodologyIntent`, `methodologyTargetGroupIds`.
-- Comparar (novo): os dois dias escolhidos (exatamente 2 slots), preservados ao voltar para a aba; se um for removido ou reordenado, reajustar sem deixar número de outra seleção na tela.
-- Janelas flutuantes: estado de `useFloatingPanels` (fechada/posição), independente da aba.
+- Comparar (novo): `comparePair` guarda os dois dias escolhidos como localIds (não como posição, para sobreviver à reordenação); `compareSelection` converte em posição. Com dois dias guardados, completa a escolha se um deles sumiu do modelo; com um chip removido (`removeFromPair`), a escolha fica parcial. Também `compareMode`, `compareView` e `compareWeeksDay`, todos no builder.
+- Aba e Configurações (novo, no lugar do estado de `useFloatingPanels`, que não existe mais no frontend): `desktopTab` (aba ativa, abre em Semana) e `settingsView` (sub-vista de S: geral, grade, diagnosticos, historico), ambos no builder para sobreviver à troca de aba. Os cards de Análises não guardam estado de janela.
 - Estados efêmeros locais, hoje não persistidos (só podem ser perdidos na troca de aba se nada digitado ficar pendente): lote de % (`SlotBatchPctShortcut`), `open` de `OptionComparison`, dismiss de `RedundancyWarning`, `selectedUserIds` do `AssignTemplateModal`, modais abertos.
 - Queries React Query ficam em cache pela mesma `queryKey`; nenhuma requisição nova por aba.
+- Troca de modelo (`[id]` de A para B): o estado do editor é limpo (seleção, painel pendente, par do Comparar, pedido de saída e diagnóstico de redundância fechado), e os colapsos em `localStorage` só são gravados para o modelo já hidratado (`hydratedIdRef`, `WorkoutPlanTemplateBuilderClient.tsx:532-547`; limpeza em `:990-1000`).
 
 ## 10. Lacunas de dados conhecidas
 
-- Padrão de movimento: não há padrão canônico. `exercise_catalog` tem `movement: string | null` (texto livre, `frontend/src/lib/exercise-catalog-admin-types.ts:49`) e `biomechanical_pattern`, mas nenhum está em `EquipmentExerciseLink` nem em `workout-plan-templates-types.ts`, e o texto não é enum. Por decisão do usuário, "Por movimento" fica ADIADO; Comparar traz só "Por músculo". Não inventar heurística nem classificar por nome.
+- Padrão de movimento: **texto superado.** A ADR 0062 (`docs/adr/0062-padrao-de-movimento-canonico.md`) padroniza `exercise_catalog.movement` em 20 rótulos canônicos, com dono em `api/app/domain/movement_patterns.py` (`export_for_frontend`, `UNCLASSIFIED_LABEL`). `GET /equipment-exercises` devolve `exercise_movement` (`api/app/equipment_exercises.py:532`); o builder lê esse campo em `movementByPair` (`WorkoutPlanTemplateBuilderClient.tsx:1104`) e `CompareDays.tsx` usa o valor pronto na vista "Por movimento" (§8.2, #130). Não há heurística por nome nem classificação no cliente. A ADR ainda está com status "Proposta" (2026-12-07); o estado da migração 136 em produção não foi conferido nesta revisão.
 - Séries indiretas por slot: confirmado, `frontend/src/lib/methodology-volume-types.ts` não fornece. Por sessão (`MethodologySessionDirectWork`, L67-76) há só `direct_sets`, `direct_exercises` e `technique_equivalent`. Por item (`MethodologyItemGroupShare`, L115-125) há `direct_sets`, `weight`, `is_primary` e `slice_group_*`. No modo ponderado o secundário já entra em `direct_sets` multiplicado por `weight`; só `is_primary` distingue a origem. A aba "Por músculo" mostra o direto como a API entrega e marca o indireto como "indisponível" (nunca zero). Separar o indireto exige campo novo no motor de metodologia (backend), fora deste escopo.
 - Não somar séries da metodologia com séries equivalentes da ativação (unidades diferentes; cada painel escreve a sua).
 - Alternativas: só conta a opção planejada da posição na semana escolhida (`slotsForRotationWeek`); a prévia e a metodologia já recebem `previewSlots`.
@@ -217,9 +246,10 @@ Todos moram no `WorkoutPlanTemplateBuilderClient` (pai das abas). Nenhuma aba ma
 
 ## 11. Checklist do revisor
 
-- Os 120 controles acima têm destino; nenhum some (conferir por arquivo).
+- Os 132 controles acima têm destino; nenhum some (conferir por arquivo).
+- Vista "Por movimento" (#130) consome só `exercise_movement` pronto da API; nenhuma classificação no cliente (§10, ADR 0062).
 - Aviso bloqueante continua na ação afetada (Publicar/Salvar rascunho em H; avisos de segurança junto ao campo, em P).
-- `readOnly`: fieldset desabilita editores; P e abas respeitam; botões de H seguem as mesmas condições (#9, #10, #12).
-- Modelo novo: sem Salvar rascunho, sem Atribuir, sem Diagnósticos, sem Histórico (`isNew`).
+- `readOnly`: fieldset desabilita editores; P e abas respeitam; botões de H seguem as mesmas condições (#9, #10, #12, #124, #125).
+- Modelo novo: sem Salvar rascunho, sem Atribuir, sem Duplicar, sem Diagnósticos, sem Histórico (`isNew`).
 - Mobile (`!isDesktop`) renderiza o layout atual, sem os componentes novos.
 - Nenhum cálculo novo (8.1); metodologia, prévia de ativação e `IntensityDensityTable` seguem as mesmas queries (sem requisição extra).
