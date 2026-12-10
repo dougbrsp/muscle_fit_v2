@@ -889,8 +889,8 @@ def published_preview(
     `plan` (o rascunho, ainda não publicado) e `user` (dado pessoal, redundante): fica só o que foi calculado.
 
     Roda em TODA publicação (todos os modos): o custo extra (uma carga de entradas e o cálculo da semana) é só da publicação,
-    nunca de leitura. É registro de auditoria: se montá-lo falhar, a publicação NÃO é bloqueada (`None` e log só com o tipo
-    do erro)."""
+    nunca de leitura. No plano adaptativo `adjustment_usage` é o do plano publicado (em uso), não o do rascunho. É
+    registro de auditoria: se montá-lo falhar, a publicação NÃO é bloqueada (`None` e log só com o tipo do erro)."""
     try:
         semana, passado, sem_fase = _week_past_and_checks(cur, aluno, settings, hoje, linha.get("id"), published)
         corpo = _preview_with_checks(linha, {}, semana, hoje, passado, sem_fase)
@@ -899,6 +899,8 @@ def published_preview(
         return None
     corpo.pop("plan", None)
     corpo.pop("user", None)
+    if corpo.get("adjustment_usage") is not None:  # plano adaptativo: o retrato registra o uso do plano que está sendo publicado
+        corpo.update(adjustment_usage_public(True))
     return jsonable_encoder(corpo)
 
 
