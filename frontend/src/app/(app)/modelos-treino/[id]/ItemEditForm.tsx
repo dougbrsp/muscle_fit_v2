@@ -64,6 +64,7 @@ import {
   pairSelectData,
   pairSelectValue,
   peakCommitValue,
+  placeSafetyWarnings,
   peakToggleValue,
   prescriptionLine,
   techniqueChangePatch,
@@ -164,16 +165,19 @@ function FormAccordion({
   readOnly,
   sections,
   content,
+  forceOpen = [],
 }: {
   readOnly: boolean;
   sections: FormSection[];
   content: Partial<Record<FormSection, ReactNode>>;
+  // Seções com aviso de segurança junto ao campo ficam abertas: o aviso nunca fica escondido.
+  forceOpen?: FormSection[];
 }) {
   const [open, setOpen] = useState<string[]>([]);
   const shown = sections.filter((s) => content[s] != null);
   if (shown.length === 0) return null;
   return (
-    <Accordion multiple variant="separated" value={openSections(readOnly, open, shown)} onChange={setOpen}>
+    <Accordion multiple variant="separated" value={[...new Set([...openSections(readOnly, open, shown), ...forceOpen.filter((s) => shown.includes(s))])]} onChange={setOpen}>
       {shown.map((s) => (
         <Accordion.Item key={s} value={s}>
           <Accordion.Control>{SECTION_LABELS[s]}</Accordion.Control>
@@ -250,6 +254,7 @@ function EquipmentForm({
   const lightbox = usePhotoLightbox();
   const options = itemOptions(item);
   const optionNames = options.map((o) => optionLabel(o, pairs, equipmentOptionsQuery.isPending).text);
+  const warningsAt = placeSafetyWarnings(safetyWarnings, { technique: repBased && sections.includes('techniques'), rpe: true });
 
   // Sem par escolhido a seleção já nasce aberta; com par, abre pelo "Trocar".
   const [picking, setPicking] = useState(item.muscle_group_id == null || (item.equipment_id == null && !freeExercise));
@@ -320,7 +325,7 @@ function EquipmentForm({
       )}
 
       <SummaryLine item={item} />
-      <ItemSafetyWarnings warnings={safetyWarnings} />
+      <ItemSafetyWarnings warnings={warningsAt.top} />
 
       <FormSectionBlock title="Prescrição">
         <Box style={FIELD_GRID_STYLE}>
@@ -393,7 +398,9 @@ function EquipmentForm({
           hint={placeholders?.rpe}
           setsCount={item.sets_count}
           onCommit={(rpe_targets_by_set) => onUpdate({ rpe_targets_by_set, rpe_target: null, rpe_edited: true })}
+          inline
         />
+        <ItemSafetyWarnings warnings={warningsAt.rpe} />
       </FormSectionBlock>
 
       <Group gap="sm" align="flex-end" wrap="wrap">
@@ -413,6 +420,7 @@ function EquipmentForm({
       <FormAccordion
         readOnly={readOnly}
         sections={sections}
+        forceOpen={warningsAt.technique.length > 0 ? ['techniques'] : []}
         content={{
           techniques: repBased ? (
             <Stack gap="sm">
@@ -426,6 +434,7 @@ function EquipmentForm({
                   value={item.advanced_technique}
                   onChange={(v) => onUpdate(techniqueChangePatch(v))}
                 />
+                <ItemSafetyWarnings warnings={warningsAt.technique} />
                 {techniqueBlockedByGoal && goal && (
                   <Alert color="yellow" variant="light" p="xs" data-testid="technique-blocked-by-goal">
                     <Text size="xs">
@@ -588,6 +597,8 @@ function SimpleForm({
   const { trainingGoals, templateGoal = null, muscleGroupNameById, safetyWarnings, activation } = ctx;
   const placeholders = itemFieldPlaceholders(effectiveItemGoal(trainingGoals, item.training_goal, templateGoal));
   const groupName = item.muscle_group_id != null ? muscleGroupNameById.get(item.muscle_group_id) || null : null;
+  // Técnica não é editável neste formulário: aviso de técnica fica no topo.
+  const warningsAt = placeSafetyWarnings(safetyWarnings, { technique: false, rpe: kind === 'muscle_group' });
   const text = headerText({
     kind,
     item,
@@ -603,7 +614,7 @@ function SimpleForm({
     <Stack gap="sm" data-testid="item-edit-form">
       <FormHeader text={text} />
       <SummaryLine item={item} />
-      <ItemSafetyWarnings warnings={safetyWarnings} />
+      <ItemSafetyWarnings warnings={warningsAt.top} />
 
       <FormSectionBlock title="Prescrição">
         <Stack gap="xs">
@@ -692,7 +703,9 @@ function SimpleForm({
             hint={placeholders?.rpe}
             setsCount={item.sets_count}
             onCommit={(rpe_targets_by_set) => onUpdate({ rpe_targets_by_set, rpe_target: null, rpe_edited: true })}
+            inline
           />
+          <ItemSafetyWarnings warnings={warningsAt.rpe} />
         </FormSectionBlock>
       )}
 

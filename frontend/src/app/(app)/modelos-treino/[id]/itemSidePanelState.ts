@@ -1,9 +1,11 @@
-// Lógica pura do painel "Editar exercício" (#460): pendência, patch e decisão de troca de seleção.
+// Lógica pura do painel "Editar exercício" (#460, #494): pendência, patch e desfazer da aplicação automática.
 // Só compara e monta patch; nenhuma regra de técnica, segurança, faixa ou equipamento (donos: cards e motores).
 import type { ItemState } from '@/lib/workout-plan-template-form';
 
 /** Campos que não são edição do usuário. */
 const IGNORED_KEYS: ReadonlyArray<keyof ItemState> = ['localId'];
+
+const RPE_GROUP: ReadonlyArray<keyof ItemState> = ['rpe_targets_by_set', 'rpe_target', 'rpe_edited'];
 
 // Igualdade estrutural dos valores do item (números, textos, listas de RPE e alternativas).
 function sameValue(a: unknown, b: unknown): boolean {
@@ -26,28 +28,26 @@ export function hasPendingChanges(original: ItemState | null, draft: ItemState |
   return Object.keys(buildItemPatch(original, draft)).length > 0;
 }
 
-/** Aplicar só com pendência e fora de leitura. */
-export function canApply(original: ItemState | null, draft: ItemState | null, readOnly: boolean): boolean {
-  return !readOnly && hasPendingChanges(original, draft);
-}
-
-export type LeaveChoice = 'apply' | 'discard' | 'back';
-
-export type LeaveDecision = {
-  /** Grava o patch no rascunho do builder antes de sair. */
-  apply: boolean;
-  /** Prossegue com a troca/fechamento pedido. */
-  proceed: boolean;
-};
-
-/** Sem pendência a troca segue direto (null); com pendência exige escolha. */
-export function leaveNeedsConfirm(pending: boolean): boolean {
-  return pending;
-}
-
-/** Aplicar grava e segue; Descartar segue sem gravar; Voltar mantém a seleção e a cópia. */
-export function resolveLeave(choice: LeaveChoice): LeaveDecision {
-  if (choice === 'apply') return { apply: true, proceed: true };
-  if (choice === 'discard') return { apply: false, proceed: true };
-  return { apply: false, proceed: false };
+/**
+ * Desfazer de uma aplicação automática (#494): devolve cada campo do `patch` ao valor de `before`
+ * (campo ausente antes volta a `null`). Com `current` (o item como está agora no rascunho em tela),
+ * só desfaz os campos que ainda têm o valor aplicado: edição posterior do mesmo campo prevalece.
+ * Item removido depois da aplicação: quem chama não acha o item e não faz nada.
+ */
+export function buildUndoPatch(
+  before: ItemState,
+  patch: Partial<ItemState>,
+  current?: ItemState | null,
+): Partial<ItemState> {
+  const undo: Record<string, unknown> = {};
+  // A trinca de RPE é desfeita inteira ou não é: se algum campo dela foi reeditado, nenhum é revertido.
+  const rpeDiverged =
+    !!current && RPE_GROUP.some((k) => k in patch && !sameValue(current[k], patch[k]));
+  for (const key of Object.keys(patch) as Array<keyof ItemState>) {
+    if (IGNORED_KEYS.includes(key)) continue;
+    if (rpeDiverged && RPE_GROUP.includes(key)) continue;
+    if (current && !sameValue(current[key], patch[key])) continue;
+    undo[key] = before[key] === undefined ? null : before[key];
+  }
+  return undo as Partial<ItemState>;
 }

@@ -1,15 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Group, Paper, Stack, Text, Title } from '@mantine/core';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { Alert, Box, Button, Group, Modal, Paper, Stack, Text, Title } from '@mantine/core';
+import { useDisclosure } from '@mantine/hooks';
 import type { ItemState } from '@/lib/workout-plan-template-form';
 import { ItemEditForm, type EquipmentCardContext, type PercentCardContext } from './ItemEditForm';
-import { buildItemPatch, canApply, hasPendingChanges, resolveLeave, type LeaveChoice } from './itemSidePanelState';
+import { buildItemPatch, hasPendingChanges } from './itemSidePanelState';
 
 export type { EquipmentCardContext, PercentCardContext };
 
-/** Pedido de troca/fechamento vindo da integração (clique na Semana). */
-export type LeaveRequest = { onProceed: () => void; onCancel: () => void };
+/** Grava a edição pendente no rascunho em tela; devolve `true` se aplicou algo. */
+export type PanelFlush = () => boolean;
 
 type Props = {
   /** `itemKey(slotLocalId, itemLocalId)`: ao mudar, a cópia é refeita a partir de `item`. */
@@ -22,37 +23,43 @@ type Props = {
   equipmentContext: EquipmentCardContext;
   percentContext: PercentCardContext;
   readOnly: boolean;
-  /** Grava o patch no rascunho em tela (updateItem); não salva nem publica. */
-  onApply: (slotLocalId: string, itemLocalId: string, patch: Partial<ItemState>) => void;
-  onRemove: () => void;
-  /** Avisa a integração se há pendência (para decidir se intercepta a troca). */
-  onPendingChange?: (pending: boolean) => void;
   /**
-   * Integração: com pendência, ao tentar trocar de seleção ou fechar, passe aqui `{onProceed, onCancel}`.
-   * Sem pendência o painel chama `onProceed` na hora; com pendência mostra Aplicar/Descartar/Voltar e
-   * chama `onProceed` (Aplicar/Descartar) ou `onCancel` (Voltar). Limpe o pedido nos dois casos.
+   * Aplicação automática (#494): grava o patch no rascunho em tela (não salva nem publica).
+   * `before` é o item antes da aplicação, para o Desfazer (`buildUndoPatch`).
    */
-  leaveRequest?: LeaveRequest | null;
-  /** Fecha o painel (Cancelar descarta a cópia e chama isto, se informado). */
+  onApply: (slotLocalId: string, itemLocalId: string, patch: Partial<ItemState>, before: ItemState) => void;
+  /** Chamado depois da confirmação no modal do painel. */
+  onRemove: () => void;
+  /**
+   * Integração: o builder chama `flushRef.current()` antes de trocar de exercício, aba ou Lista/Grade,
+   * salvar, publicar, duplicar ou "Editar este dia". Fica `null` com o painel desmontado.
+   */
+  flushRef?: MutableRefObject<PanelFlush | null>;
+  /** Fecha o painel (Fechar aplica antes a edição pendente). */
   onClose?: () => void;
 };
 
 export function ItemSidePanel(props: Props) {
-  const { selectionKey, slotLocalId, item, itemIndex, volumeMode, readOnly, onApply, onPendingChange, leaveRequest, onClose } = props;
+  const { selectionKey, slotLocalId, item, itemIndex, volumeMode, readOnly, onApply, flushRef, onClose } = props;
   const [base, setBase] = useState<ItemState | null>(item);
   const [draft, setDraft] = useState<ItemState | null>(item);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const keyRef = useRef(selectionKey);
+  const [removeOpened, { open: openRemove, close: closeRemove }] = useDisclosure(false);
 
   const pending = hasPendingChanges(base, draft);
 
-  // Nova seleção: copia o item. Mesma seleção: só ressincroniza se não há edição pendente.
+  // Nova seleção: copia o item. Mesma seleção sem pendência: ressincroniza. Com pendência (ex.: Desfazer
+  // de outra aplicação), refaz a base a partir do item e mantém por cima só o que o usuário mudou.
   useEffect(() => {
     const changed = keyRef.current !== selectionKey;
     keyRef.current = selectionKey;
-    if (changed || !hasPendingChanges(base, draft)) {
+    if (changed || !base || !draft || !item || !hasPendingChanges(base, draft)) {
       setBase(item);
       setDraft(item);
+    } else {
+      setDraft({ ...item, ...buildItemPatch(base, draft) });
+      setBase(item);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectionKey, item]);
@@ -61,39 +68,31 @@ export function ItemSidePanel(props: Props) {
     titleRef.current?.focus();
   }, [selectionKey]);
 
+  // Estado mais recente para o flush síncrono: duas chamadas no mesmo tick não aplicam duas vezes.
+  const latest = useRef({ base, draft });
+  latest.current = { base, draft };
+  const flush = useCallback<PanelFlush>(() => {
+    const { base: b, draft: d } = latest.current;
+    if (readOnly || !b || !d) return false;
+    const patch = buildItemPatch(b, d);
+    if (Object.keys(patch).length === 0) return false;
+    latest.current = { base: d, draft: d };
+    setBase(d);
+    onApply(slotLocalId, b.localId, patch, b);
+    return true;
+  }, [readOnly, onApply, slotLocalId]);
+
   useEffect(() => {
-    onPendingChange?.(pending);
-  }, [pending, onPendingChange]);
-
-  const apply = useCallback(() => {
-    if (!base || !draft || !item) return;
-    onApply(slotLocalId, item.localId, buildItemPatch(base, draft));
-    setBase(draft);
-  }, [base, draft, item, onApply, slotLocalId]);
-
-  // Sem pendência a troca segue direto.
-  useEffect(() => {
-    if (leaveRequest && !pending) leaveRequest.onProceed();
-  }, [leaveRequest, pending]);
-
-  const applyConfirmRef = useRef<HTMLButtonElement>(null);
-  const confirmingNow = !!leaveRequest && pending;
-  useEffect(() => {
-    if (confirmingNow) applyConfirmRef.current?.focus();
-  }, [confirmingNow]);
-
-  const choose = (choice: LeaveChoice) => {
-    if (!leaveRequest) return;
-    const d = resolveLeave(choice);
-    if (d.apply && !readOnly) apply();
-    if (choice === 'discard') setDraft(base);
-    if (d.proceed) leaveRequest.onProceed();
-    else leaveRequest.onCancel();
-  };
+    if (!flushRef) return;
+    flushRef.current = flush;
+    return () => {
+      flushRef.current = null;
+    };
+  }, [flushRef, flush]);
 
   const update = (patch: Partial<ItemState>) => setDraft((d) => (d ? { ...d, ...patch } : d));
-  const cancel = () => {
-    setDraft(base);
+  const close = () => {
+    flush();
     onClose?.();
   };
 
@@ -104,8 +103,6 @@ export function ItemSidePanel(props: Props) {
       </Paper>
     );
   }
-
-  const confirming = !!leaveRequest && pending;
 
   return (
     <Paper
@@ -123,27 +120,6 @@ export function ItemSidePanel(props: Props) {
       {readOnly && (
         <Alert color="gray" mb="xs">Somente leitura: não é possível editar este exercício.</Alert>
       )}
-      {confirming && (
-        <Paper
-          withBorder
-          p="sm"
-          mb="xs"
-          role="alertdialog"
-          aria-labelledby="item-side-panel-confirm-title"
-          aria-describedby="item-side-panel-confirm-desc"
-          style={{ borderColor: 'var(--mantine-color-yellow-6)' }}
-        >
-          <Stack gap="xs">
-            <Text size="sm" fw={600} id="item-side-panel-confirm-title">Alterações não aplicadas</Text>
-            <Text size="sm" id="item-side-panel-confirm-desc">Este exercício tem alterações pendentes. O que fazer antes de sair?</Text>
-            <Group gap="xs">
-              <Button size="xs" ref={applyConfirmRef} disabled={readOnly} onClick={() => choose('apply')}>Aplicar</Button>
-              <Button size="xs" variant="light" color="red" onClick={() => choose('discard')}>Descartar</Button>
-              <Button size="xs" variant="default" onClick={() => choose('back')}>Voltar</Button>
-            </Group>
-          </Stack>
-        </Paper>
-      )}
       <Box style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {/* fieldset desabilita todos os campos nativos em leitura, como no builder. */}
         <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
@@ -159,19 +135,39 @@ export function ItemSidePanel(props: Props) {
           />
         </fieldset>
       </Box>
-      {/* Rodapé fixo (fora da rolagem): remover, pendência, Cancelar e Aplicar. */}
+      {/* Rodapé fixo (fora da rolagem): Remover, estado da aplicação automática e Fechar. */}
       <Group justify="space-between" gap="xs" mt="xs" wrap="wrap">
-        <Button size="xs" variant="subtle" color="red" onClick={props.onRemove} disabled={readOnly} aria-label="Remover item">
+        <Button size="xs" variant="subtle" color="red" onClick={openRemove} disabled={readOnly} aria-label="Remover item">
           Remover
         </Button>
         <Group gap="xs" wrap="wrap" justify="flex-end">
-          <Text size="xs" fw={600} role="status" data-testid="item-side-panel-pending">
-            {pending ? 'Alterações não aplicadas' : ''}
+          <Text size="xs" fw={600} role="status" c={pending ? undefined : 'dimmed'} data-testid="item-side-panel-pending">
+            {readOnly ? '' : pending ? 'Aplica ao sair do exercício' : '✓ Aplicado'}
           </Text>
-          <Button size="xs" variant="default" onClick={cancel} disabled={readOnly && !onClose}>Cancelar</Button>
-          <Button size="xs" onClick={apply} disabled={!canApply(base, draft, readOnly)}>Aplicar</Button>
+          <Button size="xs" variant="default" onClick={close} disabled={!onClose}>
+            Fechar
+          </Button>
         </Group>
       </Group>
+      <Modal opened={removeOpened} onClose={closeRemove} title="Remover exercício" centered>
+        <Stack gap="md">
+          <Text size="sm">Remover este exercício do dia? A remoção vai para o rascunho em tela.</Text>
+          <Group justify="flex-end" gap="xs">
+            <Button variant="default" onClick={closeRemove}>
+              Cancelar
+            </Button>
+            <Button
+              color="red"
+              onClick={() => {
+                closeRemove();
+                props.onRemove();
+              }}
+            >
+              Remover
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Paper>
   );
 }

@@ -26,12 +26,14 @@ type RpePerSetFieldProps = {
   storedText?: string | null;
   // Dica do objetivo (`itemFieldPlaceholders(...).rpe`), exibida como descrição.
   hint?: string | null;
+  // Painel do editor desktop (#494): campos já abertos, sem o passo "Definir por série". Padrão: false.
+  inline?: boolean;
 };
 
 const WARNING = 'Valor fora da escala de RPE; mantido o anterior.';
 
-export function RpePerSetField({ targets, setsCount, onCommit, storedText = null, hint = null }: RpePerSetFieldProps) {
-  const [opened, setOpened] = useState(false);
+export function RpePerSetField({ targets, setsCount, onCommit, storedText = null, hint = null, inline = false }: RpePerSetFieldProps) {
+  const [opened, setOpened] = useState(inline);
   const shown = fitRpeTargets(targets, setsCount);
   // Sem lista, mostra os campos em branco (quantidade = séries do item).
   const count = Math.max(MIN_SETS_COUNT, setsCount ?? shown.length);
