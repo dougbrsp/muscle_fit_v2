@@ -2,11 +2,11 @@
 
 Base: `origin/develop`. Só desktop (`isDesktop`, `useMediaQuery('(min-width: 62em)')`, `WorkoutPlanTemplateBuilderClient.tsx:316` no worktree; `:290` na base). No mobile o layout atual fica intacto: todo controle abaixo continua onde está. Este arquivo é o contrato das próximas tarefas e o checklist do revisor.
 
-Estado desta versão: fatia B2 da #494 (Semana: vista Lista, toggle Lista | Grade, faixa de totais, selo do motor, "Detalhes do dia" e menus do dia), conferida no código do worktree `C:\muscle_fit-wt\semana-494`, branch `feat/editor-semana-494`. Os destinos são os que o código entrega hoje. Fatias: B1 (cabeçalho, abas, Análises e Configurações) entregue; B2 (Semana) entregue; B3 (painel `ItemSidePanel`, seções de P) pendente.
+Estado desta versão: fatia B3 da #494 (painel `ItemSidePanel`: aplicação automática, Desfazer, seções de P), conferida no código do worktree `C:\muscle_fit-wt\painel-494`, branch `feat/editor-painel-494`. Os destinos são os que o código entrega hoje. Fatias: B1 (cabeçalho, abas, Análises e Configurações) entregue; B2 (Semana) entregue; B3 (painel P) entregue. Fase 1 da #494 concluída.
 
-Nota B2 (#494): B2 entregue. B3 pendente (painel). Pendências e decisões em aberto da B2 estão na seção 12.
+Nota B2 (#494): B2 entregue. Nota B3 (#494): B3 entregue; Fase 1 da #494 concluída. Pendências e decisões em aberto de B2 e B3 estão na seção 12.
 
-Números de linha: os de `WeekOverview.tsx`, `weekOverviewModel.ts`, `SlotEditor.tsx` (trechos 440-682), `TemplateSettingsView.tsx` e `WorkoutPlanTemplateBuilderClient.tsx` foram conferidos nesta fatia, no worktree. Os demais são da B1 ou da base e não foram reconferidos na B2; os marcados com `~` são aproximados.
+Números de linha: os de `WeekOverview.tsx`, `weekOverviewModel.ts`, `SlotEditor.tsx` (trechos 440-682), `TemplateSettingsView.tsx` e `WorkoutPlanTemplateBuilderClient.tsx` foram conferidos na B2, no worktree. Os de `ItemSidePanel.tsx`, `itemSidePanelState.ts`, `ItemEditForm.tsx`, `itemEditFormModel.ts`, `RpePerSetField.tsx` e do Builder usado pelo painel (Desfazer, flush, remoção) foram conferidos na B3, no worktree `painel-494`. Os demais são da B1 ou da base e não foram reconferidos na B2; os marcados com `~` são aproximados.
 
 Regra dos motores: o redesenho só consome valores prontos (`.claude/CLAUDE.md`, "Motores: fonte única da verdade"; mapa `docs/motores/FONTES_DA_VERDADE.md`; guarda `api/tests/unit/test_guarda_fontes_da_verdade.py`). Os cálculos locais que já existem estão na seção 8.1. O redesenho não os altera nem cria outro.
 
@@ -118,7 +118,7 @@ Hoje no `Paper` de `Builder:1054-1142`, dentro de `<fieldset disabled={readOnly}
 
 ## 5. Item de equipamento (`EquipmentSeriesItemCard.tsx`, modo `equipment_series`)
 
-Hoje o card tem estado recolhido (`ItemCollapsedSummary`) e expandido. No desktop novo, a linha recolhida é a de W (`ItemRow`) e o expandido vai para o painel P (B3). Enquanto B3 não entrega, o card expandido continua em G.
+Hoje o card tem estado recolhido (`ItemCollapsedSummary`) e expandido. No desktop novo, a linha recolhida é a de W (`ItemRow`) e o expandido vai para o painel P (entregue na B3). G mantém o card expandido.
 
 | # | Controle | Arquivo:linha | Condição | Estado/handler | Destino |
 |---|---|---|---|---|---|
@@ -126,43 +126,43 @@ Hoje o card tem estado recolhido (`ItemCollapsedSummary`) e expandido. No deskto
 | 65 | `ItemCollapseToggle` | `ItemCollapsedSummary.tsx:~66`; `EquipmentSeriesItemCard.tsx:318,380` | sempre | `onToggleItemCollapsed` | G. Some em W (linha sempre compacta); o estado persistido continua gravado |
 | 66 | Alça de arraste do item | `EquipmentSeriesItemCard.tsx:347` | readOnly desabilita | `dragHandle` | G; W (alça da linha, `WeekOverview.tsx:144-148`) |
 | 67 | Badge número do item | `EquipmentSeriesItemCard.tsx:349` | sempre | `itemIndex` | G. W: não mostrado na B2 (pendência, §12) |
-| 68 | Miniatura/foto do equipamento (abre lightbox) | `EquipmentSeriesItemCard.tsx:351` | só com `equipment_id` | `lightbox`; `equipmentPhotoUrl` | W: miniatura da linha (`EquipmentPhoto`, `WeekOverview.tsx:169-172`), sem lightbox. P (B3), cabeçalho do painel, com lightbox |
-| 69 | Grupo muscular (Select; troca zera equipamento, exercício e alternativas) | `EquipmentSeriesItemCard.tsx:363` | sempre | `muscle_group_id` | P (B3), à vista; G. W: nome do grupo no título quando o item só tem grupo (`WeekOverview.tsx:124`) |
-| 70 | Equipamento — Exercício (Select; opção "O motor escolhe o exercício", M101b) | `EquipmentSeriesItemCard.tsx:386` | desabilitado sem grupo | `pairs` (`GET /equipment-exercises`); `pairSelectionPatch`; `FREE_EXERCISE_PATCH` | P (B3), à vista; G. W: título com o exercício do par (`pairName`) ou, sem par, o grupo com o selo `ENGINE_PICKS_LABEL` (`WeekOverview.tsx:178-182`, #135) |
-| 71 | Erro de carga de equipamentos | `EquipmentSeriesItemCard.tsx:554` | `equipmentOptionsQuery.isError` | alerta | P (B3); G |
-| 72 | `ItemAlternatives` (opções, mover esquerda/direita, remover, adicionar opção, sequência da rotação) | `ItemAlternatives.tsx:113,123,134,163` | só equipamento; opções do mesmo grupo | `onUpdate({alternatives})`; `MAX_ALTERNATIVE_OPTIONS`; `optionForWeek` | P (B3), seção "Alternativas"; G. W: só o selo "Opção N de M" com tooltip das demais opções (`WeekOverview.tsx:183-198`) |
-| 73 | `OptionComparison` (Button abre Collapse com comparação de opções) | `OptionComparison.tsx:108,118` | há mais de uma opção | `previewRedundancy` por opção (API); `open` local | P (B3), seção "Alternativas"; G |
-| 74 | `ItemGoalSelect` (Objetivo do item) | `ItemGoalSelect.tsx:26`; `EquipmentSeriesItemCard.tsx:430` | `trainingGoals` carregado | `training_goal` (override do modelo) | P (B3), à vista; G |
-| 75 | Medida (Select reps/tempo/máx. reps) | `EquipmentSeriesItemCard.tsx:438` | sempre | `measure`; `measureChangePatch`; `normalizeMeasure` | P (B3), à vista; G. W: medida no resumo (`itemMeasureSummary`, `prescriptionSummary`) |
-| 76 | Séries de trabalho (NumberInput) | `EquipmentSeriesItemCard.tsx:448` | sempre | `sets_count` | P (B3), à vista; G. W: "N × reps" no resumo (`prescriptionSummary`, `WeekOverview.tsx:128`) |
-| 77 | Reps | `EquipmentSeriesItemCard.tsx:457` | `repBased` | `reps_target` (texto) | P (B3), à vista; G |
-| 78 | Tempo por série (s) | `EquipmentSeriesItemCard.tsx:466` | `measure==='duration'` | `duration_seconds_target` | P (B3), à vista; G |
-| 79 | Janela (s, opcional) | `EquipmentSeriesItemCard.tsx:478` | `measure==='max_reps'` | `time_window_seconds` | P (B3), à vista; G |
-| 80 | Descanso (s) | `EquipmentSeriesItemCard.tsx:492` | sempre | `rest_seconds` | P (B3), à vista; G |
-| 81 | `RpePerSetField` (RPE por série; modal com 1 NumberInput por série, Salvar/Limpar) | `RpePerSetField.tsx:56,61,72,84,108`; `EquipmentSeriesItemCard.tsx:500` | mostra texto gravado se sem lista | `rpe_targets_by_set`, `rpe_target:null`, `rpe_edited:true`; `MIN_SETS_COUNT` | P (B3), seção recolhível "RPE por série"; G |
-| 82 | Priorizado (Checkbox) | `EquipmentSeriesItemCard.tsx:512` | limite de 3 por slot validado no save | `prioritize` | P (B3), à vista; G. W: sem selo de priorizado na B2 (pendência, §12) |
-| 83 | Selo "aviso de segurança" (Tooltip) | `EquipmentSeriesItemCard.tsx:518` | `warnings>0` | `safetyWarnings` | W: selo "Aviso" ou "N avisos" da linha (`WeekOverview.tsx:204-214`); G; P (B3) |
-| 84 | Botão "Configurações avançadas" (expande Collapse) | `EquipmentSeriesItemCard.tsx:525` | só `repBased` | `expandedItemIds`/`onToggleItemExpanded` (L378); em readOnly tudo expandido (`ALL_ITEMS_EXPANDED`, L157) | P (B3): some como botão; #86-#91 viram seções recolhíveis (estado por seção). G mantém o botão |
-| 85 | Remover item | `EquipmentSeriesItemCard.tsx:538` | readOnly desabilita | `removeItem` (L685) | W (ação da linha, `WeekOverview.tsx:234-237`, sem confirmação, como em G); G; P (rodapé, B3) |
-| 86 | Técnica avançada (Select do catálogo) | `EquipmentSeriesItemCard.tsx:567` | `repBased`; catálogo da API com fallback | `advanced_technique`; `getAdvancedTechniqueOptions` | P (B3), seção "Aquecimento e técnicas"; G. W: rótulo da técnica como selo (`WeekOverview.tsx:199-203`) |
-| 87 | Aviso "técnica bloqueada pelo objetivo" | `EquipmentSeriesItemCard.tsx:591` | `techniqueBlockedByGoal` | `data-testid=technique-blocked-by-goal` | P (B3), mesma seção, junto ao campo; G |
-| 88 | Nº de aplicações e Pausa (s) | `EquipmentSeriesItemCard.tsx:607,617` | desabilitados sem técnica; ocultos em técnica só-séries (FST-7/GVT, `setsOnlyTechnique`) | `advanced_technique_applications`, pausa | P (B3), mesma seção; G |
-| 89 | Aquecimento: Séries, Reps, Descanso | `EquipmentSeriesItemCard.tsx:635,643,651` | `repBased` | `warmup_sets_count`, `warmup_reps`, `warmup_rest_seconds` | P (B3), seção "Aquecimento e técnicas"; G |
-| 90 | Série de ajuste: Séries, Reps, Descanso | `EquipmentSeriesItemCard.tsx:668,676,684` | `repBased` | `feeler_set_*` | P (B3), mesma seção; G |
-| 91 | Pico de contração (Checkbox + Segundos) | `EquipmentSeriesItemCard.tsx:693,700` | `repBased` | `peak_contraction_seconds` (2 ao ligar) | P (B3), mesma seção; G |
-| 92 | `ItemSafetyWarnings` (Alert por aviso) | `ItemSafetyWarnings.tsx:16`; `EquipmentSeriesItemCard.tsx:336,559` | `safetyWarnings.length>0` | `safetyWarningsForItem(slotIndex,itemIndex)` | W: selo (#83); P (B3): alerta no topo, junto ao campo afetado; G (alerta no card) |
-| 93 | `ItemActivationLine` (ativação do item, `item_budgets`, pendente) | `../ItemActivationLine.tsx`; `EquipmentSeriesItemCard.tsx:~211` | só com preview carregado | `itemActivationByKey` (preview da API) | P (B3), bloco de leitura; G. W: selo de pendência não mostrado na B2 (§12) |
-| 94 | `ItemDirectSetsLine` (séries diretas por bloco, nota de técnica) | `../ItemDirectSetsLine.tsx`; `EquipmentSeriesItemCard.tsx:200` | só `equipment_series` | `itemDirectShareByKey` (`item_shares` da API); `buildItemDirectSetsShareLines`; `formatItemPlannedSetsNote` | P (B3), bloco de leitura; G |
-| 95 | Faixa de fadiga prévia (`PriorFatigueStripe`) | `ItemCollapsedSummary.tsx`; `EquipmentSeriesItemCard.tsx:228,302` | com preview | `itemPriorFatigueByKey` | G e P (B3). W: não renderizada na B2 (`WeekOverview` não recebe `priorFatigue`; §12) |
+| 68 | Miniatura/foto do equipamento (abre lightbox) | `EquipmentSeriesItemCard.tsx:351` | só com `equipment_id` | `lightbox`; `equipmentPhotoUrl` | W: miniatura da linha (`EquipmentPhoto`, `WeekOverview.tsx:169-172`), sem lightbox. P, cabeçalho do painel, com lightbox |
+| 69 | Grupo muscular (Select; troca zera equipamento, exercício e alternativas) | `EquipmentSeriesItemCard.tsx:363` | sempre | `muscle_group_id` | P, à vista; G. W: nome do grupo no título quando o item só tem grupo (`WeekOverview.tsx:124`) |
+| 70 | Equipamento — Exercício (Select; opção "O motor escolhe o exercício", M101b) | `EquipmentSeriesItemCard.tsx:386` | desabilitado sem grupo | `pairs` (`GET /equipment-exercises`); `pairSelectionPatch`; `FREE_EXERCISE_PATCH` | P, à vista; G. W: título com o exercício do par (`pairName`) ou, sem par, o grupo com o selo `ENGINE_PICKS_LABEL` (`WeekOverview.tsx:178-182`, #135) |
+| 71 | Erro de carga de equipamentos | `EquipmentSeriesItemCard.tsx:554` | `equipmentOptionsQuery.isError` | alerta | P; G |
+| 72 | `ItemAlternatives` (opções, mover esquerda/direita, remover, adicionar opção, sequência da rotação) | `ItemAlternatives.tsx:113,123,134,163` | só equipamento; opções do mesmo grupo | `onUpdate({alternatives})`; `MAX_ALTERNATIVE_OPTIONS`; `optionForWeek` | P, seção "Alternativas"; G. W: só o selo "Opção N de M" com tooltip das demais opções (`WeekOverview.tsx:183-198`) |
+| 73 | `OptionComparison` (Button abre Collapse com comparação de opções) | `OptionComparison.tsx:108,118` | há mais de uma opção | `previewRedundancy` por opção (API); `open` local | P, seção "Alternativas"; G |
+| 74 | `ItemGoalSelect` (Objetivo do item) | `ItemGoalSelect.tsx:26`; `EquipmentSeriesItemCard.tsx:430` | `trainingGoals` carregado | `training_goal` (override do modelo) | P, à vista; G |
+| 75 | Medida (Select reps/tempo/máx. reps) | `EquipmentSeriesItemCard.tsx:438` | sempre | `measure`; `measureChangePatch`; `normalizeMeasure` | P, à vista; G. W: medida no resumo (`itemMeasureSummary`, `prescriptionSummary`) |
+| 76 | Séries de trabalho (NumberInput) | `EquipmentSeriesItemCard.tsx:448` | sempre | `sets_count` | P, à vista; G. W: "N × reps" no resumo (`prescriptionSummary`, `WeekOverview.tsx:128`) |
+| 77 | Reps | `EquipmentSeriesItemCard.tsx:457` | `repBased` | `reps_target` (texto) | P, à vista; G |
+| 78 | Tempo por série (s) | `EquipmentSeriesItemCard.tsx:466` | `measure==='duration'` | `duration_seconds_target` | P, à vista; G |
+| 79 | Janela (s, opcional) | `EquipmentSeriesItemCard.tsx:478` | `measure==='max_reps'` | `time_window_seconds` | P, à vista; G |
+| 80 | Descanso (s) | `EquipmentSeriesItemCard.tsx:492` | sempre | `rest_seconds` | P, à vista; G |
+| 81 | `RpePerSetField` (RPE por série; modal com 1 NumberInput por série, Salvar/Limpar) | `RpePerSetField.tsx:56,61,72,84,108`; `EquipmentSeriesItemCard.tsx:500` | mostra texto gravado se sem lista | `rpe_targets_by_set`, `rpe_target:null`, `rpe_edited:true`; `MIN_SETS_COUNT` | P, bloco "Intensidade", inline (sem o passo "Definir por série"; `inline` em `ItemEditForm.tsx:401`, `:706`); G |
+| 82 | Priorizado (Checkbox) | `EquipmentSeriesItemCard.tsx:512` | limite de 3 por slot validado no save | `prioritize` | P, à vista; G. W: sem selo de priorizado na B2 (pendência, §12) |
+| 83 | Selo "aviso de segurança" (Tooltip) | `EquipmentSeriesItemCard.tsx:518` | `warnings>0` | `safetyWarnings` | W: selo "Aviso" ou "N avisos" da linha (`WeekOverview.tsx:204-214`); G; P |
+| 84 | Botão "Configurações avançadas" (expande Collapse) | `EquipmentSeriesItemCard.tsx:525` | só `repBased` | `expandedItemIds`/`onToggleItemExpanded` (L378); em readOnly tudo expandido (`ALL_ITEMS_EXPANDED`, L157) | P: sem botão; #86-#91 ficam em "Aquecimento e técnicas" (`FormAccordion`, `ItemEditForm.tsx:420`, recolhível e aberta quando há aviso de técnica). G mantém o botão |
+| 85 | Remover item | `EquipmentSeriesItemCard.tsx:538` | readOnly desabilita | `removeItem` (L685) | W (ação da linha, `WeekOverview.tsx:234-237`, via `removeWeekItem`, Builder:1115-1116, com `window.confirm`); G (`removeItem`, sem confirmação, Builder:1624); P (rodapé: "Remover" abre modal Mantine e chama `removeSelectedItem`, Builder:1108) |
+| 86 | Técnica avançada (Select do catálogo) | `EquipmentSeriesItemCard.tsx:567` | `repBased`; catálogo da API com fallback | `advanced_technique`; `getAdvancedTechniqueOptions` | P, seção "Aquecimento e técnicas"; G. W: rótulo da técnica como selo (`WeekOverview.tsx:199-203`) |
+| 87 | Aviso "técnica bloqueada pelo objetivo" | `EquipmentSeriesItemCard.tsx:591` | `techniqueBlockedByGoal` | `data-testid=technique-blocked-by-goal` | P, mesma seção, junto ao campo; G |
+| 88 | Nº de aplicações e Pausa (s) | `EquipmentSeriesItemCard.tsx:607,617` | desabilitados sem técnica; ocultos em técnica só-séries (FST-7/GVT, `setsOnlyTechnique`) | `advanced_technique_applications`, pausa | P, mesma seção; G |
+| 89 | Aquecimento: Séries, Reps, Descanso | `EquipmentSeriesItemCard.tsx:635,643,651` | `repBased` | `warmup_sets_count`, `warmup_reps`, `warmup_rest_seconds` | P, seção "Aquecimento e técnicas"; G |
+| 90 | Série de ajuste: Séries, Reps, Descanso | `EquipmentSeriesItemCard.tsx:668,676,684` | `repBased` | `feeler_set_*` | P, mesma seção; G |
+| 91 | Pico de contração (Checkbox + Segundos) | `EquipmentSeriesItemCard.tsx:693,700` | `repBased` | `peak_contraction_seconds` (2 ao ligar) | P, mesma seção; G |
+| 92 | `ItemSafetyWarnings` (Alert por aviso) | `ItemSafetyWarnings.tsx:16`; `EquipmentSeriesItemCard.tsx:336,559` | `safetyWarnings.length>0` | `safetyWarningsForItem(slotIndex,itemIndex)` | W: selo (#83); P: técnica dentro de "Aquecimento e técnicas" (aberta quando há aviso) e RPE logo abaixo de "Intensidade"; os demais no topo (`placeSafetyWarnings`, `itemEditFormModel.ts:284`); G (alerta no card) |
+| 93 | `ItemActivationLine` (ativação do item, `item_budgets`, pendente) | `../ItemActivationLine.tsx`; `EquipmentSeriesItemCard.tsx:~211` | só com preview carregado | `itemActivationByKey` (preview da API) | P, "Demais opções"; G. W: selo de pendência não mostrado na B2 (§12) |
+| 94 | `ItemDirectSetsLine` (séries diretas por bloco, nota de técnica) | `../ItemDirectSetsLine.tsx`; `EquipmentSeriesItemCard.tsx:200` | só `equipment_series` | `itemDirectShareByKey` (`item_shares` da API); `buildItemDirectSetsShareLines`; `formatItemPlannedSetsNote` | P, "Demais opções"; G |
+| 95 | Faixa de fadiga prévia (`PriorFatigueStripe`) | `ItemCollapsedSummary.tsx`; `EquipmentSeriesItemCard.tsx:228,302` | com preview | `itemPriorFatigueByKey` | G e P ("Demais opções"). W: não renderizada na B2 (`WeekOverview` não recebe `priorFatigue`; §12) |
 
 ## 6. Item de cardio (`CardioPrescriptionEditor.tsx`, `item_kind=cardio`, ambos os modos)
 
 | # | Controle | Arquivo:linha | Condição | Estado/handler | Destino |
 |---|---|---|---|---|---|
-| 96 | Tipo de cardio (SegmentedControl Normal/HIIT) | `CardioPrescriptionEditor.tsx:116,121` | sempre | `CARDIO_MODE_OPTIONS` | P (B3), à vista; G. W: linha "Cardio" com o resumo `cardioShortDescribe` |
-| 97 | Campos de prescrição (zona de FC por Select, ou NumberInput por campo) | `CardioPrescriptionEditor.tsx:83,97` | por modo e campo (`CARDIO_FIELD_LABELS`); zonas via `useTemplateHrZones` | `onUpdate({[field]})` | P (B3), à vista; G |
-| 98 | Total de cardio estimado | `CardioPrescriptionEditor.tsx:111` | sempre | `cardioTotalSeconds` (cálculo local, ver 8.1) | P (B3), bloco de leitura; G |
-| 99 | Priorizado, avisos, remover e arrastar do cardio | `EquipmentSeriesItemCard.tsx:319,328,336`; `PercentBudgetItemCard.tsx` equivalente | cardio | `prioritize`, `onRemove` | P (B3): priorizado; W: alça e remover da linha (`ItemRow`); G |
+| 96 | Tipo de cardio (SegmentedControl Normal/HIIT) | `CardioPrescriptionEditor.tsx:116,121` | sempre | `CARDIO_MODE_OPTIONS` | P, à vista; G. W: linha "Cardio" com o resumo `cardioShortDescribe` |
+| 97 | Campos de prescrição (zona de FC por Select, ou NumberInput por campo) | `CardioPrescriptionEditor.tsx:83,97` | por modo e campo (`CARDIO_FIELD_LABELS`); zonas via `useTemplateHrZones` | `onUpdate({[field]})` | P, à vista; G |
+| 98 | Total de cardio estimado | `CardioPrescriptionEditor.tsx:111` | sempre | `cardioTotalSeconds` (cálculo local, ver 8.1) | P, bloco de leitura; G |
+| 99 | Priorizado, avisos, remover e arrastar do cardio | `EquipmentSeriesItemCard.tsx:319,328,336`; `PercentBudgetItemCard.tsx` equivalente | cardio | `prioritize`, `onRemove` | P: priorizado; W: alça e remover da linha (`ItemRow`); G |
 
 ## 7. Item de grupo muscular (`PercentBudgetItemCard.tsx`, modo `percent_budget`)
 
@@ -170,13 +170,13 @@ Hoje o card tem estado recolhido (`ItemCollapsedSummary`) e expandido. No deskto
 |---|---|---|---|---|---|
 | 100 | Resumo recolhido | `PercentBudgetItemCard.tsx:76` | `collapsed` | `collapsedItemIds` | G (resumo do card). W: linha com o grupo e a faixa de % ("N–M% da meta", `prescriptionSummary`) |
 | 101 | Alça, número, remover, alternar recolher | `PercentBudgetItemCard.tsx:113-145` | readOnly desabilita | `onRemoveItem`, `onToggleCollapsed` | W: alça e remover da linha (`ItemRow`); número não mostrado na B2 (#67); o toggle some (ver #65); G |
-| 102 | Tipo do item (Select) | `PercentBudgetItemCard.tsx:121` | sempre | `item_kind` | P (B3), à vista; G |
-| 103 | Grupo muscular (Select) | `PercentBudgetItemCard.tsx:154` | sempre | `muscle_group_id` | P (B3), à vista; G. W: nome do grupo no título |
-| 104 | Séries (NumberInput, ou "—" com Tooltip) | `PercentBudgetItemCard.tsx:178-192` | "—" quando o modelo tem meta de ativação (o motor v2 ignora o valor) | `sets_count` | P (B3), à vista (mesma regra do "—"); G |
-| 105 | Reps (texto) | `PercentBudgetItemCard.tsx:200` | sempre | `reps_target` | P (B3), à vista; G |
-| 106 | Priorizado | `PercentBudgetItemCard.tsx:219` | sempre | `prioritize` | P (B3), à vista; G |
-| 107 | % meta mín. / % meta máx. | `PercentBudgetItemCard.tsx:~230,248` | modo `percent_budget` | `pct_min`, `pct_max` | P (B3), à vista; G. W: faixa de % no resumo da linha |
-| 108 | `ItemGoalSelect`, `ItemSafetyWarnings`, `ItemActivationLine`, faixa de fadiga | `PercentBudgetItemCard.tsx` | idem #74, #92, #93, #95 | idem | P (B3) e G; W: selo de aviso (#83); selos de pendência e fadiga não mostrados na B2 (§12) |
+| 102 | Tipo do item (Select) | `PercentBudgetItemCard.tsx:121` | sempre | `item_kind` | P, à vista; G |
+| 103 | Grupo muscular (Select) | `PercentBudgetItemCard.tsx:154` | sempre | `muscle_group_id` | P, à vista; G. W: nome do grupo no título |
+| 104 | Séries (NumberInput, ou "—" com Tooltip) | `PercentBudgetItemCard.tsx:178-192` | "—" quando o modelo tem meta de ativação (o motor v2 ignora o valor) | `sets_count` | P, à vista (mesma regra do "—"); G |
+| 105 | Reps (texto) | `PercentBudgetItemCard.tsx:200` | sempre | `reps_target` | P, à vista; G |
+| 106 | Priorizado | `PercentBudgetItemCard.tsx:219` | sempre | `prioritize` | P, à vista; G |
+| 107 | % meta mín. / % meta máx. | `PercentBudgetItemCard.tsx:~230,248` | modo `percent_budget` | `pct_min`, `pct_max` | P, à vista; G. W: faixa de % no resumo da linha |
+| 108 | `ItemGoalSelect`, `ItemSafetyWarnings`, `ItemActivationLine`, faixa de fadiga | `PercentBudgetItemCard.tsx` | idem #74, #92, #93, #95 | idem | P ("Demais opções" para ItemActivationLine e fadiga; ItemGoalSelect e avisos como #74 e #92) e G; W: selo de aviso (#83); selos de pendência e fadiga não mostrados na B2 (§12) |
 
 ## 8. Painéis analíticos, prévias e histórico (Builder)
 
@@ -242,7 +242,7 @@ Todos moram no `WorkoutPlanTemplateBuilderClient` (pai das abas). Nenhuma aba ma
 - Vista da Semana (novo, B2): `weekLayout` (`'lista'` ou `'grade'`, padrão Lista), no builder (Builder:935). A hidratação não o zera; só `editDay` força `'lista'` (Builder:1061).
 - Estado de rascunho de servidor e de salvamento: `draftUpdatedAt`, `itemIdsFromDraft`, `itemServerIds`, `savedSlotsSnapshot`, `initialized`, `warnings`, `safetyWarnings`, `periodizationSeed`.
 - Seleção (novo): item selecionado em W/P, por `localId` de slot e de item (`itemKey`, `weekOverviewModel.ts:20`); sobrevive à troca de aba e à reordenação.
-- Edições pendentes do painel P (novo): o painel só grava no rascunho em tela com Aplicar; Cancelar descarta. Trocar de seleção, de aba ou fechar com alterações pendentes não perde dados em silêncio (confirmar ou manter o rascunho do painel).
+- Edições pendentes do painel P (B3, aplicação automática): ao sair do exercício, o painel grava o patch no rascunho em tela. O flush roda antes de trocar de exercício, de aba ou de Lista/Grade (`guardedLeave`, Builder:952), em Fechar (`ItemSidePanel.close`), em "Editar este dia" (`editDay`, Builder:1094), em Salvar/Publicar (`requestSave`, Builder:1002) e em Duplicar (`requestDuplicate`, Builder:1008; aplica e bloqueia com "Salve antes de duplicar"). Não há diálogo "Alterações não aplicadas" nem botão Aplicar. A pendência mora no estado do painel (`panelFlushRef`, Builder:935), fora de `slots`.
 - Colapsos: `collapsedSlotIds` (só G), `collapsedItemIds` (persistidos em `localStorage` por modelo via `itemServerIds`; a Lista só tem o efeito de não recolher), `expandedItemIds` ("Configurações avançadas"), `redundancyOpen`; e, novos, o estado de cada seção recolhível de P.
 - Estados locais de W (novo): `detailsOpen` em cada card de dia (`SlotBand`, `WeekOverview.tsx:245`). Fica no componente: trocar de aba desmonta o card e fecha "Detalhes do dia".
 - Modal "Remover dia": `removeSlotRequest` no builder (Builder:1092-1100), com o id e a contagem do dia.
@@ -283,6 +283,9 @@ Todos moram no `WorkoutPlanTemplateBuilderClient` (pai das abas). Nenhuma aba ma
 - Texto da dica (#41): o insumo descrevia um texto que diz que nome, tipo, dia, objetivo, % em lote e arraste ficam em Configurações › Grade. O código não tem esse texto; ele diz só que descanso aceita apenas cardio (Builder:1649-1650). A descrição anterior deste inventário foi corrigida.
 - #43: a Lista mostra "D1" (`dayLabel`), não "Dia N" como no insumo.
 - #40: o texto vazio da Lista é "Nenhum dia no ciclo ainda." (`WeekOverview.tsx:405`); o da grade é o original.
-- Pendência de B3: o painel `ItemSidePanel` já está montado na Semana › Lista (Builder:2040-2080). As seções que a B3 entrega (P) ainda não foram reconferidas nesta fatia.
+- B3 (painel P) conferida no worktree `painel-494`: `ItemSidePanel` montado na Semana › Lista (Builder:2108-2111). Seções de P na §5 a §7; Remover no rodapé com modal Mantine; avisos de técnica e RPE junto ao campo, os demais no topo.
+- Desfazer da aplicação (notificação de 6 s, `undoPanelApply`, Builder:986): só age se o item ainda existe com o mesmo `localId`. Item removido ou rehidratado não recebe nada.
+- `removeWeekItem` (Builder:1115-1116, remoção pela Lista) continua com `window.confirm`; o Remover do painel usa o modal Mantine. Unificar as duas confirmações fica em aberto.
+- A pendência do painel não marca o cabeçalho como alterado: `dirty` vem de `editorSnapshot` (Builder:1029), que lê só `slots` e os campos do modelo, não o rascunho do painel.
 
 Checagem feita: `floating-panel-geometry` não aparece no worktree; nada foi removido por isso. `useFloatingPanels` só aparece como menção histórica na §9 (não existe mais no código).

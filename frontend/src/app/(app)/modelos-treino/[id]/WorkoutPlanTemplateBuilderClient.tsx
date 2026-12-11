@@ -173,7 +173,8 @@ import { DesktopEditorHeader, type DesktopEditorTab } from './DesktopEditorHeade
 import { TemplateSettingsView, type TemplateSettingsSubview } from './TemplateSettingsView';
 import { WeekOverview, type WeekOverviewSelection } from './WeekOverview';
 import { itemKey } from './weekOverviewModel';
-import { ItemSidePanel, type LeaveRequest } from './ItemSidePanel';
+import { ItemSidePanel, type PanelFlush } from './ItemSidePanel';
+import { buildUndoPatch } from './itemSidePanelState';
 import { CompareDays, type CompareMode, type CompareView } from './CompareDays';
 import type { ResistanceInfo } from './compareWeeksModel';
 import { compareSelection } from './compareDaysModel';
@@ -554,12 +555,13 @@ export function WorkoutPlanTemplateBuilderClient() {
   // Id já hidratado: no render da troca A -> B os efeitos de persistência não gravam os colapsos de A em B.
   const hydratedIdRef = useRef(numericId);
   // "Novo" -> id logo após publicar o modelo novo (POST): é o mesmo rascunho em tela, não rehidrata.
-  const justPublishedRef = useRef(false);
+  // Guarda o id criado (`data.id`): só esse id, e não qualquer navegação seguinte, pula a rehidratação.
+  const justPublishedRef = useRef<number | null>(null);
   // Persiste os slots recolhidos por POSIÇÃO (o `localId` muda a cada
   // carregamento). Reordenar slots move a posição junto. Modelo novo não grava.
   useEffect(() => {
     if (!initialized || !numericId) return;
-    if (hydratedIdRef.current !== numericId && !justPublishedRef.current) return;
+    if (hydratedIdRef.current !== numericId && (numericId == null || justPublishedRef.current !== numericId)) return;
     writeCollapsedPositions(numericId, serializeCollapsed(slots, collapsedSlotIds));
   }, [initialized, numericId, slots, collapsedSlotIds]);
 
@@ -567,7 +569,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   // removidos somem da lista; item ainda não salvo só entra após o save.
   useEffect(() => {
     if (!initialized || !numericId || itemIdsFromDraft) return;
-    if (hydratedIdRef.current !== numericId && !justPublishedRef.current) return;
+    if (hydratedIdRef.current !== numericId && (numericId == null || justPublishedRef.current !== numericId)) return;
     writeCollapsedItemIds(numericId, serializeCollapsedItems(slots, collapsedItemIds, itemServerIds));
   }, [initialized, numericId, slots, collapsedItemIds, itemServerIds, itemIdsFromDraft]);
 
@@ -869,7 +871,7 @@ export function WorkoutPlanTemplateBuilderClient() {
         // reabrir depois.
         clearPeriodizationSeed();
         setPeriodizationSeed(null);
-        justPublishedRef.current = true;
+        justPublishedRef.current = data.id;
         router.replace(`/modelos-treino/${data.id}`);
       } else {
         await qc.invalidateQueries({ queryKey: ['workout-plan-template', numericId] });
@@ -929,8 +931,8 @@ export function WorkoutPlanTemplateBuilderClient() {
   const [compareView, setCompareView] = useState<CompareView>('movimento');
   const [compareMode, setCompareMode] = useState<CompareMode>('semanas');
   const [compareWeeksDay, setCompareWeeksDay] = useState<string | null>(null);
-  const [panelPending, setPanelPending] = useState(false);
-  const [leaveRequest, setLeaveRequest] = useState<LeaveRequest | null>(null);
+  // Aplicação automática do painel (#494): o painel registra aqui o flush da edição pendente.
+  const panelFlushRef = useRef<PanelFlush | null>(null);
   // #494: Semana em Lista (cards) ou Grade (a grade de `SlotEditor` de sempre).
   const [weekLayout, setWeekLayout] = useState<'lista' | 'grade'>('lista');
   const { ref: desktopHeaderRef, height: desktopHeaderHeight } = useElementSize<HTMLDivElement>();
@@ -945,32 +947,70 @@ export function WorkoutPlanTemplateBuilderClient() {
   const selectedItem = selectedSlot && selectedItemIndex >= 0 ? selectedSlot.items[selectedItemIndex] : null;
   const panelMounted = isDesktop && desktopTab === 'semana' && weekLayout === 'lista' && selectedItem != null;
 
-  // Trocar de seleção, de aba ou fechar com edição pendente no painel passa pelo `leaveRequest`:
-  // só segue depois de Aplicar ou Descartar. Sem painel montado não há pendência a perder.
+  // Trocar de seleção, de aba, de Lista/Grade ou fechar aplica antes a edição pendente do painel ao rascunho
+  // em tela (com notificação e Desfazer). Sem painel montado o ref é null e não há pendência a perder.
   function guardedLeave(proceed: () => void) {
-    if (panelMounted && panelPending) {
-      if (leaveRequest) return; // já há um pedido pendente: não sobrescreve
-      setLeaveRequest({
-        onProceed: () => {
-          setLeaveRequest(null);
-          setPanelPending(false);
-          proceed();
-        },
-        onCancel: () => setLeaveRequest(null),
-      });
-      return;
-    }
-    setPanelPending(false);
+    panelFlushRef.current?.();
     proceed();
   }
 
-  // Salvar/Publicar com edição pendente no painel: pede Aplicar/Descartar/Voltar. A gravação roda num efeito
-  // DEPOIS do commit do estado, para o payload sair com os `slots` já com o patch (nunca o closure defasado).
+  // Aplicação do painel: grava no rascunho em tela e oferece Desfazer numa notificação discreta.
+  const applySeqRef = useRef(0);
+  function applyPanelPatch(slotLocalId: string, itemLocalId: string, patch: Partial<ItemState>, before: ItemState) {
+    updateItem(slotLocalId, itemLocalId, patch);
+    const id = `item-panel-apply-${++applySeqRef.current}`;
+    notifications.show({
+      id,
+      color: 'gray',
+      autoClose: 6000,
+      withCloseButton: true,
+      message: (
+        <Group gap="xs" justify="space-between" wrap="nowrap">
+          <Text size="sm">Alterações do exercício aplicadas ao rascunho.</Text>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            onClick={() => {
+              notifications.hide(id);
+              undoPanelApply(slotLocalId, itemLocalId, patch, before);
+            }}
+          >
+            Desfazer
+          </Button>
+        </Group>
+      ),
+    });
+  }
+  // Desfazer: só age se o item ainda existe (mesmo localId); removido ou rehidratado, não faz nada.
+  // Campo editado de novo depois da aplicação mantém o valor novo (`buildUndoPatch` com o item atual).
+  function undoPanelApply(slotLocalId: string, itemLocalId: string, patch: Partial<ItemState>, before: ItemState) {
+    setSlots((prev) =>
+      prev.map((s) =>
+        s.localId === slotLocalId
+          ? {
+              ...s,
+              items: s.items.map((it) => (it.localId === itemLocalId ? { ...it, ...buildUndoPatch(before, patch, it) } : it)),
+            }
+          : s,
+      ),
+    );
+  }
+
+  // Salvar/Publicar gravam o que está no painel. Com aplicação, a gravação roda num efeito DEPOIS do commit
+  // do estado, para o payload sair com os `slots` já com o patch (nunca o closure defasado).
   const [saveAfterCommit, setSaveAfterCommit] = useState<'draft' | 'publish' | null>(null);
   function requestSave(kind: 'draft' | 'publish') {
-    const run = () => (kind === 'draft' ? saveDraftMutation.mutate() : handleSave());
-    if (panelMounted && panelPending) guardedLeave(() => setSaveAfterCommit(kind));
-    else run();
+    if (panelFlushRef.current?.()) setSaveAfterCommit(kind);
+    else if (kind === 'draft') saveDraftMutation.mutate();
+    else handleSave();
+  }
+  // Duplicar copia a versão salva: se o painel aplicou algo agora, o modelo passa a ter alteração não salva.
+  function requestDuplicate() {
+    if (panelFlushRef.current?.()) {
+      notifications.show({ color: 'yellow', message: 'O exercício aberto foi aplicado ao rascunho. Salve antes de duplicar.' });
+      return;
+    }
+    duplicateMutation.mutate();
   }
   // Fica DEPOIS dos useMutation (saveDraftMutation/handleSave): o efeito os chama.
   useEffect(() => {
@@ -1016,13 +1056,11 @@ export function WorkoutPlanTemplateBuilderClient() {
   // A instância segue montada entre ids (`useDynamicRouteParam`): id -> id, id -> "novo" e "novo" -> id
   // rehidratam. Exceção: "novo" -> id logo após publicar o modelo novo, que é o mesmo rascunho em tela.
   useEffect(() => {
-    const published = justPublishedRef.current && hydratedIdRef.current == null;
-    justPublishedRef.current = false;
+    const published = numericId != null && justPublishedRef.current === numericId && hydratedIdRef.current == null;
+    justPublishedRef.current = null;
     if (numericId !== hydratedIdRef.current && !published) {
       setSelection(null);
-      setPanelPending(false);
       setComparePair(null);
-      setLeaveRequest(null);
       closeRedundancy();
       setInitialized(false);
     }
@@ -1035,9 +1073,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   function discardChanges() {
     closeDiscardChanges();
     setSelection(null);
-    setPanelPending(false);
     setComparePair(null);
-    setLeaveRequest(null);
     closeRedundancy();
     setInitialized(false);
   }
@@ -1068,13 +1104,11 @@ export function WorkoutPlanTemplateBuilderClient() {
     guardedLeave(() => setSelection({ slotLocalId: next.slotLocalId, itemLocalId: next.itemLocalId }));
   }
 
-  // Remoção pelo card do painel: confirma e limpa a seleção.
+  // Remoção pelo painel (já confirmada no modal do painel): remove e limpa a seleção.
   function removeSelectedItem() {
     if (!selectedSlot || !selectedItem) return;
-    if (!window.confirm('Remover este exercício do dia?')) return;
     removeItem(selectedSlot.localId, selectedItem.localId);
     setSelection(null);
-    setPanelPending(false);
   }
 
   // Remoção pela lista da Semana: confirma e, se era o item aberto no painel, limpa a seleção.
@@ -1083,7 +1117,6 @@ export function WorkoutPlanTemplateBuilderClient() {
     removeItem(slotLocalId, itemLocalId);
     if (selection?.slotLocalId === slotLocalId && selection.itemLocalId === itemLocalId) {
       setSelection(null);
-      setPanelPending(false);
     }
   }
 
@@ -1879,7 +1912,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           {itemCtrl.canDuplicate && (
             <Menu.Item
               leftSection={<IconCopy size={14} />}
-              onClick={() => duplicateMutation.mutate()}
+              onClick={requestDuplicate}
               disabled={duplicateBlocked != null || !numericId || duplicateMutation.isPending}
             >
               Duplicar modelo
@@ -1969,7 +2002,8 @@ export function WorkoutPlanTemplateBuilderClient() {
           ]}
         />
       </Group>
-      {muscleGroupsQuery.isError && (
+      {/* Na Grade o alerta já vem dentro de `slotGridPaper`: aqui só na Lista. */}
+      {muscleGroupsQuery.isError && weekLayout === 'lista' && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
           {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
         </Alert>
@@ -2071,14 +2105,10 @@ export function WorkoutPlanTemplateBuilderClient() {
                     safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
                     muscleGroupNameById,
                   }}
-                  onApply={updateItem}
+                  onApply={applyPanelPatch}
                   onRemove={removeSelectedItem}
-                  onPendingChange={setPanelPending}
-                  leaveRequest={leaveRequest}
-                  onClose={() => {
-                    setSelection(null);
-                    setPanelPending(false);
-                  }}
+                  flushRef={panelFlushRef}
+                  onClose={() => setSelection(null)}
                 />
               </Box>
             )}
