@@ -4313,7 +4313,7 @@ núcleo numa PR futura. O relógio chama `resolveWorkoutModeFromPlan` do bundle.
 
 **Guarda.** Padrão novo `modo_treino_pela_ficha` (só TS, escopo Modo Treino + `workout-mode-*`): a disjunção de duas ou
 mais comparações `advanced_technique|warmup_reps|feeler_set_reps != null` na mesma linha fora do dono, e o filtro legado
-`has_advanced_technique`. Uma comparação isolada não casa (os alvos de `buildAdvancedExerciseCounters` e o rótulo de reps
+`has_advanced_technique`. Uma comparação isolada não casa (os alvos de `buildAdvancedExerciseCounters`, `prepBlockTargetSets` e o rótulo de reps
 da tela). Escapam, conscientemente, a disjunção quebrada em várias linhas e a forma truthy. A allowlist nasce vazia.
 
 **Impacto em produção.** Muda o comportamento no celular. A escolha some. Uma ficha com configuração avançada sempre
@@ -4337,36 +4337,62 @@ Medição no DEV (dados de produção do usuário 1, só SELECT no MySQL local, 
   com um SELECT agregado em produção (só leitura) quantas fichas `planned`/recentes por usuário caem no avançado, e
   fazer o smoke no celular: iniciar uma ficha avançada, uma normal e retomar uma sessão sem snapshot.
 
-### 57.4 Edição avançada (#499, correção 1 da revisão, 2026-12-12): "bloco ligado" tem três critérios
+### 57.4 Edição avançada (#499, correção 1 da revisão e fatia 3, 2026-12-12): "bloco ligado" tem um dono
 
 Este subitem fica junto de §57.3 porque o critério de bloco ligado é o mesmo que decide o modo do treino. Não é regra de
-aluno nova. Conferido no worktree `C:\muscle_fit-wt\avancado2-499` (branch `feat/edicao-avancada-499`).
+aluno nova. Conferido no worktree `C:\muscle_fit-wt\bloco-499` (fatia 3 da #499).
+
+**Dono do critério.** `prepBlockTargetSets(planExercise, block)` (`frontend/src/lib/workout-mode-advanced-counters.ts`) é o
+alvo de séries de aquecimento ou ajuste para o aluno: sem reps, 0; com reps, a contagem, e contagem nula ou 0 vira
+`MIN_SETS_COUNT`. O bloco está ligado quando o alvo é maior que 0, ou seja, quando as reps estão preenchidas. Não aplica o
+modo avançado nem a medida: quem chama aplica.
+
+| Consumidor | Uso |
+|---|---|
+| `buildAdvancedExerciseCounters` (Modo Treino) | `warmupTarget` e `feelerTarget`, com `advancedMode` |
+| `blockOn`, `exerciseSummary`, `exerciseBadges`, `executionLines` (`frontend/src/app/(app)/modelos-treino/[id]/advancedEditorModel.ts`) | ligado e N do resumo, dos selos e das linhas de execução |
+
+Trava do critério: o teste de paridade `paridade com prepBlockTargetSets` em `advancedEditorModel.test.ts` (matriz contagem ×
+reps × bloco). Ele compara `blockOn` e o N do resumo com `buildAdvancedExerciseCounters({ advancedMode: true })`, isto é, com o
+Modo Treino de verdade, e não só com `prepBlockTargetSets`. `workout-mode-advanced-counters.test.ts` cobre `prepBlockTargetSets`
+isoladamente. A guarda `modo_treino_pela_ficha` não cobre `modelos-treino`: ela só enxerga o Modo Treino e `workout-mode-*`.
 
 **Desligar e religar no editor.** Na Edição avançada, desligar Aquecimento ou Ajuste zera os três campos do bloco
 (`warmup_sets_count`, `warmup_reps`, `warmup_rest_seconds`, ou os `feeler_set_*` equivalentes) e guarda os valores na
-memória da tela do Builder (`advancedMemoryRef`, `WorkoutPlanTemplateBuilderClient.tsx:953`). Religar restaura os três; sem
-valor guardado, a contagem vai ao mínimo do campo. Regra: `blockTogglePatch` (`advancedEditorModel.ts:60-89`). Motivo: o
-Modo Treino liga o bloco pelas reps (`workout-mode-advanced-counters.ts:70-73`, `workout-mode-advanced-stage.ts:47`,
-`api/app/services.py:2603-2604`). Zerar só a contagem deixava as reps, e o aluno seguia recebendo o aquecimento. A memória
-não é persistida: vale só enquanto a tela está aberta.
+memória da tela do Builder (`advancedMemoryRef`, em `WorkoutPlanTemplateBuilderClient.tsx`) quando algum dos três estiver
+preenchido, inclusive num bloco aberto e incompleto (`blockTogglePatch`, `advancedEditorModel.ts:88`). Religar restaura os três. Sem
+valor guardado, ligar não põe valor nenhum: devolve patch vazio, e a tela abre o bloco (estado local `prepOpen`) sem que ele
+valha para o aluno até as reps serem preenchidas. Não há default. Regra: `blockTogglePatch` em `advancedEditorModel.ts`.
+Motivo: o Modo Treino liga o bloco pelas reps (`prepBlockTargetSets` acima e `exerciseHasAdvancedConfig` em
+`workout-mode-advanced-stage.ts`, §57.3). Zerar só a contagem deixava as reps, e o aluno seguia recebendo o aquecimento.
+A memória não é persistida: vale só enquanto a tela está aberta.
 
-**Três critérios, divergência conhecida (dívida, não corrigida nesta entrega):**
+**Bloco aberto e incompleto.** Aberto na tela e sem reps, o bloco não vale para o aluno (`blockIncomplete`, com o aviso
+`INCOMPLETE_BLOCK_NOTICE` junto ao campo Reps). Limpar as reps de um bloco ligado mantém o bloco aberto e incompleto
+(`clearsBlock`, que olha as reps), sem perder contagem e descanso. Limpar só a contagem não desliga o bloco: com reps
+preenchidas, ele segue ligado e o N vira o piso `MIN_SETS_COUNT`.
+
+**Resíduo: tempo de treino (dívida, não corrigida nesta entrega).** `estimate_slot_time` (`api/app/periodization/time_estimate.py`)
+e o espelho `estimateSlotTime` (`frontend/src/lib/template-time-estimate.ts`) contam contagem × reps: com contagem nula e reps
+preenchidas, o tempo do bloco dá 0, enquanto o aluno faz `MIN_SETS_COUNT` séries. Corrigir muda a semântica do motor de tempo
+e ficou fora desta entrega. A unificação fica para trabalho futuro na #499 ou numa issue própria. Até lá, nenhuma tela nova
+cria regra de aluno.
 
 | Quem usa | Critério de "bloco ligado" | Onde |
 |---|---|---|
-| Editor (Edição avançada) | contagem > 0 (`blockOn`) | `advancedEditorModel.ts:28-32` |
-| Estimativa de tempo | contagem × reps | `api/app/periodization/time_estimate.py:172-178` |
-| Modo Treino (dono do critério do aluno, `hasAdvancedFlow`) | reps não nulas; a contagem usa `|| MIN_SETS_COUNT` | `workout-mode-advanced-counters.ts:70-73`, `workout-mode-advanced-stage.ts:47` |
+| Editor (Edição avançada) e Modo Treino (contadores) | alvo > 0 de `prepBlockTargetSets`: reps não nulas; contagem nula ou 0 vira `MIN_SETS_COUNT` | `workout-mode-advanced-counters.ts`, `advancedEditorModel.ts` |
+| Modo Treino (decisão do modo, §57.3) | reps não nulas (`exerciseHasAdvancedConfig`, `hasAdvancedFlow`) | `workout-mode-advanced-stage.ts` |
+| Estimativa de tempo (resíduo) | contagem × reps: contagem nula dá 0 | `estimate_slot_time` (`time_estimate.py`) e `estimateSlotTime` (`template-time-estimate.ts`) |
+| Resíduo: card recolhido da Grade (`EquipmentSeriesItemCard.tsx:252-253` passa `warmup_sets_count` e `feeler_set_sets_count` crus; `ItemCollapsedSummary.tsx:126,153-154,233,238` mostra "Aquecimento: N" e "Ajuste: N" por `hasCount`, contagem > 0) | contagem, não reps: decide o bloco pela contagem | a corrigir na próxima entrega da #499, para `prepBlockTargetSets` |
+| Resíduo: tabela de fichas (`planos-treino/ExercisesTable.tsx:251-266`, chip pela contagem truthy) | contagem, não reps: decide o chip pela contagem | a corrigir na próxima entrega da #499, para `prepBlockTargetSets` |
 
-O dono do critério que o aluno vê é o Modo Treino. O editor só avisa o caso "ligado com contagem e sem reps" (`blockIncomplete`,
-`advancedEditorModel.ts:37-40`; texto `INCOMPLETE_BLOCK_NOTICE`, `:96`: "Sem reps, o aquecimento não aparece no Modo Treino do
-aluno."). A unificação fica para trabalho futuro na #499 ou numa issue própria. Até lá, nenhuma tela nova cria regra de aluno.
+Impacto dos dois resíduos hoje: 0 itens (medição de 12/12/2026, ver abaixo). Nenhuma tela nova pode repetir o critério por contagem.
 
 **Impacto em produção (medido pelo Tech Lead em 12/12/2026).** Um SELECT de leitura via RDS Data API no cluster
 `musclefit-db`, tabela `workout_plan_template_slot_items`, com 2.835 itens:
 
 - `warmup_sets_count > 0`: 260 itens.
-- Contagem nula ou 0 com `warmup_reps` não nulo (desligado no editor e ligado para o aluno): 0. O mesmo para `feeler_set_*`: 0.
+- Contagem nula ou 0 com `warmup_reps` não nulo (ligado no editor e para o aluno, com N = `MIN_SETS_COUNT`; o tempo estimado conta 0): 0. O mesmo para `feeler_set_*`: 0.
 - Contagem > 0 com reps nulas (ligado no editor e desligado para o aluno): 0 no aquecimento e 0 no ajuste.
 - No DEV, com cópia dos dados de produção: 0 em 2.719 itens.
 
@@ -4374,8 +4400,8 @@ Conclusão: nenhum dado existente muda. A correção só afeta edições futuras
 contagem nula e reps preenchidas não é limpo (observação P3-1 em `docs/modelos-treino/editor-desktop-460-inventario.md`
 §13); medido 0 em produção.
 
-A guarda `modo_treino_pela_ficha` não cobre a Edição avançada (escopo: Modo Treino e `workout-mode-*`), então esta
-entrega não muda a allowlist.
+A guarda `modo_treino_pela_ficha` não cobre `modelos-treino` (escopo: Modo Treino e `workout-mode-*`); a trava do
+critério é o teste de paridade descrito acima. Esta entrega não muda a allowlist.
 
 ## 58. Gravação idempotente da sessão ao vivo por `client_key` (Evolução ZEPP, PR C, 2026-10-18)
 

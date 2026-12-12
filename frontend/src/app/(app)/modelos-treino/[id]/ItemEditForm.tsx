@@ -26,6 +26,7 @@ import {
   isSetsOnlyTechnique,
 } from '@/lib/advanced-techniques';
 import { ApiError } from '@/lib/api';
+import { MIN_SETS_COUNT } from '@/lib/prescription-defaults';
 import { isRepBased, MEASURE_LIMITS, MEASURE_VALUES, normalizeMeasure } from '@/lib/set-measures';
 import { effectiveItemGoal, goalAllowsTechnique, itemFieldPlaceholders } from '@/lib/training-goals';
 import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
@@ -96,6 +97,8 @@ type Props = {
 };
 
 type FieldProps = { item: ItemState; onUpdate: (patch: Partial<ItemState>) => void };
+/** `repsNotice`: aviso junto ao campo Reps do bloco aberto sem reps (só a Edição avançada passa). */
+type PrepFieldProps = FieldProps & { repsNotice?: string | null };
 type FieldPlaceholders = ReturnType<typeof itemFieldPlaceholders>;
 type ItemGoal = ReturnType<typeof effectiveItemGoal>;
 
@@ -688,14 +691,18 @@ export function TechniqueFields({ item, onUpdate, warnings, goal }: FieldProps &
   );
 }
 
-export function WarmupFields({ item, onUpdate }: FieldProps) {
+// O aviso abaixo de Reps alonga a célula: alinhar pelo topo mantém os três inputs na mesma linha.
+const PREP_GRID_WITH_NOTICE = { ...FIELD_GRID_STYLE, alignItems: 'start' } as const;
+
+export function WarmupFields({ item, onUpdate, repsNotice }: PrepFieldProps) {
   return (
-    <Box style={FIELD_GRID_STYLE}>
+    <Box style={repsNotice ? PREP_GRID_WITH_NOTICE : FIELD_GRID_STYLE}>
       <BlurCommitNumberInput
         size="xs"
         label="Séries"
         aria-label="Séries de aquecimento"
         value={item.warmup_sets_count ?? undefined}
+        placeholder={repsNotice !== undefined && item.warmup_sets_count == null && item.warmup_reps != null ? String(MIN_SETS_COUNT) : undefined}
         onCommit={(v) => onUpdate({ warmup_sets_count: typeof v === 'number' ? v : null })}
         {...ITEM_INPUT_LIMITS.prepSets}
       />
@@ -705,6 +712,14 @@ export function WarmupFields({ item, onUpdate }: FieldProps) {
         aria-label="Reps do aquecimento"
         value={item.warmup_reps ?? undefined}
         onCommit={(v) => onUpdate({ warmup_reps: typeof v === 'number' ? v : null })}
+        inputWrapperOrder={['label', 'input', 'description', 'error']}
+        description={
+          repsNotice ? (
+            <Text span size="xs" c="orange.4" role="status" data-testid="advanced-block-notice">
+              {repsNotice}
+            </Text>
+          ) : undefined
+        }
         {...ITEM_INPUT_LIMITS.prepReps}
       />
       <BlurCommitNumberInput
@@ -719,14 +734,15 @@ export function WarmupFields({ item, onUpdate }: FieldProps) {
   );
 }
 
-export function FeelerFields({ item, onUpdate }: FieldProps) {
+export function FeelerFields({ item, onUpdate, repsNotice }: PrepFieldProps) {
   return (
-    <Box style={FIELD_GRID_STYLE}>
+    <Box style={repsNotice ? PREP_GRID_WITH_NOTICE : FIELD_GRID_STYLE}>
       <BlurCommitNumberInput
         size="xs"
         label="Séries"
         aria-label="Séries de ajuste"
         value={item.feeler_set_sets_count ?? undefined}
+        placeholder={repsNotice !== undefined && item.feeler_set_sets_count == null && item.feeler_set_reps != null ? String(MIN_SETS_COUNT) : undefined}
         onCommit={(v) => onUpdate({ feeler_set_sets_count: typeof v === 'number' ? v : null })}
         {...ITEM_INPUT_LIMITS.prepSets}
       />
@@ -736,6 +752,14 @@ export function FeelerFields({ item, onUpdate }: FieldProps) {
         aria-label="Reps da série de ajuste"
         value={item.feeler_set_reps ?? undefined}
         onCommit={(v) => onUpdate({ feeler_set_reps: typeof v === 'number' ? v : null })}
+        inputWrapperOrder={['label', 'input', 'description', 'error']}
+        description={
+          repsNotice ? (
+            <Text span size="xs" c="orange.4" role="status" data-testid="advanced-block-notice">
+              {repsNotice}
+            </Text>
+          ) : undefined
+        }
         {...ITEM_INPUT_LIMITS.prepReps}
       />
       <BlurCommitNumberInput
