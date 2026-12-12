@@ -2,6 +2,7 @@
 // `lib/alternative-rotation` (espelho do dono) e os resumos dos formatadores existentes; nenhuma regra nova.
 import { cardioShortDescribe } from '@/lib/cardio-prescription';
 import { itemOptionsCount, optionForWeek } from '@/lib/alternative-rotation';
+import { itemActivationKey } from '@/lib/item-activation-summary';
 import { estimateSlotTime } from '@/lib/template-time-estimate';
 import {
   itemMeasureSummary,
@@ -149,4 +150,14 @@ export function daySummaryText(summary: Pick<DaySummary, 'exercises' | 'prescrib
   const exercises = `${summary.exercises} ${summary.exercises === 1 ? 'exercício' : 'exercícios'}`;
   const sets = `${summary.prescribedSets} ${summary.prescribedSets === 1 ? 'série de trabalho prescrita' : 'séries de trabalho prescritas'}`;
   return `${exercises} · ${sets}`;
+}
+
+/** Rótulo e aria-label da linha da Lista: partes nulas ou vazias saem; as demais são unidas por vírgula. */
+export function itemRowLabel(parts: ReadonlyArray<string | null | undefined | false>): string {
+  return parts.filter(Boolean).join(', ');
+}
+
+/** Fadiga prévia de um item: a chave de ativação é base 1 no slot e base 0 no item. */
+export function priorFatigueAt<T>(byKey: ReadonlyMap<string, T>, slotIndex: number, itemIndex: number): T | undefined {
+  return byKey.get(itemActivationKey(slotIndex + 1, itemIndex));
 }

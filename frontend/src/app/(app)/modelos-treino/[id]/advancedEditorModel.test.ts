@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { estimateSlotTime } from '@/lib/template-time-estimate';
 import { newItem, type ItemState } from '@/lib/workout-plan-template-form';
 import {
+  INCOMPLETE_BLOCK_NOTICE,
+  blockIncomplete,
   blockOn,
   blockTogglePatch,
   canOpenAdvanced,
+  clearsBlock,
   executionLines,
   exerciseBadges,
   exerciseSummary,
   exerciseTime,
+  exerciseTitle,
+  hasPrepAndTechnique,
 } from './advancedEditorModel';
 import { ITEM_INPUT_LIMITS } from './itemEditFormModel';
 import { buildUndoPatch } from './itemSidePanelState';
@@ -30,14 +35,23 @@ describe('canOpenAdvanced', () => {
 
 describe('blockTogglePatch', () => {
   it.each([
-    ['warmup', 'warmup_sets_count'],
-    ['feeler', 'feeler_set_sets_count'],
-  ] as const)('%s: desliga guardando e religa restaurando', (block, key) => {
-    const item = eq({ [key]: 3 });
+    ['warmup', 'warmup_sets_count', 'warmup_reps', 'warmup_rest_seconds'],
+    ['feeler', 'feeler_set_sets_count', 'feeler_set_reps', 'feeler_set_rest_seconds'],
+  ] as const)('%s: desliga zerando os três campos e religa restaurando os três', (block, c, r, d) => {
+    const item = eq({ [c]: 3, [r]: 12, [d]: 45 });
     const off = blockTogglePatch(item, block, false);
-    expect(off.patch).toEqual({ [key]: null });
-    expect(off.remember).toEqual({ [key]: 3 });
-    expect(blockTogglePatch({ ...item, [key]: null }, block, true, off.remember).patch).toEqual({ [key]: 3 });
+    expect(off.patch).toEqual({ [c]: null, [r]: null, [d]: null });
+    expect(off.remember).toEqual({ [c]: 3, [r]: 12, [d]: 45 });
+    const off2 = { ...item, ...off.patch };
+    expect(blockOn(off2, block)).toBe(false);
+    expect(blockTogglePatch(off2, block, true, off.remember).patch).toEqual({ [c]: 3, [r]: 12, [d]: 45 });
+  });
+
+  it.each([
+    ['warmup', 'warmup_sets_count', 'warmup_reps', 'warmup_rest_seconds'],
+    ['feeler', 'feeler_set_sets_count', 'feeler_set_reps', 'feeler_set_rest_seconds'],
+  ] as const)('%s: religar com memória parcial restaura só o que não é null', (block, c, r, d) => {
+    expect(blockTogglePatch(eq(), block, true, { [c]: 2, [r]: null, [d]: 30 }).patch).toEqual({ [c]: 2, [d]: 30 });
   });
 
   it.each([
@@ -95,34 +109,62 @@ describe('blockTogglePatch + Desfazer: ida e volta', () => {
     expect(apply(after, undo)).toEqual(before);
     for (const k of Object.keys(fields) as Array<keyof ItemState>) expect(apply(after, undo)[k]).toEqual(fields[k]);
   });
-  it('edição posterior do mesmo campo prevalece sobre o Desfazer', () => {
-    const before = eq({ warmup_sets_count: 3 });
+  it.each([
+    ['warmup', 'warmup_sets_count', 'warmup_reps', 'warmup_rest_seconds'],
+    ['feeler', 'feeler_set_sets_count', 'feeler_set_reps', 'feeler_set_rest_seconds'],
+  ] as const)('%s: ida e volta devolve contagem, reps e descanso', (block, c, r, d) => {
+    const before = eq({ [c]: 3, [r]: 12, [d]: 45 });
+    const { patch } = blockTogglePatch(before, block, false);
+    const after = apply(before, patch);
+    const undo = buildUndoPatch(before, patch, after);
+    expect(undo).toEqual({ [c]: 3, [r]: 12, [d]: 45 });
+    expect(apply(after, undo)).toEqual(before);
+  });
+  it('reeditar só a contagem prevalece: o Desfazer devolve reps e descanso, não a contagem', () => {
+    const before = eq({ warmup_sets_count: 3, warmup_reps: 12, warmup_rest_seconds: 45 });
     const { patch } = blockTogglePatch(before, 'warmup', false);
-    const edited = apply(before, { warmup_sets_count: 5 });
-    expect(buildUndoPatch(before, patch, edited)).toEqual({});
+    const edited = apply(apply(before, patch), { warmup_sets_count: 5 });
+    expect(buildUndoPatch(before, patch, edited)).toEqual({ warmup_reps: 12, warmup_rest_seconds: 45 });
   });
 });
 
-describe('memória ao limpar a contagem', () => {
+describe('clearsBlock', () => {
   it.each([
     ['warmup', 'warmup_sets_count'],
     ['feeler', 'feeler_set_sets_count'],
-  ] as const)('%s: contagem 3 vai para remember e é restaurada', (block, key) => {
-    const item = eq({ [key]: 3 });
-    const off = blockTogglePatch(item, block, false);
-    expect(off.remember).toEqual({ [key]: 3 });
-    expect(blockTogglePatch({ ...item, [key]: null }, block, true, off.remember).patch).toEqual({ [key]: 3 });
+  ] as const)('%s', (block, key) => {
+    const on = eq({ [key]: 3 });
+    expect(clearsBlock(on, block, { [key]: null })).toBe(true);
+    expect(clearsBlock(eq(), block, { [key]: null })).toBe(false);
+    expect(clearsBlock(eq({ [key]: 0 }), block, { [key]: null })).toBe(false);
+    expect(clearsBlock(on, block, { sets_count: 4 })).toBe(false);
+    expect(clearsBlock(on, block, { [key]: 2 })).toBe(false);
   });
 });
 
 describe('exerciseSummary e exerciseBadges', () => {
   it('completo', () => {
-    const item = eq({ warmup_sets_count: 3, feeler_set_sets_count: 2, sets_count: 4, advanced_technique: 'drop_set' });
+    const item = eq({
+      warmup_sets_count: 3,
+      warmup_reps: 10,
+      feeler_set_sets_count: 2,
+      feeler_set_reps: 8,
+      sets_count: 4,
+      advanced_technique: 'drop_set',
+    });
     expect(exerciseSummary(item, label)).toBe('Aquec. 3 • Ajuste 2 • Válidas 4 • Drop set');
     expect(exerciseBadges(item, label)).toEqual([
       { key: 'warmup', label: 'Aquec.' },
       { key: 'feeler', label: 'Ajuste' },
       { key: 'technique', label: 'Drop set' },
+    ]);
+  });
+  it('aquecimento e ajuste sem reps: resumo e selos avisam', () => {
+    const item = eq({ warmup_sets_count: 3, feeler_set_sets_count: 2, sets_count: 4 });
+    expect(exerciseSummary(item, label)).toBe('Aquec. 3 (sem reps) • Ajuste 2 (sem reps) • Válidas 4 • Sem técnica');
+    expect(exerciseBadges(item, label)).toEqual([
+      { key: 'warmup', label: 'Aquec. sem reps' },
+      { key: 'feeler', label: 'Ajuste sem reps' },
     ]);
   });
   it('sem aquecimento, ajuste e técnica: sem selos', () => {
@@ -140,7 +182,14 @@ describe('exerciseSummary e exerciseBadges', () => {
     expect(exerciseSummary(item, label)).toBe('Válidas — • xyz');
     expect(exerciseBadges(item, label)).toEqual([{ key: 'technique', label: 'xyz' }]);
   });
+  it('cardio usa o resumo da Semana', () => {
+    expect(exerciseSummary(newItem('cardio'), label)).toEqual(expect.any(String));
+    expect(exerciseSummary(newItem('cardio'), label)).not.toContain('Válidas');
+  });
   it('medida por tempo', () => {
+    expect(exerciseSummary(eq({ measure: 'duration', duration_seconds_target: 30, sets_count: 5 }), label)).toBe(
+      'Válidas 5 • Sem técnica',
+    );
     const item = eq({ measure: 'duration', duration_seconds_target: 30 });
     expect(exerciseSummary(item, label)).toBe('Válidas 3 • Sem técnica');
     const time = exerciseTime(item);
@@ -148,6 +197,28 @@ describe('exerciseSummary e exerciseBadges', () => {
     const work = executionLines(item, false, label).find((l) => l.key === 'work');
     expect(work?.seconds).toBe(time.breakdown.work);
     expect(work?.detail).toContain('30');
+  });
+});
+
+describe('hasPrepAndTechnique', () => {
+  it('só com medida por reps em equipamento', () => {
+    expect(hasPrepAndTechnique('equipment_series', eq())).toBe(true);
+    expect(hasPrepAndTechnique('equipment_series', eq({ measure: 'duration' }))).toBe(false);
+    expect(hasPrepAndTechnique('percent_budget', eq())).toBe(false);
+  });
+});
+
+describe('exerciseTitle', () => {
+  const name = (p: { mapping_id: number }) => (p.mapping_id === 7 ? 'Supino' : undefined);
+  it('cardio, exercício, fallback de nome, grupo e não escolhido', () => {
+    expect(exerciseTitle(newItem('cardio'), 1, name, 'Peito')).toBe('Cardio');
+    expect(exerciseTitle(eq({ mapping_id: 7, equipment_id: 2 }), 1, name, 'Peito')).toBe('Supino');
+    expect(exerciseTitle(eq({ mapping_id: 9, equipment_id: 2 }), 1, name, 'Peito')).toBe('Exercício #9');
+    expect(exerciseTitle(eq({ muscle_group_id: 1 }), 1, name, 'Peito')).toBe('Peito');
+    expect(exerciseTitle(eq({ muscle_group_id: 1 }), 1, name, undefined)).toBe('Grupo não identificado');
+    expect(exerciseTitle(eq({ mapping_id: null, equipment_id: null, muscle_group_id: null }), 1, name, 'Peito')).toBe(
+      'Exercício não escolhido',
+    );
   });
 });
 
@@ -189,5 +260,19 @@ describe('executionLines', () => {
     for (const l of [...lines, ...executionLines(item, true, label), ...executionLines(item, false, label)]) {
       expect(`${l.title} ${l.detail}`.toLowerCase()).not.toContain('volume');
     }
+  });
+});
+
+describe('blockIncomplete', () => {
+  it.each([
+    ['warmup', 'warmup_sets_count', 'warmup_reps'],
+    ['feeler', 'feeler_set_sets_count', 'feeler_set_reps'],
+  ] as const)('%s', (block, count, reps) => {
+    expect(blockIncomplete(eq({ [count]: 0 }), block)).toBe(false);
+    expect(blockIncomplete(eq({ [count]: null }), block)).toBe(false);
+    expect(blockIncomplete(eq({ [count]: 0, [reps]: 10 }), block)).toBe(false);
+    expect(blockIncomplete(eq({ [count]: 3, [reps]: 10 }), block)).toBe(false);
+    expect(blockIncomplete(eq({ [count]: 3, [reps]: null }), block)).toBe(true);
+    expect(INCOMPLETE_BLOCK_NOTICE[block].length).toBeGreaterThan(0);
   });
 });

@@ -1,15 +1,18 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { Badge, Box, Button, Group, Paper, Stack, Switch, Text, Title, UnstyledButton } from '@mantine/core';
+import { Alert, Badge, Box, Button, Group, Paper, Stack, Switch, Text, Title, UnstyledButton } from '@mantine/core';
 import { formatRestSeconds } from '@/lib/template-time-estimate';
 import { effectiveItemGoal, itemFieldPlaceholders } from '@/lib/training-goals';
 import type { ItemState, SlotState } from '@/lib/workout-plan-template-form';
 import { BRAND } from '@/theme';
 import {
   blockOn,
+  blockIncomplete,
   blockTogglePatch,
+  INCOMPLETE_BLOCK_NOTICE,
   canOpenAdvanced,
+  clearsBlock,
   exerciseBadges,
   exerciseSummary,
   exerciseTime,
@@ -30,6 +33,7 @@ import {
 } from './ItemEditForm';
 import { placeSafetyWarnings } from './itemEditFormModel';
 import { ItemSafetyWarnings } from './ItemSafetyWarnings';
+import { READ_ONLY_ITEM_NOTICE } from './itemSidePanelState';
 import { dayLabel } from './weekOverviewModel';
 
 /** O que o builder entrega à vista (o painel completa com o rascunho, a aplicação e o contexto). */
@@ -57,7 +61,7 @@ type Props = AdvancedViewProps & {
   onUpdate: (patch: Partial<ItemState>) => void;
 };
 
-const COLUMN = { minHeight: 0, overflowY: 'auto' } as const;
+const COLUMN = { minHeight: 0, minWidth: 0, overflowY: 'auto' } as const;
 
 function Block({
   n,
@@ -66,6 +70,7 @@ function Block({
   onToggle,
   children,
   always,
+  notice,
 }: {
   n: number;
   title: string;
@@ -74,6 +79,8 @@ function Block({
   children?: ReactNode;
   /** Campos do bloco que valem com ele desligado (pico de contração no bloco 4). */
   always?: ReactNode;
+  /** Aviso visível quando o bloco está ligado mas incompleto. */
+  notice?: string | null;
 }) {
   const id = useId();
   return (
@@ -95,6 +102,11 @@ function Block({
         )}
       </Group>
       {on && children}
+      {on && notice && (
+        <Text size="xs" c="orange.4" mt={4} role="status" data-testid="advanced-block-notice">
+          {notice}
+        </Text>
+      )}
       {always}
     </Paper>
   );
@@ -130,8 +142,7 @@ export function AdvancedItemEditor(props: Props) {
 
   // Limpar o campo de séries com o bloco ligado = desligar o bloco (guarda o valor para religar).
   const updatePrep = (block: 'warmup' | 'feeler') => (patch: Partial<ItemState>) => {
-    const key = block === 'warmup' ? 'warmup_sets_count' : 'feeler_set_sets_count';
-    if (key in patch && patch[key] == null && blockOn(item, block)) toggle(block, false);
+    if (clearsBlock(item, block, patch)) toggle(block, false);
     else onUpdate(patch);
   };
 
@@ -171,7 +182,9 @@ export function AdvancedItemEditor(props: Props) {
           flex: 1,
           minHeight: 0,
           display: 'grid',
-          gridTemplateColumns: 'minmax(220px, 260px) minmax(0, 1fr) minmax(240px, 300px)',
+          // Pisos menores + overflowX: perto de 992 px a vista não ganha scroll horizontal da página.
+          gridTemplateColumns: 'minmax(180px, 240px) minmax(0, 1fr) minmax(200px, 280px)',
+          overflowX: 'auto',
           gridTemplateRows: 'minmax(0, 1fr)',
           gap: 'var(--mantine-spacing-md)',
           padding: 'var(--mantine-spacing-sm)',
@@ -228,14 +241,27 @@ export function AdvancedItemEditor(props: Props) {
           {/* Campos remontam por exercício (inputs com rascunho local); fieldset desabilita tudo em leitura. */}
           <fieldset key={props.selectionKey} disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <Stack gap="sm">
+              {readOnly && <Alert color="gray">{READ_ONLY_ITEM_NOTICE}</Alert>}
               <ItemSafetyWarnings warnings={warningsAt.top} />
               {withPrep && (
-                <Block n={1} title="Aquecimento" on={blockOn(item, 'warmup')} onToggle={(on) => toggle('warmup', on)}>
+                <Block
+                  n={1}
+                  title="Aquecimento"
+                  on={blockOn(item, 'warmup')}
+                  onToggle={(on) => toggle('warmup', on)}
+                  notice={blockIncomplete(item, 'warmup') ? INCOMPLETE_BLOCK_NOTICE.warmup : null}
+                >
                   <WarmupFields item={item} onUpdate={updatePrep('warmup')} />
                 </Block>
               )}
               {withPrep && (
-                <Block n={2} title="Séries de ajuste" on={blockOn(item, 'feeler')} onToggle={(on) => toggle('feeler', on)}>
+                <Block
+                  n={2}
+                  title="Séries de ajuste"
+                  on={blockOn(item, 'feeler')}
+                  onToggle={(on) => toggle('feeler', on)}
+                  notice={blockIncomplete(item, 'feeler') ? INCOMPLETE_BLOCK_NOTICE.feeler : null}
+                >
                   <FeelerFields item={item} onUpdate={updatePrep('feeler')} />
                 </Block>
               )}

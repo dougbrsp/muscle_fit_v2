@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { itemActivationKey } from '@/lib/item-activation-summary';
 import { estimateSlotTime } from '@/lib/template-time-estimate';
 import { newItem, newSlot, type SlotState, type ItemState } from '@/lib/workout-plan-template-form';
 import {
@@ -10,6 +11,8 @@ import {
   dayLabel,
   equipmentThumb,
   itemKey,
+  itemRowLabel,
+  priorFatigueAt,
   plannedOptionForWeek,
   prescriptionSummary,
   resolutionState,
@@ -142,5 +145,19 @@ describe('resumo do dia e da semana (#494)', () => {
     expect(daySummaryText({ exercises: 1, prescribedSets: 1 })).toBe('1 exercício · 1 série de trabalho prescrita');
     expect(daySummaryText({ exercises: 5, prescribedSets: 12 })).toBe('5 exercícios · 12 séries de trabalho prescritas');
     expect(daySummaryText({ exercises: 0, prescribedSets: 0 })).toBe('0 exercícios · 0 séries de trabalho prescritas');
+  });
+});
+
+describe('itemRowLabel e priorFatigueAt', () => {
+  it('itemRowLabel ignora vazios e une por vírgula', () => {
+    expect(itemRowLabel(['Supino', null, undefined, false, '', '3x10'])).toBe('Supino, 3x10');
+    expect(itemRowLabel([null, false, ''])).toBe('');
+  });
+  it('priorFatigueAt: slot 0 casa com a chave do dia 1; índice inexistente é undefined', () => {
+    const m = new Map([[itemActivationKey(1, 0), 'a'], [itemActivationKey(2, 1), 'b']]);
+    expect(priorFatigueAt(m, 0, 0)).toBe('a');
+    expect(priorFatigueAt(m, 1, 1)).toBe('b');
+    expect(priorFatigueAt(m, 0, 5)).toBeUndefined();
+    expect(priorFatigueAt(m, 9, 0)).toBeUndefined();
   });
 });

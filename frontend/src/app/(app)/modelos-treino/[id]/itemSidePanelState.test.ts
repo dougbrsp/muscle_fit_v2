@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newItem, type ItemState } from '@/lib/workout-plan-template-form';
 import type { TemplateSafetyWarning } from '@/lib/workout-plan-templates-types';
 import { placeSafetyWarnings } from './itemEditFormModel';
-import { buildItemPatch, buildUndoPatch, hasPendingChanges } from './itemSidePanelState';
+import { buildItemPatch, buildUndoPatch, findUndoTarget, hasPendingChanges } from './itemSidePanelState';
 
 const base = (): ItemState => ({ ...newItem('equipment'), muscle_group_id: 1, mapping_id: 10, equipment_id: 20, sets_count: 3 });
 
@@ -153,5 +153,16 @@ describe('placeSafetyWarnings', () => {
 
   it('lista vazia', () => {
     expect(placeSafetyWarnings([], { technique: true, rpe: true })).toEqual({ top: [], technique: [], rpe: [] });
+  });
+});
+
+describe('findUndoTarget', () => {
+  it('devolve o item; null se slot ou item não existe', () => {
+    const it1 = { ...base(), localId: 'i1' };
+    const slots = [{ localId: 's1', items: [it1] }];
+    expect(findUndoTarget(slots, 's1', 'i1')).toBe(it1);
+    expect(findUndoTarget(slots, 's1', 'x')).toBeNull();
+    expect(findUndoTarget(slots, 'x', 'i1')).toBeNull();
+    expect(findUndoTarget([], 's1', 'i1')).toBeNull();
   });
 });

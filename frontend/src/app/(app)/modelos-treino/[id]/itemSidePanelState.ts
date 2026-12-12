@@ -2,6 +2,9 @@
 // Só compara e monta patch; nenhuma regra de técnica, segurança, faixa ou equipamento (donos: cards e motores).
 import type { ItemState } from '@/lib/workout-plan-template-form';
 
+/** Aviso de somente leitura do painel e da Edição avançada (mesmo texto nas duas vistas). */
+export const READ_ONLY_ITEM_NOTICE = 'Somente leitura: não é possível editar este exercício.';
+
 /** Campos que não são edição do usuário. */
 const IGNORED_KEYS: ReadonlyArray<keyof ItemState> = ['localId'];
 
@@ -50,4 +53,13 @@ export function buildUndoPatch(
     undo[key] = before[key] === undefined ? null : before[key];
   }
   return undo as Partial<ItemState>;
+}
+
+/** Desfazer: o item de `slotLocalId`/`itemLocalId` nos slots atuais, ou null se foi removido ou recarregado. */
+export function findUndoTarget(
+  slots: ReadonlyArray<{ localId: string; items: ReadonlyArray<ItemState> }>,
+  slotLocalId: string,
+  itemLocalId: string,
+): ItemState | null {
+  return slots.find((s) => s.localId === slotLocalId)?.items.find((it) => it.localId === itemLocalId) ?? null;
 }

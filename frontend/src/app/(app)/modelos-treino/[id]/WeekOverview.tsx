@@ -41,8 +41,13 @@ import type {
 } from '@/lib/workout-plan-templates-types';
 import { EquipmentPhoto } from '@/components/EquipmentPhoto';
 import { formatRestSeconds } from '@/lib/template-time-estimate';
+import { priorFatigueLabel } from '@/lib/prior-fatigue';
+import type { PriorFatigue } from '@/lib/workout-plan-templates-types';
 import { BRAND } from '@/theme';
+import { canOpenAdvanced, exerciseBadges, exerciseSummary } from './advancedEditorModel';
 import { BlurCommitTextInput } from './BlurCommitInputs';
+import { PriorFatigueStripe } from './ItemCollapsedSummary';
+import { RedundancyWarning } from './RedundancyWarning';
 import { SlotTotalTime } from './SlotTotalTime';
 import { DragHandle, SortableItem, type SortableHandle } from './sortable';
 import {
@@ -52,6 +57,7 @@ import {
   daySummaryText,
   equipmentThumb,
   itemKey,
+  itemRowLabel,
   plannedOptionForWeek,
   prescriptionSummary,
   resolutionState,
@@ -82,6 +88,8 @@ export type WeekOverviewProps = {
   safetyWarnings?: TemplateSafetyWarning[];
   /** Linha extra por item (avisos de fallback/redundância já existentes, quando houver fonte). */
   renderItemExtra?: (slot: SlotState, item: ItemState) => ReactNode;
+  /** Fadiga prévia do item (0-based), a mesma da faixa do card da Grade (preview do builder). */
+  priorFatigue?: (slotIndex: number, itemIndex: number) => PriorFatigue | null | undefined;
   // Mesmas assinaturas dos handlers do builder.
   canAddSlot?: boolean;
   addSlotBlockedReason?: string;
@@ -101,6 +109,7 @@ export type WeekOverviewProps = {
 };
 
 const WRAP = { minWidth: 0, overflowWrap: 'anywhere' } as const;
+const NO_TECHNIQUE_LABEL = () => null;
 
 function ItemRow(props: {
   slot: SlotState;
@@ -127,7 +136,16 @@ function ItemRow(props: {
   const thumb = equipmentThumb(state, planned.pair, p.equipmentInfo);
   const summary = prescriptionSummary(item);
   const rotation = rotationBadgeText(planned);
-  const technique = item.advanced_technique ? (p.techniqueLabel?.(item.advanced_technique) ?? item.advanced_technique) : null;
+  // #499: resumo e selos da Edição avançada (só exercício de equipamento; cardio e grupo seguem como antes).
+  const techniqueLabel = p.techniqueLabel ?? NO_TECHNIQUE_LABEL;
+  const advanced = canOpenAdvanced(p.volumeMode, item);
+  const blockSummary = advanced ? exerciseSummary(item, techniqueLabel) : null;
+  const badges = advanced
+    ? exerciseBadges(item, techniqueLabel)
+    : item.advanced_technique
+      ? exerciseBadges(item, techniqueLabel).filter((b) => b.key === 'technique')
+      : [];
+  const fatigue = p.priorFatigue?.(slotIndex, itemIndex) ?? null;
   const warnings = safetyWarningsForItem(p.safetyWarnings ?? [], slotIndex, itemIndex, item);
   const select = () => p.onSelectItem?.({ key, slotLocalId: slot.localId, itemLocalId: item.localId });
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -137,7 +155,14 @@ function ItemRow(props: {
       select();
     }
   };
-  const label = [title, state === 'sheet_resolves' ? ENGINE_PICKS_LABEL : null, summary].filter(Boolean).join(', ');
+  const label = itemRowLabel([
+    title,
+    state === 'sheet_resolves' ? ENGINE_PICKS_LABEL : null,
+    summary,
+    blockSummary,
+    item.prioritize ? 'Priorizado' : null,
+    fatigue ? priorFatigueLabel(fatigue) : null,
+  ]);
 
   return (
     <Group gap={4} wrap="nowrap" align="stretch" data-testid="week-item-row">
@@ -159,11 +184,14 @@ function ItemRow(props: {
           minWidth: 0,
           cursor: 'pointer',
           borderRadius: 6,
-          padding: '6px 8px',
+          // `relative` + recuo: âncora e espaço da faixa de fadiga prévia (`PriorFatigueStripe`).
+          position: 'relative',
+          padding: fatigue ? '6px 8px 6px 14px' : '6px 8px',
           border: `1px solid ${selected ? BRAND.orange : 'transparent'}`,
           background: selected ? BRAND.bgSurface : 'transparent',
         }}
       >
+        <PriorFatigueStripe priorFatigue={fatigue} />
         <Group gap="xs" wrap="nowrap" align="flex-start" justify="space-between">
           <Box
             data-testid="week-item-thumb"
@@ -180,7 +208,12 @@ function ItemRow(props: {
                 {ENGINE_PICKS_LABEL}
               </Badge>
             )}
-            {(rotation || technique || warnings.length > 0) && (
+            {blockSummary && (
+              <Text size="xs" c={BRAND.textMuted} style={WRAP} data-testid="week-item-block-summary">
+                {blockSummary}
+              </Text>
+            )}
+            {(rotation || badges.length > 0 || item.prioritize || warnings.length > 0) && (
               <Group gap={4} wrap="wrap">
                 {rotation && (
                   <Tooltip
@@ -196,9 +229,23 @@ function ItemRow(props: {
                     </Badge>
                   </Tooltip>
                 )}
-                {technique && (
-                  <Badge size="xs" variant="light" color="grape" maw="100%" title={`Técnica avançada: ${technique}`}>
-                    {technique}
+                {/* Mesmos selos e cores da lista da Edição avançada. */}
+                {badges.map((b) => (
+                  <Badge
+                    key={b.key}
+                    size="xs"
+                    variant="light"
+                    color={b.key === 'technique' ? 'grape' : 'brand'}
+                    maw="100%"
+                    title={b.key === 'technique' ? `Técnica avançada: ${b.label}` : undefined}
+                    data-testid="week-item-badge"
+                  >
+                    {b.label}
+                  </Badge>
+                ))}
+                {item.prioritize && (
+                  <Badge size="xs" variant="light" color="orange" data-testid="week-item-prioritized">
+                    Priorizado
                   </Badge>
                 )}
                 {warnings.length > 0 && (
@@ -325,21 +372,23 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
           {daySummaryText(summary)}
         </Text>
       )}
-      {!p.readOnly && p.renderDayDetails && (
+      {/* Em somente leitura aparece desabilitado (o conteúdo é só de edição). */}
+      {p.renderDayDetails && (
         <>
           <Button
             size="compact-xs"
             variant="subtle"
             color="gray"
-            aria-expanded={detailsOpen}
+            disabled={p.readOnly}
+            aria-expanded={detailsOpen && !p.readOnly}
             aria-controls={detailsId}
             leftSection={detailsOpen ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
             onClick={() => setDetailsOpen((o) => !o)}
           >
             Detalhes do dia
           </Button>
-          <Collapse in={detailsOpen} id={detailsId}>
-            <Box pt="xs">{detailsOpen && p.renderDayDetails(slot)}</Box>
+          <Collapse in={detailsOpen && !p.readOnly} id={detailsId}>
+            <Box pt="xs">{detailsOpen && !p.readOnly && p.renderDayDetails(slot)}</Box>
           </Collapse>
         </>
       )}
@@ -358,6 +407,12 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
             ))}
           </Stack>
         </SortableContext>
+      )}
+      {/* Mesmo aviso de redundância da Grade (`SlotEditor`): por dia, após trocar exercício/equipamento. */}
+      {p.volumeMode === 'equipment_series' && (
+        <fieldset disabled={p.readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <RedundancyWarning items={slot.items} />
+        </fieldset>
       )}
       {/* Descanso aceita só cardio (como o `SlotEditor`): a outra entrada fica desabilitada. */}
       {!p.readOnly && (

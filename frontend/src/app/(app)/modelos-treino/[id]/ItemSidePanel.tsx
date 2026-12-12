@@ -6,7 +6,7 @@ import { useDisclosure } from '@mantine/hooks';
 import type { ItemState } from '@/lib/workout-plan-template-form';
 import { AdvancedItemEditor, type AdvancedViewProps } from './AdvancedItemEditor';
 import { ItemEditForm, type EquipmentCardContext, type PercentCardContext } from './ItemEditForm';
-import { buildItemPatch, hasPendingChanges } from './itemSidePanelState';
+import { buildItemPatch, hasPendingChanges, READ_ONLY_ITEM_NOTICE } from './itemSidePanelState';
 
 export type { EquipmentCardContext, PercentCardContext };
 
@@ -139,7 +139,7 @@ export function ItemSidePanel(props: Props) {
         Editar exercício
       </Title>
       {readOnly && (
-        <Alert color="gray" mb="xs">Somente leitura: não é possível editar este exercício.</Alert>
+        <Alert color="gray" mb="xs">{READ_ONLY_ITEM_NOTICE}</Alert>
       )}
       <Box style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {/* fieldset desabilita todos os campos nativos em leitura, como no builder. */}
