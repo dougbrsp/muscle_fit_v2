@@ -4337,10 +4337,10 @@ Medição no DEV (dados de produção do usuário 1, só SELECT no MySQL local, 
   com um SELECT agregado em produção (só leitura) quantas fichas `planned`/recentes por usuário caem no avançado, e
   fazer o smoke no celular: iniciar uma ficha avançada, uma normal e retomar uma sessão sem snapshot.
 
-### 57.4 Edição avançada (#499, correção 1 da revisão e fatia 3, 2026-12-12): "bloco ligado" tem um dono
+### 57.4 Edição avançada (#499, correção 1 da revisão e fatias 3 e 4, 2026-12-12): "bloco ligado" tem um dono
 
 Este subitem fica junto de §57.3 porque o critério de bloco ligado é o mesmo que decide o modo do treino. Não é regra de
-aluno nova. Conferido no worktree `C:\muscle_fit-wt\bloco-499` (fatia 3 da #499).
+aluno nova. Conferido nos worktrees `C:\muscle_fit-wt\bloco-499` (fatia 3 da #499) e `C:\muscle_fit-wt\resid-499` (fatia 4: card recolhido e tabela de fichas).
 
 **Dono do critério.** `prepBlockTargetSets(planExercise, block)` (`frontend/src/lib/workout-mode-advanced-counters.ts`) é o
 alvo de séries de aquecimento ou ajuste para o aluno: sem reps, 0; com reps, a contagem, e contagem nula ou 0 vira
@@ -4360,7 +4360,7 @@ isoladamente. A guarda `modo_treino_pela_ficha` não cobre `modelos-treino`: ela
 **Desligar e religar no editor.** Na Edição avançada, desligar Aquecimento ou Ajuste zera os três campos do bloco
 (`warmup_sets_count`, `warmup_reps`, `warmup_rest_seconds`, ou os `feeler_set_*` equivalentes) e guarda os valores na
 memória da tela do Builder (`advancedMemoryRef`, em `WorkoutPlanTemplateBuilderClient.tsx`) quando algum dos três estiver
-preenchido, inclusive num bloco aberto e incompleto (`blockTogglePatch`, `advancedEditorModel.ts:88`). Religar restaura os três. Sem
+preenchido, inclusive num bloco aberto e incompleto (`blockTogglePatch`). Religar restaura os três. Sem
 valor guardado, ligar não põe valor nenhum: devolve patch vazio, e a tela abre o bloco (estado local `prepOpen`) sem que ele
 valha para o aluno até as reps serem preenchidas. Não há default. Regra: `blockTogglePatch` em `advancedEditorModel.ts`.
 Motivo: o Modo Treino liga o bloco pelas reps (`prepBlockTargetSets` acima e `exerciseHasAdvancedConfig` em
@@ -4372,7 +4372,7 @@ A memória não é persistida: vale só enquanto a tela está aberta.
 (`clearsBlock`, que olha as reps), sem perder contagem e descanso. Limpar só a contagem não desliga o bloco: com reps
 preenchidas, ele segue ligado e o N vira o piso `MIN_SETS_COUNT`.
 
-**Resíduo: tempo de treino (dívida, não corrigida nesta entrega).** `estimate_slot_time` (`api/app/periodization/time_estimate.py`)
+**Resíduo único: tempo de treino (dívida, não corrigida).** `estimate_slot_time` (`api/app/periodization/time_estimate.py`)
 e o espelho `estimateSlotTime` (`frontend/src/lib/template-time-estimate.ts`) contam contagem × reps: com contagem nula e reps
 preenchidas, o tempo do bloco dá 0, enquanto o aluno faz `MIN_SETS_COUNT` séries. Corrigir muda a semântica do motor de tempo
 e ficou fora desta entrega. A unificação fica para trabalho futuro na #499 ou numa issue própria. Até lá, nenhuma tela nova
@@ -4383,10 +4383,22 @@ cria regra de aluno.
 | Editor (Edição avançada) e Modo Treino (contadores) | alvo > 0 de `prepBlockTargetSets`: reps não nulas; contagem nula ou 0 vira `MIN_SETS_COUNT` | `workout-mode-advanced-counters.ts`, `advancedEditorModel.ts` |
 | Modo Treino (decisão do modo, §57.3) | reps não nulas (`exerciseHasAdvancedConfig`, `hasAdvancedFlow`) | `workout-mode-advanced-stage.ts` |
 | Estimativa de tempo (resíduo) | contagem × reps: contagem nula dá 0 | `estimate_slot_time` (`time_estimate.py`) e `estimateSlotTime` (`template-time-estimate.ts`) |
-| Resíduo: card recolhido da Grade (`EquipmentSeriesItemCard.tsx:252-253` passa `warmup_sets_count` e `feeler_set_sets_count` crus; `ItemCollapsedSummary.tsx:126,153-154,233,238` mostra "Aquecimento: N" e "Ajuste: N" por `hasCount`, contagem > 0) | contagem, não reps: decide o bloco pela contagem | a corrigir na próxima entrega da #499, para `prepBlockTargetSets` |
-| Resíduo: tabela de fichas (`planos-treino/ExercisesTable.tsx:251-266`, chip pela contagem truthy) | contagem, não reps: decide o chip pela contagem | a corrigir na próxima entrega da #499, para `prepBlockTargetSets` |
+| Card recolhido da Grade (`EquipmentSeriesItemCard`, props `warmupSets`/`feelerSets` = `prepBlockTargetSets`; `ItemCollapsedSummary` mostra "Aquecimento: N" e "Ajuste: N" quando o alvo é > 0) | alvo > 0 de `prepBlockTargetSets` | `EquipmentSeriesItemCard`, `ItemCollapsedSummary` |
+| Tabela de fichas (`advancedConfigBadges`, `planos-treino/ExercisesTable.tsx`): chips de aquecimento e ajuste | alvo > 0 de `prepBlockTargetSets`; exceção do booleano legado `warmup`, abaixo | `advancedConfigBadges` |
 
-Impacto dos dois resíduos hoje: 0 itens (medição de 12/12/2026, ver abaixo). Nenhuma tela nova pode repetir o critério por contagem.
+**Exceção: booleano legado `warmup` na tabela de fichas.** `advancedConfigBadges` também acende o chip de aquecimento com
+`exercise.warmup`. Esse booleano não é bloco de aquecimento: é a heurística `assign_warmup_flags` (definida em
+`api/app/workout_plan_ai.py` e chamada pelos motores de geração, por exemplo `api/app/generation/mode_b.py`), que marca
+`warmup=True` no primeiro exercício da ficha que ativa um grupo muscular ainda não trabalhado. `api/app/models.py` (junto ao
+campo `warmup: bool`) diz que é um conceito diferente das séries de aquecimento. Ele fica de fora do dono
+(`prepBlockTargetSets` não o cobre), por isso a tabela o mantém. Remover o booleano do chip mudaria a ficha de itens que não
+têm bloco configurado: não fazer sem decisão de produto.
+Se o chip aparecer só por esse booleano, o tooltip diz "Aquecimento marcado, sem reps definidas" quando a contagem
+(`warmup_sets_count`) é maior que 0, e "Aquecimento ligado, sem séries definidas" quando a contagem é nula ou 0
+(`advancedConfigBadges`, `ExercisesTable.tsx`).
+
+Impacto dos resíduos corrigidos (card e tabela): só exibição. A medição de 12/12/2026 (abaixo) dá 0 itens nos dois casos
+em que o critério por contagem diverge do critério por reps, tanto nos Modelos quanto nas fichas salvas. Nenhuma tela nova pode repetir o critério por contagem.
 
 **Impacto em produção (medido pelo Tech Lead em 12/12/2026).** Um SELECT de leitura via RDS Data API no cluster
 `musclefit-db`, tabela `workout_plan_template_slot_items`, com 2.835 itens:
@@ -4396,7 +4408,12 @@ Impacto dos dois resíduos hoje: 0 itens (medição de 12/12/2026, ver abaixo). 
 - Contagem > 0 com reps nulas (ligado no editor e desligado para o aluno): 0 no aquecimento e 0 no ajuste.
 - No DEV, com cópia dos dados de produção: 0 em 2.719 itens.
 
-Conclusão: nenhum dado existente muda. A correção só afeta edições futuras feitas na Edição avançada. Dado antigo com
+Fichas salvas (`workout_plan_exercises`, mesma medição de 12/12/2026, SELECT de leitura via RDS Data API; é a tabela que a
+tabela de fichas lê): 917 exercícios de ficha, 94 com `warmup_reps`. 0 com `warmup_sets_count > 0` e `warmup_reps` nulo;
+0 com contagem nula ou 0 e `warmup_reps` preenchido. Nos dois casos equivalentes de `feeler_set_*`, também 0.
+
+Conclusão: nenhum dado existente muda, nem nos Modelos nem nas fichas salvas. A mudança do chip em
+`advancedConfigBadges` não altera nenhuma ficha existente, e a correção só afeta edições futuras feitas na Edição avançada. Dado antigo com
 contagem nula e reps preenchidas não é limpo (observação P3-1 em `docs/modelos-treino/editor-desktop-460-inventario.md`
 §13); medido 0 em produção.
 
