@@ -83,7 +83,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from ...domain.free_exercise_item import is_free_exercise_item
 from ...observability import log_event
-from ...generation.alternative_rotation import find_option
+from ...generation.alternative_rotation import PLANNED_PARAM_FIELDS, find_option, option_params
 from ...generation.generation_runs import audit_sql_expr
 from ...template_versions import plan_version_expr
 from ...set_types import sql_counts_for_rpe, sql_is_technique_application, sql_not_preparatory, sql_set_confirmed
@@ -709,10 +709,16 @@ def match_planned(
             item_id = _int(row.get("template_item_id"))
             if item_id in used_template_items:
                 continue
-            if find_option(_template_item_as_model_item(row), exercise_id) is not None:
+            model_item = _template_item_as_model_item(row)
+            option = find_option(model_item, exercise_id)
+            if option is not None:
                 if item_id is not None:
                     used_template_items.add(item_id)
-                return _planned_from_template_item(row)
+                # #507: series e RPE proprios da opcao casada (dono `alternative_rotation`).
+                params = option_params(model_item, option[0])
+                return _planned_from_template_item(
+                    {**row, **{f: params[f] for f in PLANNED_PARAM_FIELDS if f in params}}
+                )
     if free_template_item is not None:
         item_id = _int(free_template_item.get("template_item_id"))
         if item_id is not None and item_id not in used_template_items:

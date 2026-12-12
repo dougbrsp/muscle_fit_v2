@@ -829,6 +829,9 @@ def generate_plan_draft_from_equipment_template(
     # incompativel com o perfil dele e ajustado AQUI, so na geracao (o Modelo
     # nao muda; dono `prescription_defaults.normalize_item_for_goal`).
     # Hipertrofia: os mesmos objetos, nenhum ajuste.
+    # #507: a opcao rotativa traz parametros proprios; o item cru fica guardado para
+    # reaplicar a normalizacao do objetivo sobre a opcao escolhida (abaixo).
+    raw_items = list(items)
     normalized_items = [
         normalize_item_for_goal(item, resolved_goal_value(item.get("training_goal"), template.get("training_goal")))
         for item in items
@@ -891,11 +894,19 @@ def generate_plan_draft_from_equipment_template(
                         rotation_week_number=week,
                         reason=why,
                     )
-                    item = items[position] = {
-                        **item,
-                        "mapping_id": options[chosen][0],
-                        "equipment_id": options[chosen][1],
-                    }
+                    if rotation.option_params(raw_items[position], chosen):
+                        # #507: parametros proprios da opcao, ANTES do ajuste ao objetivo.
+                        eff = rotation.effective_item(raw_items[position], chosen)
+                        item, adjustments_by_position[position] = normalize_item_for_goal(
+                            eff, resolved_goal_value(eff.get("training_goal"), template.get("training_goal"))
+                        )
+                        item = items[position] = dict(item)
+                    else:
+                        item = items[position] = {
+                            **item,
+                            "mapping_id": options[chosen][0],
+                            "equipment_id": options[chosen][1],
+                        }
                 resolution = resolve_item_equipment(
                     conn, item, gym_id, user_id=user_id, exclude_exercise_ids=sorted(taken_exercise_ids)
                 )
