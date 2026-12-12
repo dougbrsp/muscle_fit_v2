@@ -36,6 +36,7 @@ import { fetchSuggestedProgressionPatch } from '@/lib/suggested-progression-appl
 import { DEFAULT_REPS_TARGET, DEFAULT_RPE_TARGET } from '@/lib/prescription-defaults';
 import { rpePerSetPatch, rpePerSetView } from '@/lib/plan-rpe-per-set';
 import { RpePerSetField } from '@/app/(app)/modelos-treino/[id]/RpePerSetField';
+import { prepBlockTargetSets } from '@/lib/workout-mode-advanced-counters';
 import { BRAND } from '@/theme';
 import { AdvancedConfigModal, type AdvancedConfigPatch } from './AdvancedConfigModal';
 
@@ -248,22 +249,26 @@ export function advancedConfigBadges(exercise: WorkoutPlanExercise) {
   const badges: { key: string; color: string; label: string; tooltip: string }[] = [];
 
   // O booleano `warmup` (antes coluna "Aquec.") também acende a badge.
-  if (exercise.warmup_sets_count || exercise.warmup) {
+  const warmupTarget = prepBlockTargetSets(exercise, 'warmup');
+  const feelerTarget = prepBlockTargetSets(exercise, 'feeler');
+  if (warmupTarget > 0 || exercise.warmup) {
     badges.push({
       key: 'warmup',
       color: 'blue',
       label: 'Aquecimento',
-      tooltip: exercise.warmup_sets_count
-        ? `${exercise.warmup_sets_count} série(s) x ${exercise.warmup_reps ?? '?'} reps, ${exercise.warmup_rest_seconds ?? '?'}s de descanso`
-        : 'Aquecimento ligado, sem séries definidas',
+      tooltip: warmupTarget > 0
+        ? `${warmupTarget} série(s) x ${exercise.warmup_reps ?? '?'} reps, ${exercise.warmup_rest_seconds ?? '?'}s de descanso`
+        : (exercise.warmup_sets_count ?? 0) > 0
+          ? 'Aquecimento marcado, sem reps definidas'
+          : 'Aquecimento ligado, sem séries definidas',
     });
   }
-  if (exercise.feeler_set_sets_count) {
+  if (feelerTarget > 0) {
     badges.push({
       key: 'feeler',
       color: 'grape',
       label: 'Série de ajuste',
-      tooltip: `${exercise.feeler_set_sets_count} série(s) x ${exercise.feeler_set_reps ?? '?'} reps, ${exercise.feeler_set_rest_seconds ?? '?'}s de descanso`,
+      tooltip: `${feelerTarget} série(s) x ${exercise.feeler_set_reps ?? '?'} reps, ${exercise.feeler_set_rest_seconds ?? '?'}s de descanso`,
     });
   }
   if (exercise.advanced_technique) {
