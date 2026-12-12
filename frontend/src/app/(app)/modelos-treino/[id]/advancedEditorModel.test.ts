@@ -14,6 +14,7 @@ import {
   exerciseTime,
   exerciseTitle,
   hasPrepAndTechnique,
+  shouldClosePrepOnExternalChange,
 } from './advancedEditorModel';
 import { cardioShortDescribe } from '@/lib/cardio-prescription';
 import { MIN_SETS_COUNT } from '@/lib/prescription-defaults';
@@ -323,5 +324,22 @@ describe('blockIncomplete', () => {
     expect(blockIncomplete(eq({ [count]: null, [reps]: 10 }), block, true)).toBe(false);
     expect(blockIncomplete(eq({ [count]: 0, [reps]: 10 }), block, true)).toBe(false);
     expect(INCOMPLETE_BLOCK_NOTICE[block].length).toBeGreaterThan(0);
+  });
+});
+
+describe('shouldClosePrepOnExternalChange', () => {
+  it('mudança externa que deixa os três nulos fecha', () => {
+    expect(shouldClosePrepOnExternalChange([3, 10, 60], [null, null, null], false)).toBe(true);
+    expect(shouldClosePrepOnExternalChange([3, 10, 60], [undefined, null, undefined], false)).toBe(true);
+  });
+  it('mudança própria não fecha', () => {
+    expect(shouldClosePrepOnExternalChange([3, 10, 60], [null, null, null], true)).toBe(false);
+  });
+  it('mudança externa com algum campo preenchido não fecha', () => {
+    expect(shouldClosePrepOnExternalChange([3, 10, 60], [null, 8, null], false)).toBe(false);
+  });
+  it('nada mudou não fecha', () => {
+    expect(shouldClosePrepOnExternalChange([null, null, null], [null, null, null], false)).toBe(false);
+    expect(shouldClosePrepOnExternalChange([3, 10, 60], [3, 10, 60], false)).toBe(false);
   });
 });
