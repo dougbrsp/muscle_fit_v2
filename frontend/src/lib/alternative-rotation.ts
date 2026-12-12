@@ -2,7 +2,12 @@
 // (`alternative_rotation` em motor-constants.generated.json; dono: api/app/generation/alternative_rotation.py).
 // Aqui não há regra: nada de módulo/ciclo, nem número de opções escrito à mão.
 import motorConstants from '@/lib/motor-constants.generated.json';
-import type { WorkoutPlanTemplateSlotPayload } from '@/lib/workout-plan-templates-types';
+import { normalizeMeasure } from '@/lib/set-measures';
+import type {
+  SlotItemAlternative,
+  SlotItemOptionParams,
+  WorkoutPlanTemplateSlotPayload,
+} from '@/lib/workout-plan-templates-types';
 
 type RotationMirror = {
   max_options: number;
@@ -35,8 +40,115 @@ export function maxOptionsInSlots(slots: readonly Pick<WorkoutPlanTemplateSlotPa
 }
 
 /**
- * Cópia do payload de `slotsToPayload` com o par de cada item que tem alternativas trocado pela opção da semana
- * (sem a chave `alternatives`). Itens sem alternativas ficam iguais. Só para PRÉVIAS; o salvar usa o payload direto.
+ * Parâmetros que cada alternativa pode trazer além do par (#507). Espelho de `OPTION_PARAM_FIELDS` em
+ * api/app/generation/alternative_rotation.py (dono); mesma lista e mesma ordem.
+ */
+export type OptionParamField = keyof SlotItemOptionParams;
+export const OPTION_PARAM_FIELDS: readonly OptionParamField[] = motorConstants.alternative_rotation
+  .option_param_fields as OptionParamField[];
+
+type RotationItem = { mapping_id: number | null; equipment_id: number | null; alternatives?: SlotItemAlternative[] };
+
+/** Parâmetros próprios preenchidos da opção `k` (0-based; a opção 1 é o item: `{}`). Espelho de `option_params`. */
+export function optionParams(item: Pick<RotationItem, 'alternatives'>, k: number): SlotItemOptionParams {
+  const entry = k >= 1 && k < MAX_ALTERNATIVE_OPTIONS ? item.alternatives?.[k - 1] : undefined;
+  if (!entry) return {};
+  return Object.fromEntries(OPTION_PARAM_FIELDS.flatMap((f) => (entry[f] != null ? [[f, entry[f]]] : [])));
+}
+
+/**
+ * Item com o par e os parâmetros da opção `k` (0-based); a opção 1 é o próprio item. Espelho de `effective_item`
+ * (dono: api/app/generation/alternative_rotation.py): troca de medida zera o alvo de duração e a janela herdados.
+ * Mantém `alternatives` no resultado.
+ */
+export function effectiveItem<T extends RotationItem & { measure?: string | null }>(item: T, k: number): T {
+  const entry = k >= 1 && k < MAX_ALTERNATIVE_OPTIONS ? item.alternatives?.[k - 1] : undefined;
+  if (!entry) return item;
+  const params = optionParams(item, k);
+  const out: T & { duration_seconds_target?: number | null; time_window_seconds?: number | null } = {
+    ...item,
+    mapping_id: entry.mapping_id,
+    equipment_id: entry.equipment_id,
+    ...params,
+  };
+  if (params.measure != null && normalizeMeasure(params.measure) !== normalizeMeasure(item.measure)) {
+    out.duration_seconds_target = null;
+    out.time_window_seconds = params.time_window_seconds ?? null;
+  }
+  return out;
+}
+
+type ReorderItem = RotationItem & {
+  measure?: string | null;
+  duration_seconds_target?: number | null;
+  time_window_seconds?: number | null;
+} & SlotItemOptionParams;
+
+/**
+ * Reordena/remove opções preservando o item efetivo de cada exercício (#507). `order` = índices (0-based, na
+ * numeração atual) das opções que ficam, na nova ordem. A nova opção 1 grava seus valores efetivos nas colunas do
+ * item (campos de `OPTION_PARAM_FIELDS` e `duration_seconds_target`); cada outra opção recebe como parâmetros
+ * próprios só o que difere do novo item (o resto herda). Sem parâmetros por opção, devolve só par e alternativas.
+ * Devolve `null` quando o efetivo de algum exercício que permanece mudaria (valor nulo que a nova base preencheria,
+ * duração por opção que não existe): a ação não é preservável e quem chama não a aplica.
+ */
+export function reorderOptionsPreservingEffective(
+  item: ReorderItem,
+  order: readonly number[],
+): (Pick<ReorderItem, 'mapping_id' | 'equipment_id' | 'alternatives'> & Partial<ReorderItem>) | null {
+  const eff = order.map((k) => effectiveItem(item, k));
+  const [first, ...rest] = eff;
+  const patch: Partial<ReorderItem> = { mapping_id: first.mapping_id, equipment_id: first.equipment_id };
+  const anyParams = item.alternatives?.some((a) => OPTION_PARAM_FIELDS.some((f) => a[f] != null));
+  if (anyParams) {
+    for (const f of OPTION_PARAM_FIELDS) Object.assign(patch, { [f]: first[f] ?? null });
+    patch.duration_seconds_target = first.duration_seconds_target ?? null;
+  }
+  const base = { ...first, ...patch };
+  const alternatives = rest.map((e): SlotItemAlternative => {
+    const alt: SlotItemAlternative = { mapping_id: e.mapping_id as number, equipment_id: e.equipment_id as number };
+    if (!anyParams) return alt;
+    const measureDiffers = normalizeMeasure(e.measure) !== normalizeMeasure(base.measure);
+    for (const f of OPTION_PARAM_FIELDS) {
+      const forced = f === 'time_window_seconds' && measureDiffers;
+      if (f === 'measure' && measureDiffers) Object.assign(alt, { measure: normalizeMeasure(e.measure) });
+      else if (e[f] != null && (forced || e[f] !== base[f])) Object.assign(alt, { [f]: e[f] });
+    }
+    return alt;
+  });
+  const result = { ...patch, mapping_id: first.mapping_id, equipment_id: first.equipment_id, alternatives };
+  if (!anyParams) return result;
+  const after = { ...item, ...result };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const preserved = order.every((k, i) => {
+    const before = effectiveItem(item, k);
+    const now = effectiveItem(after, i);
+    return [...OPTION_PARAM_FIELDS, 'duration_seconds_target' as const].every((f) =>
+      f === 'measure' ? normalizeMeasure(before.measure) === normalizeMeasure(now.measure) : same(before[f], now[f]),
+    );
+  });
+  return preserved ? result : null;
+}
+
+/** Alternativas com o parâmetro `field` da opção `k` (>= 1) trocado; `null`/`undefined` limpa (volta a herdar). */
+export function setOptionParam<F extends OptionParamField>(
+  alternatives: readonly SlotItemAlternative[] | undefined,
+  k: number,
+  field: F,
+  value: SlotItemOptionParams[F],
+): SlotItemAlternative[] {
+  return (alternatives ?? []).map((alt, i) => {
+    if (i !== k - 1) return alt;
+    const next: SlotItemAlternative = { ...alt, [field]: value };
+    if (value == null) delete next[field];
+    return next;
+  });
+}
+
+/**
+ * Cópia do payload de `slotsToPayload` com o item de cada posição com alternativas trocado pela opção da semana
+ * (par e parâmetros próprios, sem a chave `alternatives`). Itens sem alternativas ficam iguais. Só para PRÉVIAS;
+ * o salvar usa o payload direto.
  */
 export function slotsForRotationWeek(
   slots: readonly WorkoutPlanTemplateSlotPayload[],
@@ -46,11 +158,9 @@ export function slotsForRotationWeek(
     ...slot,
     items: slot.items.map((item) => {
       if (!item.alternatives?.length) return item;
-      const { alternatives, ...rest } = item;
-      const pair = [{ mapping_id: item.mapping_id, equipment_id: item.equipment_id }, ...alternatives][
-        optionForWeek(1 + alternatives.length, week) - 1
-      ];
-      return { ...rest, mapping_id: pair.mapping_id, equipment_id: pair.equipment_id };
+      const { alternatives, ...rest } = effectiveItem(item, optionForWeek(1 + item.alternatives.length, week) - 1);
+      void alternatives;
+      return rest;
     }),
   }));
 }

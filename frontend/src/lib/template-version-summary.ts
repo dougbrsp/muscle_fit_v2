@@ -6,6 +6,7 @@
 // Modelo (`VOLUME_MODE_OPTIONS`) e dia da semana (`WEEKDAY_OPTIONS`).
 
 import { getAdvancedTechniqueLabel } from './advanced-techniques';
+import { measureLabel } from './set-measures';
 import { formatRestSeconds } from './template-time-estimate';
 import { versionLabel, versionStartLabel, versionSummaryText } from './template-versions';
 import {
@@ -67,11 +68,25 @@ function techniqueDetail(item: WorkoutPlanTemplateVersionSlotItem): string | nul
   return extras.length ? `Técnica: ${label} (${extras.join(', ')})` : `Técnica: ${label}`;
 }
 
+/** Parâmetros próprios de uma alternativa (#507), só os preenchidos; o que falta herda do item. */
+function alternativeParams(a: NonNullable<WorkoutPlanTemplateVersionSlotItem['alternatives']>[number]): string | null {
+  const parts = [
+    a.sets_count != null ? `${a.sets_count} ${a.sets_count === 1 ? 'série' : 'séries'}` : null,
+    a.rpe_target?.trim() ? `RPE ${a.rpe_target.trim()}` : null,
+    a.rest_seconds != null ? `descanso ${formatRestSeconds(a.rest_seconds)}` : null,
+    a.measure != null ? (measureLabel(a.measure) ?? a.measure) : null,
+    a.time_window_seconds != null ? `janela ${formatRestSeconds(a.time_window_seconds)}` : null,
+  ].filter((value): value is string => Boolean(value));
+  return parts.length ? parts.join(', ') : null;
+}
+
 function alternativesDetail(item: WorkoutPlanTemplateVersionSlotItem): string | null {
   const names = (item.alternatives ?? []).map((a) => {
     const exercise = a.exercise_name?.trim() || 'Exercício';
     const equipment = a.equipment_name?.trim();
-    return equipment ? `${exercise} (${equipment})` : exercise;
+    const name = equipment ? `${exercise} (${equipment})` : exercise;
+    const params = alternativeParams(a);
+    return params ? `${name} [${params}]` : name;
   });
   return names.length ? `Alternativas: ${names.join(', ')}` : null;
 }

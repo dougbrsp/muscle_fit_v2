@@ -95,6 +95,7 @@ CASOS_INTENSIDADE = LIB / "intensity-density.parity.json"
 CASOS_TECNICA = LIB / "technique-accounting.parity.json"
 CASOS_MEDIDAS = LIB / "set-measures.parity.json"
 CASOS_CARDIO = LIB / "cardio-prescription.parity.json"
+CASOS_ROTACAO = LIB / "alternative-rotation.parity.json"
 
 # Âncoras reais e de borda: cargas fora do passo (libras convertidas: 22,68 /
 # 44,63), meio-passo exato (31,25 × 20% = 6,25 → 7,5; 11,35 × 50% = 5,675 com
@@ -293,6 +294,83 @@ def casos_medidas() -> dict[str, Any]:
                 "seconds": smeas.planned_set_execution_seconds(measure, target, window),
             }
             for measure, target, window in _CASOS_EXECUCAO
+        ],
+    }
+
+
+def _item_rotacao(**extra: Any) -> dict[str, Any]:
+    return {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": None,
+        "time_window_seconds": None,
+        **extra,
+    }
+
+
+def _alt(**params: Any) -> dict[str, Any]:
+    return {"mapping_id": 20, "equipment_id": 2, **params}
+
+
+def casos_rotacao() -> dict[str, Any]:
+    """Heranca de parametros por opcao da rotacao (#507): `item`, `k` e o
+    `effective_item` do dono `generation/alternative_rotation.py`."""
+    prancha = {"measure": "duration", "duration_seconds_target": 45, "time_window_seconds": 60}
+    brutos: list[tuple[str, dict[str, Any], int]] = [
+        ("opcao_1_e_o_proprio_item", _item_rotacao(alternatives=[_alt(sets_count=5)]), 0),
+        ("opcao_sem_parametros_so_troca_o_par", _item_rotacao(alternatives=[_alt()]), 1),
+        ("opcao_inexistente_devolve_o_item", _item_rotacao(alternatives=[_alt()]), 2),
+        ("campo_nulo_herda", _item_rotacao(alternatives=[_alt(sets_count=None, rpe_target=None, rest_seconds=None)]), 1),
+    ]
+    sobrepostos = {
+        "sets_count": 5,
+        "rpe_target": 9,
+        "rest_seconds": 120,
+        "measure": "reps",  # igual a do item: nao zera nada
+        "time_window_seconds": 30,
+    }
+    for campo in altrot.OPTION_PARAM_FIELDS:
+        brutos.append((f"so_{campo}", _item_rotacao(alternatives=[_alt(**{campo: sobrepostos[campo]})]), 1))
+    brutos += [
+        (
+            "troca_para_max_reps_sem_janela",
+            _item_rotacao(**prancha, alternatives=[_alt(measure="max_reps")]),
+            1,
+        ),
+        (
+            "troca_para_max_reps_com_janela",
+            _item_rotacao(**prancha, alternatives=[_alt(measure="max_reps", time_window_seconds=40)]),
+            1,
+        ),
+        (
+            "mesma_medida_com_sinonimo_mantem_o_alvo",
+            _item_rotacao(**prancha, alternatives=[_alt(measure=" DURATION ")]),
+            1,
+        ),
+        (
+            "item_em_reps_troca_para_duracao",
+            _item_rotacao(duration_seconds_target=None, alternatives=[_alt(measure="duration")]),
+            1,
+        ),
+        (
+            "segunda_alternativa_com_parametros_proprios",
+            _item_rotacao(alternatives=[_alt(sets_count=4), {"mapping_id": 30, "equipment_id": 3, "rpe_target": 7}]),
+            2,
+        ),
+    ]
+    return {
+        "_comment": (
+            "GERADO por api/tests/unit/test_m76_lote1b_espelhos_fe.py (--gravar): heranca de parametros por opcao "
+            "da rotacao de exercicios calculada pelo dono api/app/generation/alternative_rotation.py "
+            "(effective_item). Nao edite a mao: mude o dono e regenere. #507."
+        ),
+        "cases": [
+            {"name": nome, "item": item, "k": k, "expected": altrot.effective_item(item, k)}
+            for nome, item, k in brutos
         ],
     }
 
@@ -1084,6 +1162,24 @@ def test_casos_de_cardio_sao_os_do_dono():
     )
 
 
+def test_casos_de_rotacao_sao_os_do_dono():
+    assert _ler(CASOS_ROTACAO) == casos_rotacao(), (
+        f"{CASOS_ROTACAO.name} divergiu do dono: rode `python tests/unit/test_m76_lote1b_espelhos_fe.py --gravar`"
+    )
+
+
+def test_casos_de_rotacao_exercitam_a_heranca():
+    por_nome = {c["name"]: c for c in casos_rotacao()["cases"]}
+    assert _ler(CONSTANTES)["alternative_rotation"]["option_param_fields"] == list(altrot.OPTION_PARAM_FIELDS)
+    assert por_nome["so_rpe_target"]["expected"]["rpe_target"] == 9
+    assert por_nome["so_rpe_target"]["expected"]["sets_count"] == 3
+    assert por_nome["campo_nulo_herda"]["expected"]["sets_count"] == 3
+    assert por_nome["troca_para_max_reps_sem_janela"]["expected"]["duration_seconds_target"] is None
+    assert por_nome["troca_para_max_reps_sem_janela"]["expected"]["time_window_seconds"] is None
+    assert por_nome["troca_para_max_reps_com_janela"]["expected"]["time_window_seconds"] == 40
+    assert por_nome["mesma_medida_com_sinonimo_mantem_o_alvo"]["expected"]["duration_seconds_target"] == 45
+
+
 def test_resumo_curto_do_cardio_e_o_do_plano():
     """M98 C1: o exemplo do pedido ("HIIT 8× 30 s Z4 / 90 s Z2 · 5+5 min") e o item antigo."""
     curtos = {c["name"]: c["expected"]["short_text"] for c in casos_cardio()["items"]}
@@ -1254,6 +1350,8 @@ if __name__ == "__main__":
     _gravar(CASOS_TECNICA, casos_tecnica())
     _gravar(CASOS_MEDIDAS, casos_medidas())
     _gravar(CASOS_CARDIO, casos_cardio())
+    _gravar(CASOS_ROTACAO, casos_rotacao())
+    print(f"gravado: {CASOS_ROTACAO}")
     print(
         f"gravados: {CONSTANTES}, {CASOS}, {CASOS_TEMPO}, {CASOS_INTENSIDADE}, {CASOS_TECNICA}, {CASOS_MEDIDAS} "
         f"e {CASOS_CARDIO}"

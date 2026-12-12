@@ -1,7 +1,7 @@
 // Lógica pura da visão Semana do editor desktop (#460). Só formata e escolhe: a rotação vem de
 // `lib/alternative-rotation` (espelho do dono) e os resumos dos formatadores existentes; nenhuma regra nova.
 import { cardioShortDescribe } from '@/lib/cardio-prescription';
-import { itemOptionsCount, optionForWeek } from '@/lib/alternative-rotation';
+import { effectiveItem, itemOptionsCount, optionForWeek } from '@/lib/alternative-rotation';
 import { itemActivationKey } from '@/lib/item-activation-summary';
 import { estimateSlotTime } from '@/lib/template-time-estimate';
 import {
@@ -22,7 +22,7 @@ export function itemKey(slotLocalId: string, itemLocalId: string): string {
   return `${slotLocalId}:${itemLocalId}`;
 }
 
-export type PlannedOption = {
+export type PlannedOption<T = ItemState> = {
   /** 1-based; 1 sem alternativas. */
   option: number;
   optionsCount: number;
@@ -30,13 +30,15 @@ export type PlannedOption = {
   pair: SlotItemAlternative | null;
   /** Pares das demais opções (alternativas desta semana), na ordem das opções. */
   others: SlotItemAlternative[];
+  /** Item efetivo da opção da semana (#507): par e parâmetros próprios da opção sobre o item; é o próprio item na opção 1. */
+  item: T;
 };
 
 /** Uma opção planejada por posição na semana `week` (1-based), via `optionForWeek`; as demais são alternativas. */
-export function plannedOptionForWeek(
-  item: Pick<ItemState, 'mapping_id' | 'equipment_id' | 'alternatives'>,
+export function plannedOptionForWeek<T extends Pick<ItemState, 'mapping_id' | 'equipment_id' | 'alternatives' | 'measure'>>(
+  item: T,
   week: number,
-): PlannedOption {
+): PlannedOption<T> {
   const optionsCount = itemOptionsCount(item);
   const option = optionForWeek(optionsCount, week);
   const all = itemOptions(item);
@@ -45,6 +47,7 @@ export function plannedOptionForWeek(
     optionsCount,
     pair: all[option - 1] ?? null,
     others: all.filter((_, i) => i !== option - 1),
+    item: effectiveItem(item, option - 1),
   };
 }
 
@@ -85,7 +88,7 @@ export function prescriptionSummary(item: ItemState): string | null {
 }
 
 /** Selo "+N" de alternativas em rotação; null sem alternativas. */
-export function rotationBadgeText(planned: PlannedOption): string | null {
+export function rotationBadgeText(planned: Pick<PlannedOption, 'option' | 'optionsCount'>): string | null {
   return planned.optionsCount > 1 ? `Opção ${planned.option} de ${planned.optionsCount}` : null;
 }
 
@@ -121,23 +124,25 @@ export type DaySummary = {
 };
 
 /** Resumo do card do dia (#494): só conta e soma valores prescritos; o tempo é o do `estimateSlotTime`. */
-export function daySummary(volumeMode: VolumeMode, slot: Pick<SlotState, 'items'>): DaySummary {
+export function daySummary(volumeMode: VolumeMode, slot: Pick<SlotState, 'items'>, week?: number): DaySummary {
+  // Com `week`, séries e tempo seguem a opção planejada da semana (#507).
+  const items = week == null ? slot.items : slot.items.map((it) => plannedOptionForWeek(it, week).item);
   let prescribedSets = 0;
-  for (const item of slot.items) {
+  for (const item of items) {
     if (item.item_kind !== 'cardio') prescribedSets += item.sets_count ?? 0;
   }
   return {
     exercises: slot.items.length,
     prescribedSets,
-    totalSeconds: showsSlotTime(volumeMode, slot) ? estimateSlotTime(slot.items).totalSeconds : null,
+    totalSeconds: showsSlotTime(volumeMode, slot) ? estimateSlotTime(items).totalSeconds : null,
   };
 }
 
 /** Faixa de totais da semana (#494): soma dos mesmos valores de `daySummary`; tempo null se nenhum dia o mostra. */
-export function weekTotals(volumeMode: VolumeMode, slots: Pick<SlotState, 'items'>[]): DaySummary {
+export function weekTotals(volumeMode: VolumeMode, slots: Pick<SlotState, 'items'>[], week?: number): DaySummary {
   const total: DaySummary = { exercises: 0, prescribedSets: 0, totalSeconds: null };
   for (const slot of slots) {
-    const day = daySummary(volumeMode, slot);
+    const day = daySummary(volumeMode, slot, week);
     total.exercises += day.exercises;
     total.prescribedSets += day.prescribedSets;
     if (day.totalSeconds != null) total.totalSeconds = (total.totalSeconds ?? 0) + day.totalSeconds;

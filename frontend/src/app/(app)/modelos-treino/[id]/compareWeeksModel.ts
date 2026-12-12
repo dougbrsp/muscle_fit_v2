@@ -66,7 +66,8 @@ export function buildWeeksCompare(input: {
     const state = resolutionState(item);
     const pairs: (SlotItemAlternative | null)[] = [];
     const cells: WeekCell[] = weeks.map((week) => {
-      const pair = state === 'resolved' ? plannedOptionForWeek(item, week).pair : null;
+      const planned = plannedOptionForWeek(item, week);
+      const pair = state === 'resolved' ? planned.pair : null;
       pairs.push(pair);
       let title: string;
       if (state === 'cardio') title = MOVEMENT_CARDIO_LABEL;
@@ -92,7 +93,7 @@ export function buildWeeksCompare(input: {
         state,
         title,
         note: state === 'sheet_resolves' ? SHEET_RESOLVES_LABEL : null,
-        summary: prescriptionSummary(item),
+        summary: prescriptionSummary(planned.item),
         profile,
         sameProfileWeeks: [],
       };

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FREE_EXERCISE_PATCH, newItem, type ItemState } from '@/lib/workout-plan-template-form';
+import { effectiveItem } from '@/lib/alternative-rotation';
 import type { EquipmentExerciseLink } from '@/lib/equipment-exercises-types';
 
 vi.mock('@/lib/advanced-techniques', () => ({
@@ -113,6 +114,47 @@ describe('patches copiados do card', () => {
     expect(patch.equipment_id).toBe(2);
     expect(patch.mapping_id).toBe(20);
     expect(patch.alternatives).toEqual([{ equipment_id: 1, mapping_id: 10 }]);
+  });
+  it('par já alternativa: cada exercício mantém o próprio efetivo (#507)', () => {
+    const it0 = item({
+      equipment_id: 1,
+      mapping_id: 10,
+      sets_count: 3,
+      rest_seconds: 90,
+      alternatives: [{ equipment_id: 2, mapping_id: 20, sets_count: 5 }],
+    });
+    const patch = pairChoicePatch(it0, '2:20', [pair(1, 10), pair(2, 20)]);
+    const after = { ...it0, ...patch } as ItemState;
+    expect(patch.sets_count).toBe(5);
+    expect(patch.rest_seconds).toBe(90);
+    expect(patch.alternatives).toEqual([{ equipment_id: 1, mapping_id: 10, sets_count: 3 }]);
+    expect(effectiveItem(after, 1)).toMatchObject({ equipment_id: 1, sets_count: 3, rest_seconds: 90 });
+  });
+  it('par não preservável (duration 45 s com opção 2 em reps): só troca os pares e mantém os parâmetros de cada posição (#507)', () => {
+    const it0 = item({
+      equipment_id: 1,
+      mapping_id: 10,
+      measure: 'duration',
+      duration_seconds_target: 45,
+      alternatives: [{ equipment_id: 2, mapping_id: 20, measure: 'reps' }],
+    });
+    const patch = pairChoicePatch(it0, '2:20', [pair(1, 10), pair(2, 20)]);
+    expect(patch.equipment_id).toBe(2);
+    expect(patch.mapping_id).toBe(20);
+    expect(patch.alternatives).toEqual([{ equipment_id: 1, mapping_id: 10, measure: 'reps' }]);
+    expect(patch.alternatives?.some((a) => a.measure === 'duration')).toBe(false);
+  });
+  it('par não preservável: measure duration sobrando na alternativa com item que não é duration é retirada (#507)', () => {
+    const it0 = item({
+      equipment_id: 1,
+      mapping_id: 10,
+      measure: 'reps',
+      rpe_target: null,
+      alternatives: [{ equipment_id: 2, mapping_id: 20, measure: 'duration', rpe_target: '9' }],
+    });
+    const patch = pairChoicePatch(it0, '2:20', [pair(1, 10), pair(2, 20)]);
+    expect(patch.alternatives).toEqual([{ equipment_id: 1, mapping_id: 10, rpe_target: '9' }]);
+    expect(patch.alternatives?.[0]).not.toHaveProperty('measure');
   });
   it('técnica só-séries preenche séries e zera aplicações/pausa; outra só grava o código', () => {
     expect(techniqueChangePatch('fst7')).toEqual({

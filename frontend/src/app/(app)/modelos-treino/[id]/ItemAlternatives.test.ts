@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_ALTERNATIVE_OPTIONS, optionForWeek } from '@/lib/alternative-rotation';
 import type { EquipmentExerciseLink } from '@/lib/equipment-exercises-types';
-import { OPTIONS_VIEWPORT_STYLE, availablePairs, optionButtonsState, optionLabel, rotationSequenceText } from './ItemAlternatives';
+import { OPTIONS_VIEWPORT_STYLE, availablePairs, inheritOptionPatch, optionParamPatch, optionButtonsState, optionLabel, rotationSequenceText } from './ItemAlternatives';
 import { contributionText, resistanceLines, roleText } from './OptionComparison';
 
 const pair = (equipment_id: number, exercise_id: number, exercise_name: string): EquipmentExerciseLink =>
@@ -77,5 +77,53 @@ describe('OptionComparison (puras)', () => {
     expect(roleText('outro')).toBe('outro');
     expect(contributionText({ muscle_group_id: 5, role: 'PRIMARY' }, new Map([[5, 'Bíceps']]))).toBe('Bíceps (Primário)');
     expect(contributionText({ muscle_group_id: 6, role: 'x' }, new Map())).toBe('Grupo #6 (x)');
+  });
+});
+
+describe('optionParamPatch / inheritOptionPatch (#507)', () => {
+  const item = {
+    measure: 'reps',
+    alternatives: [
+      { mapping_id: 2, equipment_id: 3, sets_count: 4, measure: 'max_reps', time_window_seconds: 60 },
+      { mapping_id: 4, equipment_id: 5, sets_count: 2, rpe_target: '9', rest_seconds: 30 },
+    ],
+  };
+
+  it('define o campo só na opção pedida (1-based) sem mutar o original', () => {
+    const snap = JSON.stringify(item);
+    const { alternatives } = optionParamPatch(item, 3, 'sets_count', 6);
+    expect(alternatives![1].sets_count).toBe(6);
+    expect(alternatives![0]).toEqual(item.alternatives[0]);
+    expect(JSON.stringify(item)).toBe(snap);
+  });
+
+  it('vazio, nulo, indefinido e NaN limpam o campo (volta a herdar)', () => {
+    for (const raw of ['', null, undefined, Number.NaN]) {
+      const alt = optionParamPatch(item, 3, 'sets_count', raw).alternatives![1];
+      expect('sets_count' in alt).toBe(false);
+      expect(alt.rpe_target).toBe('9');
+    }
+  });
+
+  it('0 é valor válido e não limpa', () => {
+    expect(optionParamPatch(item, 3, 'rest_seconds', 0).alternatives![1].rest_seconds).toBe(0);
+  });
+
+  it('trocar a medida para algo que não é max_reps limpa a janela; max_reps mantém', () => {
+    const toReps = optionParamPatch(item, 2, 'measure', 'reps').alternatives![0];
+    expect(toReps.measure).toBe('reps');
+    expect('time_window_seconds' in toReps).toBe(false);
+    const clear = optionParamPatch(item, 2, 'measure', null).alternatives![0];
+    expect('measure' in clear).toBe(false);
+    expect('time_window_seconds' in clear).toBe(false);
+    const keep = optionParamPatch(item, 2, 'measure', 'max_reps').alternatives![0];
+    expect(keep.time_window_seconds).toBe(60);
+  });
+
+  it('inheritOptionPatch limpa todos os parâmetros da opção e mantém o par e as outras opções', () => {
+    const out = inheritOptionPatch(item, 3).alternatives!;
+    expect(out[1]).toEqual({ mapping_id: 4, equipment_id: 5 });
+    expect(out[0]).toEqual(item.alternatives[0]);
+    expect(inheritOptionPatch({ alternatives: undefined }, 2).alternatives).toEqual([]);
   });
 });
