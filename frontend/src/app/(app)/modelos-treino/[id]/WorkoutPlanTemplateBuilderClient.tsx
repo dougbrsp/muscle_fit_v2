@@ -174,6 +174,8 @@ import { TemplateSettingsView, type TemplateSettingsSubview } from './TemplateSe
 import { WeekOverview, type WeekOverviewSelection } from './WeekOverview';
 import { itemKey } from './weekOverviewModel';
 import { ItemSidePanel, type PanelFlush } from './ItemSidePanel';
+import type { AdvancedViewProps } from './AdvancedItemEditor';
+import { canOpenAdvanced, exerciseTitle, type BlockMemory } from './advancedEditorModel';
 import { buildUndoPatch } from './itemSidePanelState';
 import { CompareDays, type CompareMode, type CompareView } from './CompareDays';
 import type { ResistanceInfo } from './compareWeeksModel';
@@ -946,6 +948,13 @@ export function WorkoutPlanTemplateBuilderClient() {
     : -1;
   const selectedItem = selectedSlot && selectedItemIndex >= 0 ? selectedSlot.items[selectedItemIndex] : null;
   const panelMounted = isDesktop && desktopTab === 'semana' && weekLayout === 'lista' && selectedItem != null;
+  // #499: "Edição avançada" ocupa o lugar da Semana + painel; é o mesmo painel (mesmo flush) em largura total.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const advancedMemoryRef = useRef(new Map<string, BlockMemory>());
+  const advancedEligible = selectedItem != null && canOpenAdvanced(volumeMode, selectedItem);
+  useEffect(() => {
+    if (!panelMounted || !advancedEligible) setAdvancedOpen(false);
+  }, [panelMounted, advancedEligible]);
 
   // Trocar de seleção, de aba, de Lista/Grade ou fechar aplica antes a edição pendente do painel ao rascunho
   // em tela (com notificação e Desfazer). Sem painel montado o ref é null e não há pendência a perder.
@@ -1983,6 +1992,59 @@ export function WorkoutPlanTemplateBuilderClient() {
   const compactWeekSelector = (
     <RotationWeekSelector compact maxOptions={maxRotationOptions} week={rotationWeek} onChange={setRotationWeek} />
   );
+  // Painel do exercício selecionado: lateral (Semana) ou em largura total (Edição avançada, #499).
+  function renderItemPanel(extra?: { advanced?: AdvancedViewProps; onOpenAdvanced?: () => void }) {
+    if (!selectedSlot || !selectedItem) return null;
+    return (
+      <ItemSidePanel
+        selectionKey={itemKey(selectedSlot.localId, selectedItem.localId)}
+        slotLocalId={selectedSlot.localId}
+        item={selectedItem}
+        itemIndex={selectedItemIndex}
+        volumeMode={volumeMode}
+        readOnly={readOnly}
+        equipmentContext={{
+          safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
+          activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+          priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+          directShare: itemDirectShareByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+          volumeMode,
+          trainingGoals,
+          templateGoal: trainingGoal ?? null,
+          slotSequence: selectedSlotIndex + 1,
+          methodologyEvaluation: methodologyVolumeQuery.data,
+          methodologyPending: methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending,
+          muscleGroupOptions,
+          muscleGroupNameById,
+        }}
+        percentContext={{
+          slotType: selectedSlot.slot_type,
+          trainingTypeId,
+          trainingGoals,
+          templateGoal: trainingGoal ?? null,
+          muscleGroupOptions,
+          activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+          priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
+          safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
+          muscleGroupNameById,
+        }}
+        onApply={applyPanelPatch}
+        onRemove={removeSelectedItem}
+        flushRef={panelFlushRef}
+        onClose={() => setSelection(null)}
+        {...extra}
+      />
+    );
+  }
+  const advancedMounted = panelMounted && advancedOpen && selectedItem != null && canOpenAdvanced(volumeMode, selectedItem);
+  const advancedItemTitle = (it: ItemState) =>
+    exerciseTitle(
+      it,
+      rotationWeek,
+      (pair) => exerciseLabelByPair.get(`${pair.equipment_id}:${pair.mapping_id}`),
+      it.muscle_group_id != null ? muscleGroupNameById.get(it.muscle_group_id) : undefined,
+    );
+
   const weekView = (
     <Stack gap="xs">
       <Group justify="space-between" align="center" wrap="wrap" gap="xs">
@@ -2022,7 +2084,30 @@ export function WorkoutPlanTemplateBuilderClient() {
               é possível adicionar slots nem mudar a grade.
             </Alert>
           )}
-          <Box style={{ display: 'flex', gap: 'var(--mantine-spacing-md)', height: desktopColumnHeight, minHeight: 360 }}>
+          {advancedMounted && selectedSlot && (
+            <Box style={{ height: desktopColumnHeight, minHeight: 480 }}>
+              {renderItemPanel({
+                advanced: {
+                  slot: selectedSlot,
+                  slotIndex: selectedSlotIndex,
+                  itemTitle: advancedItemTitle,
+                  techniqueLabel: getAdvancedTechniqueLabel,
+                  memory: advancedMemoryRef,
+                  onSelectItem: (itemLocalId) =>
+                    guardedLeave(() => setSelection({ slotLocalId: selectedSlot.localId, itemLocalId })),
+                  onDone: () => guardedLeave(() => setAdvancedOpen(false)),
+                },
+              })}
+            </Box>
+          )}
+          <Box
+            style={{
+              display: advancedMounted ? 'none' : 'flex',
+              gap: 'var(--mantine-spacing-md)',
+              height: desktopColumnHeight,
+              minHeight: 360,
+            }}
+          >
             {/* Mesmo nó com e sem seleção: o scroll da lista se mantém ao selecionar. */}
             <Box
               ref={weekColumnRef}
@@ -2071,45 +2156,13 @@ export function WorkoutPlanTemplateBuilderClient() {
                 />
               </DndContext>
             </Box>
-            {panelMounted && selectedSlot && selectedItem && (
+            {panelMounted && !advancedMounted && selectedSlot && selectedItem && (
               <Box style={{ flex: '0 0 35%', minWidth: 340, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-                <ItemSidePanel
-                  selectionKey={itemKey(selectedSlot.localId, selectedItem.localId)}
-                  slotLocalId={selectedSlot.localId}
-                  item={selectedItem}
-                  itemIndex={selectedItemIndex}
-                  volumeMode={volumeMode}
-                  readOnly={readOnly}
-                  equipmentContext={{
-                    safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
-                    activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                    priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                    directShare: itemDirectShareByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                    volumeMode,
-                    trainingGoals,
-                    templateGoal: trainingGoal ?? null,
-                    slotSequence: selectedSlotIndex + 1,
-                    methodologyEvaluation: methodologyVolumeQuery.data,
-                    methodologyPending: methodologyHasAnyFilledSlot && methodologyVolumeQuery.isPending,
-                    muscleGroupOptions,
-                    muscleGroupNameById,
-                  }}
-                  percentContext={{
-                    slotType: selectedSlot.slot_type,
-                    trainingTypeId,
-                    trainingGoals,
-                    templateGoal: trainingGoal ?? null,
-                    muscleGroupOptions,
-                    activation: itemActivationByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                    priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
-                    safetyWarnings: safetyWarningsForItem(safetyWarnings, selectedSlotIndex, selectedItemIndex, selectedItem),
-                    muscleGroupNameById,
-                  }}
-                  onApply={applyPanelPatch}
-                  onRemove={removeSelectedItem}
-                  flushRef={panelFlushRef}
-                  onClose={() => setSelection(null)}
-                />
+                {renderItemPanel({
+                  onOpenAdvanced: canOpenAdvanced(volumeMode, selectedItem)
+                    ? () => guardedLeave(() => setAdvancedOpen(true))
+                    : undefined,
+                })}
               </Box>
             )}
           </Box>

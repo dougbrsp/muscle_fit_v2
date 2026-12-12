@@ -1,6 +1,6 @@
 # Editor desktop de modelos de treino (#460): inventário de controles e destino
 
-Base: `origin/develop`. Só desktop (`isDesktop`, `useMediaQuery('(min-width: 62em)')`, `WorkoutPlanTemplateBuilderClient.tsx:316` no worktree; `:290` na base). No mobile o layout atual fica intacto: todo controle abaixo continua onde está. Este arquivo é o contrato das próximas tarefas e o checklist do revisor.
+Base: `origin/develop`. Só desktop (`isDesktop`, `useMediaQuery('(min-width: 62em)')`, `WorkoutPlanTemplateBuilderClient.tsx:319` no worktree; `:290` na base). No mobile o layout atual fica intacto: todo controle abaixo continua onde está. Este arquivo é o contrato das próximas tarefas e o checklist do revisor.
 
 Estado desta versão: fatia B3 da #494 (painel `ItemSidePanel`: aplicação automática, Desfazer, seções de P), conferida no código do worktree `C:\muscle_fit-wt\painel-494`, branch `feat/editor-painel-494`. Os destinos são os que o código entrega hoje. Fatias: B1 (cabeçalho, abas, Análises e Configurações) entregue; B2 (Semana) entregue; B3 (painel P) entregue. Fase 1 da #494 concluída.
 
@@ -274,18 +274,40 @@ Todos moram no `WorkoutPlanTemplateBuilderClient` (pai das abas). Nenhuma aba ma
 
 ## 12. Pendências e decisões da B2 (não entregues ou a confirmar)
 
-- #63 (selo e alerta de redundância): não aparece na Lista. O insumo diz "inalterado" (fica em G, `SlotEditor.tsx:525`); se a Lista também precisar do selo, falta passar `renderItemExtra` ao `WeekOverview` (Builder:2005-2037).
+- #63 (selo e alerta de redundância): não aparece na Lista. O insumo diz "inalterado" (fica em G, `SlotEditor.tsx:525`); se a Lista também precisar do selo, falta passar `renderItemExtra` ao `WeekOverview` (Builder:2124-2156).
 - #67 (número do item), #82 (selo de priorizado), #93 (selo de pendência de ativação) e #95 (faixa de fadiga prévia): não renderizados por `ItemRow`. Destino é W, mas falta implementar.
 - "Detalhes do dia" (#51, #53, #54, #55) só aparece com `!readOnly` (`WeekOverview.tsx:328`). Em leitura, dia da semana, alerta de descanso, lote de % e objetivo do dia somem da Lista e só ficam em G. Decisão: mostrar em leitura (desabilitado) ou manter assim.
 - #53 (alerta "Slot sem exercícios, é descanso?") fica dentro de "Detalhes do dia", recolhido por padrão. Pelo insumo, está certo; a B1 o punha no slot vazio.
-- Alerta de erro de grupos musculares aparece duas vezes no modo Grade (Builder:1538 e 1972).
-- Alerta de legado aparece em Lista (Builder:1985), em G (Builder:1531) e em S/Grade (Builder:2257). O insumo pede S/Grade; as outras duas vistas ficaram, por enquanto.
-- Texto da dica (#41): o insumo descrevia um texto que diz que nome, tipo, dia, objetivo, % em lote e arraste ficam em Configurações › Grade. O código não tem esse texto; ele diz só que descanso aceita apenas cardio (Builder:1649-1650). A descrição anterior deste inventário foi corrigida.
+- Alerta de erro de grupos musculares: não há mais duplicata no modo Grade. Ele aparece uma vez dentro de `slotGridPaper` (Builder:1580, usado na Grade desktop em :2076 e no layout mobile em :1840) e uma vez na Lista, só com `weekLayout === 'lista'` (Builder:2068). A descrição anterior ("duas vezes", :1538 e :1972) não reproduz no código atual.
+- Alerta de legado aparece em Lista (Builder:2081), em G (Builder:1573) e em S/Grade (Builder:2340). O insumo pede S/Grade; as outras duas vistas ficaram, por enquanto.
+- Texto da dica (#41): o insumo descrevia um texto que diz que nome, tipo, dia, objetivo, % em lote e arraste ficam em Configurações › Grade. O código não tem esse texto; ele diz só que descanso aceita apenas cardio (Builder:1691-1692). A descrição anterior deste inventário foi corrigida.
 - #43: a Lista mostra "D1" (`dayLabel`), não "Dia N" como no insumo.
 - #40: o texto vazio da Lista é "Nenhum dia no ciclo ainda." (`WeekOverview.tsx:405`); o da grade é o original.
-- B3 (painel P) conferida no worktree `painel-494`: `ItemSidePanel` montado na Semana › Lista (Builder:2108-2111). Seções de P na §5 a §7; Remover no rodapé com modal Mantine; avisos de técnica e RPE junto ao campo, os demais no topo.
-- Desfazer da aplicação (notificação de 6 s, `undoPanelApply`, Builder:986): só age se o item ainda existe com o mesmo `localId`. Item removido ou rehidratado não recebe nada.
-- `removeWeekItem` (Builder:1115-1116, remoção pela Lista) continua com `window.confirm`; o Remover do painel usa o modal Mantine. Unificar as duas confirmações fica em aberto.
-- A pendência do painel não marca o cabeçalho como alterado: `dirty` vem de `editorSnapshot` (Builder:1029), que lê só `slots` e os campos do modelo, não o rascunho do painel.
+- B3 (painel P) conferida no worktree `painel-494`: `ItemSidePanel` montado na Semana › Lista (Builder:2159-2166). Seções de P na §5 a §7; Remover no rodapé com modal Mantine; avisos de técnica e RPE junto ao campo, os demais no topo.
+- Desfazer da aplicação (notificação de 6 s, `undoPanelApply`, chamada em Builder:984, definição em :995): só age se o item ainda existe com o mesmo `localId`. Item removido ou rehidratado não recebe nada.
+- `removeWeekItem` (Builder:1123-1126, remoção pela Lista) continua com `window.confirm`; o Remover do painel usa o modal Mantine. Unificar as duas confirmações fica em aberto.
+- A pendência do painel não marca o cabeçalho como alterado: `dirty` vem de `editorSnapshot` (Builder:1038-1047), que lê só `slots` e os campos do modelo, não o rascunho do painel.
+- Fatia 2 da #499 (edição avançada, §13), quatro pendências: (a) "Voltar" (`WorkoutPlanTemplateBuilderClient.tsx:1805`, `router.push`) e (b) "Diagnóstico de volume" (`openVolumeDiagnostic`, :1870, abre aba nova) não passam por `guardedLeave`, então não aplicam a edição pendente; (c) `window.confirm` em `removeWeekItem` (:1124-1125, linha atual do worktree); (d) selos da Lista da Semana: `exerciseBadges` só é usado por `AdvancedItemEditor.tsx`, e a Lista não recebe selo de bloco; (e) "Detalhes do dia" em leitura (`WeekOverview.tsx:328`, `!p.readOnly && p.renderDayDetails`).
 
 Checagem feita: `floating-panel-geometry` não aparece no worktree; nada foi removido por isso. `useFloatingPanels` só aparece como menção histórica na §9 (não existe mais no código).
+
+## 13. Edição avançada (#499, fatia 1)
+
+Conferido no código do worktree `C:\muscle_fit-wt\avancado-499`, em `frontend/src/app/(app)/modelos-treino/[id]/`. Arquivos: `AdvancedItemEditor.tsx` (vista), `advancedEditorModel.ts` (lógica pura), `ItemSidePanel.tsx` (prop `advanced`) e `ItemEditForm.tsx` (campos exportados). Builder = `WorkoutPlanTemplateBuilderClient.tsx`.
+
+- **Abertura:** "Edição avançada" no rodapé de P (`ItemSidePanel.tsx:168-172`). O Builder passa a ação só se `canOpenAdvanced` (`advancedEditorModel.ts:19`: equipamento em `equipment_series`), Builder:2162. A ação usa `guardedLeave` (Builder:2163), que aplica a edição pendente antes de abrir. Com `advancedMounted` (Builder:2039), a vista ocupa a Lista no lugar de Semana + painel (Builder:2087-2102).
+- **Fechamento por elegibilidade:** o efeito em Builder:955-957 fecha a vista quando `panelMounted` ou `advancedEligible` deixa de valer (`advancedEligible` = item selecionado com `canOpenAdvanced`); dependências `[panelMounted, advancedEligible]`. Trocar para um item não elegível (cardio, por exemplo) fecha a vista sem clique em "Concluir".
+- **Cabeçalho** (`AdvancedItemEditor.tsx:146-160`): "dia › exercício" (:148-149); status (:151-153): "somente leitura", "aplica ao trocar de exercício ou concluir" ou "✓ Aplicado". "Concluir exercício" (:157-159) chama `onDone` = `guardedLeave(setAdvancedOpen(false))` (Builder:2098), que volta a Semana + painel no mesmo exercício.
+- **Esquerda, "Exercícios do dia"** (:173-218): resumo `exerciseSummary` (`advancedEditorModel.ts:68`) e selos `exerciseBadges` (:81). Clique chama `onSelectItem` = `guardedLeave` + `setSelection` (Builder:2096-2097). Cardio fica com `disabled` e `title` "Cardio não tem edição avançada".
+- **Bloco 1, Aquecimento** (:226-229, `WarmupFields` em `ItemEditForm.tsx:692`): liga/desliga, `warmup_sets_count`, `warmup_reps`, `warmup_rest_seconds`.
+- **Bloco 2, Séries de ajuste** (:231-234, `FeelerFields` em :723): liga/desliga e `feeler_set_*`.
+- **Bloco 3, Séries válidas** (:235-242, sem liga/desliga): `WorkPrescriptionFields` (:569: séries, medida, reps, tempo só em duração, janela só em max_reps, descanso); `ItemRpeField` (:779) inline, com `ItemSafetyWarnings` do grupo rpe; `PrioritizeCheckbox`.
+- **Bloco 4, Técnica** (:243-256; `TechniqueFields` em :637): liga/desliga, Select, avisos, aplicações e pausa. O pico de contração é `PeakField` (:754) e fica visível com o bloco desligado (prop `always`, :249-253).
+- **Direita, "Como o aluno executa"** (:266-302): linhas de `executionLines` (`advancedEditorModel.ts:120`), tempo por bloco e total via `estimateSlotTime` (`exerciseTime`, :92), nota de reps estimadas (:295-299). Não há texto sobre volume.
+- **Regras:** `blockTogglePatch` (`advancedEditorModel.ts:43-65`). Leitura: os blocos e campos ficam dentro de `<fieldset disabled>` (`AdvancedItemEditor.tsx:222`); cabeçalho, Concluir e lista ficam fora, então seguem navegáveis.
+
+Divergências entre o inventário do autor e o código:
+1. **Técnica religada sem valor guardado** não usa 1. `blockTogglePatch` devolve patch vazio (`advancedEditorModel.ts:50`) e a tela só abre o Select (`techOpen`, `AdvancedItemEditor.tsx:108` e :127). O "usa 1" vale só para aquecimento e ajuste (`advancedEditorModel.ts:63`).
+2. **Desligar aquecimento ou ajuste** grava `null` só em `warmup_sets_count` ou `feeler_set_sets_count` (`advancedEditorModel.ts:64`). Reps e descanso não são zerados nem guardados; religar restaura só a contagem.
+3. **Campo Séries com o bloco ligado:** limpar o campo chama `updatePrep` (`AdvancedItemEditor.tsx:132-136`), que desliga o bloco pelo mesmo `toggle` (:123-129) e `blockTogglePatch` (desligar, `advancedEditorModel.ts:64`). O valor anterior vai para `props.memory`; religar o restaura, e sem valor guardado usa `ITEM_INPUT_LIMITS.prepSets.min` (`advancedEditorModel.ts:63`).
+4. **Consumidor do tempo:** `AdvancedItemEditor.tsx` não importa `estimateSlotTime`; usa `exerciseTime` (:119) e `executionLines` (:279), ambos de `advancedEditorModel.ts` (que chama `estimateSlotTime`, :93).
