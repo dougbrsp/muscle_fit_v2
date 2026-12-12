@@ -26,6 +26,7 @@ import {
   isSetsOnlyTechnique,
 } from '@/lib/advanced-techniques';
 import { ApiError } from '@/lib/api';
+import { MIN_SETS_COUNT } from '@/lib/prescription-defaults';
 import { isRepBased, MEASURE_LIMITS, MEASURE_VALUES, normalizeMeasure } from '@/lib/set-measures';
 import { effectiveItemGoal, goalAllowsTechnique, itemFieldPlaceholders } from '@/lib/training-goals';
 import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
@@ -39,7 +40,7 @@ import {
   type ItemState,
 } from '@/lib/workout-plan-template-form';
 import { priorFatigueLabel } from '@/lib/prior-fatigue';
-import { ITEM_KIND_OPTIONS, type PriorFatigue } from '@/lib/workout-plan-templates-types';
+import { ITEM_KIND_OPTIONS, type PriorFatigue, type TemplateSafetyWarning } from '@/lib/workout-plan-templates-types';
 import { BRAND } from '@/theme';
 import { ItemActivationLine } from '../ItemActivationLine';
 import { ItemDirectSetsLine } from '../ItemDirectSetsLine';
@@ -64,6 +65,7 @@ import {
   pairSelectData,
   pairSelectValue,
   peakCommitValue,
+  placeSafetyWarnings,
   peakToggleValue,
   prescriptionLine,
   techniqueChangePatch,
@@ -93,6 +95,12 @@ type Props = {
   readOnly: boolean;
   onUpdate: (patch: Partial<ItemState>) => void;
 };
+
+type FieldProps = { item: ItemState; onUpdate: (patch: Partial<ItemState>) => void };
+/** `repsNotice`: aviso junto ao campo Reps do bloco aberto sem reps; `advanced`: placeholder do piso de Séries. Só a Edição avançada passa. */
+type PrepFieldProps = FieldProps & { repsNotice?: string | null; advanced?: boolean };
+type FieldPlaceholders = ReturnType<typeof itemFieldPlaceholders>;
+type ItemGoal = ReturnType<typeof effectiveItemGoal>;
 
 const SECTION_LABELS: Record<FormSection, string> = {
   techniques: 'Aquecimento e técnicas',
@@ -164,16 +172,19 @@ function FormAccordion({
   readOnly,
   sections,
   content,
+  forceOpen = [],
 }: {
   readOnly: boolean;
   sections: FormSection[];
   content: Partial<Record<FormSection, ReactNode>>;
+  // Seções com aviso de segurança junto ao campo ficam abertas: o aviso nunca fica escondido.
+  forceOpen?: FormSection[];
 }) {
   const [open, setOpen] = useState<string[]>([]);
   const shown = sections.filter((s) => content[s] != null);
   if (shown.length === 0) return null;
   return (
-    <Accordion multiple variant="separated" value={openSections(readOnly, open, shown)} onChange={setOpen}>
+    <Accordion multiple variant="separated" value={[...new Set([...openSections(readOnly, open, shown), ...forceOpen.filter((s) => shown.includes(s))])]} onChange={setOpen}>
       {shown.map((s) => (
         <Accordion.Item key={s} value={s}>
           <Accordion.Control>{SECTION_LABELS[s]}</Accordion.Control>
@@ -195,7 +206,7 @@ function PriorFatigueRow({ priorFatigue }: { priorFatigue?: PriorFatigue | null 
   );
 }
 
-function PrioritizeCheckbox({ item, onUpdate }: { item: ItemState; onUpdate: Props['onUpdate'] }) {
+export function PrioritizeCheckbox({ item, onUpdate }: { item: ItemState; onUpdate: Props['onUpdate'] }) {
   return (
     <Checkbox
       size="xs"
@@ -224,12 +235,9 @@ function EquipmentForm({
   const { trainingGoals, templateGoal = null, muscleGroupNameById, safetyWarnings } = ctx;
   const goal = effectiveItemGoal(trainingGoals, item.training_goal, templateGoal);
   const placeholders = itemFieldPlaceholders(goal);
-  const techniqueBlockedByGoal = !goalAllowsTechnique(goal, item.advanced_technique);
   const groupName = item.muscle_group_id != null ? muscleGroupNameById.get(item.muscle_group_id) || null : null;
 
   const techniqueCatalog = useAdvancedTechniques();
-  const techniqueOptions = getAdvancedTechniqueOptions(techniqueCatalog.items, item.advanced_technique);
-  const setsOnlyTechnique = isSetsOnlyTechnique(item.advanced_technique);
   const { techniqueNote, directSetsLines } = useItemDirectSetsLines(
     item,
     techniqueCatalog.items,
@@ -238,8 +246,7 @@ function EquipmentForm({
     ctx.directShare,
     ctx.methodologyEvaluation,
   );
-  const measure = normalizeMeasure(item.measure);
-  const repBased = isRepBased(measure);
+  const repBased = isRepBased(normalizeMeasure(item.measure));
   const equipmentOptionsQuery = useEquipmentExercisesForGroup(groupName);
   const pairs = equipmentOptionsQuery.data?.items || [];
   const freeExercise = isFreeExerciseItem(item);
@@ -250,6 +257,7 @@ function EquipmentForm({
   const lightbox = usePhotoLightbox();
   const options = itemOptions(item);
   const optionNames = options.map((o) => optionLabel(o, pairs, equipmentOptionsQuery.isPending).text);
+  const warningsAt = placeSafetyWarnings(safetyWarnings, { technique: repBased && sections.includes('techniques'), rpe: true });
 
   // Sem par escolhido a seleção já nasce aberta; com par, abre pelo "Trocar".
   const [picking, setPicking] = useState(item.muscle_group_id == null || (item.equipment_id == null && !freeExercise));
@@ -320,80 +328,15 @@ function EquipmentForm({
       )}
 
       <SummaryLine item={item} />
-      <ItemSafetyWarnings warnings={safetyWarnings} />
+      <ItemSafetyWarnings warnings={warningsAt.top} />
 
       <FormSectionBlock title="Prescrição">
-        <Box style={FIELD_GRID_STYLE}>
-          <BlurCommitNumberInput
-            size="xs"
-            label="Séries de trabalho"
-            placeholder={placeholders?.sets}
-            value={item.sets_count ?? undefined}
-            onCommit={(v) => onUpdate({ sets_count: typeof v === 'number' ? v : null })}
-            {...ITEM_INPUT_LIMITS.workSets}
-          />
-          <Select
-            size="xs"
-            label="Medida"
-            data={MEASURE_SELECT_DATA}
-            value={measure}
-            allowDeselect={false}
-            onChange={(v) => {
-              if (v && v !== measure) onUpdate(measureChangePatch(v));
-            }}
-          />
-          {repBased && (
-            <BlurCommitTextInput
-              size="xs"
-              label="Reps"
-              placeholder={placeholders?.reps ?? 'ex.: 8-12'}
-              value={item.reps_target ?? ''}
-              onCommit={(v) => onUpdate({ reps_target: v || null })}
-            />
-          )}
-          {measure === MEASURE_VALUES.duration && (
-            <BlurCommitNumberInput
-              size="xs"
-              label="Tempo por série (s)"
-              required
-              value={item.duration_seconds_target ?? undefined}
-              onCommit={(v) => onUpdate({ duration_seconds_target: typeof v === 'number' ? v : null })}
-              min={MEASURE_LIMITS.durationSecondsMin}
-              max={MEASURE_LIMITS.durationSecondsMax}
-              allowDecimal={false}
-            />
-          )}
-          {measure === MEASURE_VALUES.max_reps && (
-            <BlurCommitNumberInput
-              size="xs"
-              label="Janela (s, opcional)"
-              placeholder="livre"
-              value={item.time_window_seconds ?? undefined}
-              onCommit={(v) => onUpdate({ time_window_seconds: typeof v === 'number' ? v : null })}
-              min={MEASURE_LIMITS.timeWindowSecondsMin}
-              max={MEASURE_LIMITS.timeWindowSecondsMax}
-              allowDecimal={false}
-            />
-          )}
-          <BlurCommitNumberInput
-            size="xs"
-            label="Descanso (s)"
-            placeholder={placeholders?.rest ?? 'da geração'}
-            value={item.rest_seconds ?? undefined}
-            onCommit={(v) => onUpdate({ rest_seconds: typeof v === 'number' ? v : null })}
-            {...ITEM_INPUT_LIMITS.restSeconds}
-          />
-        </Box>
+        <WorkPrescriptionFields item={item} onUpdate={onUpdate} placeholders={placeholders} />
       </FormSectionBlock>
 
       <FormSectionBlock title="Intensidade">
-        <RpePerSetField
-          targets={item.rpe_targets_by_set}
-          storedText={storedRpeTextOnly(item)}
-          hint={placeholders?.rpe}
-          setsCount={item.sets_count}
-          onCommit={(rpe_targets_by_set) => onUpdate({ rpe_targets_by_set, rpe_target: null, rpe_edited: true })}
-        />
+        <ItemRpeField item={item} onUpdate={onUpdate} hint={placeholders?.rpe} />
+        <ItemSafetyWarnings warnings={warningsAt.rpe} />
       </FormSectionBlock>
 
       <Group gap="sm" align="flex-end" wrap="wrap">
@@ -413,129 +356,18 @@ function EquipmentForm({
       <FormAccordion
         readOnly={readOnly}
         sections={sections}
+        forceOpen={warningsAt.technique.length > 0 ? ['techniques'] : []}
         content={{
           techniques: repBased ? (
             <Stack gap="sm">
-              <Stack gap="xs">
-                <Select
-                  size="xs"
-                  label="Técnica avançada"
-                  placeholder="Nenhuma"
-                  clearable
-                  data={techniqueOptions}
-                  value={item.advanced_technique}
-                  onChange={(v) => onUpdate(techniqueChangePatch(v))}
-                />
-                {techniqueBlockedByGoal && goal && (
-                  <Alert color="yellow" variant="light" p="xs" data-testid="technique-blocked-by-goal">
-                    <Text size="xs">
-                      Objetivo {goal.label}: o motor não aplica {getAdvancedTechniqueLabel(item.advanced_technique)} neste
-                      item (a técnica sai da prescrição da ficha).
-                    </Text>
-                  </Alert>
-                )}
-                {setsOnlyTechnique ? (
-                  <Text size="xs" c={BRAND.textMuted} data-testid="sets-only-technique-hint">
-                    {getAdvancedTechniqueLabel(item.advanced_technique)} define só o número de séries (padrão{' '}
-                    {getAdvancedTechniqueDefaultSetsCount(item.advanced_technique)}); não há aplicações nem pausa.
-                  </Text>
-                ) : (
-                  <Box style={FIELD_GRID_STYLE}>
-                    <BlurCommitNumberInput
-                      size="xs"
-                      label="Nº de aplicações"
-                      description="drops/mini-blocos/reps extras"
-                      value={item.advanced_technique_applications ?? undefined}
-                      onCommit={(v) => onUpdate({ advanced_technique_applications: typeof v === 'number' ? v : null })}
-                      {...ITEM_INPUT_LIMITS.techniqueApplications}
-                      disabled={!item.advanced_technique}
-                    />
-                    <BlurCommitNumberInput
-                      size="xs"
-                      label="Pausa (segundos)"
-                      value={item.advanced_technique_duration_seconds ?? undefined}
-                      onCommit={(v) => onUpdate({ advanced_technique_duration_seconds: typeof v === 'number' ? v : null })}
-                      {...ITEM_INPUT_LIMITS.techniquePauseSeconds}
-                      disabled={!item.advanced_technique}
-                    />
-                  </Box>
-                )}
-              </Stack>
+              <TechniqueFields item={item} onUpdate={onUpdate} warnings={warningsAt.technique} goal={goal} />
               <FormSectionBlock title="Aquecimento">
-                <Box style={FIELD_GRID_STYLE}>
-                  <BlurCommitNumberInput
-                    size="xs"
-                    label="Séries"
-                    aria-label="Séries de aquecimento"
-                    value={item.warmup_sets_count ?? undefined}
-                    onCommit={(v) => onUpdate({ warmup_sets_count: typeof v === 'number' ? v : null })}
-                    {...ITEM_INPUT_LIMITS.prepSets}
-                  />
-                  <BlurCommitNumberInput
-                    size="xs"
-                    label="Reps"
-                    aria-label="Reps do aquecimento"
-                    value={item.warmup_reps ?? undefined}
-                    onCommit={(v) => onUpdate({ warmup_reps: typeof v === 'number' ? v : null })}
-                    {...ITEM_INPUT_LIMITS.prepReps}
-                  />
-                  <BlurCommitNumberInput
-                    size="xs"
-                    label="Descanso (s)"
-                    aria-label="Descanso do aquecimento (s)"
-                    value={item.warmup_rest_seconds ?? undefined}
-                    onCommit={(v) => onUpdate({ warmup_rest_seconds: typeof v === 'number' ? v : null })}
-                    {...ITEM_INPUT_LIMITS.prepRestSeconds}
-                  />
-                </Box>
+                <WarmupFields item={item} onUpdate={onUpdate} />
               </FormSectionBlock>
               <FormSectionBlock title="Série de ajuste">
-                <Box style={FIELD_GRID_STYLE}>
-                  <BlurCommitNumberInput
-                    size="xs"
-                    label="Séries"
-                    aria-label="Séries de ajuste"
-                    value={item.feeler_set_sets_count ?? undefined}
-                    onCommit={(v) => onUpdate({ feeler_set_sets_count: typeof v === 'number' ? v : null })}
-                    {...ITEM_INPUT_LIMITS.prepSets}
-                  />
-                  <BlurCommitNumberInput
-                    size="xs"
-                    label="Reps"
-                    aria-label="Reps da série de ajuste"
-                    value={item.feeler_set_reps ?? undefined}
-                    onCommit={(v) => onUpdate({ feeler_set_reps: typeof v === 'number' ? v : null })}
-                    {...ITEM_INPUT_LIMITS.prepReps}
-                  />
-                  <BlurCommitNumberInput
-                    size="xs"
-                    label="Descanso (s)"
-                    aria-label="Descanso da série de ajuste (s)"
-                    value={item.feeler_set_rest_seconds ?? undefined}
-                    onCommit={(v) => onUpdate({ feeler_set_rest_seconds: typeof v === 'number' ? v : null })}
-                    {...ITEM_INPUT_LIMITS.prepRestSeconds}
-                  />
-                </Box>
+                <FeelerFields item={item} onUpdate={onUpdate} />
               </FormSectionBlock>
-              <Group align="flex-end" wrap="wrap" gap="xs">
-                <Checkbox
-                  size="xs"
-                  label="Pico de contração"
-                  checked={item.peak_contraction_seconds != null}
-                  onChange={(e) => onUpdate({ peak_contraction_seconds: peakToggleValue(e.currentTarget.checked) })}
-                />
-                {item.peak_contraction_seconds != null && (
-                  <BlurCommitNumberInput
-                    size="xs"
-                    label="Segundos"
-                    aria-label="Segundos do pico de contração"
-                    value={item.peak_contraction_seconds ?? undefined}
-                    onCommit={(v) => onUpdate({ peak_contraction_seconds: peakCommitValue(v) })}
-                    {...ITEM_INPUT_LIMITS.peakSeconds}
-                    w={100}
-                  />
-                )}
-              </Group>
+              <PeakField item={item} onUpdate={onUpdate} />
             </Stack>
           ) : null,
           alternatives: (
@@ -588,6 +420,8 @@ function SimpleForm({
   const { trainingGoals, templateGoal = null, muscleGroupNameById, safetyWarnings, activation } = ctx;
   const placeholders = itemFieldPlaceholders(effectiveItemGoal(trainingGoals, item.training_goal, templateGoal));
   const groupName = item.muscle_group_id != null ? muscleGroupNameById.get(item.muscle_group_id) || null : null;
+  // Técnica não é editável neste formulário: aviso de técnica fica no topo.
+  const warningsAt = placeSafetyWarnings(safetyWarnings, { technique: false, rpe: kind === 'muscle_group' });
   const text = headerText({
     kind,
     item,
@@ -603,7 +437,7 @@ function SimpleForm({
     <Stack gap="sm" data-testid="item-edit-form">
       <FormHeader text={text} />
       <SummaryLine item={item} />
-      <ItemSafetyWarnings warnings={safetyWarnings} />
+      <ItemSafetyWarnings warnings={warningsAt.top} />
 
       <FormSectionBlock title="Prescrição">
         <Stack gap="xs">
@@ -692,7 +526,9 @@ function SimpleForm({
             hint={placeholders?.rpe}
             setsCount={item.sets_count}
             onCommit={(rpe_targets_by_set) => onUpdate({ rpe_targets_by_set, rpe_target: null, rpe_edited: true })}
+            inline
           />
+          <ItemSafetyWarnings warnings={warningsAt.rpe} />
         </FormSectionBlock>
       )}
 
@@ -726,5 +562,252 @@ function SimpleForm({
         }}
       />
     </Stack>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Campos reaproveitados pela edição avançada (#499): mesmos rótulos, limites e patches do painel.
+
+export function WorkPrescriptionFields({ item, onUpdate, placeholders }: FieldProps & { placeholders: FieldPlaceholders }) {
+  const measure = normalizeMeasure(item.measure);
+  const repBased = isRepBased(measure);
+  return (
+    <Box style={FIELD_GRID_STYLE}>
+      <BlurCommitNumberInput
+        size="xs"
+        label="Séries de trabalho"
+        placeholder={placeholders?.sets}
+        value={item.sets_count ?? undefined}
+        onCommit={(v) => onUpdate({ sets_count: typeof v === 'number' ? v : null })}
+        {...ITEM_INPUT_LIMITS.workSets}
+      />
+      <Select
+        size="xs"
+        label="Medida"
+        data={MEASURE_SELECT_DATA}
+        value={measure}
+        allowDeselect={false}
+        onChange={(v) => {
+          if (v && v !== measure) onUpdate(measureChangePatch(v));
+        }}
+      />
+      {repBased && (
+        <BlurCommitTextInput
+          size="xs"
+          label="Reps"
+          placeholder={placeholders?.reps ?? 'ex.: 8-12'}
+          value={item.reps_target ?? ''}
+          onCommit={(v) => onUpdate({ reps_target: v || null })}
+        />
+      )}
+      {measure === MEASURE_VALUES.duration && (
+        <BlurCommitNumberInput
+          size="xs"
+          label="Tempo por série (s)"
+          required
+          value={item.duration_seconds_target ?? undefined}
+          onCommit={(v) => onUpdate({ duration_seconds_target: typeof v === 'number' ? v : null })}
+          min={MEASURE_LIMITS.durationSecondsMin}
+          max={MEASURE_LIMITS.durationSecondsMax}
+          allowDecimal={false}
+        />
+      )}
+      {measure === MEASURE_VALUES.max_reps && (
+        <BlurCommitNumberInput
+          size="xs"
+          label="Janela (s, opcional)"
+          placeholder="livre"
+          value={item.time_window_seconds ?? undefined}
+          onCommit={(v) => onUpdate({ time_window_seconds: typeof v === 'number' ? v : null })}
+          min={MEASURE_LIMITS.timeWindowSecondsMin}
+          max={MEASURE_LIMITS.timeWindowSecondsMax}
+          allowDecimal={false}
+        />
+      )}
+      <BlurCommitNumberInput
+        size="xs"
+        label="Descanso (s)"
+        placeholder={placeholders?.rest ?? 'da geração'}
+        value={item.rest_seconds ?? undefined}
+        onCommit={(v) => onUpdate({ rest_seconds: typeof v === 'number' ? v : null })}
+        {...ITEM_INPUT_LIMITS.restSeconds}
+      />
+    </Box>
+  );
+}
+
+export function TechniqueFields({ item, onUpdate, warnings, goal }: FieldProps & { warnings: TemplateSafetyWarning[]; goal: ItemGoal }) {
+  const techniqueCatalog = useAdvancedTechniques();
+  const techniqueOptions = getAdvancedTechniqueOptions(techniqueCatalog.items, item.advanced_technique);
+  const setsOnlyTechnique = isSetsOnlyTechnique(item.advanced_technique);
+  const techniqueBlockedByGoal = !goalAllowsTechnique(goal, item.advanced_technique);
+  return (
+    <Stack gap="xs">
+      <Select
+        size="xs"
+        label="Técnica avançada"
+        placeholder="Nenhuma"
+        clearable
+        data={techniqueOptions}
+        value={item.advanced_technique}
+        onChange={(v) => onUpdate(techniqueChangePatch(v))}
+      />
+      <ItemSafetyWarnings warnings={warnings} />
+      {techniqueBlockedByGoal && goal && (
+        <Alert color="yellow" variant="light" p="xs" data-testid="technique-blocked-by-goal">
+          <Text size="xs">
+            Objetivo {goal.label}: o motor não aplica {getAdvancedTechniqueLabel(item.advanced_technique)} neste
+            item (a técnica sai da prescrição da ficha).
+          </Text>
+        </Alert>
+      )}
+      {setsOnlyTechnique ? (
+        <Text size="xs" c={BRAND.textMuted} data-testid="sets-only-technique-hint">
+          {getAdvancedTechniqueLabel(item.advanced_technique)} define só o número de séries (padrão{' '}
+          {getAdvancedTechniqueDefaultSetsCount(item.advanced_technique)}); não há aplicações nem pausa.
+        </Text>
+      ) : (
+        <Box style={FIELD_GRID_STYLE}>
+          <BlurCommitNumberInput
+            size="xs"
+            label="Nº de aplicações"
+            description="drops/mini-blocos/reps extras"
+            value={item.advanced_technique_applications ?? undefined}
+            onCommit={(v) => onUpdate({ advanced_technique_applications: typeof v === 'number' ? v : null })}
+            {...ITEM_INPUT_LIMITS.techniqueApplications}
+            disabled={!item.advanced_technique}
+          />
+          <BlurCommitNumberInput
+            size="xs"
+            label="Pausa (segundos)"
+            value={item.advanced_technique_duration_seconds ?? undefined}
+            onCommit={(v) => onUpdate({ advanced_technique_duration_seconds: typeof v === 'number' ? v : null })}
+            {...ITEM_INPUT_LIMITS.techniquePauseSeconds}
+            disabled={!item.advanced_technique}
+          />
+        </Box>
+      )}
+    </Stack>
+  );
+}
+
+// O aviso abaixo de Reps alonga a célula: alinhar pelo topo mantém os três inputs na mesma linha.
+const PREP_GRID_WITH_NOTICE = { ...FIELD_GRID_STYLE, alignItems: 'start' } as const;
+
+export function WarmupFields({ item, onUpdate, repsNotice, advanced }: PrepFieldProps) {
+  return (
+    <Box style={repsNotice ? PREP_GRID_WITH_NOTICE : FIELD_GRID_STYLE}>
+      <BlurCommitNumberInput
+        size="xs"
+        label="Séries"
+        aria-label="Séries de aquecimento"
+        value={item.warmup_sets_count ?? undefined}
+        placeholder={advanced && item.warmup_sets_count == null && item.warmup_reps != null ? String(MIN_SETS_COUNT) : undefined}
+        onCommit={(v) => onUpdate({ warmup_sets_count: typeof v === 'number' ? v : null })}
+        {...ITEM_INPUT_LIMITS.prepSets}
+      />
+      <BlurCommitNumberInput
+        size="xs"
+        label="Reps"
+        aria-label="Reps do aquecimento"
+        value={item.warmup_reps ?? undefined}
+        onCommit={(v) => onUpdate({ warmup_reps: typeof v === 'number' ? v : null })}
+        inputWrapperOrder={['label', 'input', 'description', 'error']}
+        description={
+          repsNotice ? (
+            <Text span size="xs" c="orange.4" role="status" data-testid="advanced-block-notice">
+              {repsNotice}
+            </Text>
+          ) : undefined
+        }
+        {...ITEM_INPUT_LIMITS.prepReps}
+      />
+      <BlurCommitNumberInput
+        size="xs"
+        label="Descanso (s)"
+        aria-label="Descanso do aquecimento (s)"
+        value={item.warmup_rest_seconds ?? undefined}
+        onCommit={(v) => onUpdate({ warmup_rest_seconds: typeof v === 'number' ? v : null })}
+        {...ITEM_INPUT_LIMITS.prepRestSeconds}
+      />
+    </Box>
+  );
+}
+
+export function FeelerFields({ item, onUpdate, repsNotice, advanced }: PrepFieldProps) {
+  return (
+    <Box style={repsNotice ? PREP_GRID_WITH_NOTICE : FIELD_GRID_STYLE}>
+      <BlurCommitNumberInput
+        size="xs"
+        label="Séries"
+        aria-label="Séries de ajuste"
+        value={item.feeler_set_sets_count ?? undefined}
+        placeholder={advanced && item.feeler_set_sets_count == null && item.feeler_set_reps != null ? String(MIN_SETS_COUNT) : undefined}
+        onCommit={(v) => onUpdate({ feeler_set_sets_count: typeof v === 'number' ? v : null })}
+        {...ITEM_INPUT_LIMITS.prepSets}
+      />
+      <BlurCommitNumberInput
+        size="xs"
+        label="Reps"
+        aria-label="Reps da série de ajuste"
+        value={item.feeler_set_reps ?? undefined}
+        onCommit={(v) => onUpdate({ feeler_set_reps: typeof v === 'number' ? v : null })}
+        inputWrapperOrder={['label', 'input', 'description', 'error']}
+        description={
+          repsNotice ? (
+            <Text span size="xs" c="orange.4" role="status" data-testid="advanced-block-notice">
+              {repsNotice}
+            </Text>
+          ) : undefined
+        }
+        {...ITEM_INPUT_LIMITS.prepReps}
+      />
+      <BlurCommitNumberInput
+        size="xs"
+        label="Descanso (s)"
+        aria-label="Descanso da série de ajuste (s)"
+        value={item.feeler_set_rest_seconds ?? undefined}
+        onCommit={(v) => onUpdate({ feeler_set_rest_seconds: typeof v === 'number' ? v : null })}
+        {...ITEM_INPUT_LIMITS.prepRestSeconds}
+      />
+    </Box>
+  );
+}
+
+export function PeakField({ item, onUpdate }: FieldProps) {
+  return (
+    <Group align="flex-end" wrap="wrap" gap="xs">
+      <Checkbox
+        size="xs"
+        label="Pico de contração"
+        checked={item.peak_contraction_seconds != null}
+        onChange={(e) => onUpdate({ peak_contraction_seconds: peakToggleValue(e.currentTarget.checked) })}
+      />
+      {item.peak_contraction_seconds != null && (
+        <BlurCommitNumberInput
+          size="xs"
+          label="Segundos"
+          aria-label="Segundos do pico de contração"
+          value={item.peak_contraction_seconds ?? undefined}
+          onCommit={(v) => onUpdate({ peak_contraction_seconds: peakCommitValue(v) })}
+          {...ITEM_INPUT_LIMITS.peakSeconds}
+          w={100}
+        />
+      )}
+    </Group>
+  );
+}
+
+/** RPE alvo por série (`RpePerSetField` inline) com a regra de gravação de sempre. */
+export function ItemRpeField({ item, onUpdate, hint }: FieldProps & { hint?: string | null }) {
+  return (
+    <RpePerSetField
+      targets={item.rpe_targets_by_set}
+      storedText={storedRpeTextOnly(item)}
+      hint={hint}
+      setsCount={item.sets_count}
+      onCommit={(rpe_targets_by_set) => onUpdate({ rpe_targets_by_set, rpe_target: null, rpe_edited: true })}
+      inline
+    />
   );
 }

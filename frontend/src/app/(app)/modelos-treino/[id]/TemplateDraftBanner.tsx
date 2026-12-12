@@ -35,29 +35,46 @@ export function TemplateDraftBanner({ updatedAt, currentVersionNumber, discardin
           </Button>
         </Group>
       </Alert>
-      <Modal opened={confirmOpened} onClose={close} title={DISCARD_DRAFT_LABEL}>
-        <Stack gap="sm">
-          <Text size="sm">
-            As alterações do rascunho serão perdidas e o editor voltará para a versão publicada. Esta ação não pode ser
-            desfeita.
-          </Text>
-          <Group justify="flex-end" gap="xs" wrap="wrap">
-            <Button variant="default" onClick={close}>
-              Cancelar
-            </Button>
-            <Button
-              color="red"
-              loading={discarding}
-              onClick={() => {
-                onDiscard();
-                close();
-              }}
-            >
-              {DISCARD_DRAFT_LABEL}
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+      <DiscardTemplateDraftModal opened={confirmOpened} onClose={close} discarding={discarding} onDiscard={onDiscard} />
     </>
+  );
+}
+
+/** Confirmação de "Descartar rascunho" (#12): a mesma no banner e no menu "Mais ações" do desktop (#494). */
+export function DiscardTemplateDraftModal({
+  opened,
+  onClose,
+  discarding,
+  onDiscard,
+}: {
+  opened: boolean;
+  onClose: () => void;
+  discarding: boolean;
+  onDiscard: () => void;
+}) {
+  return (
+    <Modal opened={opened} onClose={onClose} title={DISCARD_DRAFT_LABEL}>
+      <Stack gap="sm">
+        <Text size="sm">
+          As alterações do rascunho serão perdidas e o editor voltará para a versão publicada. Esta ação não pode ser
+          desfeita.
+        </Text>
+        <Group justify="flex-end" gap="xs" wrap="wrap">
+          <Button variant="default" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            color="red"
+            loading={discarding}
+            onClick={() => {
+              onDiscard();
+              onClose();
+            }}
+          >
+            {DISCARD_DRAFT_LABEL}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
   );
 }

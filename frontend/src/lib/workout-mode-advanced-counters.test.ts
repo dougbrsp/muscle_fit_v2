@@ -5,7 +5,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { buildAdvancedExerciseCounters, type AdvancedCountersPlanExercise } from './workout-mode-advanced-counters';
+import { MIN_SETS_COUNT } from './prescription-defaults';
+import {
+  buildAdvancedExerciseCounters,
+  prepBlockTargetSets,
+  type AdvancedCountersPlanExercise,
+} from './workout-mode-advanced-counters';
 import type { AdvancedExerciseCounters } from './workout-mode-plan-flow';
 import { techniqueStageTarget } from './workout-mode-technique';
 import { countNonPreparatorySets, countSetsOfType, type AdvancedLocalStageProgress } from './workout-mode-types';
@@ -116,5 +121,19 @@ describe('buildAdvancedExerciseCounters: techniqueTarget da família além da fa
 
   it('rest_pause 3+2: 2 aplicações, sem regressão', () => {
     expect(build({ sets_count: 3, advanced_technique: 'rest_pause', advanced_technique_applications: 2 }).techniqueTarget).toBe(2);
+  });
+});
+
+describe('prepBlockTargetSets', () => {
+  const base = { warmup_reps: null, warmup_sets_count: null, feeler_set_reps: null, feeler_set_sets_count: null };
+  it.each([
+    ['warmup', 'warmup_reps', 'warmup_sets_count'],
+    ['feeler', 'feeler_set_reps', 'feeler_set_sets_count'],
+  ] as const)('%s: reps nulas dão 0; sem contagem vale o piso; contagem preenchida vale ela', (block, reps, count) => {
+    expect(prepBlockTargetSets({ ...base, [count]: 3 }, block)).toBe(0);
+    expect(prepBlockTargetSets(base, block)).toBe(0);
+    expect(prepBlockTargetSets({ ...base, [reps]: 10, [count]: 0 }, block)).toBe(MIN_SETS_COUNT);
+    expect(prepBlockTargetSets({ ...base, [reps]: 10, [count]: null }, block)).toBe(MIN_SETS_COUNT);
+    expect(prepBlockTargetSets({ ...base, [reps]: 10, [count]: 4 }, block)).toBe(4);
   });
 });

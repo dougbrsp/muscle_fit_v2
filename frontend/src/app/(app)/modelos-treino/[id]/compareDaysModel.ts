@@ -51,9 +51,28 @@ export function orderPair(pair: ComparePair): ComparePair {
   return pair[0] <= pair[1] ? pair : [pair[1], pair[0]];
 }
 
-/** Marcar um terceiro desmarca o mais antigo (posição 0); marcar um já escolhido não muda nada. */
-export function togglePair(pair: ComparePair, sequence: number): ComparePair {
-  return pair.includes(sequence) ? pair : [pair[1], sequence];
+/** Marcar um terceiro desmarca o mais antigo (posição 0); marcar um já escolhido não muda nada; com menos de 2, soma. */
+export function togglePair(pair: readonly number[], sequence: number): number[] {
+  if (pair.includes(sequence)) return [...pair];
+  return pair.length < 2 ? [...pair, sequence] : [pair[1], sequence];
+}
+
+/** Chip A/B removido (#494): o dia sai da escolha, sem completar com outro. */
+export function removeFromPair(pair: readonly number[], sequence: number): number[] {
+  return pair.filter((s) => s !== sequence);
+}
+
+/**
+ * Escolha do Comparar a partir do guardado (sequências; 0 = dia que não existe mais).
+ * null guardado = padrão (`normalizePair`). Dois guardados: completa se um sumiu do modelo, como antes.
+ * Menos de dois = o usuário removeu pelo chip: fica parcial (0 ou 1 dia), sem completar.
+ * Null com menos de 2 slots.
+ */
+export function compareSelection(stored: readonly number[] | null, slots: CompareSlot[]): number[] | null {
+  if (slots.length < 2) return null;
+  if (stored == null || stored.length >= 2) return normalizePair(stored, slots);
+  const valid = new Set(slots.map((s) => s.sequence));
+  return stored.filter((seq) => valid.has(seq)).slice(0, 1);
 }
 
 function directSets(ev: MethodologyVolumeEvaluation, groupId: number, seq: number, evaluated: boolean): number | null {

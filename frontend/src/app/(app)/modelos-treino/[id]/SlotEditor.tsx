@@ -437,16 +437,7 @@ export function SlotEditor({
                 onChange={(v) => onChangeSlot({ slot_type: (v as WorkoutPlanTemplateSlotType) || 'normal' })}
                 style={{ flex: '1 1 110px', minWidth: 0 }}
               />
-              <Select
-                size="xs"
-                label="Dia da semana (informativo)"
-                placeholder="Nenhum"
-                clearable
-                data={WEEKDAY_OPTIONS}
-                value={slot.weekday != null ? String(slot.weekday) : null}
-                onChange={(v) => onChangeSlot({ weekday: v ? Number(v) : null })}
-                style={{ flex: '1 1 150px', minWidth: 0 }}
-              />
+              <WeekdaySelect slot={slot} onChangeSlot={onChangeSlot} />
             </Group>
 
             {safetyWarningCount > 0 && (
@@ -463,22 +454,7 @@ export function SlotEditor({
               // ação troca o Tipo no formulário; nada é gravado até o "Salvar
               // modelo". Empilhado (texto em cima, botão embaixo) para caber
               // na célula estreita da grade.
-              <Alert color="yellow" variant="light" icon={<IconInfoCircle size={16} />} mb="xs" p="xs">
-                <Stack gap="xs" align="flex-start">
-                  <Text size="sm">
-                    Slot sem exercícios — é um dia de descanso? Como &quot;Normal&quot;, ele conta como treino
-                    esperado na aderência.
-                  </Text>
-                  <Button
-                    size="xs"
-                    variant="light"
-                    color="yellow"
-                    onClick={() => onChangeSlot({ slot_type: 'descanso' })}
-                  >
-                    Marcar como descanso
-                  </Button>
-                </Stack>
-              </Alert>
+              <MarkRestAlert onMark={() => onChangeSlot({ slot_type: 'descanso' })} />
             )}
 
             {supportsBatchPct(volumeMode) && <SlotBatchPctShortcut onApply={onApplyBatchPct} />}
@@ -599,7 +575,7 @@ export function SlotEditor({
 // M97 F3: "Objetivo do dia" — aplica o MESMO override a todos os itens do slot
 // (Modelo híbrido, ex.: 2 dias de força + 3 de hipertrofia). Sem nível novo de
 // dado: grava item a item; depois cada item continua editável no card.
-function SlotGoalShortcut({
+export function SlotGoalShortcut({
   slot,
   trainingGoals,
   templateGoal,
@@ -636,5 +612,71 @@ function SlotGoalShortcut({
         ))}
       </Group>
     </Group>
+  );
+}
+
+function WeekdaySelect({ slot, onChangeSlot }: { slot: SlotState; onChangeSlot: (patch: Partial<SlotState>) => void }) {
+  return (
+    <Select
+      size="xs"
+      label="Dia da semana (informativo)"
+      placeholder="Nenhum"
+      clearable
+      data={WEEKDAY_OPTIONS}
+      value={slot.weekday != null ? String(slot.weekday) : null}
+      onChange={(v) => onChangeSlot({ weekday: v ? Number(v) : null })}
+      style={{ flex: '1 1 150px', minWidth: 0 }}
+    />
+  );
+}
+
+// #318: aviso do slot normal vazio; a ação troca o Tipo no formulário (nada é gravado até salvar).
+function MarkRestAlert({ onMark }: { onMark: () => void }) {
+  return (
+    <Alert color="yellow" variant="light" icon={<IconInfoCircle size={16} />} mb="xs" p="xs">
+      <Stack gap="xs" align="flex-start">
+        <Text size="sm">
+          Slot sem exercícios — é um dia de descanso? Como &quot;Normal&quot;, ele conta como treino
+          esperado na aderência.
+        </Text>
+        <Button
+          size="xs"
+          variant="light"
+          color="yellow"
+          onClick={onMark}
+        >
+          Marcar como descanso
+        </Button>
+      </Stack>
+    </Alert>
+  );
+}
+
+/**
+ * "Detalhes do dia" do card da Semana (#494): os mesmos controles e condições do `SlotEditor` (dia da semana,
+ * "Marcar como descanso", % em lote e objetivo do dia), para nenhum dado do dia ficar editável só na Grade.
+ */
+export function SlotDayDetails({
+  slot,
+  volumeMode,
+  trainingGoals,
+  templateGoal,
+  onChangeSlot,
+  onApplyBatchPct,
+}: Pick<SlotEditorProps, 'volumeMode' | 'trainingGoals' | 'templateGoal' | 'onApplyBatchPct'> & {
+  slot: SlotState;
+  onChangeSlot: (patch: Partial<SlotState>) => void;
+}) {
+  return (
+    <Stack gap={0} data-testid="slot-day-details">
+      <Group gap="xs" wrap="wrap" align="flex-end" mb="xs">
+        <WeekdaySelect slot={slot} onChangeSlot={onChangeSlot} />
+      </Group>
+      {isNormalSlotWithoutItems(slot) && <MarkRestAlert onMark={() => onChangeSlot({ slot_type: 'descanso' })} />}
+      {supportsBatchPct(volumeMode) && <SlotBatchPctShortcut onApply={onApplyBatchPct} />}
+      {trainingGoals && slot.slot_type !== 'descanso' && slot.items.some(itemAcceptsGoal) && (
+        <SlotGoalShortcut slot={slot} trainingGoals={trainingGoals} templateGoal={templateGoal ?? null} onChangeSlot={onChangeSlot} />
+      )}
+    </Stack>
   );
 }

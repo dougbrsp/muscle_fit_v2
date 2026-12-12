@@ -22,7 +22,12 @@ import {
   storedRpeTextOnly,
   type ItemState,
 } from '@/lib/workout-plan-template-form';
-import type { AdvancedTechnique, VolumeMode, WorkoutPlanTemplateItemKind } from '@/lib/workout-plan-templates-types';
+import type {
+  AdvancedTechnique,
+  TemplateSafetyWarning,
+  VolumeMode,
+  WorkoutPlanTemplateItemKind,
+} from '@/lib/workout-plan-templates-types';
 import { dayLabel, prescriptionSummary } from './weekOverviewModel';
 
 // M101b: opção do Select de par para "O motor escolhe o exercício" (o item
@@ -262,4 +267,29 @@ export function headerText(params: {
   if (freeExercise) return { title: FREE_EXERCISE_SUMMARY, muted: false, subtitle };
   if (item.equipment_id == null) return { title: 'Equipamento não escolhido', muted: true, subtitle };
   return { title: pairsPending ? 'Carregando equipamento…' : 'Equipamento', muted: true, subtitle };
+}
+
+/** Onde cada aviso de segurança aparece no painel (#494). */
+export type SafetyWarningPlacement = {
+  top: TemplateSafetyWarning[];
+  technique: TemplateSafetyWarning[];
+  rpe: TemplateSafetyWarning[];
+};
+
+/**
+ * Reparte os avisos da API pelo campo que o `code` identifica, só quando esse campo está à vista no
+ * formulário (`visible`); aviso de alternativa (`option_index`), sem campo ou com campo oculto fica no topo.
+ * Invariante: top + technique + rpe = todos os avisos, sem perda nem repetição. Não filtra nem reclassifica.
+ */
+export function placeSafetyWarnings(
+  warnings: readonly TemplateSafetyWarning[],
+  visible: { technique: boolean; rpe: boolean },
+): SafetyWarningPlacement {
+  const out: SafetyWarningPlacement = { top: [], technique: [], rpe: [] };
+  for (const w of warnings) {
+    if (w.option_index == null && w.code === 'MODEL_TECHNIQUE_INVALID' && visible.technique) out.technique.push(w);
+    else if (w.option_index == null && w.code === 'RPE_ABOVE_SAFE_CEILING' && visible.rpe) out.rpe.push(w);
+    else out.top.push(w);
+  }
+  return out;
 }

@@ -1,13 +1,15 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Alert, Badge, Button, Group, Modal, Stack, Switch, Table, Text, Title } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Group, Menu, Modal, Select, Stack, Switch, Table, Text, TextInput, Title } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import {
   IconAlertTriangle,
   IconChartBar,
   IconCopy,
+  IconDots,
   IconPlus,
+  IconSearch,
   IconSparkles,
   IconTrash,
   IconUsers,
@@ -28,6 +30,12 @@ import {
 import { BRAND } from '@/theme';
 import { TrainingGoalBadge } from '@/components/TrainingGoalBadge';
 import { AssignTemplateModal } from './AssignTemplateModal';
+import {
+  EMPTY_TEMPLATES_FILTERS,
+  filterTemplates,
+  type TemplateStatusFilter,
+  type TemplatesListFilters,
+} from './templatesListFilter';
 import { versionLabel } from '@/lib/template-versions';
 
 // COD-14: modal sob demanda. Fechado ele não desenha nada, e o componente
@@ -145,6 +153,8 @@ export function WorkoutPlanTemplatesListClient() {
   // não de segurança.
   const [periodizationOpened, { open: openPeriodization, close: closePeriodization }] = useDisclosure(false);
 
+  const [filters, setFilters] = useState<TemplatesListFilters>(EMPTY_TEMPLATES_FILTERS);
+
   const [assignTarget, setAssignTarget] = useState<WorkoutPlanTemplateListItem | null>(null);
   const [assignOpened, { open: openAssign, close: closeAssign }] = useDisclosure(false);
 
@@ -179,7 +189,14 @@ export function WorkoutPlanTemplatesListClient() {
     );
   }
 
-  const items = templatesQuery.data?.items || [];
+  const allItems = templatesQuery.data?.items || [];
+  const desktop = isMobile === false;
+  // Filtros só no desktop; no mobile a lista segue completa.
+  const items = desktop
+    ? filterTemplates(allItems, filters, (t) => {
+        return modeloTreinoItemControls(currentUserQuery.data?.permissions, currentUserQuery.data?.id, t).isOwner;
+      })
+    : allItems;
 
   return (
     <Stack gap="xl">
@@ -194,25 +211,39 @@ export function WorkoutPlanTemplatesListClient() {
             (ABC/Full Body).
           </Text>
         </div>
-        <Group gap="sm" wrap="wrap">
+        <Group gap="sm" wrap="wrap" align={desktop ? 'flex-start' : undefined}>
           {ctrl.canGenerateDraft && (
-            <Button
-              variant="light"
-              color="brand"
-              leftSection={<IconSparkles size={16} />}
-              onClick={openPeriodization}
-            >
-              Gerar modelo automaticamente
-            </Button>
+            <Stack gap={2} align="flex-start" display={desktop ? undefined : 'contents'}>
+              <Button
+                variant="light"
+                color="brand"
+                leftSection={<IconSparkles size={16} />}
+                onClick={openPeriodization}
+              >
+                {desktop ? 'Gerar com IA' : 'Gerar modelo automaticamente'}
+              </Button>
+              {desktop && (
+                <Text size="xs" c={BRAND.textMuted}>
+                  A IA monta um rascunho a partir do seu objetivo.
+                </Text>
+              )}
+            </Stack>
           )}
           {ctrl.canEdit && (
-            <Button
-              color="brand"
-              leftSection={<IconPlus size={16} />}
-              onClick={() => router.push('/modelos-treino/novo')}
-            >
-              Novo modelo
-            </Button>
+            <Stack gap={2} align="flex-start" display={desktop ? undefined : 'contents'}>
+              <Button
+                color="brand"
+                leftSection={<IconPlus size={16} />}
+                onClick={() => router.push('/modelos-treino/novo')}
+              >
+                Novo modelo
+              </Button>
+              {desktop && (
+                <Text size="xs" c={BRAND.textMuted}>
+                  Você monta do zero, slot a slot.
+                </Text>
+              )}
+            </Stack>
           )}
         </Group>
       </Group>
@@ -222,6 +253,45 @@ export function WorkoutPlanTemplatesListClient() {
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
           {errorMessage(templatesQuery.error, 'Não foi possível carregar os modelos de treino.')}
         </Alert>
+      )}
+
+      {templatesQuery.isSuccess && desktop && (
+        <Group gap="sm" align="flex-end" wrap="wrap">
+          <TextInput
+            aria-label="Buscar por nome"
+            placeholder="Buscar por nome"
+            leftSection={<IconSearch size={16} />}
+            value={filters.search}
+            onChange={(e) => setFilters({ ...filters, search: e.currentTarget.value })}
+          />
+          <Select
+            aria-label="Filtrar por modo"
+            w={220}
+            allowDeselect={false}
+            data={[{ value: 'todos', label: 'Todos os modos' }, ...VOLUME_MODE_OPTIONS]}
+            value={filters.mode}
+            onChange={(v) => setFilters({ ...filters, mode: v ?? 'todos' })}
+          />
+          <Select
+            aria-label="Filtrar por status"
+            w={170}
+            allowDeselect={false}
+            data={[
+              { value: 'todos', label: 'Todos os status' },
+              { value: 'ativo', label: 'Ativos' },
+              { value: 'inativo', label: 'Inativos' },
+              { value: 'rascunho', label: 'Com rascunho' },
+            ]}
+            value={filters.status}
+            onChange={(v) => setFilters({ ...filters, status: (v ?? 'todos') as TemplateStatusFilter })}
+          />
+          <Switch
+            color="brand"
+            label="Só os meus"
+            checked={filters.onlyMine}
+            onChange={(e) => setFilters({ ...filters, onlyMine: e.currentTarget.checked })}
+          />
+        </Group>
       )}
 
       {templatesQuery.isSuccess && (
@@ -244,14 +314,22 @@ export function WorkoutPlanTemplatesListClient() {
                   template,
                 );
                 return (
-                <Table.Tr key={template.id}>
+                <Table.Tr
+                  key={template.id}
+                  {...(desktop
+                    ? {
+                        style: { cursor: 'pointer' },
+                        onClick: () => router.push(`/modelos-treino/${template.id}`),
+                      }
+                    : {})}
+                >
                   <Table.Td>
                     <Group gap={6} wrap="nowrap">
                       <Text
                         fw={600}
                         c={BRAND.textPrimary}
                         style={{ cursor: 'pointer' }}
-                        onClick={() => router.push(`/modelos-treino/${template.id}`)}
+                        onClick={desktop ? undefined : () => router.push(`/modelos-treino/${template.id}`)}
                       >
                         {template.name}
                       </Text>
@@ -300,7 +378,7 @@ export function WorkoutPlanTemplatesListClient() {
                       {template.assignments_count}
                     </Badge>
                   </Table.Td>
-                  <Table.Td>
+                  <Table.Td onClick={desktop ? (e) => e.stopPropagation() : undefined}>
                     <Switch
                       color="brand"
                       checked={template.is_active}
@@ -311,62 +389,117 @@ export function WorkoutPlanTemplatesListClient() {
                       }
                     />
                   </Table.Td>
-                  <Table.Td>
+                  <Table.Td onClick={desktop ? (e) => e.stopPropagation() : undefined}>
+                    {desktop ? (
+                      <Group gap={4} justify="flex-end" wrap="nowrap">
+                        <Button
+                          size="xs"
+                          variant="light"
+                          color="brand"
+                          onClick={() => router.push(`/modelos-treino/${template.id}`)}
+                        >
+                          {item.canWrite ? 'Editar' : 'Ver'}
+                        </Button>
+                        {(ctrl.canView || item.canAssign || item.canDuplicate || item.canDelete) && (
+                        <Menu position="bottom-end" withinPortal>
+                          <Menu.Target>
+                            <ActionIcon variant="subtle" color="gray" aria-label={`Mais ações de ${template.name}`}>
+                              <IconDots size={18} />
+                            </ActionIcon>
+                          </Menu.Target>
+                          <Menu.Dropdown>
+                            {ctrl.canView && (
+                              <Menu.Item
+                                leftSection={<IconChartBar size={14} />}
+                                onClick={() => router.push(`/diagnostico-volume/${template.id}`)}
+                              >
+                                Diagnóstico de volume
+                              </Menu.Item>
+                            )}
+                            {item.canAssign && (
+                              <Menu.Item leftSection={<IconUsers size={14} />} onClick={() => openAssignModal(template)}>
+                                Atribuir
+                              </Menu.Item>
+                            )}
+                            {item.canDuplicate && (
+                              <Menu.Item
+                                leftSection={<IconCopy size={14} />}
+                                disabled={duplicateMutation.isPending && duplicateMutation.variables === template.id}
+                                onClick={() => duplicateMutation.mutate(template.id)}
+                              >
+                                Duplicar
+                              </Menu.Item>
+                            )}
+                            {item.canDelete && (
+                              <Menu.Item
+                                color="red"
+                                leftSection={<IconTrash size={14} />}
+                                onClick={() => confirmDelete(template)}
+                              >
+                                Excluir
+                              </Menu.Item>
+                            )}
+                          </Menu.Dropdown>
+                        </Menu>
+                        )}
+                      </Group>
+                    ) : (
                     <Group gap={4} justify="flex-end" wrap="nowrap">
-                      <Button
-                        size="xs"
-                        variant="light"
-                        color="brand"
-                        onClick={() => router.push(`/modelos-treino/${template.id}`)}
-                      >
-                        {item.canWrite ? 'Editar' : 'Ver'}
-                      </Button>
-                      {ctrl.canView && (
-                        <Button
-                          size="xs"
-                          variant="light"
-                          color="brand"
-                          leftSection={<IconChartBar size={14} />}
-                          onClick={() => router.push(`/diagnostico-volume/${template.id}`)}
-                        >
-                          Diagnóstico de volume
-                        </Button>
-                      )}
-                      {item.canAssign && (
-                        <Button
-                          size="xs"
-                          variant="light"
-                          color="brand"
-                          leftSection={<IconUsers size={14} />}
-                          onClick={() => openAssignModal(template)}
-                        >
-                          Atribuir
-                        </Button>
-                      )}
-                      {item.canDuplicate && (
-                        <Button
-                          size="xs"
-                          variant="light"
-                          color="brand"
-                          leftSection={<IconCopy size={14} />}
-                          loading={duplicateMutation.isPending && duplicateMutation.variables === template.id}
-                          onClick={() => duplicateMutation.mutate(template.id)}
-                        >
-                          Duplicar
-                        </Button>
-                      )}
-                      {item.canDelete && (
-                        <Button
-                          size="xs"
-                          variant="light"
-                          color="red"
-                          leftSection={<IconTrash size={14} />}
-                          onClick={() => confirmDelete(template)}
-                        >
-                          Excluir
-                        </Button>
-                      )}
-                    </Group>
+                          <Button
+                            size="xs"
+                            variant="light"
+                            color="brand"
+                            onClick={() => router.push(`/modelos-treino/${template.id}`)}
+                          >
+                            {item.canWrite ? 'Editar' : 'Ver'}
+                          </Button>
+                          {ctrl.canView && (
+                            <Button
+                              size="xs"
+                              variant="light"
+                              color="brand"
+                              leftSection={<IconChartBar size={14} />}
+                              onClick={() => router.push(`/diagnostico-volume/${template.id}`)}
+                            >
+                              Diagnóstico de volume
+                            </Button>
+                          )}
+                          {item.canAssign && (
+                            <Button
+                              size="xs"
+                              variant="light"
+                              color="brand"
+                              leftSection={<IconUsers size={14} />}
+                              onClick={() => openAssignModal(template)}
+                            >
+                              Atribuir
+                            </Button>
+                          )}
+                          {item.canDuplicate && (
+                            <Button
+                              size="xs"
+                              variant="light"
+                              color="brand"
+                              leftSection={<IconCopy size={14} />}
+                              loading={duplicateMutation.isPending && duplicateMutation.variables === template.id}
+                              onClick={() => duplicateMutation.mutate(template.id)}
+                            >
+                              Duplicar
+                            </Button>
+                          )}
+                          {item.canDelete && (
+                            <Button
+                              size="xs"
+                              variant="light"
+                              color="red"
+                              leftSection={<IconTrash size={14} />}
+                              onClick={() => confirmDelete(template)}
+                            >
+                              Excluir
+                            </Button>
+                          )}
+                        </Group>
+                    )}
                   </Table.Td>
                 </Table.Tr>
                 );
@@ -375,7 +508,7 @@ export function WorkoutPlanTemplatesListClient() {
                 <Table.Tr>
                   <Table.Td colSpan={6}>
                     <Text c={BRAND.textMuted} ta="center" py="md">
-                      Nenhum modelo de treino cadastrado ainda.
+                      {allItems.length > 0 ? 'Nenhum modelo corresponde aos filtros.' : 'Nenhum modelo de treino cadastrado ainda.'}
                     </Text>
                   </Table.Td>
                 </Table.Tr>

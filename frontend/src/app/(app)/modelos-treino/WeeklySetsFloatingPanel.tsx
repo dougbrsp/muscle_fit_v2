@@ -1,6 +1,6 @@
 'use client';
 
-import { Group, Loader, Stack, Text, Tooltip } from '@mantine/core';
+import { Group, Loader, Paper, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { Fragment } from 'react';
 import type { MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
 import { countingModeOption } from '@/lib/volume-counting-mode';
@@ -11,10 +11,7 @@ import {
   type WeeklySetsBarRow,
 } from '@/lib/weekly-sets-bar';
 import { BRAND } from '@/theme';
-import { FloatingPanel } from './FloatingPanel';
-import type { FloatingPanelControls } from './useFloatingPanels';
 
-export const WEEKLY_SETS_PANEL_ID = 'weekly-sets';
 const TITLE = 'Séries por grupo';
 const BAR_HEIGHT = 6;
 
@@ -83,29 +80,23 @@ function WeeklySetsBar({ row }: { row: WeeklySetsBarRow }) {
   );
 }
 
-export type WeeklySetsFloatingPanelProps = {
+export type WeeklySetsCardProps = {
   evaluation: MethodologyVolumeEvaluation | null | undefined;
   isPending: boolean;
   isError: boolean;
-  controls: FloatingPanelControls;
-  index: number;
-  withinPortal?: boolean;
 };
 
 /**
- * Fase 7 (Frente A) — janela "Séries por grupo" (só Modo B). Lê a MESMA
+ * Fase 7 (Frente A); card fixo da aba Análises desde #494 — "Séries por grupo" (só Modo B). Lê a MESMA
  * avaliação da metodologia que o painel do builder já busca
  * (`methodologyVolumeQuery`): nenhuma requisição extra. Grupos agrupados por
  * macro-grupo; sem meta semanal, barra neutra com "sem meta".
  */
-export function WeeklySetsFloatingPanel({
+export function WeeklySetsCard({
   evaluation,
   isPending,
   isError,
-  controls,
-  index,
-  withinPortal,
-}: WeeklySetsFloatingPanelProps) {
+}: WeeklySetsCardProps) {
   const rows = buildWeeklySetsBars(evaluation);
   const unit = countingModeOption(evaluation?.counting_mode).sets_unit_label;
 
@@ -142,13 +133,16 @@ export function WeeklySetsFloatingPanel({
   }
 
   return (
-    <FloatingPanel title={TITLE} index={index} controls={controls} withinPortal={withinPortal}>
+    <Paper withBorder radius="lg" p="md" h="100%" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Title order={4} c={BRAND.textPrimary} mb={4}>
+        {TITLE}
+      </Title>
       <Tooltip label={unitHint(evaluation?.counting_mode)} multiline w={280} openDelay={400}>
         <Text size="xs" c="dimmed" mb={6} style={{ cursor: 'help' }}>
           {capitalize(unit)}/semana · valor / meta
         </Text>
       </Tooltip>
       {body}
-    </FloatingPanel>
+    </Paper>
   );
 }

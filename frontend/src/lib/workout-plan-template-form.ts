@@ -245,6 +245,20 @@ export function newSlot(sequence: number): SlotState {
 }
 
 /**
+ * Duplicar dia (#494): cópia profunda de `localId` logo após o original, com `localId` novos no slot e nos itens.
+ * O `ItemState` não guarda id de servidor (fica no mapa `itemServerIds`, por `localId`), então a cópia nasce
+ * sem id. Não checa limite: quem chama respeita `canAddSlot`. `localId` desconhecido devolve a lista intacta.
+ */
+export function duplicateSlot(slots: SlotState[], localId: string): SlotState[] {
+  const index = slots.findIndex((s) => s.localId === localId);
+  if (index < 0) return slots;
+  const copy: SlotState = structuredClone(slots[index]);
+  copy.localId = localKey();
+  copy.items = copy.items.map((item) => ({ ...item, localId: localKey() }));
+  return [...slots.slice(0, index + 1), copy, ...slots.slice(index + 1)];
+}
+
+/**
  * Slots vindos do backend -> estado local do builder.
  *
  * Extraído da hidratação do detalhe salvo porque o PR-17 passou a ter uma

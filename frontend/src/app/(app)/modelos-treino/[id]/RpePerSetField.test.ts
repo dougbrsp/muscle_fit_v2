@@ -57,6 +57,27 @@ describe('RpePerSetField — renderização', () => {
   });
 });
 
+describe('RpePerSetField: prop inline', () => {
+  it('padrão (inline=false) com alvo gravado continua mostrando o passo "Definir por série"', () => {
+    const html = render(createElement(RpePerSetField, { targets: [], setsCount: 2, onCommit: noop, storedText: '8-9' }));
+    expect(html).toContain('Definir por série');
+    expect(html).not.toContain('RPE esperado da série 1');
+  });
+
+  it('inline abre os campos direto, sem o passo, mesmo com alvo gravado', () => {
+    const html = render(createElement(RpePerSetField, { targets: [], setsCount: 2, onCommit: noop, storedText: '8-9', inline: true }));
+    expect(html).not.toContain('Definir por série');
+    expect(html).toContain('RPE esperado da série 1');
+    expect(html).toContain('RPE esperado da série 2');
+  });
+
+  it('sem alvo gravado, inline e padrão renderizam o mesmo', () => {
+    const props = { targets: [7, 8], setsCount: 2, onCommit: noop };
+    expect(render(createElement(RpePerSetField, { ...props, inline: true }))).toBe(render(createElement(RpePerSetField, props)));
+  });
+  // O commit (onCommit com a lista) não depende de inline e não é testável sem DOM.
+});
+
 describe('passo do RPE (espelho)', () => {
   it('casas decimais derivadas do passo', () => {
     expect(stepDecimalScale(0.5)).toBe(1);

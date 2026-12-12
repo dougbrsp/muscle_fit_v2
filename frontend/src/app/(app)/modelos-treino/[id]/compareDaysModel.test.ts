@@ -12,6 +12,8 @@ import {
   normalizePair,
   orderPair,
   togglePair,
+  removeFromPair,
+  compareSelection,
   type CompareSlot,
 } from './compareDaysModel';
 
@@ -53,6 +55,28 @@ describe('compareDays', () => {
   it('troca de um dos dias: terceiro desmarca o mais antigo', () => {
     expect(togglePair([1, 3], 4)).toEqual([3, 4]);
     expect(togglePair([1, 3], 3)).toEqual([1, 3]);
+  });
+
+  it('chip removido: escolha parcial completa com o próximo clique', () => {
+    expect(removeFromPair([1, 3], 1)).toEqual([3]);
+    expect(removeFromPair([3], 3)).toEqual([]);
+    expect(togglePair([3], 5)).toEqual([3, 5]);
+    expect(togglePair([], 2)).toEqual([2]);
+    expect(togglePair([3], 3)).toEqual([3]);
+  });
+
+  it('compareSelection: padrão, parcial pelo chip e dia apagado completado', () => {
+    const s: CompareSlot[] = [
+      { sequence: 1, name: 'x', hasItems: false },
+      { sequence: 2, name: 'y', hasItems: true },
+      { sequence: 3, name: 'z', hasItems: true },
+    ];
+    expect(compareSelection(null, s)).toEqual([2, 3]);
+    expect(compareSelection([3], s)).toEqual([3]);
+    expect(compareSelection([], s)).toEqual([]);
+    expect(compareSelection([9], s)).toEqual([]);
+    expect(compareSelection([3, 0], s)).toEqual([3, 2]);
+    expect(compareSelection([1, 2], s.slice(0, 1))).toBeNull();
   });
 
   it('dia sem dado avaliado vira null, não zero', () => {
