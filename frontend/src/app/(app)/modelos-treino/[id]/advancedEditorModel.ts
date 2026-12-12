@@ -1,9 +1,10 @@
 // Lógica pura da edição avançada do exercício (#499, Fase 2 da #494). Só lê e formata campos que já
 // existem no item; o tempo vem do dono (`estimateSlotTime`). Nenhuma regra, limiar ou número de domínio novo.
 import { estimateSlotTime, formatRestSeconds, type SlotTimeEstimate } from '@/lib/template-time-estimate';
+import { prepBlockTargetSets } from '@/lib/workout-mode-advanced-counters';
 import type { ItemState } from '@/lib/workout-plan-template-form';
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
-import { formLayout, ITEM_INPUT_LIMITS, prescriptionLine } from './itemEditFormModel';
+import { formLayout, prescriptionLine } from './itemEditFormModel';
 import { plannedOptionForWeek, prescriptionSummary, resolutionState } from './weekOverviewModel';
 
 type VolumeMode = 'equipment_series' | 'percent_budget';
@@ -25,26 +26,25 @@ export function hasPrepAndTechnique(volumeMode: VolumeMode, item: Pick<ItemState
   return formLayout(volumeMode, item).sections.includes('techniques');
 }
 
+/** Aquecimento/ajuste: ligado se o alvo do aluno (dono: `prepBlockTargetSets`, Modo Treino) for maior que 0. */
 export function blockOn(item: ItemState, block: AdvancedBlock): boolean {
-  if (block === 'warmup') return (item.warmup_sets_count ?? 0) > 0;
-  if (block === 'feeler') return (item.feeler_set_sets_count ?? 0) > 0;
-  return item.advanced_technique != null;
+  if (block === 'technique') return item.advanced_technique != null;
+  return prepBlockTargetSets(item, block) > 0;
 }
 
 /**
- * Bloco de aquecimento/ajuste ligado sem reps: o Modo Treino só o mostra com reps, então não vale para o aluno.
+ * Bloco de aquecimento/ajuste aberto na tela (`open`, estado de UI) que ainda não vale para o aluno (sem reps).
  */
-export function blockIncomplete(item: ItemState, block: 'warmup' | 'feeler'): boolean {
-  const reps = block === 'warmup' ? item.warmup_reps : item.feeler_set_reps;
-  return blockOn(item, block) && reps == null;
+export function blockIncomplete(item: ItemState, block: 'warmup' | 'feeler', open = false): boolean {
+  return open && !blockOn(item, block);
 }
 
 /**
- * Limpar o campo de séries de aquecimento/ajuste com o bloco ligado equivale a desligar o bloco (a tela
- * chama `blockTogglePatch` e guarda o valor para religar). Patch sem o campo, ou bloco já desligado: false.
+ * Limpar as reps de um bloco ligado tira o bloco do aluno (o critério do dono são as reps): a tela mantém o
+ * bloco aberto, incompleto. Patch sem as reps, ou bloco já desligado: false. Limpar a contagem só grava `null`.
  */
 export function clearsBlock(item: ItemState, block: 'warmup' | 'feeler', patch: Partial<ItemState>): boolean {
-  const key = block === 'warmup' ? 'warmup_sets_count' : 'feeler_set_sets_count';
+  const key = block === 'warmup' ? 'warmup_reps' : 'feeler_set_reps';
   return key in patch && patch[key] == null && blockOn(item, block);
 }
 
@@ -53,9 +53,8 @@ export type BlockMemory = Partial<ItemState>;
 
 /**
  * Liga/desliga. Desligar: aquecimento/ajuste zeram séries, reps e descanso (`null`) e a técnica
- * fica nula com aplicações e pausa; o valor anterior vai para `remember`. Ligar: restaura o guardado ou,
- * sem nada guardado, 1 série (o mínimo do campo); técnica sem nada guardado devolve patch vazio (a tela só
- * abre a escolha).
+ * fica nula com aplicações e pausa; o valor anterior vai para `remember`. Ligar: restaura o guardado; sem nada
+ * guardado devolve patch vazio (a tela só abre o bloco, que passa a valer quando as reps forem preenchidas).
  */
 export function blockTogglePatch(
   item: ItemState,
@@ -80,14 +79,13 @@ export function blockTogglePatch(
   const keys = (block === 'warmup'
     ? ['warmup_sets_count', 'warmup_reps', 'warmup_rest_seconds']
     : ['feeler_set_sets_count', 'feeler_set_reps', 'feeler_set_rest_seconds']) as Array<keyof ItemState>;
-  const countKey = keys[0];
   if (on) {
-    const restored = Object.fromEntries(keys.filter((k) => remembered?.[k] != null).map((k) => [k, remembered![k]]));
-    return { patch: { ...restored, [countKey]: remembered?.[countKey] ?? ITEM_INPUT_LIMITS.prepSets.min } };
+    return { patch: Object.fromEntries(keys.filter((k) => remembered?.[k] != null).map((k) => [k, remembered![k]])) };
   }
   return {
     patch: Object.fromEntries(keys.map((k) => [k, null])),
-    remember: item[countKey] ? Object.fromEntries(keys.map((k) => [k, item[k]])) : remembered,
+    // Bloco aberto e incompleto (sem reps) também guarda o que foi digitado.
+    remember: keys.some((k) => item[k] != null) ? Object.fromEntries(keys.map((k) => [k, item[k]])) : remembered,
   };
 }
 
@@ -101,8 +99,8 @@ export const INCOMPLETE_BLOCK_NOTICE: Record<'warmup' | 'feeler', string> = {
 export function exerciseSummary(item: ItemState, techniqueLabel: TechniqueLabel): string {
   if (item.item_kind === 'cardio') return prescriptionSummary(item) ?? 'Prescrição não definida';
   const parts: string[] = [];
-  if (blockOn(item, 'warmup')) parts.push(`Aquec. ${item.warmup_sets_count}${blockIncomplete(item, 'warmup') ? ' (sem reps)' : ''}`);
-  if (blockOn(item, 'feeler')) parts.push(`Ajuste ${item.feeler_set_sets_count}${blockIncomplete(item, 'feeler') ? ' (sem reps)' : ''}`);
+  if (blockOn(item, 'warmup')) parts.push(`Aquec. ${prepBlockTargetSets(item, 'warmup')}`);
+  if (blockOn(item, 'feeler')) parts.push(`Ajuste ${prepBlockTargetSets(item, 'feeler')}`);
   parts.push(`Válidas ${item.sets_count ?? '—'}`);
   parts.push(item.advanced_technique ? (techniqueLabel(item.advanced_technique) ?? item.advanced_technique) : 'Sem técnica');
   return parts.join(' • ');
@@ -113,8 +111,8 @@ export type ExerciseBadge = { key: AdvancedBlock; label: string };
 /** Selos AQUEC., AJUSTE e da técnica, na ordem dos blocos. */
 export function exerciseBadges(item: ItemState, techniqueLabel: TechniqueLabel): ExerciseBadge[] {
   const out: ExerciseBadge[] = [];
-  if (blockOn(item, 'warmup')) out.push({ key: 'warmup', label: blockIncomplete(item, 'warmup') ? 'Aquec. sem reps' : 'Aquec.' });
-  if (blockOn(item, 'feeler')) out.push({ key: 'feeler', label: blockIncomplete(item, 'feeler') ? 'Ajuste sem reps' : 'Ajuste' });
+  if (blockOn(item, 'warmup')) out.push({ key: 'warmup', label: 'Aquec.' });
+  if (blockOn(item, 'feeler')) out.push({ key: 'feeler', label: 'Ajuste' });
   if (item.advanced_technique) {
     out.push({ key: 'technique', label: techniqueLabel(item.advanced_technique) ?? item.advanced_technique });
   }
@@ -143,7 +141,7 @@ export function exerciseTitle(
 
 export type ExecutionLine = { key: 'warmup' | 'feeler' | 'work' | 'technique'; title: string; detail: string; seconds: number };
 
-function prepDetail(sets: number | null, reps: number | null, rest: number | null): string {
+function prepDetail(sets: number, reps: number | null, rest: number | null): string {
   const parts = [`${sets} × ${reps ?? '—'} reps`];
   if (rest != null) parts.push(`descanso ${formatRestSeconds(rest)}`);
   return parts.join(' · ');
@@ -178,7 +176,7 @@ export function executionLines(
       key: 'warmup',
       title: 'Aquecimento',
       detail: blockOn(item, 'warmup')
-        ? prepDetail(item.warmup_sets_count, item.warmup_reps, item.warmup_rest_seconds)
+        ? prepDetail(prepBlockTargetSets(item, 'warmup'), item.warmup_reps, item.warmup_rest_seconds)
         : 'Sem aquecimento',
       seconds: b.warmup,
     },
@@ -186,7 +184,7 @@ export function executionLines(
       key: 'feeler',
       title: 'Séries de ajuste',
       detail: blockOn(item, 'feeler')
-        ? prepDetail(item.feeler_set_sets_count, item.feeler_set_reps, item.feeler_set_rest_seconds)
+        ? prepDetail(prepBlockTargetSets(item, 'feeler'), item.feeler_set_reps, item.feeler_set_rest_seconds)
         : 'Sem séries de ajuste',
       seconds: b.feeler,
     },

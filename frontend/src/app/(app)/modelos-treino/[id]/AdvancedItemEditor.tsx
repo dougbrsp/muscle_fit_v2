@@ -70,7 +70,6 @@ function Block({
   onToggle,
   children,
   always,
-  notice,
 }: {
   n: number;
   title: string;
@@ -79,8 +78,6 @@ function Block({
   children?: ReactNode;
   /** Campos do bloco que valem com ele desligado (pico de contração no bloco 4). */
   always?: ReactNode;
-  /** Aviso visível quando o bloco está ligado mas incompleto. */
-  notice?: string | null;
 }) {
   const id = useId();
   return (
@@ -102,11 +99,6 @@ function Block({
         )}
       </Group>
       {on && children}
-      {on && notice && (
-        <Text size="xs" c="orange.4" mt={4} role="status" data-testid="advanced-block-notice">
-          {notice}
-        </Text>
-      )}
       {always}
     </Paper>
   );
@@ -118,13 +110,37 @@ export function AdvancedItemEditor(props: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Técnica ligada sem nenhuma escolhida ainda (só abre o Select); zera ao trocar de exercício.
   const [techOpen, setTechOpen] = useState(false);
-  useEffect(() => setTechOpen(false), [item.localId]);
+  // Aquecimento/ajuste ligados sem reps (aberto na tela, sem valer para o aluno); zera ao trocar de exercício.
+  const [prepOpen, setPrepOpen] = useState({ warmup: false, feeler: false });
+  useEffect(() => {
+    setTechOpen(false);
+    setPrepOpen({ warmup: false, feeler: false });
+  }, [item.localId]);
+  // Desfazer (mudança externa) que zera os três campos fecha o bloco; mudanças do próprio editor mantêm o aberto.
+  const ownChange = useRef({ warmup: false, feeler: false });
+  const warmupVals = [item.warmup_sets_count, item.warmup_reps, item.warmup_rest_seconds];
+  const feelerVals = [item.feeler_set_sets_count, item.feeler_set_reps, item.feeler_set_rest_seconds];
+  const prevVals = useRef({ warmup: warmupVals, feeler: feelerVals });
+  useEffect(() => {
+    for (const [block, vals] of [['warmup', warmupVals], ['feeler', feelerVals]] as const) {
+      const prev = prevVals.current[block];
+      const changed = vals.some((v, i) => v !== prev[i]);
+      if (!changed) continue;
+      if (ownChange.current[block]) ownChange.current[block] = false;
+      else if (vals.every((v) => v == null)) setPrepOpen((o) => ({ ...o, [block]: false }));
+    }
+    prevVals.current = { warmup: warmupVals, feeler: feelerVals };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [...warmupVals, ...feelerVals]);
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
 
   const withPrep = hasPrepAndTechnique(volumeMode, item);
   const techShown = withPrep && (blockOn(item, 'technique') || techOpen);
+  const prepShown = (block: 'warmup' | 'feeler') => blockOn(item, block) || prepOpen[block];
+  const prepNotice = (block: 'warmup' | 'feeler') =>
+    blockIncomplete(item, block, prepShown(block)) ? INCOMPLETE_BLOCK_NOTICE[block] : null;
   const warningsAt = placeSafetyWarnings(ctx.safetyWarnings, { technique: techShown, rpe: true });
   const goal = effectiveItemGoal(ctx.trainingGoals, item.training_goal, ctx.templateGoal ?? null);
   const placeholders = itemFieldPlaceholders(goal);
@@ -137,13 +153,21 @@ export function AdvancedItemEditor(props: Props) {
     const { patch, remember } = blockTogglePatch(item, block, on, props.memory.current.get(key));
     if (remember) props.memory.current.set(key, remember);
     if (block === 'technique') setTechOpen(on);
+    else setPrepOpen((prev) => ({ ...prev, [block]: on }));
+    if (block !== 'technique') markOwn(block, patch);
     if (Object.keys(patch).length > 0) onUpdate(patch);
   };
 
-  // Limpar o campo de séries com o bloco ligado = desligar o bloco (guarda o valor para religar).
+  // Só marca se o patch muda algum valor (senão o efeito não roda e a marca ficaria obsoleta).
+  const markOwn = (block: 'warmup' | 'feeler', patch: Partial<ItemState>) => {
+    if (Object.entries(patch).some(([k, v]) => item[k as keyof ItemState] !== v)) ownChange.current[block] = true;
+  };
+
+  // Limpar as reps com o bloco ligado: o bloco segue aberto na tela, incompleto (com o aviso junto às Reps).
   const updatePrep = (block: 'warmup' | 'feeler') => (patch: Partial<ItemState>) => {
-    if (clearsBlock(item, block, patch)) toggle(block, false);
-    else onUpdate(patch);
+    if (clearsBlock(item, block, patch)) setPrepOpen((prev) => ({ ...prev, [block]: true }));
+    markOwn(block, patch);
+    onUpdate(patch);
   };
 
   // Limpar o Select da técnica = desligar o bloco (zera aplicações e pausa e guarda para religar).
@@ -247,22 +271,20 @@ export function AdvancedItemEditor(props: Props) {
                 <Block
                   n={1}
                   title="Aquecimento"
-                  on={blockOn(item, 'warmup')}
+                  on={prepShown('warmup')}
                   onToggle={(on) => toggle('warmup', on)}
-                  notice={blockIncomplete(item, 'warmup') ? INCOMPLETE_BLOCK_NOTICE.warmup : null}
                 >
-                  <WarmupFields item={item} onUpdate={updatePrep('warmup')} />
+                  <WarmupFields item={item} onUpdate={updatePrep('warmup')} repsNotice={prepNotice('warmup')} />
                 </Block>
               )}
               {withPrep && (
                 <Block
                   n={2}
                   title="Séries de ajuste"
-                  on={blockOn(item, 'feeler')}
+                  on={prepShown('feeler')}
                   onToggle={(on) => toggle('feeler', on)}
-                  notice={blockIncomplete(item, 'feeler') ? INCOMPLETE_BLOCK_NOTICE.feeler : null}
                 >
-                  <FeelerFields item={item} onUpdate={updatePrep('feeler')} />
+                  <FeelerFields item={item} onUpdate={updatePrep('feeler')} repsNotice={prepNotice('feeler')} />
                 </Block>
               )}
               <Block n={withPrep ? 3 : 1} title="Séries válidas" on>

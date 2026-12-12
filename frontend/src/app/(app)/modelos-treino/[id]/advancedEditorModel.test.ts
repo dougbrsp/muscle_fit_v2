@@ -15,7 +15,9 @@ import {
   exerciseTitle,
   hasPrepAndTechnique,
 } from './advancedEditorModel';
-import { ITEM_INPUT_LIMITS } from './itemEditFormModel';
+import { cardioShortDescribe } from '@/lib/cardio-prescription';
+import { MIN_SETS_COUNT } from '@/lib/prescription-defaults';
+import { buildAdvancedExerciseCounters, prepBlockTargetSets } from '@/lib/workout-mode-advanced-counters';
 import { buildUndoPatch } from './itemSidePanelState';
 
 const eq = (over: Partial<ItemState> = {}): ItemState => ({ ...newItem('equipment'), measure: 'reps', ...over });
@@ -57,9 +59,22 @@ describe('blockTogglePatch', () => {
   it.each([
     ['warmup', 'warmup_sets_count'],
     ['feeler', 'feeler_set_sets_count'],
-  ] as const)('%s: ligar sem memória usa o mínimo; desligar já desligado mantém a memória', (block, key) => {
-    expect(blockTogglePatch(eq(), block, true).patch).toEqual({ [key]: ITEM_INPUT_LIMITS.prepSets.min });
+  ] as const)('%s: ligar sem memória devolve {}; desligar já desligado mantém a memória', (block, key) => {
+    expect(blockTogglePatch(eq(), block, true).patch).toEqual({});
     const mem = { [key]: 4 };
+    expect(blockTogglePatch(eq(), block, false, mem).remember).toBe(mem);
+  });
+
+  it.each([
+    ['warmup', 'warmup_sets_count', 'warmup_reps', 'warmup_rest_seconds'],
+    ['feeler', 'feeler_set_sets_count', 'feeler_set_reps', 'feeler_set_rest_seconds'],
+  ] as const)('%s: bloco incompleto guarda o que foi digitado; três nulos mantêm a memória', (block, c, r, d) => {
+    const onlyRest = eq({ [d]: 60 });
+    const off = blockTogglePatch(onlyRest, block, false);
+    expect(off.remember).toEqual({ [c]: null, [r]: null, [d]: 60 });
+    expect(blockTogglePatch(eq(), block, true, off.remember).patch).toEqual({ [d]: 60 });
+    expect(blockTogglePatch(eq({ [c]: 3 }), block, false).remember).toEqual({ [c]: 3, [r]: null, [d]: null });
+    const mem = { [c]: 4, [r]: 8, [d]: 30 };
     expect(blockTogglePatch(eq(), block, false, mem).remember).toBe(mem);
   });
 
@@ -133,12 +148,14 @@ describe('clearsBlock', () => {
     ['warmup', 'warmup_sets_count'],
     ['feeler', 'feeler_set_sets_count'],
   ] as const)('%s', (block, key) => {
-    const on = eq({ [key]: 3 });
-    expect(clearsBlock(on, block, { [key]: null })).toBe(true);
-    expect(clearsBlock(eq(), block, { [key]: null })).toBe(false);
-    expect(clearsBlock(eq({ [key]: 0 }), block, { [key]: null })).toBe(false);
+    const reps = block === 'warmup' ? 'warmup_reps' : 'feeler_set_reps';
+    const on = eq({ [key]: 3, [reps]: 10 });
+    expect(clearsBlock(on, block, { [reps]: null })).toBe(true);
+    expect(clearsBlock(eq(), block, { [reps]: null })).toBe(false);
+    expect(clearsBlock(eq({ [key]: 3 }), block, { [reps]: null })).toBe(false);
     expect(clearsBlock(on, block, { sets_count: 4 })).toBe(false);
-    expect(clearsBlock(on, block, { [key]: 2 })).toBe(false);
+    expect(clearsBlock(on, block, { [reps]: 8 })).toBe(false);
+    expect(clearsBlock(on, block, { [key]: null })).toBe(false);
   });
 });
 
@@ -159,13 +176,36 @@ describe('exerciseSummary e exerciseBadges', () => {
       { key: 'technique', label: 'Drop set' },
     ]);
   });
-  it('aquecimento e ajuste sem reps: resumo e selos avisam', () => {
+  it('aquecimento e ajuste sem reps: contagem conta como bloco desligado, sem selo', () => {
     const item = eq({ warmup_sets_count: 3, feeler_set_sets_count: 2, sets_count: 4 });
-    expect(exerciseSummary(item, label)).toBe('Aquec. 3 (sem reps) • Ajuste 2 (sem reps) • Válidas 4 • Sem técnica');
-    expect(exerciseBadges(item, label)).toEqual([
-      { key: 'warmup', label: 'Aquec. sem reps' },
-      { key: 'feeler', label: 'Ajuste sem reps' },
-    ]);
+    expect(exerciseSummary(item, label)).toBe('Válidas 4 • Sem técnica');
+    expect(exerciseBadges(item, label)).toEqual([]);
+  });
+  it('contagem nula com reps: o resumo mostra o alvo (piso)', () => {
+    const item = eq({ warmup_reps: 10, feeler_set_reps: 8, sets_count: 4 });
+    expect(exerciseSummary(item, label)).toBe(`Aquec. ${MIN_SETS_COUNT} • Ajuste ${MIN_SETS_COUNT} • Válidas 4 • Sem técnica`);
+  });
+  describe('paridade com prepBlockTargetSets', () => {
+    const cases: Array<[number | null, number | null, 'warmup' | 'feeler']> = [];
+    for (const c of [null, 0, 3]) for (const r of [null, 10]) for (const b of ['warmup', 'feeler'] as const) cases.push([c, r, b]);
+    it.each(cases)('contagem %s, reps %s, %s', (count, reps, block) => {
+      const item = eq(
+        block === 'warmup'
+          ? { warmup_sets_count: count, warmup_reps: reps, sets_count: 4 }
+          : { feeler_set_sets_count: count, feeler_set_reps: reps, sets_count: 4 },
+      );
+      const target = prepBlockTargetSets(item, block);
+      expect(blockOn(item, block)).toBe(target > 0);
+      // Paridade real: o Modo Treino (avançado) usa o mesmo N que o editor.
+      const counters = buildAdvancedExerciseCounters({ planExercise: item, loggedSets: [], advancedMode: true });
+      const modeTarget = block === 'warmup' ? counters.warmupTarget : counters.feelerTarget;
+      expect(modeTarget).toBe(target);
+      expect(blockOn(item, block)).toBe(modeTarget > 0);
+      const prefix = block === 'warmup' ? 'Aquec.' : 'Ajuste';
+      const summary = exerciseSummary(item, label);
+      if (target > 0) expect(summary).toContain(`${prefix} ${target} `);
+      else expect(summary).not.toContain(prefix);
+    });
   });
   it('sem aquecimento, ajuste e técnica: sem selos', () => {
     expect(exerciseSummary(eq(), label)).toBe('Válidas 3 • Sem técnica');
@@ -183,7 +223,8 @@ describe('exerciseSummary e exerciseBadges', () => {
     expect(exerciseBadges(item, label)).toEqual([{ key: 'technique', label: 'xyz' }]);
   });
   it('cardio usa o resumo da Semana', () => {
-    expect(exerciseSummary(newItem('cardio'), label)).toEqual(expect.any(String));
+    const cardio = newItem('cardio');
+    expect(exerciseSummary(cardio, label)).toBe(cardioShortDescribe(cardio));
     expect(exerciseSummary(newItem('cardio'), label)).not.toContain('Válidas');
   });
   it('medida por tempo', () => {
@@ -252,6 +293,12 @@ describe('executionLines', () => {
     expect(lines[3].detail).toContain('Drop set');
     expect(lines[3].detail).toContain('2 aplicações');
   });
+  it('contagem nula com reps: o detalhe mostra o alvo, não null', () => {
+    const lines = executionLines(eq({ warmup_reps: 12, feeler_set_reps: 10 }), true, label);
+    expect(lines[0].detail).toBe(`${MIN_SETS_COUNT} × 12 reps`);
+    expect(lines[1].detail).toBe(`${MIN_SETS_COUNT} × 10 reps`);
+    expect(`${lines[0].detail}${lines[1].detail}`).not.toContain('null');
+  });
   it('blocos desligados e nenhum texto menciona volume', () => {
     const lines = executionLines(eq(), true, label);
     expect(lines[0].detail).toBe('Sem aquecimento');
@@ -268,11 +315,13 @@ describe('blockIncomplete', () => {
     ['warmup', 'warmup_sets_count', 'warmup_reps'],
     ['feeler', 'feeler_set_sets_count', 'feeler_set_reps'],
   ] as const)('%s', (block, count, reps) => {
-    expect(blockIncomplete(eq({ [count]: 0 }), block)).toBe(false);
-    expect(blockIncomplete(eq({ [count]: null }), block)).toBe(false);
-    expect(blockIncomplete(eq({ [count]: 0, [reps]: 10 }), block)).toBe(false);
-    expect(blockIncomplete(eq({ [count]: 3, [reps]: 10 }), block)).toBe(false);
-    expect(blockIncomplete(eq({ [count]: 3, [reps]: null }), block)).toBe(true);
+    expect(blockIncomplete(eq({ [count]: 3, [reps]: null }), block, true)).toBe(true);
+    expect(blockIncomplete(eq({ [count]: null, [reps]: null }), block, true)).toBe(true);
+    expect(blockIncomplete(eq({ [count]: 3, [reps]: null }), block, false)).toBe(false);
+    expect(blockIncomplete(eq({ [count]: 3, [reps]: null }), block)).toBe(false);
+    expect(blockIncomplete(eq({ [count]: 3, [reps]: 10 }), block, true)).toBe(false);
+    expect(blockIncomplete(eq({ [count]: null, [reps]: 10 }), block, true)).toBe(false);
+    expect(blockIncomplete(eq({ [count]: 0, [reps]: 10 }), block, true)).toBe(false);
     expect(INCOMPLETE_BLOCK_NOTICE[block].length).toBeGreaterThan(0);
   });
 });

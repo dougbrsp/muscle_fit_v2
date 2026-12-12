@@ -44,6 +44,25 @@ function techniqueApplicationsTarget(planExercise: AdvancedCountersPlanExercise)
   return Math.max(0, planExercise.advanced_technique_applications || 0);
 }
 
+export type PrepBlock = 'warmup' | 'feeler';
+
+export type PrepBlockPlanExercise = Pick<
+  WorkoutPlanExercise,
+  'warmup_reps' | 'warmup_sets_count' | 'feeler_set_reps' | 'feeler_set_sets_count'
+>;
+
+/**
+ * Alvo de séries do aquecimento/ajuste para o aluno (dono do critério "bloco ligado", #499): com as reps
+ * configuradas, a contagem prescrita (nula ou 0 vira o piso `MIN_SETS_COUNT`); sem reps, 0. Não aplica o modo
+ * avançado nem a medida: quem chama aplica (`buildAdvancedExerciseCounters`, editor de modelos).
+ */
+export function prepBlockTargetSets(planExercise: PrepBlockPlanExercise, block: PrepBlock): number {
+  const reps = block === 'warmup' ? planExercise.warmup_reps : planExercise.feeler_set_reps;
+  const count = block === 'warmup' ? planExercise.warmup_sets_count : planExercise.feeler_set_sets_count;
+  if (reps == null) return 0;
+  return count || MIN_SETS_COUNT;
+}
+
 /**
  * Contadores do item (`AdvancedExerciseCounters`), a mesma base para `done`
  * (`isAdvancedExerciseDone`) e para a sub-etapa exibida (`resolveAdvancedSubStage`).
@@ -67,10 +86,8 @@ export function buildAdvancedExerciseCounters(params: {
 }): AdvancedExerciseCounters {
   const { planExercise, loggedSets, advancedMode, adjustedSetsCount, localProgress } = params;
   const workingTarget = adjustedSetsCount ?? planExercise.sets_count ?? MIN_SETS_COUNT;
-  const warmupTarget =
-    advancedMode && planExercise.warmup_reps != null ? planExercise.warmup_sets_count || MIN_SETS_COUNT : 0;
-  const feelerTarget =
-    advancedMode && planExercise.feeler_set_reps != null ? planExercise.feeler_set_sets_count || MIN_SETS_COUNT : 0;
+  const warmupTarget = advancedMode ? prepBlockTargetSets(planExercise, 'warmup') : 0;
+  const feelerTarget = advancedMode ? prepBlockTargetSets(planExercise, 'feeler') : 0;
   // Progresso efetivo (dono: `effectiveAdvancedStageDone`), limitado ao alvo.
   const effective = effectiveAdvancedStageDone({ localProgress, loggedSets });
   const warmupDone = Math.min(effective.warmupDone, warmupTarget);
