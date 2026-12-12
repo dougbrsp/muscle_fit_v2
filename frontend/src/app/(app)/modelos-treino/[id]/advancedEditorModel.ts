@@ -31,11 +31,28 @@ export function blockOn(item: ItemState, block: AdvancedBlock): boolean {
   return item.advanced_technique != null;
 }
 
+/**
+ * Bloco de aquecimento/ajuste ligado sem reps: o Modo Treino só o mostra com reps, então não vale para o aluno.
+ */
+export function blockIncomplete(item: ItemState, block: 'warmup' | 'feeler'): boolean {
+  const reps = block === 'warmup' ? item.warmup_reps : item.feeler_set_reps;
+  return blockOn(item, block) && reps == null;
+}
+
+/**
+ * Limpar o campo de séries de aquecimento/ajuste com o bloco ligado equivale a desligar o bloco (a tela
+ * chama `blockTogglePatch` e guarda o valor para religar). Patch sem o campo, ou bloco já desligado: false.
+ */
+export function clearsBlock(item: ItemState, block: 'warmup' | 'feeler', patch: Partial<ItemState>): boolean {
+  const key = block === 'warmup' ? 'warmup_sets_count' : 'feeler_set_sets_count';
+  return key in patch && patch[key] == null && blockOn(item, block);
+}
+
 /** Valores guardados na sessão ao desligar um bloco, para religar com eles. */
 export type BlockMemory = Partial<ItemState>;
 
 /**
- * Liga/desliga. Desligar: aquecimento/ajuste zeram as séries (`null`, como o campo vazio) e a técnica
+ * Liga/desliga. Desligar: aquecimento/ajuste zeram séries, reps e descanso (`null`) e a técnica
  * fica nula com aplicações e pausa; o valor anterior vai para `remember`. Ligar: restaura o guardado ou,
  * sem nada guardado, 1 série (o mínimo do campo); técnica sem nada guardado devolve patch vazio (a tela só
  * abre a escolha).
@@ -59,17 +76,33 @@ export function blockTogglePatch(
         : remembered,
     };
   }
-  const key = block === 'warmup' ? 'warmup_sets_count' : 'feeler_set_sets_count';
-  if (on) return { patch: { [key]: remembered?.[key] ?? ITEM_INPUT_LIMITS.prepSets.min } };
-  return { patch: { [key]: null }, remember: item[key] ? { [key]: item[key] } : remembered };
+  // O Modo Treino liga o bloco pelas reps: desligar zera contagem, reps e descanso; religar restaura os três.
+  const keys = (block === 'warmup'
+    ? ['warmup_sets_count', 'warmup_reps', 'warmup_rest_seconds']
+    : ['feeler_set_sets_count', 'feeler_set_reps', 'feeler_set_rest_seconds']) as Array<keyof ItemState>;
+  const countKey = keys[0];
+  if (on) {
+    const restored = Object.fromEntries(keys.filter((k) => remembered?.[k] != null).map((k) => [k, remembered![k]]));
+    return { patch: { ...restored, [countKey]: remembered?.[countKey] ?? ITEM_INPUT_LIMITS.prepSets.min } };
+  }
+  return {
+    patch: Object.fromEntries(keys.map((k) => [k, null])),
+    remember: item[countKey] ? Object.fromEntries(keys.map((k) => [k, item[k]])) : remembered,
+  };
 }
+
+/** Aviso ao lado do campo Reps de um bloco incompleto. */
+export const INCOMPLETE_BLOCK_NOTICE: Record<'warmup' | 'feeler', string> = {
+  warmup: 'Sem reps, o aquecimento não aparece no Modo Treino do aluno.',
+  feeler: 'Sem reps, as séries de ajuste não aparecem no Modo Treino do aluno.',
+};
 
 /** "Aquec. 3 • Ajuste 2 • Válidas 4 • Drop set"; cardio e grupo muscular: o resumo da Semana. */
 export function exerciseSummary(item: ItemState, techniqueLabel: TechniqueLabel): string {
   if (item.item_kind === 'cardio') return prescriptionSummary(item) ?? 'Prescrição não definida';
   const parts: string[] = [];
-  if (blockOn(item, 'warmup')) parts.push(`Aquec. ${item.warmup_sets_count}`);
-  if (blockOn(item, 'feeler')) parts.push(`Ajuste ${item.feeler_set_sets_count}`);
+  if (blockOn(item, 'warmup')) parts.push(`Aquec. ${item.warmup_sets_count}${blockIncomplete(item, 'warmup') ? ' (sem reps)' : ''}`);
+  if (blockOn(item, 'feeler')) parts.push(`Ajuste ${item.feeler_set_sets_count}${blockIncomplete(item, 'feeler') ? ' (sem reps)' : ''}`);
   parts.push(`Válidas ${item.sets_count ?? '—'}`);
   parts.push(item.advanced_technique ? (techniqueLabel(item.advanced_technique) ?? item.advanced_technique) : 'Sem técnica');
   return parts.join(' • ');
@@ -80,8 +113,8 @@ export type ExerciseBadge = { key: AdvancedBlock; label: string };
 /** Selos AQUEC., AJUSTE e da técnica, na ordem dos blocos. */
 export function exerciseBadges(item: ItemState, techniqueLabel: TechniqueLabel): ExerciseBadge[] {
   const out: ExerciseBadge[] = [];
-  if (blockOn(item, 'warmup')) out.push({ key: 'warmup', label: 'Aquec.' });
-  if (blockOn(item, 'feeler')) out.push({ key: 'feeler', label: 'Ajuste' });
+  if (blockOn(item, 'warmup')) out.push({ key: 'warmup', label: blockIncomplete(item, 'warmup') ? 'Aquec. sem reps' : 'Aquec.' });
+  if (blockOn(item, 'feeler')) out.push({ key: 'feeler', label: blockIncomplete(item, 'feeler') ? 'Ajuste sem reps' : 'Ajuste' });
   if (item.advanced_technique) {
     out.push({ key: 'technique', label: techniqueLabel(item.advanced_technique) ?? item.advanced_technique });
   }

@@ -1562,7 +1562,7 @@ posteriores); saturação 9 deixa o vermelho pleno só no topo (~3%). Faixas res
 
 **Entrega (PR 1):** motor + `item_prior_fatigue[]` no preview do Modelo (todos os slots do
 ciclo, na ordem enviada; recalcula a cada reordenação/edição pela mesma query do preview) +
-faixa de cor verde→amarelo→vermelho nos cards do editor (expandido e recolhido), com
+faixa de cor verde→amarelo→vermelho nos cards do editor (expandido e recolhido) e na Lista da Semana (`WeekOverview.tsx`, `ItemRow`, #499 fatia 2; só consome o valor pronto), com
 `title`/`aria-label` "Fadiga prévia no <grupo>: <faixa>". **Guarda:** `fadiga_previa` (vazia).
 
 **PR 2:** entregue — ver §22.
@@ -4336,6 +4336,46 @@ Medição no DEV (dados de produção do usuário 1, só SELECT no MySQL local, 
   há número: quem tem ficha avançada e escolhia o normal passa a ver aquecimento, ajuste e técnica. Na promoção, conferir
   com um SELECT agregado em produção (só leitura) quantas fichas `planned`/recentes por usuário caem no avançado, e
   fazer o smoke no celular: iniciar uma ficha avançada, uma normal e retomar uma sessão sem snapshot.
+
+### 57.4 Edição avançada (#499, correção 1 da revisão, 2026-12-12): "bloco ligado" tem três critérios
+
+Este subitem fica junto de §57.3 porque o critério de bloco ligado é o mesmo que decide o modo do treino. Não é regra de
+aluno nova. Conferido no worktree `C:\muscle_fit-wt\avancado2-499` (branch `feat/edicao-avancada-499`).
+
+**Desligar e religar no editor.** Na Edição avançada, desligar Aquecimento ou Ajuste zera os três campos do bloco
+(`warmup_sets_count`, `warmup_reps`, `warmup_rest_seconds`, ou os `feeler_set_*` equivalentes) e guarda os valores na
+memória da tela do Builder (`advancedMemoryRef`, `WorkoutPlanTemplateBuilderClient.tsx:953`). Religar restaura os três; sem
+valor guardado, a contagem vai ao mínimo do campo. Regra: `blockTogglePatch` (`advancedEditorModel.ts:60-89`). Motivo: o
+Modo Treino liga o bloco pelas reps (`workout-mode-advanced-counters.ts:70-73`, `workout-mode-advanced-stage.ts:47`,
+`api/app/services.py:2603-2604`). Zerar só a contagem deixava as reps, e o aluno seguia recebendo o aquecimento. A memória
+não é persistida: vale só enquanto a tela está aberta.
+
+**Três critérios, divergência conhecida (dívida, não corrigida nesta entrega):**
+
+| Quem usa | Critério de "bloco ligado" | Onde |
+|---|---|---|
+| Editor (Edição avançada) | contagem > 0 (`blockOn`) | `advancedEditorModel.ts:28-32` |
+| Estimativa de tempo | contagem × reps | `api/app/periodization/time_estimate.py:172-178` |
+| Modo Treino (dono do critério do aluno, `hasAdvancedFlow`) | reps não nulas; a contagem usa `|| MIN_SETS_COUNT` | `workout-mode-advanced-counters.ts:70-73`, `workout-mode-advanced-stage.ts:47` |
+
+O dono do critério que o aluno vê é o Modo Treino. O editor só avisa o caso "ligado com contagem e sem reps" (`blockIncomplete`,
+`advancedEditorModel.ts:37-40`; texto `INCOMPLETE_BLOCK_NOTICE`, `:96`: "Sem reps, o aquecimento não aparece no Modo Treino do
+aluno."). A unificação fica para trabalho futuro na #499 ou numa issue própria. Até lá, nenhuma tela nova cria regra de aluno.
+
+**Impacto em produção (medido pelo Tech Lead em 12/12/2026).** Um SELECT de leitura via RDS Data API no cluster
+`musclefit-db`, tabela `workout_plan_template_slot_items`, com 2.835 itens:
+
+- `warmup_sets_count > 0`: 260 itens.
+- Contagem nula ou 0 com `warmup_reps` não nulo (desligado no editor e ligado para o aluno): 0. O mesmo para `feeler_set_*`: 0.
+- Contagem > 0 com reps nulas (ligado no editor e desligado para o aluno): 0 no aquecimento e 0 no ajuste.
+- No DEV, com cópia dos dados de produção: 0 em 2.719 itens.
+
+Conclusão: nenhum dado existente muda. A correção só afeta edições futuras feitas na Edição avançada. Dado antigo com
+contagem nula e reps preenchidas não é limpo (observação P3-1 em `docs/modelos-treino/editor-desktop-460-inventario.md`
+§13); medido 0 em produção.
+
+A guarda `modo_treino_pela_ficha` não cobre a Edição avançada (escopo: Modo Treino e `workout-mode-*`), então esta
+entrega não muda a allowlist.
 
 ## 58. Gravação idempotente da sessão ao vivo por `client_key` (Evolução ZEPP, PR C, 2026-10-18)
 

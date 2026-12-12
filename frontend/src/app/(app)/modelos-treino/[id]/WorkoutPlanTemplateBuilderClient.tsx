@@ -51,7 +51,7 @@ import {
   IconUsers,
 } from '@tabler/icons-react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useDisclosure, useElementSize, useMediaQuery } from '@mantine/hooks';
+import { useDisclosure, useElementSize, useIsomorphicEffect, useMediaQuery } from '@mantine/hooks';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -172,11 +172,11 @@ import type { ApiListResponse as EquipmentApiListResponse } from '@/lib/equipmen
 import { DesktopEditorHeader, type DesktopEditorTab } from './DesktopEditorHeader';
 import { TemplateSettingsView, type TemplateSettingsSubview } from './TemplateSettingsView';
 import { WeekOverview, type WeekOverviewSelection } from './WeekOverview';
-import { itemKey } from './weekOverviewModel';
+import { itemKey, priorFatigueAt } from './weekOverviewModel';
 import { ItemSidePanel, type PanelFlush } from './ItemSidePanel';
 import type { AdvancedViewProps } from './AdvancedItemEditor';
 import { canOpenAdvanced, exerciseTitle, type BlockMemory } from './advancedEditorModel';
-import { buildUndoPatch } from './itemSidePanelState';
+import { buildUndoPatch, findUndoTarget } from './itemSidePanelState';
 import { CompareDays, type CompareMode, type CompareView } from './CompareDays';
 import type { ResistanceInfo } from './compareWeeksModel';
 import { compareSelection } from './compareDaysModel';
@@ -955,6 +955,10 @@ export function WorkoutPlanTemplateBuilderClient() {
   useEffect(() => {
     if (!panelMounted || !advancedEligible) setAdvancedOpen(false);
   }, [panelMounted, advancedEligible]);
+  const advancedMounted = panelMounted && advancedOpen && advancedEligible;
+  // Slots atuais para o Desfazer da notificação (o closure do botão é de um render antigo).
+  const slotsRef = useRef(slots);
+  slotsRef.current = slots;
 
   // Trocar de seleção, de aba, de Lista/Grade ou fechar aplica antes a edição pendente do painel ao rascunho
   // em tela (com notificação e Desfazer). Sem painel montado o ref é null e não há pendência a perder.
@@ -962,12 +966,21 @@ export function WorkoutPlanTemplateBuilderClient() {
     panelFlushRef.current?.();
     proceed();
   }
+  // Sair da tela: o Desfazer da última aplicação não tem mais efeito, então a notificação some.
+  function leaveTo(path: string) {
+    guardedLeave(() => {
+      if (lastApplyIdRef.current) notifications.hide(lastApplyIdRef.current);
+      router.push(path);
+    });
+  }
 
   // Aplicação do painel: grava no rascunho em tela e oferece Desfazer numa notificação discreta.
   const applySeqRef = useRef(0);
+  const lastApplyIdRef = useRef<string | null>(null);
   function applyPanelPatch(slotLocalId: string, itemLocalId: string, patch: Partial<ItemState>, before: ItemState) {
     updateItem(slotLocalId, itemLocalId, patch);
     const id = `item-panel-apply-${++applySeqRef.current}`;
+    lastApplyIdRef.current = id;
     notifications.show({
       id,
       color: 'gray',
@@ -990,9 +1003,16 @@ export function WorkoutPlanTemplateBuilderClient() {
       ),
     });
   }
-  // Desfazer: só age se o item ainda existe (mesmo localId); removido ou rehidratado, não faz nada.
+  // Desfazer: só age se o item ainda existe (mesmo localId); removido ou rehidratado, avisa e não faz nada.
   // Campo editado de novo depois da aplicação mantém o valor novo (`buildUndoPatch` com o item atual).
   function undoPanelApply(slotLocalId: string, itemLocalId: string, patch: Partial<ItemState>, before: ItemState) {
+    if (!findUndoTarget(slotsRef.current, slotLocalId, itemLocalId)) {
+      notifications.show({
+        color: 'yellow',
+        message: 'Não foi possível desfazer: o exercício foi removido ou recarregado.',
+      });
+      return;
+    }
     setSlots((prev) =>
       prev.map((s) =>
         s.localId === slotLocalId
@@ -1090,6 +1110,10 @@ export function WorkoutPlanTemplateBuilderClient() {
   // #494 "Editar este dia" (Comparar): volta à Semana e leva o foco até o dia, depois do commit da aba.
   const [focusDaySeq, setFocusDaySeq] = useState<number | null>(null);
   const weekColumnRef = useRef<HTMLDivElement>(null);
+  const weekScrollTopRef = useRef(0);
+  useIsomorphicEffect(() => {
+    if (!advancedMounted && weekColumnRef.current) weekColumnRef.current.scrollTop = weekScrollTopRef.current;
+  }, [advancedMounted]);
   useEffect(() => {
     if (focusDaySeq == null || desktopTab !== 'semana') return;
     const day = weekColumnRef.current?.querySelectorAll<HTMLElement>('[data-testid="week-slot"]')[focusDaySeq - 1];
@@ -1120,9 +1144,15 @@ export function WorkoutPlanTemplateBuilderClient() {
     setSelection(null);
   }
 
-  // Remoção pela lista da Semana: confirma e, se era o item aberto no painel, limpa a seleção.
+  // Remoção pela lista da Semana: confirma no modal e, se era o item aberto no painel, limpa a seleção.
+  const [removeItemRequest, setRemoveItemRequest] = useState<{ slotLocalId: string; itemLocalId: string } | null>(null);
   function removeWeekItem(slotLocalId: string, itemLocalId: string) {
-    if (!window.confirm('Remover este exercício do dia?')) return;
+    setRemoveItemRequest({ slotLocalId, itemLocalId });
+  }
+  function confirmRemoveWeekItem() {
+    if (!removeItemRequest) return;
+    const { slotLocalId, itemLocalId } = removeItemRequest;
+    setRemoveItemRequest(null);
     removeItem(slotLocalId, itemLocalId);
     if (selection?.slotLocalId === slotLocalId && selection.itemLocalId === itemLocalId) {
       setSelection(null);
@@ -1234,7 +1264,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           variant="light"
           color="brand"
           leftSection={<IconArrowLeft size={16} />}
-          onClick={() => router.push('/modelos-treino')}
+          onClick={() => leaveTo('/modelos-treino')}
         >
           Voltar para modelos de treino
         </Button>
@@ -1280,7 +1310,7 @@ export function WorkoutPlanTemplateBuilderClient() {
         variant="light"
         color="brand"
         leftSection={<IconChartBar size={16} />}
-        onClick={() => numericId && router.push(`/diagnostico-volume/${numericId}`)}
+        onClick={() => numericId && leaveTo(`/diagnostico-volume/${numericId}`)}
         disabled={isNew || !numericId}
       >
         Diagnóstico de volume
@@ -1802,7 +1832,7 @@ export function WorkoutPlanTemplateBuilderClient() {
             <ActionIcon
               variant="light"
               color="brand"
-              onClick={() => router.push('/modelos-treino')}
+              onClick={() => leaveTo('/modelos-treino')}
               aria-label="Voltar"
             >
               <IconArrowLeft size={18} />
@@ -1868,7 +1898,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   // Fase 4 (PR G): rota DE TOPO própria para o diagnóstico de volume — nunca /modelos-treino/<id>/….
   // #494: abre em nova aba (carga direta no CloudFront: `trailingSlash` do next.config).
   function openVolumeDiagnostic() {
-    if (numericId) window.open(`/diagnostico-volume/${numericId}/`, '_blank', 'noopener');
+    if (numericId) guardedLeave(() => window.open(`/diagnostico-volume/${numericId}/`, '_blank', 'noopener'));
   }
   function toggleRedundancyInSettings() {
     // O painel aparece em Configurações › Diagnósticos; abrir leva até lá (respeitando edição pendente).
@@ -2036,7 +2066,6 @@ export function WorkoutPlanTemplateBuilderClient() {
       />
     );
   }
-  const advancedMounted = panelMounted && advancedOpen && selectedItem != null && canOpenAdvanced(volumeMode, selectedItem);
   const advancedItemTitle = (it: ItemState) =>
     exerciseTitle(
       it,
@@ -2133,6 +2162,7 @@ export function WorkoutPlanTemplateBuilderClient() {
                   muscleGroupNameById={muscleGroupNameById}
                   techniqueLabel={getAdvancedTechniqueLabel}
                   safetyWarnings={safetyWarnings}
+                  priorFatigue={(si, ii) => priorFatigueAt(itemPriorFatigueByKey, si, ii)}
                   canAddSlot={slotAddAllowed}
                   addSlotBlockedReason={addSlotBlockedReason}
                   onAddSlot={addSlot}
@@ -2160,7 +2190,11 @@ export function WorkoutPlanTemplateBuilderClient() {
               <Box style={{ flex: '0 0 35%', minWidth: 340, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
                 {renderItemPanel({
                   onOpenAdvanced: canOpenAdvanced(volumeMode, selectedItem)
-                    ? () => guardedLeave(() => setAdvancedOpen(true))
+                    ? () =>
+                        guardedLeave(() => {
+                          weekScrollTopRef.current = weekColumnRef.current?.scrollTop ?? 0;
+                          setAdvancedOpen(true);
+                        })
                     : undefined,
                 })}
               </Box>
@@ -2192,7 +2226,7 @@ export function WorkoutPlanTemplateBuilderClient() {
         statusDetail={
           draftUpdatedAt ? draftBannerText(draftUpdatedAt, templateQuery.data?.current_version?.number) : undefined
         }
-        onBack={() => router.push('/modelos-treino')}
+        onBack={() => leaveTo('/modelos-treino')}
         tab={desktopTab}
         onTabChange={changeDesktopTab}
         badges={desktopBadges}
@@ -2364,6 +2398,19 @@ export function WorkoutPlanTemplateBuilderClient() {
             </Button>
             <Button color="red" onClick={confirmRemoveWeekSlot}>
               Remover dia
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      <Modal opened={removeItemRequest != null} onClose={() => setRemoveItemRequest(null)} title="Remover exercício">
+        <Stack gap="sm">
+          <Text size="sm">Remover este exercício do dia?</Text>
+          <Group justify="flex-end" gap="xs">
+            <Button variant="default" onClick={() => setRemoveItemRequest(null)}>
+              Cancelar
+            </Button>
+            <Button color="red" onClick={confirmRemoveWeekItem}>
+              Remover exercício
             </Button>
           </Group>
         </Stack>
