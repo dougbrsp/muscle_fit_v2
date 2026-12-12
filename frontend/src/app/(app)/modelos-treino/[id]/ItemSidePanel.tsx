@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import { Alert, Box, Button, Group, Modal, Paper, Stack, Text, Title } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import type { ItemState } from '@/lib/workout-plan-template-form';
+import { AdvancedItemEditor, type AdvancedViewProps } from './AdvancedItemEditor';
 import { ItemEditForm, type EquipmentCardContext, type PercentCardContext } from './ItemEditForm';
 import { buildItemPatch, hasPendingChanges } from './itemSidePanelState';
 
@@ -37,6 +38,10 @@ type Props = {
   flushRef?: MutableRefObject<PanelFlush | null>;
   /** Fecha o painel (Fechar aplica antes a edição pendente). */
   onClose?: () => void;
+  /** #499: ação "Edição avançada" (o builder aplica a edição pendente antes); ausente = sem a ação. */
+  onOpenAdvanced?: () => void;
+  /** #499: presente = o mesmo rascunho é editado na vista de largura total "Edição avançada". */
+  advanced?: AdvancedViewProps;
 };
 
 export function ItemSidePanel(props: Props) {
@@ -97,10 +102,26 @@ export function ItemSidePanel(props: Props) {
   };
 
   if (!item || !draft) {
+    if (props.advanced) return null;
     return (
       <Paper withBorder p="md" aria-label="Editar exercício">
         <Text size="sm" c="dimmed">Selecione um exercício na semana para editar.</Text>
       </Paper>
+    );
+  }
+
+  if (props.advanced && selectionKey) {
+    return (
+      <AdvancedItemEditor
+        {...props.advanced}
+        selectionKey={selectionKey}
+        item={draft}
+        pending={pending}
+        readOnly={readOnly}
+        volumeMode={volumeMode}
+        equipmentContext={props.equipmentContext}
+        onUpdate={update}
+      />
     );
   }
 
@@ -144,6 +165,11 @@ export function ItemSidePanel(props: Props) {
           <Text size="xs" fw={600} role="status" c={pending ? undefined : 'dimmed'} data-testid="item-side-panel-pending">
             {readOnly ? '' : pending ? 'Aplica ao sair do exercício' : '✓ Aplicado'}
           </Text>
+          {props.onOpenAdvanced && (
+            <Button size="xs" variant="light" onClick={props.onOpenAdvanced}>
+              Edição avançada
+            </Button>
+          )}
           <Button size="xs" variant="default" onClick={close} disabled={!onClose}>
             Fechar
           </Button>
