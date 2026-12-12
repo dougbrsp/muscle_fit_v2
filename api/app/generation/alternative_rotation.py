@@ -23,6 +23,8 @@ from datetime import date, datetime, timedelta
 from math import lcm
 from typing import Any, Mapping, Optional
 
+from ..domain.set_measures import normalize_measure
+
 MAX_OPTIONS = 3  # opcoes por posicao (a do item + ate 2 alternativas)
 DAYS_PER_WEEK = 7
 # #483: teto da semana escolhida na geracao. A semana cresce com o tempo desde a
@@ -46,6 +48,15 @@ REASON_LABELS = {
 }
 
 Pair = tuple[int, int]  # (mapping_id, equipment_id)
+
+# #507: parametros proprios que cada alternativa (opcoes 2 e 3) pode trazer alem
+# do par; ausente/nulo herda do item. A opcao 1 sao as colunas do item. O
+# motor de progressao nao muda: as reps seguem vindo dele.
+OPTION_PARAM_FIELDS = ("sets_count", "rpe_target", "rest_seconds", "measure", "time_window_seconds")
+# Subconjunto que o planejado do dashboard le da opcao casada (series e RPE).
+PLANNED_PARAM_FIELDS = ("sets_count", "rpe_target")
+# Minimo de series de uma opcao com `sets_count` proprio (o mesmo do item de equipamento).
+OPTION_SETS_MIN = 1
 
 
 def week_monday(day: date | datetime) -> date:
@@ -205,6 +216,44 @@ def item_options(item: Any) -> list[Pair]:
             return [first]
         options.append(pair)
     return options[:MAX_OPTIONS]
+
+
+def entry_params(entry: Any) -> dict[str, Any]:
+    """Parametros proprios preenchidos de UMA alternativa (dict ou objeto);
+    chave ausente ou nula = herda do item, e nao entra."""
+    return {f: v for f in OPTION_PARAM_FIELDS if (v := _get(entry, f)) is not None}
+
+
+def effective_param(item: Any, k: int, field: str) -> Any:
+    """Valor efetivo de `field` na opcao `k` (0-based): o proprio da opcao ou, se
+    ausente/nulo, o do item (heranca)."""
+    return effective_item(item, k).get(field)
+
+
+def option_params(item: Any, k: int) -> dict[str, Any]:
+    """Parametros proprios da opcao `k` (0-based, como `item_options`). A opcao 1
+    (k=0) sao as colunas do item: `{}`. Opcao inexistente ou lista de
+    alternativas corrompida: `{}`."""
+    if k < 1 or k >= len(item_options(item)):
+        return {}
+    return entry_params(_raw_alternatives(item)[k - 1])
+
+
+def effective_item(item: Any, k: int) -> dict[str, Any]:
+    """Item (dict) com o par e os parametros da opcao `k` (0-based). A opcao 1
+    e o proprio item. Sem parametros na opcao, so o par muda."""
+    out = dict(item) if isinstance(item, Mapping) else dict(item.model_dump())
+    options = item_options(item)
+    if k < 1 or k >= len(options):
+        return out
+    out["mapping_id"], out["equipment_id"] = options[k]
+    params = option_params(item, k)
+    out.update(params)
+    # Medida diferente da do item: o alvo de tempo do item nao vale para ela.
+    if "measure" in params and normalize_measure(params["measure"]) != normalize_measure(_get(item, "measure")):
+        out["duration_seconds_target"] = None
+        out["time_window_seconds"] = params.get("time_window_seconds")
+    return out
 
 
 def template_cycle_length(template: Any) -> int:

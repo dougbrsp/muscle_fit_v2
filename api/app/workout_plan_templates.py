@@ -658,6 +658,31 @@ def _validate_item_alternatives(slot_name: str, item: WorkoutPlanTemplateSlotIte
                 detail=f"{where}: as opções da posição devem ser pares exercício + equipamento distintos.",
             )
         seen.add(pair)
+    _validate_option_measures(where, item)
+
+
+def _validate_option_measures(where: str, item: WorkoutPlanTemplateSlotItemIn) -> None:
+    """#507: a medida EFETIVA de cada alternativa que declara medida ou janela
+    propria passa pelo dono (`validate_item_measure`): `max_reps` com
+    `reps_target` ou bloco avançado do item, por exemplo, e 422 com a opção."""
+    from .generation import alternative_rotation as rotation
+
+    for k, alt in enumerate(item.alternatives, start=1):
+        if alt.measure is None and alt.time_window_seconds is None:
+            continue
+        eff = rotation.effective_item(item, k)
+        errors = validate_item_measure(
+            eff.get("measure"),
+            eff.get("duration_seconds_target"),
+            eff.get("time_window_seconds"),
+            eff.get("reps_target"),
+            has_advanced_block(eff),
+        )
+        if errors:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{where}, alternativa {k + 1}: {item_validation_message(errors[0])}.",
+            )
 
 
 def _existing_alternative_keys(existing: Optional[dict[str, Any]]) -> set[tuple[int, int, int]]:
