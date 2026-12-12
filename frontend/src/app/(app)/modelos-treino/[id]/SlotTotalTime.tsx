@@ -4,13 +4,15 @@ import { Stack, Text, Tooltip } from '@mantine/core';
 import { EXEC_SECONDS_PER_REP, estimateSlotTime, formatRestSeconds } from '@/lib/template-time-estimate';
 import type { ItemState } from '@/lib/workout-plan-template-form';
 import { BRAND } from '@/theme';
+import { plannedOptionForWeek } from './weekOverviewModel';
 
 // ---------------------------------------------------------------------------
 // "Tempo total de treino" do slot (modo 'equipment_series', Fase 7) —
 // descanso + execução, calculado por `estimateSlotTime`. Só exibição: não é
 // salvo, nem editável.
-export function SlotTotalTime({ items }: { items: ItemState[] }) {
-  const estimate = estimateSlotTime(items);
+// `week` (prévia, #507): estima com o item efetivo da opção da semana; sem ele, o item como está.
+export function SlotTotalTime({ items, week }: { items: ItemState[]; week?: number }) {
+  const estimate = estimateSlotTime(week == null ? items : items.map((it) => plannedOptionForWeek(it, week).item));
   const { breakdown, itemsWithoutRest } = estimate;
   const lines: Array<[string, number]> = [
     ['Aquecimento', breakdown.warmup],

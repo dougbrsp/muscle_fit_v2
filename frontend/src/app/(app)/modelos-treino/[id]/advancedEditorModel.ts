@@ -109,7 +109,8 @@ export const INCOMPLETE_BLOCK_NOTICE: Record<'warmup' | 'feeler', string> = {
 };
 
 /** "Aquec. 3 • Ajuste 2 • Válidas 4 • Drop set"; cardio e grupo muscular: o resumo da Semana. */
-export function exerciseSummary(item: ItemState, techniqueLabel: TechniqueLabel): string {
+export function exerciseSummary(item: ItemState, techniqueLabel: TechniqueLabel, week?: number): string {
+  if (week != null) item = plannedOptionForWeek(item, week).item; // #507: séries da opção da semana
   if (item.item_kind === 'cardio') return prescriptionSummary(item) ?? 'Prescrição não definida';
   const parts: string[] = [];
   if (blockOn(item, 'warmup')) parts.push(`Aquec. ${prepBlockTargetSets(item, 'warmup')}`);
@@ -133,8 +134,8 @@ export function exerciseBadges(item: ItemState, techniqueLabel: TechniqueLabel):
 }
 
 /** Tempo do exercício: o dono do tempo de treino com só este item. */
-export function exerciseTime(item: ItemState): SlotTimeEstimate {
-  return estimateSlotTime([item]);
+export function exerciseTime(item: ItemState, week?: number): SlotTimeEstimate {
+  return estimateSlotTime([week == null ? item : plannedOptionForWeek(item, week).item]);
 }
 
 /** Título do exercício igual ao da Lista da Semana (opção planejada na semana de prévia). */

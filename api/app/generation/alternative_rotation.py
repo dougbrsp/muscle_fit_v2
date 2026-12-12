@@ -171,6 +171,7 @@ def export_for_frontend() -> dict[str, Any]:
             for n in range(1, MAX_OPTIONS + 1)
         },
         "reason_labels": dict(REASON_LABELS),
+        "option_param_fields": list(OPTION_PARAM_FIELDS),
     }
 
 

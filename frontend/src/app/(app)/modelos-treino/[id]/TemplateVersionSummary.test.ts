@@ -214,4 +214,22 @@ describe('TemplateVersionSummary (SSR)', () => {
     expect(it.details).toContain('Alternativas: Supino inclinado (Halter), Exercício');
     expect(buildVersionSummary(detail()).slots[0].items[0].details.some((x) => x.startsWith('Alternativas'))).toBe(false);
   });
+  it('mostra os parâmetros próprios da alternativa entre colchetes e omite o que herda (#507)', () => {
+    const d = detail();
+    d.slots[1].items = [
+      item({
+        alternatives: [
+          { mapping_id: 2, equipment_id: 3, exercise_name: 'Supino inclinado', equipment_name: 'Halter', sets_count: 1, rpe_target: ' 9 ', rest_seconds: 75, measure: 'max_reps', time_window_seconds: 60 },
+          { mapping_id: 4, equipment_id: 5, exercise_name: 'Crucifixo', equipment_name: null, sets_count: 4 },
+          { mapping_id: 6, equipment_id: 7, exercise_name: 'Flexão', equipment_name: null, sets_count: null, rpe_target: '  ' },
+        ],
+      }),
+    ];
+    const line = buildVersionSummary(d).slots[0].items[0].details.find((x) => x.startsWith('Alternativas'))!;
+    expect(line).toContain('Supino inclinado (Halter) [1 série, RPE 9, descanso 1min 15s,');
+    expect(line).toContain('janela 1min]');
+    expect(line).toContain('Crucifixo [4 séries]');
+    expect(line).toContain('Flexão');
+    expect(line).not.toContain('Flexão [');
+  });
 });

@@ -39,7 +39,19 @@ export type WorkoutPlanTemplateItemKind = 'muscle_group' | 'cardio' | 'equipment
 export type AdvancedTechnique = string;
 
 /** Opção 2 ou 3 de uma posição (#356): só um par exercício-equipamento; a opção 1 é o par do próprio item. */
-export type SlotItemAlternative = { mapping_id: number; equipment_id: number };
+export type SlotItemAlternative = { mapping_id: number; equipment_id: number } & SlotItemOptionParams;
+
+/**
+ * #507: parâmetros próprios de uma alternativa (opções 2 e 3). Ausente/nulo herda do item; a API omite os nulos.
+ * Reps não entram: seguem vindo do motor. Dono: api/app/generation/alternative_rotation.py (`OPTION_PARAM_FIELDS`).
+ */
+export type SlotItemOptionParams = {
+  sets_count?: number | null;
+  rpe_target?: string | null;
+  rest_seconds?: number | null;
+  measure?: string | null;
+  time_window_seconds?: number | null;
+};
 
 export type WorkoutPlanTemplateSlotItem = {
   id?: number;

@@ -1939,7 +1939,14 @@
       "WEEKLY_ROTATION": "Rotação da semana",
       "OPTION_UNAVAILABLE_IN_GYM": "Opção prevista indisponível na academia",
       "OPTION_TAKEN_IN_SLOT": "Opção prevista já usada em outra posição"
-    }
+    },
+    "option_param_fields": [
+      "sets_count",
+      "rpe_target",
+      "rest_seconds",
+      "measure",
+      "time_window_seconds"
+    ]
   },
   "progression_thresholds": {
     "same_load_tolerance": 0.02,

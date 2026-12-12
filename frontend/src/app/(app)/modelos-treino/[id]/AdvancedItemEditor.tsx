@@ -322,6 +322,11 @@ export function AdvancedItemEditor(props: Props) {
           <Text size="xs" fw={700} tt="uppercase" c="dimmed" mb={6}>
             Como o aluno executa
           </Text>
+          {(item.alternatives?.length ?? 0) > 0 && (
+            <Text size="xs" c="dimmed" mb={6} data-testid="advanced-editing-option">
+              Editando a opção 1
+            </Text>
+          )}
           <Paper withBorder radius="md" p="sm" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
             <Stack gap="xs">
               {executionLines(item, withPrep, techniqueLabel, time).map((l) => (

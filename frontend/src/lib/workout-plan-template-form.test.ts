@@ -28,6 +28,7 @@ import {
 } from './workout-plan-template-form';
 import { ADVANCED_BLOCK_PRESENCE_FIELDS, DEFAULT_MEASURE, MEASURE_LIMITS, MEASURE_OPTIONS, MEASURE_VALUES } from './set-measures';
 import motorConstants from './motor-constants.generated.json';
+import { OPTION_PARAM_FIELDS, effectiveItem, reorderOptionsPreservingEffective } from './alternative-rotation';
 import { cardioMode } from './cardio-prescription';
 import { gridPayload, resolveGrid } from './slot-grid';
 import type {
@@ -992,7 +993,11 @@ describe('alternativas da posição (#356)', () => {
   const P3 = { mapping_id: 300, equipment_id: 30 };
   const P4 = { mapping_id: 400, equipment_id: 40 };
   const eq = (o: Partial<ItemState> = {}) => item({ item_kind: 'equipment', muscle_group_id: 1, ...P1, ...o });
-  const apply = (it: ItemState, patch: Partial<ItemState>): ItemState => ({ ...it, ...patch });
+  const apply = (it: ItemState, patch: Partial<ItemState> | null): ItemState => {
+    expect(patch).not.toBeNull();
+    if (patch === null) throw new Error('patch nulo');
+    return { ...it, ...patch };
+  };
 
   it('ida e volta hydrate -> slotsToPayload com e sem alternativas', () => {
     const api: WorkoutPlanTemplateSlot = {
@@ -1053,6 +1058,115 @@ describe('alternativas da posição (#356)', () => {
     expect(itemOptions(apply(it, moveOptionPatch(it, 2, 1)))).toEqual([P1, P3, P2]);
     expect(moveOptionPatch(it, 1, -1)).toEqual({});
     expect(moveOptionPatch(it, 3, 1)).toEqual({});
+  });
+
+  describe('preservação do efetivo por exercício (#507)', () => {
+    const full = (o: Partial<ItemState> = {}) =>
+      eq({ sets_count: 3, rpe_target: '8', rest_seconds: 90, measure: 'reps', duration_seconds_target: null, time_window_seconds: null, ...o });
+    const withParams = () =>
+      full({
+        alternatives: [
+          { ...P2, sets_count: 5, measure: 'max_reps', time_window_seconds: 30 },
+          { ...P3, rest_seconds: 45, rpe_target: '9' },
+        ],
+      });
+    const FIELDS = [...OPTION_PARAM_FIELDS, 'duration_seconds_target'] as const;
+    // efetivo por par (equipment:mapping), só campos de prescrição
+    const byPair = (it: ItemState) => {
+      const out: Record<string, unknown> = {};
+      for (const k of itemOptions(it).keys()) {
+        const e = effectiveItem(it, k) as unknown as Record<string, unknown>;
+        out[`${e.equipment_id}:${e.mapping_id}`] = Object.fromEntries(FIELDS.map((f) => [f, e[f] ?? null]));
+      }
+      return out;
+    };
+
+    it('mover opção 2 para a 1, com troca de medida', () => {
+      const it = withParams();
+      const after = apply(it, moveOptionPatch(it, 2, -1));
+      expect(itemOptions(after).map((o) => o.mapping_id)).toEqual([200, 100, 300]);
+      expect(byPair(after)).toEqual(byPair(it));
+    });
+
+    it('mover a opção 1 para a 2 e a 3 para a 2', () => {
+      const it = withParams();
+      expect(byPair(apply(it, moveOptionPatch(it, 1, 1)))).toEqual(byPair(it));
+      expect(byPair(apply(it, moveOptionPatch(it, 3, -1)))).toEqual(byPair(it));
+    });
+
+    it('remover a opção 1 mantém o efetivo dos que ficam', () => {
+      const it = withParams();
+      const after = apply(it, removeOptionPatch(it, 1));
+      const { [`${P1.equipment_id}:${P1.mapping_id}`]: _gone, ...expected } = byPair(it);
+      void _gone;
+      expect(itemOptions(after).map((o) => o.mapping_id)).toEqual([200, 300]);
+      expect(byPair(after)).toEqual(expected);
+    });
+
+    it('remover a opção 3 não mexe nas demais', () => {
+      const it = withParams();
+      const after = apply(it, removeOptionPatch(it, 3));
+      expect(byPair(after)[`${P2.equipment_id}:${P2.mapping_id}`]).toEqual(byPair(it)[`${P2.equipment_id}:${P2.mapping_id}`]);
+    });
+
+    it('reordenar direto (trocar opção 1 e 2) preserva o efetivo', () => {
+      const it = withParams();
+      const after = apply(it, reorderOptionsPreservingEffective(it, [1, 0, 2]));
+      expect(byPair(after)).toEqual(byPair(it));
+    });
+
+    it('mover duration (45 s) com opção 2 em reps devolve null', () => {
+      const it = full({ measure: 'duration', duration_seconds_target: 45, alternatives: [{ ...P2, measure: 'reps' }, P3] });
+      expect(moveOptionPatch(it, 2, -1)).toBeNull();
+    });
+
+    it('mover com rpe_target nulo e opção 2 com RPE 9 devolve null', () => {
+      const it = full({ rpe_target: null, alternatives: [{ ...P2, rpe_target: '9' }, P3] });
+      expect(moveOptionPatch(it, 2, -1)).toBeNull();
+    });
+
+    it('mover com descanso nulo e opção 2 com descanso devolve null', () => {
+      const it = full({ rest_seconds: null, alternatives: [{ ...P2, rest_seconds: 60 }, P3] });
+      expect(moveOptionPatch(it, 2, -1)).toBeNull();
+    });
+
+    it('remover a opção 1 quando só o removido teria efetivo diferente não é null', () => {
+      const it = full({ alternatives: [P2, P3] });
+      const patch = removeOptionPatch(it, 1);
+      expect(patch).not.toBeNull();
+      expect(itemOptions(apply(it, patch)).map((o) => o.mapping_id)).toEqual([200, 300]);
+    });
+
+    it('measure nulo e opção 2 max_reps: reordenar grava reps na rebaixada e preserva o efetivo', () => {
+      const it = full({ measure: null, alternatives: [{ ...P2, measure: 'max_reps' }, P3] });
+      const after = apply(it, moveOptionPatch(it, 2, -1));
+      expect(itemOptions(after).map((o) => o.mapping_id)).toEqual([200, 100, 300]);
+      expect(after.alternatives?.[0]).toMatchObject({ ...P1, measure: 'reps' });
+      const norm = (it2: ItemState) =>
+        Object.fromEntries(Object.entries(byPair(it2)).map(([k, v]) => [k, { ...(v as object), measure: (v as { measure: unknown }).measure ?? 'reps' }]));
+      expect(norm(after)).toEqual(norm(it));
+    });
+
+    it('sem parâmetros nunca devolve null', () => {
+      const it = full({ alternatives: [P2, P3] });
+      for (const [i, d] of [[2, -1], [3, -1], [1, 1], [2, 1]] as const) expect(moveOptionPatch(it, i, d)).not.toBeNull();
+      for (const i of [1, 2, 3]) expect(removeOptionPatch(it, i)).not.toBeNull();
+    });
+
+    it('sem parâmetros por opção a saída é só par e alternativas, como antes', () => {
+      const it = full({ alternatives: [P2, P3] });
+      expect(moveOptionPatch(it, 2, -1)).toEqual({ ...P2, alternatives: [P1, P3] });
+      expect(removeOptionPatch(it, 1)).toEqual({ ...P2, alternatives: [P3] });
+    });
+  });
+
+  it('payload: janela de alternativa sem medida sai fora de max_reps e fica em max_reps', () => {
+    const alt = { ...P2, time_window_seconds: 30 };
+    const repsItem = eq({ measure: 'reps', alternatives: [alt] });
+    const maxItem = eq({ measure: 'max_reps', time_window_seconds: 20, alternatives: [alt] });
+    const [r, m] = slotsToPayload([slot({ items: [repsItem, maxItem] })])[0].items;
+    expect(r.alternatives).toEqual([P2]);
+    expect(m.alternatives).toEqual([{ ...P2, time_window_seconds: 30 }]);
   });
 
   it('"o motor escolhe" zera as alternativas', () => {
@@ -1134,5 +1248,40 @@ describe('duplicateSlot', () => {
     let slots: SlotState[] = Array.from({ length: 30 }, (_, i) => newSlot(i));
     slots = duplicateSlot(slots, slots[0].localId);
     expect(slots).toHaveLength(31);
+  });
+});
+
+describe('parâmetros por opção no payload e na hidratação (#507)', () => {
+  const rich = { mapping_id: 200, equipment_id: 20, sets_count: 5, rpe_target: '9', rest_seconds: 45, measure: 'max_reps', time_window_seconds: 60 };
+  const api = (alternatives: unknown[]): WorkoutPlanTemplateSlot => ({
+    sequence: 1,
+    name: 'A',
+    weekday: null,
+    slot_type: 'normal',
+    priority_min_pct: null,
+    priority_max_pct: null,
+    items: [apiItem({ item_order: 1, muscle_group_id: 1, mapping_id: 100, equipment_id: 10, sets_count: 3, alternatives } as Partial<WorkoutPlanTemplateSlotItem>)],
+  });
+
+  it('payload preserva os 5 campos e omite nulos/indefinidos', () => {
+    const state = hydrateSlotsWithItemIds([
+      api([rich, { mapping_id: 300, equipment_id: 30, sets_count: null, rpe_target: null, rest_seconds: 0 }]),
+    ]).slots;
+    const alts = slotsToPayload(state)[0].items[0].alternatives!;
+    expect(alts[0]).toEqual(rich);
+    expect(alts[1]).toEqual({ mapping_id: 300, equipment_id: 30, rest_seconds: 0 });
+    expect(Object.keys(alts[1])).not.toContain('sets_count');
+  });
+
+  it('ida e volta: o payload hidratado de novo é idêntico', () => {
+    const first = slotsToPayload(hydrateSlotsWithItemIds([api([rich])]).slots);
+    const back = slotsToPayload(hydrateSlotsWithItemIds([api(first[0].items[0].alternatives as unknown[])]).slots);
+    expect(back).toEqual(first);
+    expect(first[0].items[0].alternatives).toEqual([rich]);
+  });
+
+  it('sem parâmetros o payload é igual ao de antes (só o par)', () => {
+    const alts = slotsToPayload(hydrateSlotsWithItemIds([api([{ mapping_id: 200, equipment_id: 20, extra: 1 }])]).slots)[0].items[0].alternatives;
+    expect(alts).toEqual([{ mapping_id: 200, equipment_id: 20 }]);
   });
 });
