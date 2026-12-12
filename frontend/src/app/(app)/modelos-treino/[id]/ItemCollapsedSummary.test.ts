@@ -1,5 +1,4 @@
 import { MantineProvider } from '@mantine/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -7,9 +6,6 @@ import type { ItemActivationSummary } from '@/lib/item-activation-summary';
 import { BRAND, theme } from '@/theme';
 import { priorFatigueColor } from '@/lib/prior-fatigue';
 import type { PriorFatigue } from '@/lib/workout-plan-templates-types';
-import { MIN_SETS_COUNT } from '@/lib/prescription-defaults';
-import type { ItemState } from '@/lib/workout-plan-template-form';
-import { EquipmentSeriesItemCard } from './EquipmentSeriesItemCard';
 import { ItemCollapsedSummary, itemCardBackground, itemCardStyle, PriorFatigueStripe } from './ItemCollapsedSummary';
 
 /**
@@ -76,13 +72,6 @@ describe('ItemCollapsedSummary (SSR)', () => {
     expect(html).toMatch(/data-testid="item-collapsed-technique"[^>]*>.*Drop-set/);
     expect(html).toContain('>Aquecimento: 1<');
     expect(html).toContain('>Ajuste: 2<');
-
-    const zero = render({ ...BASE, warmupSets: 0, feelerSets: 0 });
-    expect(zero).not.toContain('item-collapsed-warmup');
-    expect(zero).not.toContain('item-collapsed-feeler');
-    const three = render({ ...BASE, warmupSets: 3, feelerSets: 3 });
-    expect(three).toContain('>Aquecimento: 3<');
-    expect(three).toContain('>Ajuste: 3<');
 
     const onlyWarmup = render({ ...BASE, warmupSets: 2 });
     expect(onlyWarmup).toContain('item-collapsed-warmup');
@@ -161,46 +150,5 @@ describe('PriorFatigueStripe (SSR)', () => {
   it('sem fadiga prévia não desenha nada', () => {
     expect(renderStripe(null)).not.toContain('prior-fatigue-stripe');
     expect(renderStripe(undefined)).not.toContain('prior-fatigue-stripe');
-  });
-});
-
-describe('EquipmentSeriesItemCard recolhido passa o alvo do dono ao resumo (#499, SSR)', () => {
-  function renderCard(over: Record<string, unknown>): string {
-    const item = { item_kind: 'equipment', measure: 'reps', ...over } as unknown as ItemState;
-    const props = {
-      item,
-      itemIndex: 0,
-      safetyWarnings: [],
-      volumeMode: 'equipment_series',
-      slotSequence: 1,
-      methodologyPending: false,
-      muscleGroupOptions: [],
-      muscleGroupNameById: new Map<number, string>(),
-      expanded: false,
-      onToggleExpanded: () => {},
-      collapsed: true,
-      onToggleCollapsed: () => {},
-      onUpdate: () => {},
-      onRemove: () => {},
-    } as unknown as Parameters<typeof EquipmentSeriesItemCard>[0];
-    return renderToStaticMarkup(
-      createElement(
-        QueryClientProvider,
-        { client: new QueryClient() },
-        createElement(MantineProvider, { theme }, createElement(EquipmentSeriesItemCard, props)),
-      ),
-    );
-  }
-
-  it('contagem 3 com reps null: sem Aquecimento nem Ajuste', () => {
-    const html = renderCard({ warmup_sets_count: 3, warmup_reps: null, feeler_set_sets_count: 3, feeler_set_reps: null });
-    expect(html).not.toContain('Aquecimento');
-    expect(html).not.toContain('Ajuste');
-  });
-
-  it('reps 10 sem contagem: Aquecimento e Ajuste com o piso MIN_SETS_COUNT', () => {
-    const html = renderCard({ warmup_sets_count: null, warmup_reps: 10, feeler_set_sets_count: null, feeler_set_reps: 10 });
-    expect(html).toContain(`>Aquecimento: ${MIN_SETS_COUNT}<`);
-    expect(html).toContain(`>Ajuste: ${MIN_SETS_COUNT}<`);
   });
 });

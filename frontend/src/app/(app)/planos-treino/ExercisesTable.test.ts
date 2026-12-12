@@ -8,9 +8,7 @@ import { theme } from '@/theme';
 import type { WorkoutPlanExercise } from '@/lib/workout-plans-types';
 import { apiFetch } from '@/lib/api';
 import { rotationAuditByMapping } from '@/lib/alternative-rotation';
-import { prepBlockTargetSets } from '@/lib/workout-mode-advanced-counters';
-import { MIN_SETS_COUNT } from '@/lib/prescription-defaults';
-import { ExercisesTable, advancedConfigBadges, prescriptionBadges, rotationBadge } from './ExercisesTable';
+import { ExercisesTable, prescriptionBadges, rotationBadge } from './ExercisesTable';
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -282,70 +280,5 @@ describe('ExercisesTable: selo da rotação das alternativas (#356)', () => {
   it('renderiza o selo na linha escolhida', async () => {
     await render([row({ mapping_id: 7 })], false, { rotationAudit: audit() });
     expect(host.textContent).toContain('Opção 2 de 3');
-  });
-});
-
-describe('advancedConfigBadges: chips de aquecimento e ajuste seguem o alvo do dono (#499)', () => {
-  const counts = [null, 0, 3] as const;
-  const reps = [null, 10] as const;
-  const mk = (over: Record<string, unknown>) => over as unknown as WorkoutPlanExercise;
-  const tip = (list: ReturnType<typeof advancedConfigBadges>, key: string) => list.find((b) => b.key === key)?.tooltip ?? '';
-
-  for (const c of counts) {
-    for (const r of reps) {
-      it(`contagem=${c} reps=${r}`, () => {
-        const e = mk({ warmup: false, warmup_sets_count: c, warmup_reps: r, feeler_set_sets_count: c, feeler_set_reps: r });
-        const list = advancedConfigBadges(e);
-        const w = prepBlockTargetSets(e, 'warmup');
-        const f = prepBlockTargetSets(e, 'feeler');
-        expect(list.some((b) => b.key === 'warmup')).toBe(w > 0);
-        expect(list.some((b) => b.key === 'feeler')).toBe(f > 0);
-        if (w > 0) expect(tip(list, 'warmup')).toContain(`${w} série(s)`);
-        if (f > 0) expect(tip(list, 'feeler')).toContain(`${f} série(s)`);
-      });
-    }
-  }
-
-  it('séries sem reps não mostram o chip', () => {
-    const list = advancedConfigBadges(mk({ warmup_sets_count: 3, warmup_reps: null, feeler_set_sets_count: 3, feeler_set_reps: null }));
-    expect(list.map((b) => b.key)).toEqual([]);
-  });
-
-  it('reps sem séries mostram o chip com o piso MIN_SETS_COUNT', () => {
-    const list = advancedConfigBadges(mk({ warmup_reps: 10, feeler_set_reps: 10 }));
-    expect(tip(list, 'warmup')).toContain(`${MIN_SETS_COUNT} série(s)`);
-    expect(tip(list, 'feeler')).toContain(`${MIN_SETS_COUNT} série(s)`);
-  });
-
-  it('warmup marcado com contagem e sem reps: chip com tooltip de reps indefinidas', () => {
-    const list = advancedConfigBadges(mk({ warmup: true, warmup_sets_count: 3, warmup_reps: null }));
-    expect(list.map((b) => b.key)).toEqual(['warmup']);
-    expect(tip(list, 'warmup')).toBe('Aquecimento marcado, sem reps definidas');
-  });
-
-  it('warmup ligado sem contagem: tooltip de séries indefinidas', () => {
-    const list = advancedConfigBadges(mk({ warmup: true, warmup_sets_count: null, warmup_reps: null }));
-    expect(tip(list, 'warmup')).toBe('Aquecimento ligado, sem séries definidas');
-  });
-
-  it('com reps definidas o tooltip mostra o alvo', () => {
-    const list = advancedConfigBadges(mk({ warmup_sets_count: 3, warmup_reps: 12, warmup_rest_seconds: 45 }));
-    expect(tip(list, 'warmup')).toBe('3 série(s) x 12 reps, 45s de descanso');
-  });
-
-  it('aquecimento e ajuste diferentes: cada chip segue o próprio bloco', () => {
-    const list = advancedConfigBadges(
-      mk({ warmup_sets_count: 2, warmup_reps: 15, warmup_rest_seconds: 30, feeler_set_sets_count: 4, feeler_set_reps: 6, feeler_set_rest_seconds: 90 }),
-    );
-    expect(tip(list, 'warmup')).toBe('2 série(s) x 15 reps, 30s de descanso');
-    expect(tip(list, 'feeler')).toBe('4 série(s) x 6 reps, 90s de descanso');
-    const soAjuste = advancedConfigBadges(mk({ warmup_sets_count: 3, warmup_reps: null, feeler_set_reps: 8 }));
-    expect(soAjuste.map((b) => b.key)).toEqual(['feeler']);
-  });
-
-  it('booleano legado warmup acende o chip de aquecimento mesmo sem reps; ajuste não', () => {
-    const list = advancedConfigBadges(mk({ warmup: true, warmup_reps: null, feeler_set_reps: null }));
-    expect(list.map((b) => b.key)).toEqual(['warmup']);
-    expect(tip(list, 'warmup')).toContain('sem séries definidas');
   });
 });

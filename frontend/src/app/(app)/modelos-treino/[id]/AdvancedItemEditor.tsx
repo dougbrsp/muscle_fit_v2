@@ -18,7 +18,6 @@ import {
   exerciseTime,
   executionLines,
   hasPrepAndTechnique,
-  shouldClosePrepOnExternalChange,
   type AdvancedBlock,
   type BlockMemory,
 } from './advancedEditorModel';
@@ -125,9 +124,10 @@ export function AdvancedItemEditor(props: Props) {
   useEffect(() => {
     for (const [block, vals] of [['warmup', warmupVals], ['feeler', feelerVals]] as const) {
       const prev = prevVals.current[block];
-      if (vals.every((v, i) => v === prev[i])) continue;
-      if (shouldClosePrepOnExternalChange(prev, vals, ownChange.current[block])) setPrepOpen((o) => ({ ...o, [block]: false }));
-      ownChange.current[block] = false;
+      const changed = vals.some((v, i) => v !== prev[i]);
+      if (!changed) continue;
+      if (ownChange.current[block]) ownChange.current[block] = false;
+      else if (vals.every((v) => v == null)) setPrepOpen((o) => ({ ...o, [block]: false }));
     }
     prevVals.current = { warmup: warmupVals, feeler: feelerVals };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -274,7 +274,7 @@ export function AdvancedItemEditor(props: Props) {
                   on={prepShown('warmup')}
                   onToggle={(on) => toggle('warmup', on)}
                 >
-                  <WarmupFields item={item} onUpdate={updatePrep('warmup')} repsNotice={prepNotice('warmup')} advanced />
+                  <WarmupFields item={item} onUpdate={updatePrep('warmup')} repsNotice={prepNotice('warmup')} />
                 </Block>
               )}
               {withPrep && (
@@ -284,7 +284,7 @@ export function AdvancedItemEditor(props: Props) {
                   on={prepShown('feeler')}
                   onToggle={(on) => toggle('feeler', on)}
                 >
-                  <FeelerFields item={item} onUpdate={updatePrep('feeler')} repsNotice={prepNotice('feeler')} advanced />
+                  <FeelerFields item={item} onUpdate={updatePrep('feeler')} repsNotice={prepNotice('feeler')} />
                 </Block>
               )}
               <Block n={withPrep ? 3 : 1} title="Séries válidas" on>

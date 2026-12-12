@@ -4345,7 +4345,8 @@ aluno nova. Conferido nos worktrees `C:\muscle_fit-wt\bloco-499` (fatia 3 da #49
 **Dono do critério.** `prepBlockTargetSets(planExercise, block)` (`frontend/src/lib/workout-mode-advanced-counters.ts`) é o
 alvo de séries de aquecimento ou ajuste para o aluno: sem reps, 0; com reps, a contagem, e contagem nula ou 0 vira
 `MIN_SETS_COUNT`. O bloco está ligado quando o alvo é maior que 0, ou seja, quando as reps estão preenchidas. Não aplica o
-modo avançado nem a medida: quem chama aplica.
+modo avançado nem a medida: quem chama aplica. Nota do dono: só `null`/`undefined` contam como "sem reps" (`reps == null`);
+reps `''` contam como preenchidas.
 
 | Consumidor | Uso |
 |---|---|
@@ -4385,20 +4386,24 @@ cria regra de aluno.
 | Estimativa de tempo (resíduo) | contagem × reps: contagem nula dá 0 | `estimate_slot_time` (`time_estimate.py`) e `estimateSlotTime` (`template-time-estimate.ts`) |
 | Card recolhido da Grade (`EquipmentSeriesItemCard`, props `warmupSets`/`feelerSets` = `prepBlockTargetSets`; `ItemCollapsedSummary` mostra "Aquecimento: N" e "Ajuste: N" quando o alvo é > 0) | alvo > 0 de `prepBlockTargetSets` | `EquipmentSeriesItemCard`, `ItemCollapsedSummary` |
 | Tabela de fichas (`advancedConfigBadges`, `planos-treino/ExercisesTable.tsx`): chips de aquecimento e ajuste | alvo > 0 de `prepBlockTargetSets`; exceção do booleano legado `warmup`, abaixo | `advancedConfigBadges` |
+| Mobile, ListGroup "Configuração avançada" de `PlanExercisesEditor.tsx` (`frontend/src/mobile/screens/telas/PlanExercisesEditor.tsx`): consome `advancedConfigBadges` e segue o mesmo dono e a mesma exceção. Com contagem de aquecimento e sem reps, mostra "Nenhuma configurada", e não "Editar configuração avançada" | igual à linha da tabela de fichas | `advancedConfigBadges` |
 
-**Exceção: booleano legado `warmup` na tabela de fichas.** `advancedConfigBadges` também acende o chip de aquecimento com
-`exercise.warmup`. Esse booleano não é bloco de aquecimento: é a heurística `assign_warmup_flags` (definida em
-`api/app/workout_plan_ai.py` e chamada pelos motores de geração, por exemplo `api/app/generation/mode_b.py`), que marca
-`warmup=True` no primeiro exercício da ficha que ativa um grupo muscular ainda não trabalhado. `api/app/models.py` (junto ao
-campo `warmup: bool`) diz que é um conceito diferente das séries de aquecimento. Ele fica de fora do dono
-(`prepBlockTargetSets` não o cobre), por isso a tabela o mantém. Remover o booleano do chip mudaria a ficha de itens que não
-têm bloco configurado: não fazer sem decisão de produto.
+**Exceção: booleano legado `warmup` na tabela de fichas e no mobile.** `advancedConfigBadges` também acende o chip de aquecimento com
+`exercise.warmup`. Esse booleano não é só marcador da geração: o usuário também o edita no `AdvancedConfigModal` das fichas
+(`frontend/src/app/(app)/planos-treino/AdvancedConfigModal.tsx`, Switch "Fazer aquecimento neste exercício", independente das
+reps). Ele é ainda marcado pela heurística `assign_warmup_flags` (definida em `api/app/workout_plan_ai.py` e chamada pelos
+motores de geração, por exemplo `api/app/generation/mode_b.py`), que marca `warmup=True` no primeiro exercício da ficha que
+ativa um grupo muscular ainda não trabalhado. `api/app/models.py` (junto ao campo `warmup: bool`) diz que é um conceito
+diferente das séries de aquecimento. Ele fica de fora do dono (`prepBlockTargetSets` não o cobre), por isso a tabela e o
+mobile o mantêm. Decisão: o chip acende também por ele, como exceção. Remover o booleano do chip mudaria a ficha de itens que
+não têm bloco configurado: não fazer sem decisão de produto.
 Se o chip aparecer só por esse booleano, o tooltip diz "Aquecimento marcado, sem reps definidas" quando a contagem
 (`warmup_sets_count`) é maior que 0, e "Aquecimento ligado, sem séries definidas" quando a contagem é nula ou 0
 (`advancedConfigBadges`, `ExercisesTable.tsx`).
 
-Impacto dos resíduos corrigidos (card e tabela): só exibição. A medição de 12/12/2026 (abaixo) dá 0 itens nos dois casos
-em que o critério por contagem diverge do critério por reps, tanto nos Modelos quanto nas fichas salvas. Nenhuma tela nova pode repetir o critério por contagem.
+Impacto dos resíduos corrigidos (card, tabela e mobile): só exibição. A medição de 12/12/2026 (abaixo) dá 0 itens nos dois casos
+em que o critério por contagem diverge do critério por reps, tanto nos Modelos quanto nas fichas salvas; por isso também cobre
+o ListGroup do mobile (0 fichas nesse caso). Nenhuma tela nova pode repetir o critério por contagem.
 
 **Impacto em produção (medido pelo Tech Lead em 12/12/2026).** Um SELECT de leitura via RDS Data API no cluster
 `musclefit-db`, tabela `workout_plan_template_slot_items`, com 2.835 itens:

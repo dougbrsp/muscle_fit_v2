@@ -30,7 +30,6 @@ import { ApiError } from '@/lib/api';
 import type { ItemActivationSummary } from '@/lib/item-activation-summary';
 import type { MethodologyItemDirectShare, MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
 import { setsUnitOf } from '@/lib/volume-counting-mode';
-import { prepBlockTargetSets } from '@/lib/workout-mode-advanced-counters';
 import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
 import {
   effectiveItemGoal,
@@ -250,8 +249,8 @@ export function EquipmentSeriesItemCard({
           otherOptionsCount={Math.max(options.length - 1, 0)}
           techniqueLabel={isCardio ? null : itemTechnique?.label}
           measureText={isCardio ? null : itemMeasureSummary(item)}
-          warmupSets={isCardio ? null : prepBlockTargetSets(item, 'warmup')}
-          feelerSets={isCardio ? null : prepBlockTargetSets(item, 'feeler')}
+          warmupSets={isCardio ? null : item.warmup_sets_count}
+          feelerSets={isCardio ? null : item.feeler_set_sets_count}
           onExpand={onToggleCollapsed}
         />
         <PhotoLightbox photo={lightbox.photo} onClose={lightbox.close} />

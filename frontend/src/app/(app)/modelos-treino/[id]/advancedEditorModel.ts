@@ -33,19 +33,6 @@ export function blockOn(item: ItemState, block: AdvancedBlock): boolean {
 }
 
 /**
- * Fecha o bloco aberto quando os campos (séries, reps, descanso) mudam por fora (ex.: Desfazer) e ficam todos
- * nulos; mudança do próprio editor (`ownChange`) ou sem alteração não fecha.
- */
-export function shouldClosePrepOnExternalChange(
-  prev: readonly (number | null | undefined)[],
-  next: readonly (number | null | undefined)[],
-  ownChange: boolean,
-): boolean {
-  const changed = next.some((v, i) => v !== prev[i]);
-  return changed && !ownChange && next.every((v) => v == null);
-}
-
-/**
  * Bloco de aquecimento/ajuste aberto na tela (`open`, estado de UI) que ainda não vale para o aluno (sem reps).
  */
 export function blockIncomplete(item: ItemState, block: 'warmup' | 'feeler', open = false): boolean {

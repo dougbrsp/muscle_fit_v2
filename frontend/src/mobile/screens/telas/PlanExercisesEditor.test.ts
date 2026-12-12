@@ -163,7 +163,7 @@ const clickEl = async (el: Element | null | undefined) => {
 describe('PlanExercisesEditor: aquecimento e sugestão', () => {
   it('a linha não tem Switch de aquecimento; o warmup vem pela Config. avançada', async () => {
     const onChange = vi.fn();
-    await render([row({ warmup: false, warmup_sets_count: 2 })], false, onChange);
+    await render([row({ warmup: false, warmup_sets_count: 2, warmup_reps: 10 })], false, onChange);
     expect(host.querySelector('input[type="checkbox"]')).toBeNull();
     const cfg = Array.from(host.querySelectorAll<HTMLElement>('*')).find(
       (el) => el.children.length === 0 && el.textContent === 'Editar configuração avançada',
@@ -179,6 +179,12 @@ describe('PlanExercisesEditor: aquecimento e sugestão', () => {
     const next = onChange.mock.calls.at(-1)![0] as WorkoutPlanExercise[];
     expect(next[0].warmup).toBe(true);
     expect(next[0].warmup_sets_count).toBe(2);
+  });
+
+  it('aquecimento desligado com reps vazias não acende chip: lista "Nenhuma configurada"', async () => {
+    await render([row({ warmup: false, warmup_sets_count: 2 })], false, vi.fn());
+    expect(host.textContent).toContain('Nenhuma configurada');
+    expect(host.textContent).not.toContain('Editar configuração avançada');
   });
 
   it('escolher exercício mantém o RPE por série vindo da sugestão', async () => {
