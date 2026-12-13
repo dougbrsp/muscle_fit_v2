@@ -675,6 +675,14 @@ def test_m138_tabela_ausente_levanta():
         m.plan(_MigDB(m, tabelas=set()))
 
 
+def test_m138_dry_run_com_tabela_ausente_planeja_o_add_sem_levantar():
+    m = _m138()
+    db = _MigDB(m, tabelas=set())
+    db.dry_run = True
+    stmts = [s for s, _ in m.plan(db)]
+    assert len(stmts) == 3 and all("ADD COLUMN" in s for s in stmts)
+
+
 def test_m138_down_so_dropa_colunas_existentes():
     m = _m138()
     todas = [(t, c) for t, c, *_ in m.COLUMNS]

@@ -19,7 +19,8 @@ Decisoes do DDL (padrao da 093 e da 127):
 Fluxo (padrao da 127): `plan(db)` so LE `information_schema`; `up(db)` executa o
 plano; coluna ja correta -> nada (reexecucao: 0 statements); coluna com outro
 tipo/nulabilidade ou tabela ausente -> `MotorForcaFronteiraError` ANTES do
-primeiro statement.
+primeiro statement. Excecao (padrao da 105): em DRY-RUN (`db.dry_run`) a tabela
+ausente planeja o ADD e segue, pois o lote simulado nao criou as anteriores.
 
 Rollback: `down(db)` = 1 `DROP COLUMN` por coluna existente (perde o motor
 `strength_v1` dos Modelos e os planos por serie; o motor volta ao padrao).
@@ -96,9 +97,13 @@ def _read(db) -> tuple[set[str], dict[tuple[str, str], dict]]:
 def plan(db) -> list[tuple[str, tuple | None]]:
     """Somente leitura. Devolve [(sql, params)] a executar, na ordem."""
     tables, found = _read(db)
+    dry_run = bool(getattr(db, "dry_run", False))
     statements: list[tuple[str, tuple | None]] = []
     for table, column, ctype, nullable, ddl in COLUMNS:
         if table not in tables:
+            if dry_run:  # lote em DRY-RUN: tabelas de migracoes anteriores ainda nao existem
+                statements.append((f"ALTER TABLE {table} ADD COLUMN {column} {ddl}", None))
+                continue
             _fail(f"tabela {table} nao existe")
         row = found.get((table, column))
         if row is None:
