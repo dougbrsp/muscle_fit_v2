@@ -48,6 +48,7 @@ from . import async_jobs, request_memo, template_drafts
 from .advanced_techniques import ensure_valid_codes
 from .db import is_duplicate_key_error, transaction
 from .domain import cardio_prescription
+from .domain import strength
 from .domain.free_exercise_item import FREE_EXERCISE_PRIMARY_WEIGHT, is_free_exercise_item
 from .domain.training_history import template_item_rpe_targets
 from .domain.set_measures import (
@@ -89,6 +90,7 @@ from .template_versions import (
     load_version_tree,
     resolve_version_now,
     revert_to_version,
+    training_engine_of,
     training_goal_of,
     version_of_template,
     write_structural_version,
@@ -999,7 +1001,7 @@ def _list_templates(is_active: Optional[bool], viewer: Optional[TemplateViewer] 
                 f"""
                 SELECT
                     t.id, t.name, t.description, t.template_type, t.training_type_id,
-                    t.volume_mode, t.volume_counting_mode, t.training_goal, t.is_active, t.origin,
+                    t.volume_mode, t.volume_counting_mode, t.training_goal, t.training_engine, t.is_active, t.origin,
                     t.grid_rows, t.grid_cols, t.created_by_user_id, u.username AS created_by_username,
                     t.visibility, t.created_at, t.updated_at,
                     cv.id AS current_version_id, cv.version_number AS current_version_number,
@@ -1014,7 +1016,7 @@ def _list_templates(is_active: Optional[bool], viewer: Optional[TemplateViewer] 
                        ON a.template_id = t.id AND a.unassigned_at IS NULL
                 {where_sql}
                 GROUP BY t.id, t.name, t.description, t.template_type, t.training_type_id,
-                    t.volume_mode, t.volume_counting_mode, t.training_goal, t.is_active, t.origin,
+                    t.volume_mode, t.volume_counting_mode, t.training_goal, t.training_engine, t.is_active, t.origin,
                     t.grid_rows, t.grid_cols, t.created_by_user_id, u.username, t.visibility,
                     t.created_at, t.updated_at,
                     cv.id, cv.version_number
@@ -1126,7 +1128,7 @@ def _read_template(template_id: int, *, as_of: Optional[Any] = None) -> Optional
                 cur.execute(
                     """
                     SELECT t.id, t.name, t.description, t.template_type, t.training_type_id, t.volume_mode,
-                           t.volume_counting_mode, t.training_goal, t.is_active, t.origin, t.generation_log_id,
+                           t.volume_counting_mode, t.training_goal, t.training_engine, t.is_active, t.origin, t.generation_log_id,
                            t.grid_rows, t.grid_cols,
                            t.created_by_user_id, t.visibility, t.created_at, t.updated_at,
                            cv.id AS current_version_id, cv.version_number AS current_version_number
@@ -1140,7 +1142,7 @@ def _read_template(template_id: int, *, as_of: Optional[Any] = None) -> Optional
                 cur.execute(
                     f"""
                     SELECT t.id, t.name, t.description, t.template_type, t.training_type_id, t.volume_mode,
-                           t.volume_counting_mode, t.training_goal, t.is_active, t.origin, t.generation_log_id,
+                           t.volume_counting_mode, t.training_goal, t.training_engine, t.is_active, t.origin, t.generation_log_id,
                            t.grid_rows, t.grid_cols,
                            t.created_by_user_id, t.visibility, t.created_at, t.updated_at,
                            cv.id AS current_version_id, cv.version_number AS current_version_number,
@@ -1148,7 +1150,7 @@ def _read_template(template_id: int, *, as_of: Optional[Any] = None) -> Optional
                            av.template_type AS as_of_template_type, av.training_type_id AS as_of_training_type_id,
                            av.volume_mode AS as_of_volume_mode, av.grid_rows AS as_of_grid_rows,
                            av.grid_cols AS as_of_grid_cols, av.volume_counting_mode AS as_of_volume_counting_mode,
-                           av.training_goal AS as_of_training_goal
+                           av.training_goal AS as_of_training_goal, av.training_engine AS as_of_training_engine
                     FROM workout_plan_templates t
                     LEFT JOIN workout_plan_template_versions cv ON cv.current_template_id = t.id
                     LEFT JOIN workout_plan_template_versions av
@@ -1167,7 +1169,7 @@ def _read_template(template_id: int, *, as_of: Optional[Any] = None) -> Optional
                 as_of_number = template.pop("as_of_version_number", None)
                 header = {key: template.pop(f"as_of_{key}", None) for key in (
                     "template_type", "training_type_id", "volume_mode", "grid_rows", "grid_cols",
-                    "volume_counting_mode", "training_goal",
+                    "volume_counting_mode", "training_goal", "training_engine",
                 )}
                 if as_of_id is not None:
                     template.update(header)
@@ -1346,6 +1348,7 @@ def _structural_payload(
     *,
     counting_mode: Optional[str] = None,
     training_goal: Optional[str] = None,
+    training_engine: Optional[str] = None,
 ) -> dict[str, Any]:
     """Cabecalho ESTRUTURAL (o que versiona) + slots, com o `template_type`
     ja resolvido. Nome, descricao e `is_active` ficam de fora de proposito.
@@ -1364,6 +1367,8 @@ def _structural_payload(
         # Objetivo de treino (093): estrutural, mas so entra na forma canonica
         # quando difere do default (`template_versions.canonical_header`).
         "training_goal": training_goal or training_goal_of(payload),
+        # Motor do Modelo (138): idem, so entra na forma canonica quando e `strength_v1`.
+        "training_engine": training_engine or training_engine_of(payload),
         "slots": slots,
     }
 
@@ -1515,6 +1520,27 @@ def _resolve_training_goal(payload: WorkoutPlanTemplateIn, current: Optional[str
     return training_goal_of({"training_goal": current})
 
 
+def _resolve_training_engine(payload: WorkoutPlanTemplateIn, current: Optional[str]) -> str:
+    """Motor a gravar (138), como `_resolve_training_goal`: `None` = o cliente
+    nao disse nada, a edicao PRESERVA o gravado e a criacao usa o default."""
+    if payload.training_engine is not None:
+        return payload.training_engine
+    return training_engine_of({"training_engine": current})
+
+
+def _validate_set_plan_engine(payload: WorkoutPlanTemplateIn, engine: str) -> None:
+    """`set_plan` so existe em Modelo com motor de forca (#508): 422 no de motor padrao."""
+    if strength.set_plan_allowed(engine):
+        return
+    for slot in payload.slots:
+        for item in slot.items:
+            if item.set_plan:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Slot '{slot.name}': o plano por série (set_plan) só vale em Modelo com motor de força.",
+                )
+
+
 def _resolve_origin(cur, payload: WorkoutPlanTemplateIn, user_id: int) -> tuple[str, Optional[int]]:
     """`(origin, generation_log_id)` a gravar (migracao 038).
 
@@ -1549,6 +1575,7 @@ def create_template(
         access_service.permission_scope(permissions_for_request(request, identity), TEMPLATE_RESOURCE, "editar")
     )
     _validate_template_payload(payload)
+    _validate_set_plan_engine(payload, _resolve_training_engine(payload, None))
     _validate_alternatives_catalog(payload)
     _validate_technique_codes(payload)
     # FST-7/GVT salvos com aplicações/pausa (antes da Fase 5, PR 5): gravados
@@ -1565,9 +1592,9 @@ def create_template(
                 INSERT INTO workout_plan_templates (
                     name, description, template_type, training_type_id, volume_mode,
                     is_active, created_by_user_id, origin, generation_log_id,
-                    grid_rows, grid_cols, volume_counting_mode, training_goal, visibility
+                    grid_rows, grid_cols, volume_counting_mode, training_goal, training_engine, visibility
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     payload.name,
@@ -1583,6 +1610,7 @@ def create_template(
                     payload.grid_cols,
                     _resolve_counting_mode(payload, None),
                     _resolve_training_goal(payload, None),
+                    _resolve_training_engine(payload, None),
                     # Lote 6A: dono = ator (acima); sem `visibility`, o padrao do escopo.
                     _resolve_visibility(getattr(payload, "visibility", None), default_visibility),
                 ),
@@ -1598,6 +1626,7 @@ def create_template(
                     payload.slots,
                     counting_mode=_resolve_counting_mode(payload, None),
                     training_goal=_resolve_training_goal(payload, None),
+                    training_engine=_resolve_training_engine(payload, None),
                 ),
                 dict(METHODOLOGY_INTENT_DEFAULT, target_group_ids=[]),
                 actor=identity.user_id,
@@ -1645,9 +1674,9 @@ def duplicate_template(
                 INSERT INTO workout_plan_templates (
                     name, description, template_type, training_type_id, volume_mode,
                     is_active, created_by_user_id, grid_rows, grid_cols, volume_counting_mode,
-                    source_template_id, training_goal, visibility
+                    source_template_id, training_goal, training_engine, visibility
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     f"{original['name']} (cópia)",
@@ -1664,6 +1693,7 @@ def duplicate_template(
                     # duas contam como o mesmo Modelo (`slot_session_comparison`).
                     template_id,
                     training_goal_of(original),
+                    training_engine_of(original),
                     copy_visibility,
                 ),
             )
@@ -1713,7 +1743,7 @@ def update_template(
     with transaction() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, template_type, volume_counting_mode, training_goal, visibility "
+                "SELECT id, template_type, volume_counting_mode, training_goal, visibility, training_engine "
                 "FROM workout_plan_templates "
                 "WHERE id = %s AND deleted_at IS NULL",
                 (template_id,),
@@ -1724,6 +1754,9 @@ def update_template(
             template_type = _resolve_template_type(payload, current.get("template_type"))
             counting_mode = _resolve_counting_mode(payload, current.get("volume_counting_mode"))
             training_goal = _resolve_training_goal(payload, current.get("training_goal"))
+            _reject_stale_client(current.get("training_engine"), payload)
+            training_engine = _resolve_training_engine(payload, current.get("training_engine"))
+            _validate_set_plan_engine(payload, training_engine)
             # Lote 6A: so dono/admin chegam aqui (guard de escrita); ausente = mantem.
             visibility = _resolve_visibility(
                 getattr(payload, "visibility", None),
@@ -1747,7 +1780,7 @@ def update_template(
                 UPDATE workout_plan_templates
                 SET name = %s, description = %s, template_type = %s, training_type_id = %s,
                     volume_mode = %s, is_active = %s, grid_rows = %s, grid_cols = %s,
-                    volume_counting_mode = %s, training_goal = %s, visibility = %s
+                    volume_counting_mode = %s, training_goal = %s, training_engine = %s, visibility = %s
                 WHERE id = %s
                 """,
                 (
@@ -1761,6 +1794,7 @@ def update_template(
                     payload.grid_cols,
                     counting_mode,
                     training_goal,
+                    training_engine,
                     visibility,
                     template_id,
                 ),
@@ -1772,7 +1806,12 @@ def update_template(
                 cur,
                 template_id,
                 _structural_payload(
-                    payload, template_type, payload.slots, counting_mode=counting_mode, training_goal=training_goal
+                    payload,
+                    template_type,
+                    payload.slots,
+                    counting_mode=counting_mode,
+                    training_goal=training_goal,
+                    training_engine=training_engine,
                 ),
                 existing.get("methodology_intent"),
                 actor=identity.user_id,
@@ -1890,7 +1929,7 @@ VERSIONS_LIST_VISIBLE_SQL = VERSIONS_LIST_SQL.replace(
 VERSION_ITEM_SQL = VERSIONS_LIST_SQL.replace("WHERE v.template_id = %s\n", "WHERE v.template_id = %s AND v.id = %s\n")
 
 LIVE_TEMPLATE_SQL = (
-    "SELECT id, name, description, is_active FROM workout_plan_templates WHERE id = %s AND deleted_at IS NULL"
+    "SELECT id, name, description, is_active, training_engine FROM workout_plan_templates WHERE id = %s AND deleted_at IS NULL"
 )
 
 
@@ -1900,6 +1939,11 @@ def _live_template_or_404(cur, template_id: int) -> dict[str, Any]:
     if not row:
         raise HTTPException(status_code=404, detail="Modelo de treino não encontrado.")
     return dict(row)
+
+
+def _reject_stale_client(stored_engine: Any, payload: WorkoutPlanTemplateIn) -> None:
+    if strength.stale_client_blocked(stored_engine, "training_engine" in payload.model_fields_set):
+        raise HTTPException(status_code=409, detail=strength.STALE_CLIENT_MESSAGE)
 
 
 def _version_or_404(cur, template_id: int, version_id: int):
@@ -2096,6 +2140,7 @@ def get_template_version(template_id: int, version_id: int):
         "grid_cols": version.grid_cols,
         "volume_counting_mode": version.volume_counting_mode,
         "training_goal": version.training_goal,
+        "training_engine": training_engine_of(version),
         "methodology_intent": version.intent(),
         "version": {
             "id": version.id,
@@ -2129,6 +2174,7 @@ def _revert_validation_errors(conn, version, slots: list[dict[str, Any]], curren
             grid_cols=version.grid_cols,
             volume_counting_mode=version.volume_counting_mode,
             training_goal=version.training_goal,
+            training_engine=training_engine_of(version),
             slots=[_slot_in_as_stored(slot) for slot in slots],
         )
     except ValidationError as exc:
@@ -2214,7 +2260,7 @@ def revert_template_version(
                 """
                 UPDATE workout_plan_templates
                 SET template_type = %s, training_type_id = %s, volume_mode = %s, grid_rows = %s, grid_cols = %s,
-                    volume_counting_mode = %s, training_goal = %s
+                    volume_counting_mode = %s, training_goal = %s, training_engine = %s
                 WHERE id = %s
                 """,
                 (
@@ -2225,6 +2271,7 @@ def revert_template_version(
                     source.grid_cols,
                     source.volume_counting_mode,
                     training_goal_of(source),
+                    training_engine_of(source),
                     template_id,
                 ),
             )
@@ -2306,7 +2353,8 @@ def save_template_draft(
     try:
         with transaction() as conn:
             with conn.cursor() as cur:
-                _live_template_or_404(cur, template_id)
+                live = _live_template_or_404(cur, template_id)
+                _reject_stale_client(live.get("training_engine"), payload)
                 return _decorate_draft(template_drafts.save_draft(cur, template_id, body, actor=identity.user_id))
     except template_drafts.DraftTooLarge as exc:
         raise HTTPException(status_code=413, detail="Rascunho grande demais para ser salvo.") from exc

@@ -3,6 +3,8 @@ from decimal import Decimal
 from typing import Any, ClassVar, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
+from .domain.strength import optional_engine_value
+from .domain.strength.set_plan import normalize_set_plan
 from .domain.training_goal import optional_goal_value
 from .generation.alternative_rotation import MAX_OPTIONS, MAX_ROTATION_WEEK, OPTION_PARAM_FIELDS, OPTION_SETS_MIN
 from .domain.training_history import compose_rpe_target, normalize_rpe_target
@@ -589,6 +591,22 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
     training_goal: Optional[str] = None
     # RPE-alvo por série (#146): ver `WorkoutPlanExerciseIn.rpe_targets_by_set`.
     rpe_targets_by_set: Optional[list[float]] = None
+    # Plano por série do motor de força (#508; dono `domain/strength/set_plan.py`).
+    # Só em Modelo com `training_engine='strength_v1'` (422 no Modelo de motor padrao, em
+    # `workout_plan_templates`). Nulo/vazio = sem plano e fora do dump.
+    set_plan: Optional[list[dict[str, Any]]] = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_set_plan(self, handler):
+        data = handler(self)
+        if data.get("set_plan") is None:
+            data.pop("set_plan", None)
+        return data
+
+    @field_validator("set_plan")
+    @classmethod
+    def _set_plan_valido(cls, value):
+        return normalize_set_plan(value) or None
 
     @field_validator("training_goal")
     @classmethod
@@ -689,7 +707,23 @@ class WorkoutPlanTemplateIn(BaseModel):
     # e a edição PRESERVA o gravado (`workout_plan_templates.
     # _resolve_training_goal`). Valor fora do vocabulário -> 422.
     training_goal: Optional[str] = None
+    # Motor do Modelo (#508; dono `domain/strength`): `standard` | `strength_v1`.
+    # `None` = preserva o gravado (como `training_goal`); criação grava o default.
+    training_engine: Optional[str] = None
     slots: list[WorkoutPlanTemplateSlotIn] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_engine(self, handler):
+        # Ausente nao sai no dump (a forma de antes da #508 se mantem); no PUT ausente = preserva.
+        data = handler(self)
+        if data.get("training_engine") is None:
+            data.pop("training_engine", None)
+        return data
+
+    @field_validator("training_engine")
+    @classmethod
+    def _training_engine_valido(cls, value: Optional[str]) -> Optional[str]:
+        return optional_engine_value(value)
 
     @field_validator("volume_counting_mode")
     @classmethod

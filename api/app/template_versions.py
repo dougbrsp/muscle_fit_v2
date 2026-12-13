@@ -38,7 +38,9 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from .db import transaction
 from .domain import cardio_prescription
+from .domain import strength as engine_domain
 from .domain import training_goal as goal_domain
+from .domain.strength.set_plan import normalize_set_plan
 from .domain.set_measures import normalize_measure
 from .generation.alternative_rotation import MAX_OPTIONS, OPTION_PARAM_FIELDS, entry_params
 from .template_assignments import _as_moment, db_now
@@ -70,7 +72,7 @@ def counting_mode_of(header: Any) -> str:
 _VERSION_COLUMNS = (
     "v.id, v.template_id, v.version_number, v.training_type_id, v.volume_mode, v.template_type, "
     "v.grid_rows, v.grid_cols, v.methodology_intent, v.methodology_target_group_ids, "
-    "v.volume_counting_mode, v.training_goal, v.effective_from, v.superseded_at, v.created_by_user_id, v.reverted_from_version_id, "
+    "v.volume_counting_mode, v.training_goal, v.training_engine, v.effective_from, v.superseded_at, v.created_by_user_id, v.reverted_from_version_id, "
     "v.change_summary, v.created_at"
 )
 
@@ -104,8 +106,8 @@ INSERT INTO {TABLE} (
     template_id, version_number, training_type_id, volume_mode, template_type,
     grid_rows, grid_cols, methodology_intent, methodology_target_group_ids,
     effective_from, created_by_user_id, reverted_from_version_id, change_summary,
-    volume_counting_mode, training_goal
-) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    volume_counting_mode, training_goal, training_engine
+) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
 
 SLOT_FIELDS = ("sequence", "name", "weekday", "slot_type", "priority_min_pct", "priority_max_pct")
@@ -155,6 +157,9 @@ ITEM_FIELDS = (
     # como lista ordenada de {mapping_id, equipment_id}; a opcao 1 e o par do
     # proprio item. No payload o campo se chama `alternatives`.
     "alternatives_json",
+    # Plano por serie do motor de forca (#508; coluna JSON NULL da 138; dono
+    # `domain/strength/set_plan.py`). No payload o campo se chama `set_plan`.
+    "set_plan_json",
 )
 
 # Tipo de cada campo na COLUNA (todas as numericas sao inteiras: TINYINT,
@@ -174,10 +179,13 @@ _CARDIO_FIELDS = frozenset(cardio_prescription.PRESCRIPTION_FIELDS)
 # preenchidos/diferentes do item antigo).
 _ALTERNATIVES_COLUMN = "alternatives_json"
 _ALTERNATIVES_FIELD = "alternatives"
+_SET_PLAN_COLUMN = "set_plan_json"
+_SET_PLAN_FIELD = "set_plan"
+_ENGINE_FIELD = engine_domain.TRAINING_ENGINE_COLUMN
 _CANONICAL_ITEM_FIELDS = tuple(
     f
     for f in ITEM_FIELDS
-    if f not in (_GOAL_FIELD, _ALTERNATIVES_COLUMN) and f not in cardio_prescription.NEW_COLUMNS
+    if f not in (_GOAL_FIELD, _ALTERNATIVES_COLUMN, _SET_PLAN_COLUMN) and f not in cardio_prescription.NEW_COLUMNS
 )
 _BOOL_FIELDS = frozenset({"prioritize"})
 
@@ -282,6 +290,26 @@ def _alternative_pairs(item: Any) -> list[dict[str, int]]:
     return pairs[: MAX_OPTIONS - 1]  # como o dono: trunca o excedente (so dado antigo/corrompido)
 
 
+def _set_plan_of(item: Any) -> list[dict[str, Any]]:
+    """Plano por serie do item na forma canonica do dono (`set_plan.normalize_set_plan`).
+    Aceita o campo do payload (`set_plan`) ou a coluna crua (`set_plan_json`:
+    `str`/`bytes`/lista). Vazio/NULL/invalido = `[]` (a validacao ao salvar decide)."""
+    value = _get(item, _SET_PLAN_FIELD)
+    if value is None:
+        value = _get(item, _SET_PLAN_COLUMN)
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8", errors="replace")
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if value.strip() else None
+        except ValueError:
+            return []
+    try:
+        return normalize_set_plan(value)
+    except ValueError:
+        return []
+
+
 def is_archivable(superseded_at: Any, archived_at: Any = None) -> bool:
     """So uma versao NAO vigente (`superseded_at` preenchido) e ainda nao arquivada pode ser arquivada. A vigente
     governa o Modelo; reverter para uma arquivada continua permitido (cria a versao n+1, que nasce visivel)."""
@@ -315,6 +343,8 @@ class TemplateVersion:
     # Objetivo de treino do Modelo (093): o VALOR de `training_goal.TrainingGoal`
     # (sempre preenchido por `row_to_version`; linha sem a coluna = default).
     training_goal: Optional[str] = None
+    # Motor do Modelo (138; dono `domain/strength`): sempre preenchido por `row_to_version`.
+    training_engine: Optional[str] = None
 
     @property
     def is_current(self) -> bool:
@@ -349,6 +379,7 @@ def row_to_version(row: Optional[Mapping[str, Any]]) -> Optional[TemplateVersion
         change_summary=row.get("change_summary"),
         volume_counting_mode=counting_mode_of(row),
         training_goal=goal_domain.goal_value(row.get("training_goal")),
+        training_engine=engine_domain.engine_value(row.get(_ENGINE_FIELD)),
     )
 
 
@@ -504,6 +535,9 @@ def _canonical_item(item: Any) -> tuple:
     )
     if alternatives:
         row += ((_ALTERNATIVES_FIELD, alternatives),)
+    set_plan = tuple(tuple(s.items()) for s in _set_plan_of(item))  # chaves em ordem fixa (dono)
+    if set_plan:
+        row += ((_SET_PLAN_FIELD, set_plan),)
     extras = cardio_prescription.canonical_extras(item)
     return row + (("cardio_prescription", extras),) if extras else row
 
@@ -538,7 +572,15 @@ def canonical_header(header: Any) -> tuple:
         counting_mode_of(header),
     )
     goal = training_goal_of(header)
-    return base if goal_domain.is_default(goal) else base + ((_GOAL_FIELD, goal),)
+    base = base if goal_domain.is_default(goal) else base + ((_GOAL_FIELD, goal),)
+    engine = training_engine_of(header)
+    return base if engine_domain.is_default(engine) else base + ((_ENGINE_FIELD, engine),)
+
+
+def training_engine_of(header: Any) -> str:
+    """Motor de um cabecalho (payload, linha ou `TemplateVersion`) pela leitura
+    tolerante do dono: ausente/NULL = `DEFAULT_TRAINING_ENGINE`."""
+    return engine_domain.engine_value(_get(header, _ENGINE_FIELD))
 
 
 def training_goal_of(header: Any) -> str:
@@ -565,6 +607,10 @@ def _load_version_tree_rows(cur: Any, version_id: int) -> list[dict[str, Any]]:
         row = dict(row)
         # A coluna crua nao vaza: o consumidor le `alternatives` (lista de pares).
         row[_ALTERNATIVES_FIELD] = _alternative_pairs({_ALTERNATIVES_COLUMN: row.pop(_ALTERNATIVES_COLUMN, None)})
+        # Idem o plano por serie (#508): so aparece (`set_plan`) quando existe.
+        plan = _set_plan_of({_SET_PLAN_COLUMN: row.pop(_SET_PLAN_COLUMN, None)})
+        if plan:
+            row[_SET_PLAN_FIELD] = plan
         by_slot.setdefault(int(row["slot_id"]), []).append(row)
     for slot in slots:
         slot["items"] = by_slot.get(int(slot["id"]), [])
@@ -589,11 +635,11 @@ INSERT INTO {TABLE} (
     template_id, version_number, training_type_id, volume_mode, template_type,
     grid_rows, grid_cols, methodology_intent, methodology_target_group_ids,
     effective_from, created_by_user_id, reverted_from_version_id, change_summary,
-    volume_counting_mode, training_goal
+    volume_counting_mode, training_goal, training_engine
 )
 SELECT template_id, %s, training_type_id, volume_mode, template_type,
        grid_rows, grid_cols, methodology_intent, methodology_target_group_ids,
-       %s, %s, id, %s, volume_counting_mode, training_goal
+       %s, %s, id, %s, volume_counting_mode, training_goal, training_engine
 FROM {TABLE}
 WHERE id = %s AND template_id = %s
 """
@@ -646,6 +692,8 @@ def _item_column_value(item: Any, field: str, cardio: Optional[Mapping[str, Any]
     if field == _ALTERNATIVES_COLUMN:
         # Lista Python: os drivers (Data API e pymysql) serializam list/dict como JSON.
         return _alternative_pairs(item) or None
+    if field == _SET_PLAN_COLUMN:
+        return _set_plan_of(item) or None
     value = _get(item, field)
     if field == _MEASURE_FIELD:
         return normalize_measure(value).value
@@ -745,6 +793,7 @@ def write_structural_version(
             change_summary,
             counting_mode_of(header),
             training_goal_of(header),
+            training_engine_of(header),
         ),
     )
     version_id = int(cur.lastrowid)

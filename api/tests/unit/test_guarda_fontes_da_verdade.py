@@ -2706,6 +2706,17 @@ PADROES: tuple[Padrao, ...] = (
         inventario="#366 (RPE sem técnica)",
         linguagens=frozenset({"py"}),
     ),
+    Padrao(
+        chave="motor_forca_vocabulario",
+        regra="motor do Modelo escrito à mão: literal 'standard'/'strength_v1' como valor de `training_engine` fora do dono",
+        # #508 (2026-12-13, entrega 1): vocabulário (`ENGINE_STANDARD`, `ENGINE_STRENGTH_V1`, `TRAINING_ENGINES`),
+        # default e leitura tolerante (`engine_value`) moram em `domain/strength/`. Rota, SQL, versão, motor e tela
+        # comparam/gravam pela constante ou pelo valor do dono. `'standard'` sozinho NÃO casa (é o valor de
+        # `methodology_intent` etc.): só junto de um nome com `engine`; `'strength_v1'` é exclusivo e casa sempre.
+        regex=re.compile(r"""["'`]strength_v1["'`]|\b\w*engine\w*(?:\s*:\s*\w+)?\W{1,6}["'`]standard["'`]""", re.I),
+        donos=("api/app/domain/strength/__init__.py",),
+        inventario="#508 (motor de força)",
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2741,6 +2752,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "pior_lado": {},  # M102 (§71): nasce vazia
     "objetivo_treino_ramo": {},
     "objetivo_treino_filtro_sql": {},
+    "motor_forca_vocabulario": {},  # #508 (2026-12-13): nasce vazia
     "objetivo_treino_literal": {
         # Outra semântica, permanente: TIPO de atividade do Intervals.icu (`STRENGTH = "strength"` e o
         # padrão de nome de atividade "strength"), não o objetivo de treino. Nunca cresce.
@@ -3344,6 +3356,14 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "AND e2.training_goal=%(goal)s"),
         ("sql_goal_is('t')", "sql_goal_join('g', 't')", "if track.training_goal == goal:",
          "if a.training_goal != b.training_goal:", "training_goal = %s"),
+    ),
+    "motor_forca_vocabulario": (
+        ("training_engine = 'strength_v1'", 'engine = "standard"', "if row['training_engine'] == 'standard':",
+         "ENGINE = 'standard'", "tpl.get('training_engine') in ('strength_v1',)", "training_engine: str = 'standard'",
+         "WHERE t.training_engine = 'strength_v1'"),
+        ("methodology_intent = 'standard'", "intent: str = 'standard'", "if training_engine == ENGINE_STRENGTH_V1:",
+         "training_engine_of(header)", "engine_value(row.get('training_engine'))", "strength_v1_notes",
+         "tipo = 'standard_set'"),
     ),
     "objetivo_treino_literal": (
         ("if row['training_goal'] == 'strength':", 'goal = "hypertrophy"', "WHERE e.training_goal = 'strength'",

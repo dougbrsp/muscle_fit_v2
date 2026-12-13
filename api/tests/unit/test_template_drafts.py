@@ -191,8 +191,12 @@ class FakeCursor:
             self._rows = (
                 [{"id": params[0], "created_by_user_id": 7, "visibility": "privado"}] if self.db.live else []
             )
-        elif flat.startswith("SELECT id, name, description, is_active FROM workout_plan_templates"):
-            self._rows = [{"id": params[0], "name": "M", "description": None, "is_active": 1}] if self.db.live else []
+        elif flat.startswith("SELECT id, name, description, is_active, training_engine FROM workout_plan_templates"):
+            self._rows = (
+                [{"id": params[0], "name": "M", "description": None, "is_active": 1,
+                  "training_engine": getattr(self.db, "engine_gravado", None)}]
+                if self.db.live else []
+            )
         elif flat.startswith(f"INSERT INTO {D}"):
             self.db.draft = {"template_id": params[0], "payload": params[1], "updated_by_user_id": params[2]}
             self.rowcount = 1

@@ -46,8 +46,8 @@ def test_campos_antigos_na_mesma_ordem_e_o_objetivo_no_insert_e_na_copia():
     assert tv.ITEM_FIELDS[len(ITEM_FIELDS_ANTES_DA_093)] == "training_goal"
     assert tv.INSERT_ITEM_SQL.count("%s") == len(tv.ITEM_FIELDS) + 1
     assert "i.training_goal" in tv.VERSION_ITEMS_SQL and "i.training_goal" in tv.COPY_ITEMS_SQL
-    assert "training_goal" in tv.INSERT_VERSION_SQL and tv.INSERT_VERSION_SQL.count("%s") == 15
-    assert "volume_counting_mode, training_goal\nFROM" in tv.REVERT_INSERT_SQL
+    assert "training_goal" in tv.INSERT_VERSION_SQL and tv.INSERT_VERSION_SQL.count("%s") == 16
+    assert "volume_counting_mode, training_goal, training_engine\nFROM" in tv.REVERT_INSERT_SQL
     assert "v.training_goal" in tv.CURRENT_VERSION_SQL
 
 
@@ -86,7 +86,8 @@ def test_objetivo_forca_no_modelo_abre_versao_e_grava_o_objetivo():
     cur = FakeCur(vigente=_version_row(), slots=payload["slots"])
     assert tv.write_structural_version(cur, 7, payload, None, actor=1) is not None
     (params,) = cur.params_of("INSERT INTO workout_plan_template_versions")
-    assert params[-1] == STRENGTH
+    # Ordem do INSERT: ..., volume_counting_mode, training_goal, training_engine (138).
+    assert params[-2] == STRENGTH
 
 
 def test_override_do_item_abre_versao_e_e_gravado_no_item():
@@ -99,7 +100,7 @@ def test_override_do_item_abre_versao_e_e_gravado_no_item():
     assert [i["training_goal"] for i in itens] == [STRENGTH, None]
     # Versao nova sem objetivo no cabecalho grava o default.
     (versao,) = cur.params_of("INSERT INTO workout_plan_template_versions")
-    assert versao[-1] == DEFAULT_GOAL.value
+    assert versao[-2] == DEFAULT_GOAL.value
 
 
 def test_versao_lida_expoe_o_objetivo_pela_leitura_tolerante():

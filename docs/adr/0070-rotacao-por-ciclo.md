@@ -59,4 +59,4 @@
 
 Aceita em 2026-12-13. Substitui, na parte do calendário da semana, as ADRs 0039 e 0065.
 
-Ajuste do mesmo dia (13/12/2026, teste do DEV): N passa de mmc para o maior nº de opções (Decisão 0 e 1). O código de `alternative_rotation.py` já reflete a regra. Pendente de tela: o rótulo "Ciclo N de M" ainda não está em `frontend/src/app/(app)/modelos-treino/[id]/RotationWeekSelector.tsx` (hoje "Ciclo N").
+Ajuste do mesmo dia (13/12/2026, teste do DEV): N passa de mmc para o maior nº de opções (Decisão 0 e 1). O código de `alternative_rotation.py` já reflete a regra. Rótulo "Ciclo N de M" entregue no PR #514: `rotationWeekOptionLabel` em `frontend/src/lib/rotation-week.ts`, em produção (o seletor `RotationWeekSelector.tsx` só chama esse formatador).
