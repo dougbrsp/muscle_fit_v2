@@ -198,13 +198,16 @@ const SLOTS: Partial<PresentationSlots> = {
           <div style={{ flex: 1, minWidth: 0 }}>
             <ListRow
               title={item.name}
-              subtitle={[
-                item.origin?.label,
-                `${formatWithUnit(item.per_100[ENERGY_NUTRIENT], 'kcal', 0)} por 100 ${item.basis}`,
-                item.serving.household_measure || item.brand || item.category,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
+              subtitle={
+                <>
+                  {item.brand || item.origin?.label ? (
+                    <span style={{ display: 'block' }}>{item.brand || item.origin?.label}</span>
+                  ) : null}
+                  <span style={{ display: 'block' }}>
+                    {`${formatWithUnit(item.per_100[ENERGY_NUTRIENT], 'kcal', 0)} por 100 ${item.basis}`}
+                  </span>
+                </>
+              }
               current={item.id === selectedId}
               onClick={() => onSelect(item)}
             />
