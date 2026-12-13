@@ -2120,6 +2120,7 @@ export function WorkoutPlanTemplateBuilderClient() {
                   slot: selectedSlot,
                   slotIndex: selectedSlotIndex,
                   itemTitle: advancedItemTitle,
+                  week: rotationWeek,
                   techniqueLabel: getAdvancedTechniqueLabel,
                   memory: advancedMemoryRef,
                   onSelectItem: (itemLocalId) =>

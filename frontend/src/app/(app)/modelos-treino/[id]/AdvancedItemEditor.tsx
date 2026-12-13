@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { notifications } from '@mantine/notifications';
 import { Alert, Badge, Box, Button, Group, Paper, Stack, Switch, Text, Title, UnstyledButton } from '@mantine/core';
 import { formatRestSeconds } from '@/lib/template-time-estimate';
+import { plannedOptionForWeek } from './weekOverviewModel';
 import { effectiveItemGoal, itemFieldPlaceholders } from '@/lib/training-goals';
 import type { ItemState, SlotState } from '@/lib/workout-plan-template-form';
 import { BRAND } from '@/theme';
@@ -16,6 +18,8 @@ import {
   exerciseBadges,
   exerciseSummary,
   exerciseTime,
+  advancedOptionView,
+  routeAdvancedPatch,
   executionLines,
   hasPrepAndTechnique,
   shouldClosePrepOnExternalChange,
@@ -42,6 +46,8 @@ export type AdvancedViewProps = {
   slot: SlotState;
   slotIndex: number;
   itemTitle: (item: ItemState) => string;
+  /** Semana da prévia (1-based): define a opção do exercício que a edição mostra (#507). */
+  week: number;
   techniqueLabel: (code: string) => string | null;
   /** Valores guardados ao desligar um bloco (`${localId}:${bloco}`), vivos durante a sessão do editor. */
   memory: MutableRefObject<Map<string, BlockMemory>>;
@@ -107,7 +113,18 @@ function Block({
 
 /** Edição avançada do exercício (#499): lista do dia, 4 blocos e resumo "como o aluno executa". Só desktop. */
 export function AdvancedItemEditor(props: Props) {
-  const { slot, slotIndex, item, readOnly, volumeMode, equipmentContext: ctx, onUpdate, techniqueLabel } = props;
+  const { slot, slotIndex, item, readOnly, volumeMode, equipmentContext: ctx, onUpdate, techniqueLabel, week } = props;
+  // #507: semana de opção 2 ou 3 mostra e grava os parâmetros da opção; a opção 1 segue o item.
+  const option = plannedOptionForWeek(item, week).option;
+  const optionMode = option >= 2;
+  const view = optionMode ? advancedOptionView(item, option) : item;
+  const onOptionUpdate = (patch: Partial<ItemState>) => {
+    const routed = optionMode ? routeAdvancedPatch(item, option, patch) : patch;
+    if (optionMode && 'measure' in patch && Object.keys(routed).length === 0) {
+      notifications.show({ color: 'yellow', message: 'A medida Tempo não pode ser usada só nesta opção. Mude a medida do item na opção 1.' });
+    }
+    onUpdate(routed);
+  };
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Técnica ligada sem nenhuma escolhida ainda (só abre o Select); zera ao trocar de exercício.
   const [techOpen, setTechOpen] = useState(false);
@@ -144,7 +161,7 @@ export function AdvancedItemEditor(props: Props) {
   const warningsAt = placeSafetyWarnings(ctx.safetyWarnings, { technique: techShown, rpe: true });
   const goal = effectiveItemGoal(ctx.trainingGoals, item.training_goal, ctx.templateGoal ?? null);
   const placeholders = itemFieldPlaceholders(goal);
-  const time = exerciseTime(item);
+  const time = exerciseTime(item, week);
   const title = props.itemTitle(item);
   const day = `${dayLabel(slotIndex)}${slot.name ? ` — ${slot.name}` : ''}`;
 
@@ -246,7 +263,7 @@ export function AdvancedItemEditor(props: Props) {
                     {i + 1} · {name}
                   </Text>
                   <Text size="xs" c="dimmed">
-                    {exerciseSummary(it, techniqueLabel)}
+                    {exerciseSummary(it, techniqueLabel, week)}
                   </Text>
                   <Group gap={4} mt={2} wrap="wrap">
                     {exerciseBadges(it, techniqueLabel).map((b) => (
@@ -267,6 +284,12 @@ export function AdvancedItemEditor(props: Props) {
             <Stack gap="sm">
               {readOnly && <Alert color="gray">{READ_ONLY_ITEM_NOTICE}</Alert>}
               <ItemSafetyWarnings warnings={warningsAt.top} />
+              {optionMode && (
+                <Text size="xs" c="dimmed" data-testid="advanced-shared-note">
+                  Semana da opção {option}: séries, RPE, descanso e medida valem só para ela. Reps, aquecimento, séries de ajuste,
+                  técnica, tempo por série, priorizado e pico valem para todas as opções.
+                </Text>
+              )}
               {withPrep && (
                 <Block
                   n={1}
@@ -289,8 +312,8 @@ export function AdvancedItemEditor(props: Props) {
               )}
               <Block n={withPrep ? 3 : 1} title="Séries válidas" on>
                 <Stack gap="xs">
-                  <WorkPrescriptionFields item={item} onUpdate={onUpdate} placeholders={placeholders} />
-                  <ItemRpeField item={item} onUpdate={onUpdate} hint={placeholders?.rpe} />
+                  <WorkPrescriptionFields item={view} onUpdate={onOptionUpdate} placeholders={placeholders} />
+                  <ItemRpeField item={view} onUpdate={onOptionUpdate} hint={placeholders?.rpe} />
                   <ItemSafetyWarnings warnings={warningsAt.rpe} />
                   <PrioritizeCheckbox item={item} onUpdate={onUpdate} />
                 </Stack>
@@ -324,12 +347,12 @@ export function AdvancedItemEditor(props: Props) {
           </Text>
           {(item.alternatives?.length ?? 0) > 0 && (
             <Text size="xs" c="dimmed" mb={6} data-testid="advanced-editing-option">
-              Editando a opção 1
+              Editando a opção {option}
             </Text>
           )}
           <Paper withBorder radius="md" p="sm" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
             <Stack gap="xs">
-              {executionLines(item, withPrep, techniqueLabel, time).map((l) => (
+              {executionLines(view, withPrep, techniqueLabel, time).map((l) => (
                 <Box key={l.key} data-testid="advanced-execution-line">
                   <Group justify="space-between" wrap="nowrap" gap="xs">
                     <Text size="sm" fw={600}>
