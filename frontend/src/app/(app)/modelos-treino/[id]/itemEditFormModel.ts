@@ -12,9 +12,10 @@ import type { EquipmentExerciseLink } from '@/lib/equipment-exercises-types';
 import { buildItemDirectSetsShareLines, formatItemPlannedSetsNote } from '@/lib/methodology-card-share';
 import type { MethodologyItemDirectShare, MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
 import { techniqueCatalogFromItems } from '@/lib/technique-accounting';
-import { isRepBased, normalizeMeasure } from '@/lib/set-measures';
+import { isRepBased, MEASURE_VALUES, normalizeMeasure } from '@/lib/set-measures';
 import { formatRestSeconds } from '@/lib/template-time-estimate';
 import { formatRpe } from '@/lib/workout-mode-previous-session';
+import { reorderOptionsPreservingEffective } from '@/lib/alternative-rotation';
 import {
   FREE_EXERCISE_PATCH,
   fitRpeTargets,
@@ -196,15 +197,25 @@ export function pairChoicePatch(item: ItemState, value: string | null, pairs: Eq
   const equipmentId = Number(equipmentIdRaw);
   const mappingId = Number(mappingIdRaw);
   const pair = pairs.find((m) => m.equipment_id === equipmentId && m.exercise_id === mappingId);
-  const alternatives = item.alternatives?.map((a) =>
-    a.equipment_id === equipmentId && a.mapping_id === mappingId && item.equipment_id != null && item.mapping_id != null
-      ? { equipment_id: item.equipment_id, mapping_id: item.mapping_id }
-      : a,
-  );
-  return {
-    ...pairSelectionPatch(item, equipmentId, mappingId, pair?.default_measure),
-    ...(alternatives ? { alternatives } : {}),
-  };
+  const altIndex = (item.alternatives ?? []).findIndex((a) => a.equipment_id === equipmentId && a.mapping_id === mappingId);
+  if (altIndex >= 0 && item.equipment_id != null && item.mapping_id != null) {
+    // Troca de lugar com a opção 1: cada exercício leva a própria prescrição efetiva (#507).
+    const order = [0, ...(item.alternatives ?? []).map((_, i) => i + 1)];
+    [order[0], order[altIndex + 1]] = [order[altIndex + 1], order[0]];
+    const reordered = reorderOptionsPreservingEffective(item, order);
+    if (reordered) return { ...pairSelectionPatch(item, equipmentId, mappingId, pair?.default_measure), ...reordered };
+    // shortcut: sem como preservar o efetivo, só os pares trocam e cada posição mantém os próprios parâmetros; refinar se a UI avisar aqui.
+    const patch = pairSelectionPatch(item, equipmentId, mappingId, pair?.default_measure);
+    const finalMeasure = normalizeMeasure(patch.measure ?? item.measure);
+    const alternatives = (item.alternatives ?? []).map((alt, i) => {
+      const next = i === altIndex ? { ...alt, equipment_id: item.equipment_id as number, mapping_id: item.mapping_id as number } : { ...alt };
+      // Duração só vale com a medida final em duração; senão a alternativa herda a do item.
+      if (finalMeasure !== MEASURE_VALUES.duration && next.measure != null && normalizeMeasure(next.measure) === MEASURE_VALUES.duration) delete next.measure;
+      return next;
+    });
+    return { ...patch, alternatives };
+  }
+  return pairSelectionPatch(item, equipmentId, mappingId, pair?.default_measure);
 }
 
 /** Grupo mudou: equipamento/exercício antigo pode não valer mais para o novo grupo — força nova escolha. */

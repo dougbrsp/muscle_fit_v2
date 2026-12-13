@@ -151,7 +151,7 @@ export function CompareWeeks(props: CompareWeeksProps) {
                         </Table.Th>
                         {weeks.map((w) => (
                           <Table.Th key={w} scope="col">
-                            Semana {w}
+                            Ciclo {w}
                           </Table.Th>
                         ))}
                       </Table.Tr>
@@ -192,10 +192,10 @@ export function CompareWeeks(props: CompareWeeksProps) {
                   </Table>
                 </Table.ScrollContainer>
                 <Text size="xs" c={BRAND.textMuted} id="compare-weeks-legend" data-testid="compare-weeks-legend">
-                  Exercício da opção planejada em cada semana da rotação, séries planejadas e perfil de resistência.
-                  Laranja e selo &quot;mesmo perfil = S1&quot; = mesmo perfil de resistência que a semana indicada (é
+                  Exercício da opção planejada em cada ciclo da rotação, séries planejadas e perfil de resistência.
+                  Laranja e selo &quot;mesmo perfil = C1&quot; = mesmo perfil de resistência que o ciclo indicado (é
                   informação, não erro). &quot;{SUGGESTED_PROFILE_LABEL}&quot; = perfil ainda não revisado.
-                  &quot;{NO_VARIATION_LABEL}&quot; = mesmo exercício em todas as semanas. &quot;{NO_PROFILE_LABEL}&quot; = par sem
+                  &quot;{NO_VARIATION_LABEL}&quot; = mesmo exercício em todos os ciclos. &quot;{NO_PROFILE_LABEL}&quot; = par sem
                   perfil cadastrado.
                 </Text>
               </>

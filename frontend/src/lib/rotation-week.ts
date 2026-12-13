@@ -1,9 +1,9 @@
-// Semana da rotação de alternativas escolhida na geração (#483). Só formata e lê o que o backend
+// Ciclo da rotação de alternativas escolhido na geração (#483, #510). Só formata e lê o que o backend
 // devolve (`GET /workout-plan-templates/{id}/rotation-weeks` e `generation_audit.rotation`): a conta de
-// semana, ciclo e posição é do dono `api/app/generation/alternative_rotation.py`.
+// ciclo e posição é do dono `api/app/generation/alternative_rotation.py`.
 
-/** Uma semana oferecida pela rota `rotation-weeks`. */
-export type RotationWeekOption = { week: number; monday: string; sunday: string; cycle_position: number };
+/** Um ciclo oferecido pela rota `rotation-weeks` (`week` é o número do ciclo, nome legado). */
+export type RotationWeekOption = { week: number; cycle_position: number };
 
 /** Resposta de `GET /workout-plan-templates/{id}/rotation-weeks`. */
 export type RotationWeeksResponse = {
@@ -14,22 +14,18 @@ export type RotationWeeksResponse = {
 };
 
 /** `generation_audit.rotation` do rascunho ou da ficha salva. */
-export type RotationReference = { week: number; monday: string | null; source: 'auto' | 'user' | null };
+export type RotationReference = { week: number; source: 'auto' | 'user' | null };
 
-export function rotationWeeksPath(templateId: string | number, planDate?: string | null): string {
-  const query = planDate ? `?plan_date=${encodeURIComponent(planDate)}` : '';
+/** `templateSlotSequence`: dia escolhido (texto numérico); vazio ou automático = sem parâmetro. */
+export function rotationWeeksPath(templateId: string | number, templateSlotSequence?: string | null): string {
+  const slot = templateSlotSequence != null && /^\d+$/.test(templateSlotSequence) ? templateSlotSequence : null;
+  const query = slot ? `?template_slot_sequence=${slot}` : '';
   return `/workout-plan-templates/${templateId}/rotation-weeks${query}`;
 }
 
-/** `AAAA-MM-DD` -> `dd/mm` fatiando o texto (sem `Date`, que leria UTC e mostraria o dia anterior). */
-export function dayMonth(iso: string): string {
-  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(iso);
-  return m ? `${m[2]}/${m[1]}` : iso;
-}
-
-/** "Semana N · seg dd/mm (posição X de Y no ciclo)", só com os campos da rota. */
+/** "Ciclo N de M" (M = `cycle_length`), só com os campos da rota. */
 export function rotationWeekOptionLabel(option: RotationWeekOption, cycleLength: number): string {
-  return `Semana ${option.week} · seg ${dayMonth(option.monday)} (posição ${option.cycle_position} de ${cycleLength} no ciclo)`;
+  return `Ciclo ${option.week} de ${cycleLength}`;
 }
 
 /**
@@ -53,18 +49,18 @@ export function rotationReference(source: unknown): RotationReference | null {
   const root = asRecord(source);
   const audit = asRecord(asRecord(root?.raw_payload)?.generation_audit) ?? asRecord(root?.generation_audit);
   const rec = asRecord(audit?.rotation);
-  const week = rec?.week;
+  // Ficha nova traz `cycle`; ficha antiga só `week`.
+  const week = typeof rec?.cycle === 'number' ? rec.cycle : rec?.week;
   if (!rec || typeof week !== 'number' || !Number.isInteger(week)) return null;
   return {
     week,
-    monday: typeof rec.monday === 'string' ? rec.monday : null,
     source: rec.source === 'auto' || rec.source === 'user' ? rec.source : null,
   };
 }
 
-/** "Semana da rotação: N (seg dd/mm)". */
+/** "Ciclo da rotação: N". */
 export function rotationReferenceText(ref: RotationReference): string {
-  return `Semana da rotação: ${ref.week}${ref.monday ? ` (seg ${dayMonth(ref.monday)})` : ''}`;
+  return `Ciclo da rotação: ${ref.week}`;
 }
 
 export function rotationSourceText(source: RotationReference['source']): string | null {

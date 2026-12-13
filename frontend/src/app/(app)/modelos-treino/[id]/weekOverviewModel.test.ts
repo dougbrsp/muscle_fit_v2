@@ -129,6 +129,22 @@ describe('resumo do dia e da semana (#494)', () => {
     expect(s.prescribedSets).toBe(7);
   });
 
+  it('com week, séries e tempo seguem a opção da semana; sem week ficam como antes (#507)', () => {
+    const it = work(3);
+    const rot = { ...it, mapping_id: 1, equipment_id: 1, alternatives: [{ mapping_id: 2, equipment_id: 2, sets_count: 6 }] } as ItemState;
+    const slot = slotOf([rot]);
+    const opt2 = { ...rot, mapping_id: 2, equipment_id: 2, sets_count: 6 } as ItemState;
+    expect(daySummary('equipment_series', slot).prescribedSets).toBe(3);
+    expect(daySummary('equipment_series', slot, 1).prescribedSets).toBe(3);
+    const w2 = daySummary('equipment_series', slot, 2);
+    expect(w2.prescribedSets).toBe(6);
+    expect(w2.totalSeconds).toBe(estimateSlotTime([opt2]).totalSeconds);
+    expect(w2.totalSeconds).not.toBe(daySummary('equipment_series', slot).totalSeconds);
+    expect(weekTotals('equipment_series', [slot, slot], 2).prescribedSets).toBe(12);
+    expect(weekTotals('equipment_series', [slot, slot]).prescribedSets).toBe(6);
+    expect(daySummary('equipment_series', slot, 2).exercises).toBe(1);
+  });
+
   it('weekTotals soma os daySummary; tempo null se nenhum dia mostra', () => {
     const slots = [slotOf([work(3)]), slotOf([]), slotOf([work(2), { ...newItem('cardio') }])];
     const days = slots.map((s) => daySummary('equipment_series', s));
@@ -159,5 +175,32 @@ describe('itemRowLabel e priorFatigueAt', () => {
     expect(priorFatigueAt(m, 1, 1)).toBe('b');
     expect(priorFatigueAt(m, 0, 5)).toBeUndefined();
     expect(priorFatigueAt(m, 9, 0)).toBeUndefined();
+  });
+});
+
+describe('plannedOptionForWeek com parâmetros por opção (#507)', () => {
+  const alternatives = [
+    { mapping_id: 11, equipment_id: 21, sets_count: 5 },
+    { mapping_id: 12, equipment_id: 22, rpe_target: '9', rest_seconds: 45 },
+  ];
+
+  it('item efetivo por semana: opção 1 é o item; 2 e 3 sobrepõem só o que têm', () => {
+    const item = eq({ sets_count: 3, rpe_target: '8', rest_seconds: 90, alternatives });
+    const [w1, w2, w3] = [1, 2, 3].map((w) => plannedOptionForWeek(item, w).item);
+    expect(w1).toBe(item);
+    expect(w2).toMatchObject({ mapping_id: 11, equipment_id: 21, sets_count: 5, rpe_target: '8', rest_seconds: 90 });
+    expect(w3).toMatchObject({ mapping_id: 12, sets_count: 3, rpe_target: '9', rest_seconds: 45 });
+  });
+
+  it('sem parâmetros: só o par muda e o resto do item fica igual', () => {
+    const item = eq({ sets_count: 3, alternatives: [{ mapping_id: 11, equipment_id: 21 }] });
+    const planned = plannedOptionForWeek(item, 2);
+    expect(planned.item).toEqual({ ...item, mapping_id: 11, equipment_id: 21 });
+    expect(planned.option).toBe(2);
+  });
+
+  it('sem alternativas devolve o próprio item', () => {
+    const item = eq();
+    expect(plannedOptionForWeek(item, 5).item).toBe(item);
   });
 });

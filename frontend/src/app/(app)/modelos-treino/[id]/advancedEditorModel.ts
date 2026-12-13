@@ -1,9 +1,14 @@
 // Lógica pura da edição avançada do exercício (#499, Fase 2 da #494). Só lê e formata campos que já
 // existem no item; o tempo vem do dono (`estimateSlotTime`). Nenhuma regra, limiar ou número de domínio novo.
+import { OPTION_PARAM_FIELDS, effectiveItem, optionParams, type OptionParamField } from '@/lib/alternative-rotation';
+import { MEASURE_VALUES, normalizeMeasure } from '@/lib/set-measures';
+import { formatRpe } from '@/lib/workout-mode-previous-session';
+import { fitRpeTargets } from '@/lib/workout-plan-template-form';
 import { estimateSlotTime, formatRestSeconds, type SlotTimeEstimate } from '@/lib/template-time-estimate';
 import { prepBlockTargetSets } from '@/lib/workout-mode-advanced-counters';
 import type { ItemState } from '@/lib/workout-plan-template-form';
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
+import { optionParamPatch } from './ItemAlternatives';
 import { formLayout, prescriptionLine } from './itemEditFormModel';
 import { plannedOptionForWeek, prescriptionSummary, resolutionState } from './weekOverviewModel';
 
@@ -109,7 +114,8 @@ export const INCOMPLETE_BLOCK_NOTICE: Record<'warmup' | 'feeler', string> = {
 };
 
 /** "Aquec. 3 • Ajuste 2 • Válidas 4 • Drop set"; cardio e grupo muscular: o resumo da Semana. */
-export function exerciseSummary(item: ItemState, techniqueLabel: TechniqueLabel): string {
+export function exerciseSummary(item: ItemState, techniqueLabel: TechniqueLabel, week?: number): string {
+  if (week != null) item = plannedOptionForWeek(item, week).item; // #507: séries da opção da semana
   if (item.item_kind === 'cardio') return prescriptionSummary(item) ?? 'Prescrição não definida';
   const parts: string[] = [];
   if (blockOn(item, 'warmup')) parts.push(`Aquec. ${prepBlockTargetSets(item, 'warmup')}`);
@@ -133,8 +139,8 @@ export function exerciseBadges(item: ItemState, techniqueLabel: TechniqueLabel):
 }
 
 /** Tempo do exercício: o dono do tempo de treino com só este item. */
-export function exerciseTime(item: ItemState): SlotTimeEstimate {
-  return estimateSlotTime([item]);
+export function exerciseTime(item: ItemState, week?: number): SlotTimeEstimate {
+  return estimateSlotTime([week == null ? item : plannedOptionForWeek(item, week).item]);
 }
 
 /** Título do exercício igual ao da Lista da Semana (opção planejada na semana de prévia). */
@@ -204,4 +210,64 @@ export function executionLines(
     work,
     { key: 'technique', title: 'Técnica', detail: technique.join(' · '), seconds: b.technique },
   ];
+}
+
+/**
+ * Item como a semana de uma opção 2 ou 3 o prescreve (#507): `effectiveItem` e, quando a opção tem RPE próprio
+ * (texto), com a lista por série lida do texto, para o campo e o resumo mostrarem o RPE da opção.
+ */
+export function advancedOptionView(item: ItemState, option: number): ItemState {
+  const view = effectiveItem(item, option - 1);
+  const own = optionParams(item, option - 1).rpe_target;
+  // Igual ao item só com texto (`storedRpeTextOnly`): texto literal, sem lista, para "9-10" não virar rampa.
+  return own != null ? { ...view, rpe_target: own, rpe_targets_by_set: [], rpe_edited: false } : view;
+}
+
+/**
+ * Roteia o patch de um campo da edição avançada (#507). Opção 1 (ou `option` < 2): o patch vale para o item.
+ * Opção 2 ou 3 (1-based): séries, RPE, descanso, medida e janela vão para os parâmetros da opção (vazio volta a
+ * herdar); o RPE por série vira o mesmo texto que o item grava (`rpe_target`). O resto (reps, blocos, técnica...)
+ * segue para o item. Troca de medida só mexe na opção; "Tempo" não existe por opção, então é ignorada quando o
+ * item não é por tempo (devolve `{}`).
+ */
+export function routeAdvancedPatch(item: ItemState, option: number, patch: Partial<ItemState>): Partial<ItemState> {
+  if (option < 2) return patch;
+  const own: Partial<Record<OptionParamField, number | string | null>> = {};
+  const rest: Partial<ItemState> = { ...patch };
+  if ('measure' in patch) {
+    // Descarte das chaves irmãs é intencional: trocar a medida só mexe na medida e na janela da opção.
+    const kind = normalizeMeasure(patch.measure);
+    if (kind === MEASURE_VALUES.duration && normalizeMeasure(item.measure) !== MEASURE_VALUES.duration) return {};
+    own.measure = kind;
+    own.time_window_seconds = patch.time_window_seconds ?? null;
+    return optionPatch(item, option, own);
+  }
+  for (const f of OPTION_PARAM_FIELDS) {
+    if (f in patch) {
+      own[f] = patch[f] as number | string | null;
+      delete rest[f];
+    }
+  }
+  if (patch.rpe_targets_by_set) {
+    const sets = effectiveItem(item, option - 1).sets_count;
+    const list = fitRpeTargets(patch.rpe_targets_by_set, sets)
+      .map((v) => formatRpe(v))
+      .filter((v): v is string => v != null);
+    own.rpe_target = list.length === 0 ? null : list.every((v) => v === list[0]) ? list[0] : list.join(' / ');
+    delete rest.rpe_targets_by_set;
+    delete rest.rpe_edited;
+  }
+  return { ...rest, ...optionPatch(item, option, own) };
+}
+
+function optionPatch(
+  item: ItemState,
+  option: number,
+  own: Partial<Record<OptionParamField, number | string | null>>,
+): Pick<ItemState, 'alternatives'> | Record<string, never> {
+  let cur: Pick<ItemState, 'alternatives' | 'measure'> = item;
+  for (const [f, v] of Object.entries(own) as [OptionParamField, number | string | null][]) {
+    cur = { ...cur, ...optionParamPatch(cur, option, f, v) };
+  }
+  return Object.keys(own).length > 0 ? { alternatives: cur.alternatives } : {};
 }

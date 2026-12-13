@@ -156,7 +156,7 @@ export function buildDayList(input: {
       number: i + 1,
       title,
       note: state === 'sheet_resolves' ? SHEET_RESOLVES_LABEL : null,
-      summary: prescriptionSummary(item),
+      summary: prescriptionSummary(planned.item),
       rotation: rotationBadgeText(planned),
     };
   });

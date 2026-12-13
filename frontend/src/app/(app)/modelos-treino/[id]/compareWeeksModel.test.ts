@@ -64,7 +64,8 @@ describe('buildWeeksCompare', () => {
     expect(row.cells.find((c) => c.week === w1)!.sameProfileWeeks).toEqual([w2]);
     expect(row.cells.find((c) => c.week === w2)!.sameProfileWeeks).toEqual([w1]);
     expect(row.cells.filter((c) => !weeksOf('sig-a').includes(c.week)).every((c) => c.sameProfileWeeks.length === 0)).toBe(true);
-    expect(sameProfileText([1])).toBe('= S1');
+    expect(sameProfileText([1])).toBe('= C1');
+    expect(sameProfileText([1, 3])).toBe('= C1, C3');
     expect(sameProfileText([])).toBeNull();
   });
 

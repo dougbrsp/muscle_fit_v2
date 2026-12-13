@@ -48,6 +48,7 @@ from ..domain.prescription_defaults import normalize_item_for_goal
 from ..domain.set_measures import is_rep_based
 from ..domain.training_goal import goal_value
 from ..domain.training_safety import TrainingSafety
+from . import alternative_rotation as rotation
 from .alternative_rotation import find_option, item_options
 from .deterministic_prescription import (
     gym_contexts_by_gym_equipment,
@@ -412,6 +413,15 @@ def freeze_mode_b(
             # ao editar o rascunho): nao e item do Modo B, fica com o legado.
             continue
         equipment_id = coherent_equipment_id(conn, equipment_by_gym, row, int(plan_id))
+        # #507: a linha e a opcao k da posicao: seus parametros proprios valem no
+        # lugar dos do item (o par fica o da opcao 1, para o casamento/auditoria).
+        option = find_option(model_item, int(mapping_id), equipment_id)
+        if option is not None and rotation.option_params(model_item, option[0]):
+            model_item = {
+                **rotation.effective_item(model_item, option[0]),
+                "mapping_id": model_item.get("mapping_id"),
+                "equipment_id": model_item.get("equipment_id"),
+            }
         # Fix M97 (2026-10-26): o item do Modelo ajustado ao objetivo da linha,
         # a MESMA normalizacao do rascunho (`mode_b`); os ajustes vao para o
         # snapshot. Hipertrofia: o mesmo item, nenhum ajuste.

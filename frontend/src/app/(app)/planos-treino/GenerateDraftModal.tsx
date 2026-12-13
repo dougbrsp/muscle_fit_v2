@@ -115,8 +115,8 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
   });
   const assignedTemplates = assignedTemplatesQuery.data?.items || [];
   const selectedTemplate = assignedTemplates.find((t) => String(t.id) === templateId) || null;
-  // #483: semana da rotação; Modelo ou data novos voltam ao padrão do backend.
-  const rotation = useRotationWeekChoice(templateId, planDate, opened);
+  // #483/#510: ciclo da rotação; Modelo ou dia novos voltam ao padrão do backend.
+  const rotation = useRotationWeekChoice(templateId, templateSlotSequence, opened);
 
   function resetForm() {
     setJobId(null);
@@ -271,7 +271,10 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
                     ...selectedTemplate.slots.map((s) => ({ value: String(s.sequence), label: s.name })),
                   ]}
                   value={templateSlotSequence}
-                  onChange={(v) => setTemplateSlotSequence(v || AUTO_SLOT_VALUE)}
+                  onChange={(v) => {
+                    setTemplateSlotSequence(v || AUTO_SLOT_VALUE);
+                    rotation.reset();
+                  }}
                 />
               )}
             </Group>
@@ -287,7 +290,6 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
               />
               <TextInput label="Data do plano" type="date" value={planDate} onChange={(e) => {
                   setPlanDate(e.currentTarget.value);
-                  rotation.reset();
                 }}
               />
               <TextInput label="Hora pretendida" type="time" value={planTime} onChange={(e) => setPlanTime(e.currentTarget.value)} />

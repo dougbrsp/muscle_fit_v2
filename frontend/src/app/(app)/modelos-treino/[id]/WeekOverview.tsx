@@ -134,12 +134,12 @@ function ItemRow(props: {
   else title = 'Exercício não escolhido';
 
   const thumb = equipmentThumb(state, planned.pair, p.equipmentInfo);
-  const summary = prescriptionSummary(item);
+  const summary = prescriptionSummary(planned.item);
   const rotation = rotationBadgeText(planned);
   // #499: resumo e selos da Edição avançada (só exercício de equipamento; cardio e grupo seguem como antes).
   const techniqueLabel = p.techniqueLabel ?? NO_TECHNIQUE_LABEL;
   const advanced = canOpenAdvanced(p.volumeMode, item);
-  const blockSummary = advanced ? exerciseSummary(item, techniqueLabel) : null;
+  const blockSummary = advanced ? exerciseSummary(item, techniqueLabel, p.rotationWeek) : null;
   const badges = advanced
     ? exerciseBadges(item, techniqueLabel)
     : item.advanced_technique
@@ -218,7 +218,7 @@ function ItemRow(props: {
                 {rotation && (
                   <Tooltip
                     withinPortal
-                    label={`Opção planejada nesta semana. Alternativas: ${
+                    label={`Opção planejada neste ciclo. Alternativas: ${
                       planned.others.map(pairName).join(' · ') || '—'
                     }`}
                     multiline
@@ -294,7 +294,7 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
   const rest = slot.slot_type === 'descanso';
   const name = slot.name.trim() || 'Sem nome';
   const day = dayLabel(slotIndex);
-  const summary = daySummary(p.volumeMode, slot);
+  const summary = daySummary(p.volumeMode, slot, p.rotationWeek);
   const canDuplicate = p.canAddSlot ?? true;
   return (
     // tabIndex -1: alvo de foco do "Editar este dia" mesmo sem controle habilitado (somente leitura).
@@ -333,7 +333,7 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
             data={SLOT_TYPE_OPTIONS}
           />
         )}
-        {showsSlotTime(p.volumeMode, slot) && <SlotTotalTime items={slot.items} />}
+        {showsSlotTime(p.volumeMode, slot) && <SlotTotalTime items={slot.items} week={p.rotationWeek} />}
         {!p.readOnly && (
           <Menu withinPortal position="bottom-end">
             <Menu.Target>
@@ -439,8 +439,8 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
 }
 
 /** Faixa de totais (#494): soma dos mesmos valores do resumo de cada dia; sem volume ponderado nem metodologia. */
-function WeekTotals({ slots, volumeMode }: Pick<WeekOverviewProps, 'slots' | 'volumeMode'>) {
-  const total = weekTotals(volumeMode, slots);
+function WeekTotals({ slots, volumeMode, rotationWeek }: Pick<WeekOverviewProps, 'slots' | 'volumeMode' | 'rotationWeek'>) {
+  const total = weekTotals(volumeMode, slots, rotationWeek);
   return (
     <Paper withBorder radius="md" p="sm" style={{ background: BRAND.bgSurface }} data-testid="week-totals">
       <Text size="sm" c={BRAND.textMuted} style={WRAP}>
@@ -471,7 +471,7 @@ export function WeekOverview(props: WeekOverviewProps) {
           </span>
         </Tooltip>
       )}
-      {slots.length > 0 && <WeekTotals slots={slots} volumeMode={props.volumeMode} />}
+      {slots.length > 0 && <WeekTotals slots={slots} volumeMode={props.volumeMode} rotationWeek={props.rotationWeek} />}
     </Stack>
   );
 }

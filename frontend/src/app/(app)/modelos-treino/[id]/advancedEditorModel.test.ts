@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { estimateSlotTime } from '@/lib/template-time-estimate';
-import { newItem, type ItemState } from '@/lib/workout-plan-template-form';
+import { newItem, storedRpeTextOnly, type ItemState } from '@/lib/workout-plan-template-form';
 import {
   INCOMPLETE_BLOCK_NOTICE,
   blockIncomplete,
@@ -14,8 +14,11 @@ import {
   exerciseTime,
   exerciseTitle,
   hasPrepAndTechnique,
+  advancedOptionView,
+  routeAdvancedPatch,
   shouldClosePrepOnExternalChange,
 } from './advancedEditorModel';
+import { MEASURE_VALUES } from '@/lib/set-measures';
 import { cardioShortDescribe } from '@/lib/cardio-prescription';
 import { MIN_SETS_COUNT } from '@/lib/prescription-defaults';
 import { buildAdvancedExerciseCounters, prepBlockTargetSets } from '@/lib/workout-mode-advanced-counters';
@@ -341,5 +344,133 @@ describe('shouldClosePrepOnExternalChange', () => {
   it('nada mudou não fecha', () => {
     expect(shouldClosePrepOnExternalChange([null, null, null], [null, null, null], false)).toBe(false);
     expect(shouldClosePrepOnExternalChange([3, 10, 60], [3, 10, 60], false)).toBe(false);
+  });
+});
+
+describe('edição avançada por opção da rotação (#507)', () => {
+  const rot = (over: Partial<ItemState> = {}): ItemState =>
+    eq({
+      mapping_id: 1,
+      equipment_id: 1,
+      sets_count: 3,
+      rest_seconds: 90,
+      alternatives: [
+        { mapping_id: 2, equipment_id: 1 },
+        { mapping_id: 3, equipment_id: 1 },
+      ],
+      ...over,
+    });
+  const apply = (item: ItemState, patch: Partial<ItemState>): ItemState => ({ ...item, ...patch });
+
+  it('opção 1 e item sem alternativas: patch inalterado', () => {
+    const patch = { sets_count: 5, rest_seconds: 60 };
+    expect(routeAdvancedPatch(eq(), 1, patch)).toBe(patch);
+    expect(routeAdvancedPatch(rot(), 1, patch)).toBe(patch);
+  });
+
+  it('opção 2: séries, descanso, medida e janela gravam na opção, sem tocar item nem opção 3', () => {
+    const item = rot();
+    const out = routeAdvancedPatch(item, 2, { sets_count: 5, rest_seconds: 45 });
+    expect(out.sets_count).toBeUndefined();
+    expect(out.rest_seconds).toBeUndefined();
+    expect(out.alternatives?.[0]).toMatchObject({ sets_count: 5, rest_seconds: 45 });
+    expect(out.alternatives?.[1]).toEqual(item.alternatives![1]);
+    const m = routeAdvancedPatch(item, 2, { measure: MEASURE_VALUES.max_reps, time_window_seconds: 30 });
+    expect(m.measure).toBeUndefined();
+    expect(m.time_window_seconds).toBeUndefined();
+    expect(m.alternatives?.[0]).toMatchObject({ measure: MEASURE_VALUES.max_reps, time_window_seconds: 30 });
+    expect(m.alternatives?.[1]).toEqual(item.alternatives![1]);
+  });
+
+  it('RPE por série na opção 2 vira texto da opção; item intacto', () => {
+    const out = routeAdvancedPatch(rot(), 2, { rpe_targets_by_set: [9, 10, 10], rpe_edited: true });
+    expect('rpe_targets_by_set' in out).toBe(false);
+    expect('rpe_edited' in out).toBe(false);
+    expect('rpe_target' in out).toBe(false);
+    expect(out.alternatives?.[0].rpe_target).toBe('9 / 10 / 10');
+    expect(out.alternatives?.[1].rpe_target ?? null).toBeNull();
+  });
+
+  it('campo compartilhado na opção 2 vai para o item', () => {
+    const out = routeAdvancedPatch(rot(), 2, { reps_target: '12', advanced_technique: 'drop_set' });
+    expect(out).toEqual({ reps_target: '12', advanced_technique: 'drop_set' });
+  });
+
+  it('valor vazio ou nulo limpa e volta a herdar', () => {
+    const item = rot({
+      alternatives: [{ mapping_id: 2, equipment_id: 1, sets_count: 5, rest_seconds: 45 }, { mapping_id: 3, equipment_id: 1 }],
+    });
+    const out = routeAdvancedPatch(item, 2, { sets_count: null, rest_seconds: '' as unknown as number });
+    expect(out.alternatives?.[0].sets_count ?? null).toBeNull();
+    expect(out.alternatives?.[0].rest_seconds ?? null).toBeNull();
+    expect(advancedOptionView(apply(item, out), 2).sets_count).toBe(3);
+  });
+
+  it('Tempo na opção 2: {} com item em reps; aplica com item por tempo', () => {
+    expect(routeAdvancedPatch(rot(), 2, { measure: MEASURE_VALUES.duration })).toEqual({});
+    const timed = rot({ measure: MEASURE_VALUES.duration });
+    const out = routeAdvancedPatch(timed, 2, { measure: MEASURE_VALUES.duration });
+    expect(out.alternatives?.[0].measure).toBe(MEASURE_VALUES.duration);
+  });
+
+  it('trocar a medida da opção 2 para reps tira a janela própria', () => {
+    const item = rot({
+      alternatives: [
+        { mapping_id: 2, equipment_id: 1, measure: MEASURE_VALUES.max_reps, time_window_seconds: 30 },
+        { mapping_id: 3, equipment_id: 1 },
+      ],
+    });
+    const out = routeAdvancedPatch(item, 2, { measure: MEASURE_VALUES.reps });
+    expect(out.alternatives?.[0].time_window_seconds ?? null).toBeNull();
+    expect(out.alternatives?.[0].measure).toBe(MEASURE_VALUES.reps);
+  });
+
+  it('advancedOptionView: medida própria, RPE em texto e opção 1', () => {
+    const item = rot({
+      alternatives: [
+        { mapping_id: 2, equipment_id: 1, measure: MEASURE_VALUES.max_reps, time_window_seconds: 30, rpe_target: '9 / 10' },
+        { mapping_id: 3, equipment_id: 1 },
+      ],
+    });
+    const v = advancedOptionView(item, 2);
+    expect(v.measure).toBe(MEASURE_VALUES.max_reps);
+    expect(v.rpe_target).toBe('9 / 10');
+    expect(v.rpe_targets_by_set).toEqual([]);
+    expect(v.rpe_edited).toBe(false);
+    expect(advancedOptionView(item, 1)).toEqual(item);
+  });
+
+  it('advancedOptionView: RPE em faixa "9-10" fica literal, sem rampa', () => {
+    const item = rot({
+      alternatives: [{ mapping_id: 2, equipment_id: 1, rpe_target: '9-10' }, { mapping_id: 3, equipment_id: 1 }],
+    });
+    const v = advancedOptionView(item, 2);
+    expect(v.rpe_target).toBe('9-10');
+    expect(v.rpe_targets_by_set).toEqual([]);
+    expect(v.rpe_edited).toBe(false);
+    expect(storedRpeTextOnly(v)).toBe('9-10');
+  });
+
+  it('advancedOptionView: opção sem RPE próprio mantém o RPE do item', () => {
+    const item = rot({
+      rpe_target: '8',
+      rpe_targets_by_set: [8, 8, 9],
+      rpe_edited: true,
+      alternatives: [{ mapping_id: 2, equipment_id: 1 }, { mapping_id: 3, equipment_id: 1 }],
+    });
+    const v = advancedOptionView(item, 2);
+    expect(v.rpe_target).toBe('8');
+    expect(v.rpe_targets_by_set).toEqual([8, 8, 9]);
+    expect(v.rpe_edited).toBe(true);
+  });
+
+  it('exerciseSummary e exerciseTime com a semana da opção 2 refletem a opção', () => {
+    const item = rot({
+      alternatives: [{ mapping_id: 2, equipment_id: 1, sets_count: 6, rest_seconds: 30 }, { mapping_id: 3, equipment_id: 1 }],
+    });
+    expect(exerciseSummary(item, label, 1)).toContain('Válidas 3');
+    expect(exerciseSummary(item, label, 2)).toContain('Válidas 6');
+    expect(exerciseTime(item, 2)).toEqual(estimateSlotTime([{ ...item, sets_count: 6, rest_seconds: 30 }]));
+    expect(exerciseTime(item, 2)).not.toEqual(exerciseTime(item, 1));
   });
 });

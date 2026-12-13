@@ -40,7 +40,7 @@ from .db import transaction
 from .domain import cardio_prescription
 from .domain import training_goal as goal_domain
 from .domain.set_measures import normalize_measure
-from .generation.alternative_rotation import MAX_OPTIONS
+from .generation.alternative_rotation import MAX_OPTIONS, OPTION_PARAM_FIELDS, entry_params
 from .template_assignments import _as_moment, db_now
 
 TABLE = "workout_plan_template_versions"
@@ -275,7 +275,8 @@ def _alternative_pairs(item: Any) -> list[dict[str, int]]:
             m, e = _get(p, "mapping_id"), _get(p, "equipment_id")
             if m is None or e is None:
                 return []
-            pairs.append({"mapping_id": int(m), "equipment_id": int(e)})
+            # #507: parametros proprios preenchidos (dono `OPTION_PARAM_FIELDS`); sem eles, a forma de sempre.
+            pairs.append({"mapping_id": int(m), "equipment_id": int(e), **entry_params(p)})
         except (TypeError, ValueError, OverflowError):  # OverflowError: `Infinity` do JSON vira float inf
             return []
     return pairs[: MAX_OPTIONS - 1]  # como o dono: trunca o excedente (so dado antigo/corrompido)
@@ -496,7 +497,11 @@ def _canonical_item(item: Any) -> tuple:
     goal = _norm(_GOAL_FIELD, _get(item, _GOAL_FIELD))
     if goal is not None:
         row += ((_GOAL_FIELD, goal),)
-    alternatives = tuple((p["mapping_id"], p["equipment_id"]) for p in _alternative_pairs(item))
+    alternatives = tuple(
+        (p["mapping_id"], p["equipment_id"])
+        + ((tuple((f, _norm(f, p[f])) for f in OPTION_PARAM_FIELDS if f in p),) if len(p) > 2 else ())
+        for p in _alternative_pairs(item)
+    )
     if alternatives:
         row += ((_ALTERNATIVES_FIELD, alternatives),)
     extras = cardio_prescription.canonical_extras(item)

@@ -35,7 +35,7 @@ export type WeekCell = {
   summary: string | null;
   /** null fora de 'resolved' (cardio, ficha resolve, não escolhido). */
   profile: WeekProfile | null;
-  /** Outras semanas da linha com a mesma assinatura de perfil ("= S1"); vazio com "sem variação". */
+  /** Outras semanas da linha com a mesma assinatura de perfil ("= C1"); vazio com "sem variação". */
   sameProfileWeeks: number[];
 };
 
@@ -66,7 +66,8 @@ export function buildWeeksCompare(input: {
     const state = resolutionState(item);
     const pairs: (SlotItemAlternative | null)[] = [];
     const cells: WeekCell[] = weeks.map((week) => {
-      const pair = state === 'resolved' ? plannedOptionForWeek(item, week).pair : null;
+      const planned = plannedOptionForWeek(item, week);
+      const pair = state === 'resolved' ? planned.pair : null;
       pairs.push(pair);
       let title: string;
       if (state === 'cardio') title = MOVEMENT_CARDIO_LABEL;
@@ -92,7 +93,7 @@ export function buildWeeksCompare(input: {
         state,
         title,
         note: state === 'sheet_resolves' ? SHEET_RESOLVES_LABEL : null,
-        summary: prescriptionSummary(item),
+        summary: prescriptionSummary(planned.item),
         profile,
         sameProfileWeeks: [],
       };
@@ -113,9 +114,9 @@ export function buildWeeksCompare(input: {
   });
 }
 
-/** "= S1, S3" para a marca "mesmo perfil"; null sem semanas iguais. */
+/** "= C1, C3" para a marca "mesmo perfil"; null sem semanas iguais. */
 export function sameProfileText(weeks: number[]): string | null {
-  return weeks.length ? `= ${weeks.map((w) => `S${w}`).join(', ')}` : null;
+  return weeks.length ? `= ${weeks.map((w) => `C${w}`).join(', ')}` : null;
 }
 
 /** Primeiro dia com itens (índice); 0 se nenhum. */

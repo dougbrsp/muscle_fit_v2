@@ -11,7 +11,7 @@ import {
   pickCardioExtras,
   type CardioPrescriptionExtras,
 } from '@/lib/cardio-prescription';
-import { MAX_ALTERNATIVE_OPTIONS } from '@/lib/alternative-rotation';
+import { MAX_ALTERNATIVE_OPTIONS, OPTION_PARAM_FIELDS, reorderOptionsPreservingEffective } from '@/lib/alternative-rotation';
 import motorConstants from '@/lib/motor-constants.generated.json';
 import {
   DEFAULT_MEASURE,
@@ -132,6 +132,19 @@ export function localKey(): string {
 // Estado local por item de slot — espelha WorkoutPlanTemplateSlotItemPayload
 // mas com uma chave estável de React (`localId`), já que `id`/`item_order`
 // só existem depois de salvo.
+/** Alternativa só com par e parâmetros próprios preenchidos (#507): chave ausente herda do item; nulo não vai. */
+function cleanAlternative(a: SlotItemAlternative, itemMeasure?: string | null): SlotItemAlternative {
+  // Alternativa sem `measure` própria herda a do item: fora de max_reps a janela herdada seria recusada pelo backend.
+  const dropWindow = a.measure == null && normalizeMeasure(itemMeasure) !== MEASURE_VALUES.max_reps;
+  return {
+    mapping_id: a.mapping_id,
+    equipment_id: a.equipment_id,
+    ...Object.fromEntries(
+      OPTION_PARAM_FIELDS.flatMap((f) => (a[f] != null && !(dropWindow && f === 'time_window_seconds') ? [[f, a[f]]] : [])),
+    ),
+  };
+}
+
 export type ItemState = {
   localId: string;
   item_kind: WorkoutPlanTemplateItemKind;
@@ -307,7 +320,7 @@ export function hydrateSlotsWithItemIds(slots: WorkoutPlanTemplateSlot[]): {
             mapping_id: item.mapping_id,
             equipment_id: item.equipment_id,
             ...(item.alternatives?.length
-              ? { alternatives: item.alternatives.map((a) => ({ mapping_id: a.mapping_id, equipment_id: a.equipment_id })) }
+              ? { alternatives: item.alternatives.map((a) => cleanAlternative(a, item.measure)) }
               : {}),
             sets_count: item.sets_count,
             reps_target: item.reps_target,
@@ -391,7 +404,7 @@ export function slotsToPayload(slots: SlotState[]): WorkoutPlanTemplateSlotPaylo
         equipment_id: isEquipment ? item.equipment_id : null,
         // #356: alternativas só com par fixo; sem elas a chave nem vai (payload igual ao de antes).
         ...(isEquipment && item.mapping_id != null && item.equipment_id != null && item.alternatives?.length
-          ? { alternatives: item.alternatives.map((a) => ({ mapping_id: a.mapping_id, equipment_id: a.equipment_id })) }
+          ? { alternatives: item.alternatives.map((a) => cleanAlternative(a, item.measure)) }
           : {}),
         sets_count: isMuscleGroup || isEquipment ? item.sets_count : null,
         reps_target: isMuscleGroup || isEquipment ? item.reps_target : null,
@@ -506,6 +519,8 @@ export function itemOptions(item: Pick<ItemState, 'mapping_id' | 'equipment_id' 
   return [{ mapping_id: item.mapping_id, equipment_id: item.equipment_id }, ...(item.alternatives ?? [])];
 }
 
+type OptionsItem = Parameters<typeof reorderOptionsPreservingEffective>[0];
+
 function optionsPatch(options: SlotItemAlternative[]): Partial<ItemState> {
   const [first, ...rest] = options;
   return { mapping_id: first.mapping_id, equipment_id: first.equipment_id, alternatives: rest };
@@ -527,25 +542,29 @@ export function addOptionPatch(item: Parameters<typeof itemOptions>[0], pair: Sl
   return optionsPatch([...itemOptions(item), { mapping_id: pair.mapping_id, equipment_id: pair.equipment_id }]);
 }
 
-/** Remove a opção `option` (1-based); remover a 1 promove a 2. A única opção não sai (`{}`). */
-export function removeOptionPatch(item: Parameters<typeof itemOptions>[0], option: number): Partial<ItemState> {
+/** Remove a opção `option` (1-based); remover a 1 promove a 2. A única opção não sai (`{}`). `null` = não preservável. */
+export function removeOptionPatch(item: OptionsItem, option: number): Partial<ItemState> | null {
   const options = itemOptions(item);
   if (options.length < 2 || option < 1 || option > options.length) return {};
-  return optionsPatch(options.filter((_, i) => i !== option - 1));
+  return reorderOptionsPreservingEffective(
+    item,
+    options.map((_, i) => i).filter((i) => i !== option - 1),
+  );
 }
 
 /** Move a opção `option` (1-based) uma posição para a esquerda (-1) ou direita (+1); no limite devolve `{}`. */
 export function moveOptionPatch(
-  item: Parameters<typeof itemOptions>[0],
+  item: OptionsItem,
   option: number,
   direction: -1 | 1,
-): Partial<ItemState> {
+): Partial<ItemState> | null {
   const options = itemOptions(item);
   const from = option - 1;
   const to = from + direction;
   if (from < 0 || from >= options.length || to < 0 || to >= options.length) return {};
-  [options[from], options[to]] = [options[to], options[from]];
-  return optionsPatch(options);
+  const order = options.map((_, i) => i);
+  [order[from], order[to]] = [order[to], order[from]];
+  return reorderOptionsPreservingEffective(item, order);
 }
 
 function measureSuggestionPatch(

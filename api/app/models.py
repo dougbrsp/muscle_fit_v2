@@ -2,9 +2,9 @@ from datetime import date, time, datetime
 from decimal import Decimal
 from typing import Any, ClassVar, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 from .domain.training_goal import optional_goal_value
-from .generation.alternative_rotation import MAX_OPTIONS, MAX_ROTATION_WEEK
+from .generation.alternative_rotation import MAX_OPTIONS, MAX_ROTATION_WEEK, OPTION_PARAM_FIELDS, OPTION_SETS_MIN
 from .domain.training_history import compose_rpe_target, normalize_rpe_target
 from .domain.prescription_defaults import DEFAULT_MAX_REST_SECONDS, DEFAULT_MIN_REST_SECONDS
 from .domain.set_measures import MEASURE_UNKNOWN, item_validation_message, parse_measure
@@ -437,15 +437,46 @@ class WorkoutPlanGenerateIn(BaseModel):
     # no popup "Gerar novo plano"); None (padrão) = continua automaticamente
     # a partir da sequência do último plano salvo com este template_id.
     template_slot_sequence: Optional[int] = None
-    # #483: semana da rotacao das alternativas escolhida na geracao (Modo B).
-    # Ausente = a semana da data da ficha (como antes). Dono da conta:
-    # `generation/alternative_rotation.py`; a base da rotacao nao muda.
+    # #483/#510: CICLO da rotacao das alternativas escolhido na geracao (Modo B; nome
+    # legado `rotation_week`). Ausente = o ciclo calculado pelo historico de fichas.
+    # Dono da conta: `generation/alternative_rotation.py`.
     rotation_week: Optional[int] = Field(default=None, ge=1, le=MAX_ROTATION_WEEK)
+
+
+# Faixa do descanso por exercicio no editor (item e alternativa, mesmo limite).
+REST_SECONDS_FIELD_MAX = 600
 
 
 class SlotItemAlternativeIn(BaseModel):
     mapping_id: int = Field(gt=0)
     equipment_id: int = Field(gt=0)
+    # #507: parametros proprios da opcao (dono `alternative_rotation.OPTION_PARAM_FIELDS`);
+    # ausente/nulo herda do item. Mesmas faixas do item.
+    sets_count: Optional[int] = None
+    rpe_target: Optional[str] = None
+    rest_seconds: Optional[int] = Field(default=None, ge=1, le=REST_SECONDS_FIELD_MAX)
+    measure: Optional[str] = None
+    time_window_seconds: Optional[int] = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_params(self, handler):
+        # Param nulo herda do item: nao sai no dump (a forma de antes da #507 se mantem).
+        data = handler(self)
+        return {k: v for k, v in data.items() if k not in OPTION_PARAM_FIELDS or v is not None}
+
+    @field_validator("sets_count")
+    @classmethod
+    def _sets_count_min(cls, value: Optional[int]) -> Optional[int]:
+        if value is not None and value < OPTION_SETS_MIN:
+            raise ValueError(f"alternativa: sets_count deve ser >= {OPTION_SETS_MIN}.")
+        return value
+
+    @model_validator(mode="after")
+    def _rpe_target_normalized(self):
+        if "rpe_target" in self.model_fields_set:
+            collapse = self.sets_count is not None and self.sets_count >= 1
+            self.rpe_target = normalize_rpe_target(self.rpe_target, collapse_tail=collapse)
+        return self
 
 
 class WorkoutPlanTemplateSlotItemIn(BaseModel):
@@ -541,7 +572,7 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
     # intervalo sem ser limitado por ele. Mesmos limites de
     # warmup_rest_seconds; só faz sentido para item_kind='equipment'
     # (validado em _validate_template_payload).
-    rest_seconds: Optional[int] = Field(default=None, ge=1, le=600)
+    rest_seconds: Optional[int] = Field(default=None, ge=1, le=REST_SECONDS_FIELD_MAX)
     # Medida da série (Lote T2; colunas da 089; dono `domain/set_measures.py`):
     # `reps` (default; None = reps) | `duration` (exige
     # `duration_seconds_target`) | `max_reps` (`time_window_seconds`
@@ -566,7 +597,13 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
 
     @model_validator(mode="after")
     def _rpe_target_resolved(self):
-        return _resolve_rpe_target(self)
+        _resolve_rpe_target(self)
+        # Alternativa sem series proprias herda as do item: normaliza o RPE com elas.
+        collapse = self.sets_count is not None and self.sets_count >= 1
+        for alt in self.alternatives:
+            if alt.sets_count is None and alt.rpe_target is not None:
+                alt.rpe_target = normalize_rpe_target(alt.rpe_target, collapse_tail=collapse)
+        return self
 
 
 class CardioPrescriptionCheckIn(BaseModel):

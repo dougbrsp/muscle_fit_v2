@@ -1,19 +1,32 @@
 'use client';
 
-import { ActionIcon, Badge, Group, Paper, ScrollArea, Select, Stack, Text } from '@mantine/core';
+import { useId, useState } from 'react';
+import { ActionIcon, Badge, Button, Collapse, Group, Paper, ScrollArea, Select, Stack, Text } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { IconArrowLeft, IconArrowRight, IconTrash } from '@tabler/icons-react';
 import type { EquipmentExerciseLink } from '@/lib/equipment-exercises-types';
-import { MAX_ALTERNATIVE_OPTIONS, optionForWeek } from '@/lib/alternative-rotation';
+import {
+  MAX_ALTERNATIVE_OPTIONS,
+  OPTION_PARAM_FIELDS,
+  optionForWeek,
+  optionParams,
+  setOptionParam,
+  type OptionParamField,
+} from '@/lib/alternative-rotation';
+import { MEASURE_LIMITS, MEASURE_VALUES, normalizeMeasure } from '@/lib/set-measures';
 import {
   addOptionPatch,
   canAddOption,
   itemOptions,
+  MEASURE_SELECT_DATA,
   moveOptionPatch,
   removeOptionPatch,
   type ItemState,
 } from '@/lib/workout-plan-template-form';
-import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
+import type { SlotItemAlternative, SlotItemOptionParams } from '@/lib/workout-plan-templates-types';
 import { BRAND } from '@/theme';
+import { BlurCommitNumberInput, BlurCommitTextInput } from './BlurCommitInputs';
+import { ITEM_INPUT_LIMITS } from './itemEditFormModel';
 
 /** Encaixe da rolagem horizontal: vai no viewport do ScrollArea (o elemento que rola); os cartões têm `scrollSnapAlign`. */
 export const OPTIONS_VIEWPORT_STYLE = { scrollSnapType: 'x proximity' } as const;
@@ -58,12 +71,146 @@ export function availablePairs(item: OptionItem, pairs: EquipmentExerciseLink[])
   return pairs.filter((p) => canAddOption(item, { mapping_id: p.exercise_id, equipment_id: p.equipment_id }));
 }
 
-/** "Semana 1: A · Semana 2: B"; só com mais de uma opção. A ordem vem de `optionForWeek`. */
+/** "Ciclo 1: A · Ciclo 2: B"; só com mais de uma opção. A ordem vem de `optionForWeek`. */
 export function rotationSequenceText(names: string[]): string | null {
   if (names.length < 2) return null;
   return names
-    .map((_, i) => `Semana ${i + 1}: ${names[optionForWeek(names.length, i + 1) - 1] ?? names[0]}`)
+    .map((_, i) => `Ciclo ${i + 1}: ${names[optionForWeek(names.length, i + 1) - 1] ?? names[0]}`)
     .join(' · ');
+}
+
+const NO_DURATION_MEASURES = MEASURE_SELECT_DATA.filter((m) => m.value !== MEASURE_VALUES.duration);
+
+/**
+ * Patch ao editar o parâmetro `field` da opção `option` (1-based; só >= 2 tem parâmetros). Vazio/inválido limpa e
+ * volta a herdar do item. Trocar a medida limpa a janela quando a nova medida não é "máximo de repetições".
+ */
+export function optionParamPatch<F extends OptionParamField>(
+  item: Pick<ItemState, 'alternatives' | 'measure'>,
+  option: number,
+  field: F,
+  raw: number | string | null | undefined,
+): Pick<ItemState, 'alternatives'> {
+  const value = raw === '' || raw == null || (typeof raw === 'number' && Number.isNaN(raw)) ? null : raw;
+  let alternatives = setOptionParam(item.alternatives, option - 1, field, value as SlotItemOptionParams[F]);
+  if (field === 'measure' && value !== MEASURE_VALUES.max_reps) {
+    alternatives = setOptionParam(alternatives, option - 1, 'time_window_seconds', null);
+  }
+  return { alternatives };
+}
+
+/** Patch do botão "Herdar do item": limpa todos os parâmetros próprios da opção `option` (1-based). */
+export function inheritOptionPatch(item: Pick<ItemState, 'alternatives'>, option: number): Pick<ItemState, 'alternatives'> {
+  return {
+    alternatives: OPTION_PARAM_FIELDS.reduce(
+      (alts, f) => setOptionParam(alts, option - 1, f, null),
+      item.alternatives ?? [],
+    ),
+  };
+}
+
+/** Aplica o patch; `null` = a ação mudaria a prescrição de outro exercício da rotação (#507): avisa e não aplica. */
+function applyOrWarn(patch: Partial<ItemState> | null, onUpdate: (p: Partial<ItemState>) => void) {
+  if (patch) onUpdate(patch);
+  else {
+    notifications.show({
+      color: 'yellow',
+      message:
+        'Não dá para mover/remover esta opção sem mudar a prescrição de outro exercício. Ajuste os parâmetros das opções e tente de novo.',
+    });
+  }
+}
+
+const inheritedText = (v: unknown) => `herda do item: ${v ?? '—'}`;
+
+/** Bloco recolhível "Parâmetros desta opção" (#507) das opções 2 e 3; reps seguem vindo da progressão. */
+function OptionParams({ item, option, onUpdate }: { item: ItemState; option: number; onUpdate: (p: Partial<ItemState>) => void }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const own = optionParams(item, option - 1);
+  const effMeasure = normalizeMeasure(own.measure ?? item.measure);
+  const set = (field: OptionParamField, raw: number | string | null | undefined) => onUpdate(optionParamPatch(item, option, field, raw));
+  const inheritedMeasure = MEASURE_SELECT_DATA.find((m) => m.value === normalizeMeasure(item.measure))?.label;
+  return (
+    <Stack gap={4} data-testid="option-params">
+      <Button
+        size="compact-xs"
+        variant="subtle"
+        color="gray"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((v) => !v)}
+        style={{ alignSelf: 'flex-start' }}
+      >
+        Parâmetros desta opção{Object.keys(own).length > 0 ? ' •' : ''}
+      </Button>
+      <Collapse in={open} id={id}>
+        <Stack gap="xs">
+          <Text size="xs" c={BRAND.textMuted}>
+            O número de repetições vem da progressão.
+          </Text>
+          <BlurCommitNumberInput
+            size="xs"
+            label="Séries"
+            aria-label={`Séries da opção ${option}`}
+            placeholder={inheritedText(item.sets_count)}
+            value={own.sets_count ?? undefined}
+            onCommit={(v) => set('sets_count', typeof v === 'number' ? v : null)}
+            {...ITEM_INPUT_LIMITS.workSets}
+          />
+          <BlurCommitTextInput
+            size="xs"
+            label="RPE"
+            aria-label={`RPE da opção ${option}`}
+            placeholder={inheritedText(item.rpe_target)}
+            value={own.rpe_target ?? ''}
+            onCommit={(v) => set('rpe_target', v.trim() || null)}
+          />
+          <BlurCommitNumberInput
+            size="xs"
+            label="Descanso (s)"
+            aria-label={`Descanso (s) da opção ${option}`}
+            placeholder={inheritedText(item.rest_seconds)}
+            value={own.rest_seconds ?? undefined}
+            onCommit={(v) => set('rest_seconds', typeof v === 'number' ? v : null)}
+            {...ITEM_INPUT_LIMITS.restSeconds}
+          />
+          <Select
+            size="xs"
+            label="Medida"
+            aria-label={`Medida da opção ${option}`}
+            placeholder={inheritedText(inheritedMeasure)}
+            data={normalizeMeasure(own.measure) === MEASURE_VALUES.duration ? MEASURE_SELECT_DATA : NO_DURATION_MEASURES}
+            value={own.measure != null ? normalizeMeasure(own.measure) : null}
+            clearable
+            onChange={(v) => set('measure', v)}
+          />
+          {effMeasure === MEASURE_VALUES.max_reps && (
+            <BlurCommitNumberInput
+              size="xs"
+              label="Janela (s, opcional)"
+              aria-label={`Janela (s, opcional) da opção ${option}`}
+              placeholder={own.measure != null ? 'livre' : inheritedText(item.time_window_seconds ?? 'livre')}
+              value={own.time_window_seconds ?? undefined}
+              onCommit={(v) => set('time_window_seconds', typeof v === 'number' ? v : null)}
+              min={MEASURE_LIMITS.timeWindowSecondsMin}
+              max={MEASURE_LIMITS.timeWindowSecondsMax}
+              allowDecimal={false}
+            />
+          )}
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            disabled={Object.keys(own).length === 0}
+            onClick={() => onUpdate(inheritOptionPatch(item, option))}
+            style={{ alignSelf: 'flex-start' }}
+          >
+            Herdar do item
+          </Button>
+        </Stack>
+      </Collapse>
+    </Stack>
+  );
 }
 
 type Props = {
@@ -85,7 +232,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
       {options.length > 1 && (
         <>
           <Text size="xs" c={BRAND.textMuted}>
-            Uma posição, até {MAX_ALTERNATIVE_OPTIONS} opções, uma por semana. A cada semana a ficha usa uma opção,
+            Uma posição, até {MAX_ALTERNATIVE_OPTIONS} opções, uma opção por ciclo. A cada ciclo a ficha usa uma opção,
             nesta ordem.
           </Text>
           <ScrollArea type="auto" offsetScrollbars scrollbarSize={6} viewportProps={{ style: OPTIONS_VIEWPORT_STYLE }}>
@@ -115,7 +262,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
                             color="gray"
                             size={44}
                             disabled={!st.canLeft}
-                            onClick={() => onUpdate(moveOptionPatch(item, n, -1))}
+                            onClick={() => applyOrWarn(moveOptionPatch(item, n, -1), onUpdate)}
                             aria-label={`Mover opção ${n} para a esquerda`}
                           >
                             <IconArrowLeft size={16} />
@@ -125,7 +272,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
                             color="gray"
                             size={44}
                             disabled={!st.canRight}
-                            onClick={() => onUpdate(moveOptionPatch(item, n, 1))}
+                            onClick={() => applyOrWarn(moveOptionPatch(item, n, 1), onUpdate)}
                             aria-label={`Mover opção ${n} para a direita`}
                           >
                             <IconArrowRight size={16} />
@@ -135,7 +282,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
                               variant="subtle"
                               color="red"
                               size={44}
-                              onClick={() => onUpdate(removeOptionPatch(item, n))}
+                              onClick={() => applyOrWarn(removeOptionPatch(item, n), onUpdate)}
                               aria-label={`Remover opção ${n}`}
                             >
                               <IconTrash size={16} />
@@ -146,6 +293,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
                       <Text size="xs" c={label.inactive ? 'red' : BRAND.textPrimary} style={{ overflowWrap: 'anywhere' }}>
                         {label.text}
                       </Text>
+                      {n >= 2 && <OptionParams item={item} option={n} onUpdate={onUpdate} />}
                     </Stack>
                   </Paper>
                 );

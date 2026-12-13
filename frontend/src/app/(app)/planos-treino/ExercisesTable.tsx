@@ -212,7 +212,7 @@ export function prescriptionBadges(exercise: WorkoutPlanExercise) {
   return badges;
 }
 
-// #356: selo "Opção k de N" da linha que é o exercício escolhido pela rotação semanal. Casa pelo
+// #356: selo "Opção k de N" da linha que é o exercício escolhido pela rotação por ciclo. Casa pelo
 // `mapping_id` de GERAÇÃO da linha (nunca por posição): linha trocada pelo usuário não é mais a opção da rotação.
 // Texto e motivo vêm de `alternative-rotation.ts` (espelho do backend); canal próprio, sem o de "substituído".
 export function rotationBadge(
@@ -222,7 +222,7 @@ export function rotationBadge(
   const mappingId = exercise.generated_mapping_id ?? exercise.mapping_id;
   const entry = mappingId == null ? undefined : rotationAudit?.get(mappingId);
   if (!entry) return null;
-  const week = entry.rotationWeek != null ? `Semana ${entry.rotationWeek} da rotação.` : 'Rotação semanal.';
+  const week = entry.rotationWeek != null ? `Ciclo ${entry.rotationWeek} da rotação.` : 'Rotação por ciclo.';
   const tooltip = entry.isFallback
     ? `${week} ${entry.reasonLabel ?? 'Opção prevista não usada'}: prevista a opção ${entry.predictedOption}, usada a opção ${entry.chosenOption}.`
     : week;

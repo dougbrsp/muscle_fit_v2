@@ -1,0 +1,549 @@
+{
+  "_comment": "GERADO por api/tests/unit/test_m76_lote1b_espelhos_fe.py (--gravar): heranca de parametros por opcao da rotacao de exercicios calculada pelo dono api/app/generation/alternative_rotation.py (effective_item). Nao edite a mao: mude o dono e regenere. #507.",
+  "cases": [
+    {
+      "name": "opcao_1_e_o_proprio_item",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "sets_count": 5
+          }
+        ]
+      },
+      "k": 0,
+      "expected": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "sets_count": 5
+          }
+        ]
+      }
+    },
+    {
+      "name": "opcao_sem_parametros_so_troca_o_par",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "opcao_inexistente_devolve_o_item",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2
+          }
+        ]
+      },
+      "k": 2,
+      "expected": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "campo_nulo_herda",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "sets_count": null,
+            "rpe_target": null,
+            "rest_seconds": null
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "sets_count": null,
+            "rpe_target": null,
+            "rest_seconds": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "so_sets_count",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "sets_count": 5
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 5,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "sets_count": 5
+          }
+        ]
+      }
+    },
+    {
+      "name": "so_rpe_target",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "rpe_target": 9
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 9,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "rpe_target": 9
+          }
+        ]
+      }
+    },
+    {
+      "name": "so_rest_seconds",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "rest_seconds": 120
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 120,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "rest_seconds": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "so_measure",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": "reps"
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": "reps"
+          }
+        ]
+      }
+    },
+    {
+      "name": "so_time_window_seconds",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "time_window_seconds": 30
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": 30,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "time_window_seconds": 30
+          }
+        ]
+      }
+    },
+    {
+      "name": "troca_para_max_reps_sem_janela",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "duration",
+        "duration_seconds_target": 45,
+        "time_window_seconds": 60,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": "max_reps"
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "max_reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": "max_reps"
+          }
+        ]
+      }
+    },
+    {
+      "name": "troca_para_max_reps_com_janela",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "duration",
+        "duration_seconds_target": 45,
+        "time_window_seconds": 60,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": "max_reps",
+            "time_window_seconds": 40
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "max_reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": 40,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": "max_reps",
+            "time_window_seconds": 40
+          }
+        ]
+      }
+    },
+    {
+      "name": "mesma_medida_com_sinonimo_mantem_o_alvo",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "duration",
+        "duration_seconds_target": 45,
+        "time_window_seconds": 60,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": " DURATION "
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": " DURATION ",
+        "duration_seconds_target": 45,
+        "time_window_seconds": 60,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": " DURATION "
+          }
+        ]
+      }
+    },
+    {
+      "name": "item_em_reps_troca_para_duracao",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": "duration"
+          }
+        ]
+      },
+      "k": 1,
+      "expected": {
+        "mapping_id": 20,
+        "equipment_id": 2,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "duration",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "measure": "duration"
+          }
+        ]
+      }
+    },
+    {
+      "name": "segunda_alternativa_com_parametros_proprios",
+      "item": {
+        "mapping_id": 10,
+        "equipment_id": 1,
+        "sets_count": 3,
+        "rpe_target": 8,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "sets_count": 4
+          },
+          {
+            "mapping_id": 30,
+            "equipment_id": 3,
+            "rpe_target": 7
+          }
+        ]
+      },
+      "k": 2,
+      "expected": {
+        "mapping_id": 30,
+        "equipment_id": 3,
+        "sets_count": 3,
+        "rpe_target": 7,
+        "rest_seconds": 90,
+        "measure": "reps",
+        "duration_seconds_target": null,
+        "time_window_seconds": null,
+        "alternatives": [
+          {
+            "mapping_id": 20,
+            "equipment_id": 2,
+            "sets_count": 4
+          },
+          {
+            "mapping_id": 30,
+            "equipment_id": 3,
+            "rpe_target": 7
+          }
+        ]
+      }
+    }
+  ]
+}

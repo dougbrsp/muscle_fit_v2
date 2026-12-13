@@ -16,9 +16,9 @@ export function clampRotationWeek(week: number, maxOptions: number): number {
 }
 
 const ROTATION_WEEK_HINT =
-  'As prévias abaixo e a linha de ativação dos cards mostram o cenário desta semana da rotação (contada a partir ' +
-  'da primeira ficha de cada pessoa, não uma data do calendário). Cada posição usa uma opção por semana e conta ' +
-  'como um exercício: as opções não são somadas.';
+  'As prévias abaixo e a linha de ativação dos cards mostram o cenário deste ciclo da rotação. O ciclo avança a ' +
+  'cada passagem pela sequência de dias. Cada posição usa uma opção por ciclo e conta como um exercício: as ' +
+  'opções não são somadas.';
 
 export function RotationWeekSelector({
   maxOptions,
@@ -29,7 +29,7 @@ export function RotationWeekSelector({
   maxOptions: number;
   week: number;
   onChange: (week: number) => void;
-  /** Faixa de uma linha "Prévia: Semana N" (editor desktop, #494); a explicação vai para o tooltip. */
+  /** Faixa de uma linha "Prévia: Ciclo N" (editor desktop, #494); a explicação vai para o tooltip. */
   compact?: boolean;
 }) {
   const weeks = rotationWeekValues(maxOptions);
@@ -39,7 +39,7 @@ export function RotationWeekSelector({
       size="xs"
       w="fit-content"
       aria-labelledby="rotation-week-label"
-      data={weeks.map((w) => ({ value: String(w), label: `Semana ${w}` }))}
+      data={weeks.map((w) => ({ value: String(w), label: `Ciclo ${w}` }))}
       value={String(clampRotationWeek(week, maxOptions))}
       onChange={(v) => onChange(Number(v))}
     />
@@ -60,7 +60,7 @@ export function RotationWeekSelector({
   return (
     <Stack gap={4} data-testid="rotation-week-selector">
       <Text size="sm" fw={600} c={BRAND.textPrimary} id="rotation-week-label">
-        Semana da rotação nas prévias
+        Ciclo da rotação nas prévias
       </Text>
       {control}
       <Text size="xs" c={BRAND.textMuted}>
