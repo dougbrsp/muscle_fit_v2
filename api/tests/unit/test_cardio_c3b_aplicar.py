@@ -279,8 +279,8 @@ class _Cursor:
         flat = " ".join(sql.split())
         self.db.sql.append(flat)
         self._rows = []
-        if flat.startswith("SELECT id, name, description, is_active FROM workout_plan_templates"):
-            self._rows = [{"id": params[0], "name": "ABC", "description": None, "is_active": self.db.is_active}]
+        if flat.startswith("SELECT id, name, description, is_active, training_engine FROM workout_plan_templates"):
+            self._rows = [{"id": params[0], "name": "ABC", "description": None, "is_active": self.db.is_active, "training_engine": None}]
         elif flat.startswith(f"INSERT INTO {DRAFTS}"):
             self.db.draft = {"template_id": params[0], "payload": params[1], "updated_by_user_id": params[2]}
         elif flat.startswith("SELECT d.template_id"):

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 
 from app import template_versions as tv
 from app.models import WorkoutPlanTemplateIn

@@ -31,7 +31,6 @@ from app.domain import strength
 from app.domain.strength import STALE_CLIENT_MESSAGE
 from app.domain.strength import set_plan as sp
 from app.models import WorkoutPlanGenerateIn, WorkoutPlanTemplateIn
-from app.security import Identity
 from tests.unit.test_template_drafts import FakeCursor as DraftCursor
 from tests.unit.test_template_drafts import FakeDB as DraftDB
 from app.domain.training_history import rpe_target_scale

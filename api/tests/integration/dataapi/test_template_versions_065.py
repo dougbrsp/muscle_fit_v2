@@ -53,6 +53,7 @@ MIGRATIONS_SOBRE_A_065 = (
     # A 118 recompoe `uk_ptr_user_pair_context` com `gym_context_id`: ao fim, o down
     # dela roda primeiro (devolve a chave que o down da 093 espera) e o up por ultimo.
     m.DEFAULT_MIGRATIONS_DIR / "118_progression_track_gym_context.py",
+    m.DEFAULT_MIGRATIONS_DIR / "138_motor_forca_fronteira.py",
 )
 PEITORAL = 52
 

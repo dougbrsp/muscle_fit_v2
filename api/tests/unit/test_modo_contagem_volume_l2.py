@@ -53,7 +53,7 @@ def test_row_to_version_le_o_modo_e_linha_sem_coluna_e_primary_only():
 def test_sql_da_versao_e_da_reversao_carregam_o_modo():
     assert "v.volume_counting_mode" in tv._VERSION_COLUMNS
     assert "volume_counting_mode" in tv.INSERT_VERSION_SQL
-    assert tv.INSERT_VERSION_SQL.count("%s") == 15  # + training_goal (093), depois do modo
+    assert tv.INSERT_VERSION_SQL.count("%s") == 16  # + training_goal (093) e training_engine (138), depois do modo
     # A reversao copia o modo DA VERSAO de origem (coluna do SELECT, nao parametro).
     insert_cols, select_cols = tv.REVERT_INSERT_SQL.split("SELECT", 1)
     assert "volume_counting_mode" in insert_cols and "volume_counting_mode" in select_cols
@@ -72,8 +72,8 @@ def test_write_structural_version_grava_o_modo_na_versao_nova():
 
     assert tv.write_structural_version(cur, 7, novo, None, actor=42) is not None
     [insert] = [p for sql, p in cur.executed if sql.startswith("INSERT INTO workout_plan_template_versions")]
-    # colunas: ..., volume_counting_mode, training_goal (093) -> o modo é o penúltimo
-    assert insert[9] == AGORA and insert[-2] == PONDERADO and insert[-1] == "hypertrophy"
+    # colunas: ..., volume_counting_mode, training_goal (093) -> o modo é o antepenúltimo (training_engine por último)
+    assert insert[9] == AGORA and insert[-3] == PONDERADO and insert[-2] == "hypertrophy"
 
 
 def test_mesmo_modo_e_mesma_estrutura_nao_cria_versao():
