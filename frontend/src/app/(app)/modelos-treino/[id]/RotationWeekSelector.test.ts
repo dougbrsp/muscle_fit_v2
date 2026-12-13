@@ -9,8 +9,8 @@ describe('RotationWeekSelector', () => {
     expect(rotationWeekValues(0)).toEqual([]);
   });
 
-  it('rótulo "Semana k" por valor', () => {
-    expect(rotationWeekValues(3).map((w) => `Semana ${w}`)).toEqual(['Semana 1', 'Semana 2', 'Semana 3']);
+  it('rótulo "Ciclo k" por valor', () => {
+    expect(rotationWeekValues(3).map((w) => `Ciclo ${w}`)).toEqual(['Ciclo 1', 'Ciclo 2', 'Ciclo 3']);
   });
 
   it('valor fora do intervalo volta para 1', () => {

@@ -256,10 +256,10 @@ describe('ExercisesTable: selo da rotação das alternativas (#356)', () => {
       },
     });
 
-  it('linha do exercício escolhido mostra "Opção k de N" com a semana no tooltip', () => {
+  it('linha do exercício escolhido mostra "Opção k de N" com o ciclo no tooltip', () => {
     const b = rotationBadge({ mapping_id: 7 }, audit());
     expect(b?.label).toBe('Opção 2 de 3');
-    expect(b?.tooltip).toContain('Semana 5');
+    expect(b?.tooltip).toContain('Ciclo 5');
   });
 
   it('casa pelo mapping_id de geração: linha trocada no rascunho não mostra o selo', () => {

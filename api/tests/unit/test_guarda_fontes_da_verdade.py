@@ -559,18 +559,23 @@ PADROES: tuple[Padrao, ...] = (
     ),
     Padrao(
         chave="rotacao_alternativas_fora_do_dono",
-        regra="rotação semanal das alternativas da posição (semana decorrida módulo nº de opções; segunda-feira da semana da rotação) fora do dono",
-        # Issue #356 (2026-11-28, fase B): dono `generation/alternative_rotation.py`
-        # (`option_index`, `rotation_week`, `week_monday`); geração, congelamento, planejado e
-        # telas só pedem a opção da semana. Pega `(week - 1) % n_options`, o `weekday()` na mesma
-        # linha de nome de rotação/alternativa/opção e a redefinição de `rotation_week`/`option_index`.
-        # Só Python: o FE (fase C) mostra "semana 1: A, semana 2: B" pela ordem da lista, que não é a
+        regra="rotação por ciclo das alternativas da posição (opção = ciclo módulo nº de opções; próximo ciclo; chaves de auditoria da rotação) fora do dono",
+        # Issue #356 (2026-11-28) e #510 (rotação por ciclo): dono `generation/alternative_rotation.py`
+        # (`week_option_index`, `next_cycle`, `slot_positions`, `history_from_rows`, constantes
+        # `AUDIT_*`); geração, congelamento, planejado e telas só pedem a opção do ciclo. Pega
+        # `(week - 1) % n_options`, o `weekday()` na mesma linha de nome de rotação/alternativa/opção
+        # (a rotação não é mais pelo calendário), a redefinição de `next_cycle`/`week_option_index`
+        # e a leitura das chaves de auditoria da rotação fora do dono (`generation_audit.rotation`
+        # com `cycle`/`week`, em texto literal; `mode_b` monta o SQL pelas constantes do dono).
+        # Só Python: o FE (fase C) mostra "ciclo 1: A, ciclo 2: B" pela ordem da lista, que não é a
         # conta, e o índice de carrossel não casa. Os `week_start` de cardio, nutrição e volume não casam.
         regex=re.compile(
-            r"\(\s*\w*(?:week|semana)\w*\s*-\s*1\s*\)\s*%\s*\w*(?:option|opcoes|opcao|alternativ|n_alt)\w*"
+            r"\(\s*\w*(?:week|semana|cycle|ciclo)\w*\s*-\s*1\s*\)\s*%\s*\w*(?:option|opcoes|opcao|alternativ|n_alt)\w*"
             r"|\b\w*(?:rotation|rotacao|alternativ|option)\w*[^#\n]*\.weekday\(\)"
             r"|\.weekday\(\)[^#\n]*\b\w*(?:rotation|rotacao|alternativ|option)\w*"
-            r"|\bdef\s+(?:rotation_week|option_index)\b"
+            r"|\bdef\s+(?:next_cycle|week_option_index|rotation_week|option_index|week_monday|rotation_week_monday)\b"
+            r"|generation_audit\.rotation\b[^\n]*\b(?:cycle|week)\b"
+            r"|generation_audit\.rotation\.(?:cycle|week)\b"
         ),
         donos=("api/app/generation/alternative_rotation.py",),
         inventario="#356",
@@ -2827,7 +2832,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "muito_abaixo_planejado": {},  # E4 (2026-10-07): só `volume_service.FAR_BELOW_PLANNED_RATIO`
     "metodologia_no_fe": {},
     "tolerancia_faixa_ativacao": {},  # #355: só `volume_service.effective_activation_range`
-    "rotacao_alternativas_fora_do_dono": {},  # #356: só `alternative_rotation.option_index`
+    "rotacao_alternativas_fora_do_dono": {},  # #356/#510: só `alternative_rotation` (`week_option_index`, `next_cycle`)
     # IA-06 (2026-10-08): prompts e RAG sem número de domínio à mão.
     "exposicoes_minimas": {},  # `report_ai` interpola PLATEAU_MIN_EXPOSURES
     # HABILIDADES_TREINO (HAB-042/043) e COSTAS remetem a `session_loads`.
@@ -3535,9 +3540,13 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "rotacao_alternativas_fora_do_dono": (
         ("idx = (week - 1) % n_options", "return (semana - 1) % len_opcoes", "i = (rotation_week - 1) % options_count",
-         "monday = day - timedelta(days=alternative_day.weekday())", "def rotation_week(base, day):",
-         "def option_index(base, day, n):"),
-        ("week_start = today - timedelta(days=today.weekday())", "(week - 1) % 7", "rotation.option_index(base, day, n)",
+         "monday = day - timedelta(days=alternative_day.weekday())", "def next_cycle(history, position):",
+         "def week_option_index(week, n):", "def rotation_week(", "def week_monday(", "i = (cycle - 1) % options_count",
+         "JSON_EXTRACT(raw_payload, '$.generation_audit.rotation.cycle')",
+         "audit = payload.generation_audit.rotation.week", "x = generation_audit.rotation.get('cycle')"),
+        ("week_start = today - timedelta(days=today.weekday())", "(week - 1) % 7", "rotation.week_option_index(week, n)", "rotation.next_cycle(history, position)",
+         "path = rotation.AUDIT_ROTATION_SUBPATH", "rotation.AUDIT_CYCLE_KEY",
+         "def next_cycle_label(x):",
          "idx = (slide - 1) % slides", "return day - timedelta(days=day.weekday())", "def week_monday_label(x):"),
     ),
     "fadiga_previa": (

@@ -8,7 +8,6 @@ A regra (semana, indice, ordem, formato do registro) mora em
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import date, datetime
 from typing import Any, Optional
 
 import pytest
@@ -18,14 +17,12 @@ from app import services, workout_plan_ai
 from app.generation import mode_b
 from app.intelligence import volume_service
 from app.domain.prescription import WARNING_MODEL_TECHNIQUE_INVALID
-from app.intelligence.dashboard import time_windows
 from tests.support import progression_fixtures as fx
 
 DIRETA, SCOTT, MARTELO, SUPINO = 10, 11, 12, 20
 HALTER, BARRA, CABO = 1, 2, 3
 NOMES = {DIRETA: "Rosca Direta", SCOTT: "Rosca Scott", MARTELO: "Rosca Martelo", SUPINO: "Supino"}
 ALTS = [{"mapping_id": SCOTT, "equipment_id": HALTER}, {"mapping_id": MARTELO, "equipment_id": CABO}]
-BASE = "2026-11-02"  # segunda: semana 1
 
 
 class FakeCursor:
@@ -42,15 +39,15 @@ class FakeCursor:
     def execute(self, sql: str, params: Any = None) -> None:
         assert "FROM workout_plans" in sql and "ORDER BY id ASC" in sql, sql
         self.conn.queries.append(params)
-        self.row = self.conn.first_plan
 
-    def fetchone(self) -> Optional[dict[str, Any]]:
-        return self.row
+    def fetchall(self) -> list[dict[str, Any]]:
+        return list(self.conn.history)
 
 
 class FakeConn:
-    def __init__(self, first_plan: Optional[dict[str, Any]] = None) -> None:
-        self.first_plan = first_plan
+    def __init__(self, history: Optional[list[dict[str, Any]]] = None) -> None:
+        # #510: linhas `{template_slot_sequence, rotation_cycle}` das fichas salvas, em ordem de id.
+        self.history = history or []
         self.queries: list[Any] = []
 
     def cursor(self) -> FakeCursor:
@@ -79,7 +76,8 @@ def _gerar(
     items: list[dict[str, Any]],
     *,
     plan_date: Optional[str] = "2026-11-04",
-    first_plan: Optional[dict[str, Any]] = None,
+    ciclo: Optional[int] = None,
+    history: Optional[list[dict[str, Any]]] = None,
     gym_id: Optional[int] = None,
     inactive: frozenset[tuple[int, int]] = frozenset(),
     all_inactive: bool = False,
@@ -88,7 +86,8 @@ def _gerar(
     conn: Optional[FakeConn] = None,
     template: Optional[dict[str, Any]] = None,
 ):
-    conn = conn or FakeConn(first_plan if first_plan is not None else {"plan_date": date.fromisoformat(BASE), "created_at": None})
+    # `ciclo=C`: ultima ficha salva do slot 1 no ciclo C (o proximo slot 1 fica em C); sem nada, ciclo 1.
+    conn = conn or FakeConn(history if history is not None else ([{"template_slot_sequence": 1, "rotation_cycle": str(ciclo)}] if ciclo else []))
     prescribed: list[Any] = []
 
     @contextmanager
@@ -122,7 +121,6 @@ def _gerar(
     monkeypatch.setattr(
         mode_b, "prescribe_pairs", prescribe or (lambda c, user_id, requests, **k: prescribed.extend(requests) or {})
     )
-    monkeypatch.setattr(time_windows, "user_today_for", lambda c, user_id: date(2026, 11, 4))
     monkeypatch.setattr(volume_service.VolumeService, "get_muscle_activation_for_exercises", lambda self, payload: [])
     draft = mode_b.generate_plan_draft_from_equipment_template(
         template=template or {"id": 3, "name": "T"},
@@ -151,50 +149,43 @@ def _avisos(draft: dict[str, Any]) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "plan_date,esperado",
-    [("2026-11-04", DIRETA), ("2026-11-09", SCOTT), ("2026-11-18", MARTELO), ("2026-11-23", DIRETA)],
+    "ciclo,esperado",
+    [(1, DIRETA), (2, SCOTT), (3, MARTELO), (4, DIRETA)],
 )
-def test_rotacao_semanal_direta_scott_martelo_direta(monkeypatch, plan_date, esperado):
-    draft, conn, prescribed = _gerar(monkeypatch, _rosca(), plan_date=plan_date)
+def test_rotacao_por_ciclo_direta_scott_martelo_direta(monkeypatch, ciclo, esperado):
+    draft, conn, prescribed = _gerar(monkeypatch, _rosca(), ciclo=ciclo)
     assert [e["mapping_id"] for e in draft["exercises"]] == [esperado]
     assert [r.exercise_id for r in prescribed] == [esperado]  # a progressao usa o par escolhido
     assert conn.queries == [(1, 3)]  # uma consulta so
 
 
-def test_mesma_semana_mesma_opcao(monkeypatch):
-    a, _, _ = _gerar(monkeypatch, _rosca(), plan_date="2026-11-10")
-    b, _, _ = _gerar(monkeypatch, _rosca(), plan_date="2026-11-15")
+def test_mesmo_ciclo_mesma_opcao(monkeypatch):
+    a, _, _ = _gerar(monkeypatch, _rosca(), ciclo=2)
+    b, _, _ = _gerar(monkeypatch, _rosca(), ciclo=2)
     assert a["exercises"][0]["mapping_id"] == b["exercises"][0]["mapping_id"] == SCOTT
 
 
-def test_sem_ficha_anterior_e_semana_1(monkeypatch):
-    conn_row = None
-    draft, conn, _ = _gerar(monkeypatch, _rosca(), plan_date="2026-12-30", first_plan=conn_row or {})
-    # `{}` e falso: nenhuma ficha -> a data da geracao e a base
+def test_sem_ficha_anterior_e_ciclo_1(monkeypatch):
+    draft, _, _ = _gerar(monkeypatch, _rosca())
     assert draft["exercises"][0]["mapping_id"] == DIRETA
     registro = _audit(draft)["alternative_rotations"][0]
     assert registro["rotation_week"] == 1 and registro["chosen_option"] == 1
 
 
-def test_base_pelo_created_at_quando_plan_date_nula(monkeypatch):
-    # created_at (UTC) 2026-11-02 01:00 = domingo 01/11 no fuso do usuario (semana anterior):
-    # base = 26/10; 04/11 e a semana 2 -> Scott
-    monkeypatch.setattr(time_windows, "user_timezone", lambda c, user_id: "America/Sao_Paulo")
-    draft, _, _ = _gerar(
-        monkeypatch, _rosca(), first_plan={"plan_date": None, "created_at": datetime(2026, 11, 2, 1, 0)}
-    )
+def test_plan_date_nao_muda_o_ciclo(monkeypatch):
+    draft, _, _ = _gerar(monkeypatch, _rosca(), plan_date="2030-01-01")
+    assert draft["exercises"][0]["mapping_id"] == DIRETA
+
+
+def test_ficha_antiga_so_com_week_vale_como_ciclo(monkeypatch):
+    draft, _, _ = _gerar(monkeypatch, _rosca(), history=[{"template_slot_sequence": 1, "rotation_cycle": "2"}])
     assert draft["exercises"][0]["mapping_id"] == SCOTT
 
 
-def test_sem_plan_date_usa_hoje_do_usuario(monkeypatch):
-    draft, _, _ = _gerar(monkeypatch, _rosca(), plan_date=None)
-    assert draft["exercises"][0]["mapping_id"] == DIRETA  # hoje = 04/11, semana 1
-
-
 def test_opcao_inativa_na_academia_vai_para_a_proxima_viavel(monkeypatch):
-    # semana 2 -> Scott; inativa; Martelo serve
+    # ciclo 2 -> Scott; inativa; Martelo serve
     draft, _, prescribed = _gerar(
-        monkeypatch, _rosca(), plan_date="2026-11-09", gym_id=9, inactive=frozenset({(SCOTT, HALTER)})
+        monkeypatch, _rosca(), ciclo=2, gym_id=9, inactive=frozenset({(SCOTT, HALTER)})
     )
     assert draft["exercises"][0]["mapping_id"] == MARTELO
     assert [r.equipment_id for r in prescribed] == [CABO]
@@ -207,15 +198,15 @@ def test_opcao_inativa_na_academia_vai_para_a_proxima_viavel(monkeypatch):
 
 
 def test_ordem_circular_volta_ao_inicio(monkeypatch):
-    # semana 3 -> Martelo inativo; circular: Direta
+    # ciclo 3 -> Martelo inativo; circular: Direta
     draft, _, _ = _gerar(
-        monkeypatch, _rosca(), plan_date="2026-11-16", gym_id=9, inactive=frozenset({(MARTELO, CABO)})
+        monkeypatch, _rosca(), ciclo=3, gym_id=9, inactive=frozenset({(MARTELO, CABO)})
     )
     assert draft["exercises"][0]["mapping_id"] == DIRETA
 
 
 def test_nenhuma_viavel_segue_o_fluxo_atual_a_partir_da_prevista(monkeypatch):
-    draft, _, _ = _gerar(monkeypatch, _rosca(), plan_date="2026-11-09", gym_id=9, all_inactive=True)
+    draft, _, _ = _gerar(monkeypatch, _rosca(), ciclo=2, gym_id=9, all_inactive=True)
     linha = draft["exercises"][0]
     assert linha["mapping_id"] == SCOTT and linha["requires_user_choice"] is True
     registro = _audit(draft)["alternative_rotations"][0]
@@ -227,9 +218,9 @@ def test_nenhuma_viavel_segue_o_fluxo_atual_a_partir_da_prevista(monkeypatch):
 
 
 def test_exercicio_em_uso_em_outra_posicao_pula(monkeypatch):
-    # semana 2 -> Scott, mas a posicao 2 do slot ja e Scott
+    # ciclo 2 -> Scott, mas a posicao 2 do slot ja e Scott
     items = _rosca() + [_item(SCOTT, HALTER, 2)]
-    draft, _, _ = _gerar(monkeypatch, items, plan_date="2026-11-09")
+    draft, _, _ = _gerar(monkeypatch, items, ciclo=2)
     assert [e["mapping_id"] for e in draft["exercises"]] == [MARTELO, SCOTT]
     registro = _audit(draft)["alternative_rotations"][0]
     assert registro["reason"] == "OPTION_TAKEN_IN_SLOT" and registro["chosen_option"] == 3
@@ -242,18 +233,18 @@ def test_posicao_anterior_ja_escolheu_a_opcao(monkeypatch):
         _item(DIRETA, BARRA, 1, ALTS),
         _item(MARTELO, CABO, 2, [{"mapping_id": SCOTT, "equipment_id": HALTER}, {"mapping_id": SUPINO, "equipment_id": BARRA}]),
     ]
-    draft, _, _ = _gerar(monkeypatch, items, plan_date="2026-11-09")
+    draft, _, _ = _gerar(monkeypatch, items, ciclo=2)
     assert [e["mapping_id"] for e in draft["exercises"]] == [SCOTT, SUPINO]
 
 
 def test_sem_academia_vale_a_prevista(monkeypatch):
-    draft, _, _ = _gerar(monkeypatch, _rosca(), plan_date="2026-11-09", gym_id=None, all_inactive=True)
+    draft, _, _ = _gerar(monkeypatch, _rosca(), ciclo=2, gym_id=None, all_inactive=True)
     assert draft["exercises"][0]["mapping_id"] == SCOTT
     assert _audit(draft)["alternative_rotations"][0]["reason"] == "WEEKLY_ROTATION"
 
 
 def test_rotacao_normal_nao_gera_aviso(monkeypatch):
-    draft, _, _ = _gerar(monkeypatch, _rosca(), plan_date="2026-11-09")
+    draft, _, _ = _gerar(monkeypatch, _rosca(), ciclo=2)
     assert not any("usada a opção" in aviso for aviso in _avisos(draft))
 
 
@@ -265,14 +256,14 @@ def test_slot_sem_alternativas_nao_consulta_nem_muda_o_audit(monkeypatch):
 
 
 def test_json_de_alternativas_ruim_cai_na_opcao_1(monkeypatch):
-    draft, conn, _ = _gerar(monkeypatch, [_item(DIRETA, BARRA, 1, "{ruim")], plan_date="2026-11-09")
+    draft, conn, _ = _gerar(monkeypatch, [_item(DIRETA, BARRA, 1, "{ruim")], ciclo=2)
     assert conn.queries == []
     assert draft["exercises"][0]["mapping_id"] == DIRETA
 
 
 def test_linha_do_rascunho_sem_chave_nova(monkeypatch):
-    com, _, _ = _gerar(monkeypatch, _rosca(), plan_date="2026-11-04")
-    sem, _, _ = _gerar(monkeypatch, _rosca(with_alts=False), plan_date="2026-11-04")
+    com, _, _ = _gerar(monkeypatch, _rosca(), ciclo=1)
+    sem, _, _ = _gerar(monkeypatch, _rosca(with_alts=False), ciclo=1)
     assert com["exercises"][0].keys() == sem["exercises"][0].keys()
 
 
@@ -307,13 +298,13 @@ def test_tecnica_incompativel_com_a_opcao_da_semana_sai_sem_tecnica_e_a_rotacao_
     }
     aviso = mode_b._warning_text(WARNING_MODEL_TECHNIQUE_INVALID, "Rosca Scott")
 
-    draft, _, _ = _gerar(monkeypatch, _com_fst7(), plan_date="2026-11-09", prescribe=_prescricao_real(monkeypatch, safety))
+    draft, _, _ = _gerar(monkeypatch, _com_fst7(), ciclo=2, prescribe=_prescricao_real(monkeypatch, safety))
     assert [e["mapping_id"] for e in draft["exercises"]] == [SCOTT]
     assert draft["exercises"][0]["advanced_technique"] is None
     assert aviso in _avisos(draft)
 
     # controle: na semana 1 (Direta, compativel) a tecnica fica e nao ha aviso
-    draft, _, _ = _gerar(monkeypatch, _com_fst7(), plan_date="2026-11-04", prescribe=_prescricao_real(monkeypatch, safety))
+    draft, _, _ = _gerar(monkeypatch, _com_fst7(), ciclo=1, prescribe=_prescricao_real(monkeypatch, safety))
     assert [e["mapping_id"] for e in draft["exercises"]] == [DIRETA]
     assert draft["exercises"][0]["advanced_technique"] == "fst7"
     assert not any("técnica avançada" in a for a in _avisos(draft))
@@ -326,9 +317,9 @@ def _com_fst7() -> list[dict[str, Any]]:
 
 
 def test_slot_sem_alternativas_num_modelo_com_rotacao_grava_a_semana(monkeypatch):
-    # #483: a semana aparece em qualquer slot de um Modelo que gira.
+    # #483: o ciclo aparece em qualquer slot de um Modelo que gira.
     sem_alts = [_item(SUPINO, BARRA, 1), _item(DIRETA, BARRA, 2, [])]
-    modelo = {"id": 3, "name": "T", "slots": [{"items": sem_alts}, {"items": _rosca()}]}
-    draft, _, _ = _gerar(monkeypatch, sem_alts, plan_date="2026-11-09", template=modelo)
+    modelo = {"id": 3, "name": "T", "slots": [{"sequence": 1, "items": sem_alts}, {"sequence": 2, "items": _rosca()}]}
+    draft, _, _ = _gerar(monkeypatch, sem_alts, ciclo=2, template=modelo)
     assert _audit(draft)["rotation"]["week"] == 2
     assert "alternative_rotations" not in _audit(draft)

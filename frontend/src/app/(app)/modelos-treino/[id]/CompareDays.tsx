@@ -84,7 +84,7 @@ export function CompareDays(props: CompareDaysProps) {
         value={mode}
         onChange={(v) => props.onModeChange(v as CompareMode)}
         data={[
-          { value: 'semanas', label: 'Entre semanas' },
+          { value: 'semanas', label: 'Entre ciclos' },
           { value: 'dias', label: 'Entre dias' },
         ]}
         style={{ alignSelf: 'flex-start' }}
@@ -319,7 +319,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
                 </Table>
               </Table.ScrollContainer>
               <Text size="xs" c={BRAND.textMuted} id="compare-movement-legend" data-testid="compare-movement-legend">
-                Exercício da opção desta semana e séries planejadas. Laranja e selo &quot;nos dois dias&quot; = padrão
+                Exercício da opção deste ciclo e séries planejadas. Laranja e selo &quot;nos dois dias&quot; = padrão
                 presente nos dois dias (é informação, não erro nem redundância). &quot;—&quot; = padrão ausente no dia.
               </Text>
             </>

@@ -134,7 +134,7 @@ describe('PlanExercisesEditor: selo da rotação (#356)', () => {
       Array.from(host.querySelectorAll<HTMLElement>('*')).find((el) => el.children.length === 0 && el.textContent?.startsWith('1. '))?.click();
     });
     expect(host.textContent).toContain('Opção 2 de 3');
-    expect(host.textContent).toContain('Semana 2 da rotação.');
+    expect(host.textContent).toContain('Ciclo 2 da rotação.');
   });
 
   it('casa por generated_mapping_id, não pelo mapping_id atual da linha', async () => {

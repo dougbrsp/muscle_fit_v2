@@ -428,17 +428,19 @@ def get_template_hr_zones(
 @me_router.get("/{template_id}/rotation-weeks")
 def get_template_rotation_weeks(
     template_id: int,
-    plan_date: Optional[date] = Query(None),
+    template_slot_sequence: Optional[int] = Query(None),
+    plan_date: Optional[date] = Query(None),  # legado (#510): aceito e ignorado; o ciclo nao depende da data
     identity: Identity = Depends(require_permission("modelos.treino", "ver")),
 ):
-    """Seletor "Semana da rotação" do Criar nova ficha (#483). Posse igual à da
+    """Seletor "Ciclo da rotação" do Criar nova ficha (#483/#510). Posse igual à da
     geração (`get_template_if_assigned`: Modelo atribuído ao usuário, senão 404).
-    `default_week` é a semana que o gerador usaria para `plan_date` (padrão: hoje
-    do usuário), pela mesma base (`mode_b.rotation_reference_days`); a conta é
-    toda do dono `generation/alternative_rotation.py`."""
+    `default_week` é o ciclo que o gerador usaria para o slot `template_slot_sequence`
+    (padrão: o próximo slot automático, o mesmo da geração), pelo mesmo histórico
+    (`mode_b.rotation_default_cycle`); a conta é toda do dono
+    `generation/alternative_rotation.py`. `week` é o número do ciclo (nome legado)."""
     from .generation import alternative_rotation as rotation
-    from .generation.mode_b import rotation_reference_days
-    from .workout_plan_templates_engine import get_template_if_assigned
+    from .generation.mode_b import rotation_default_cycle
+    from .workout_plan_templates_engine import get_template_if_assigned, resolve_next_slot
 
     template = get_template_if_assigned(template_id, identity.user_id)
     if not template:
@@ -448,10 +450,15 @@ def get_template_rotation_weeks(
         if template.get("volume_mode") == "equipment_series"
         else rotation.NO_ROTATION_CYCLE
     )
-    with transaction() as conn:
-        base_day, plan_day = rotation_reference_days(conn, identity.user_id, template_id, plan_date)
+    default_cycle = rotation.FIRST_CYCLE
+    if length > rotation.NO_ROTATION_CYCLE:
+        slot = resolve_next_slot(template, identity.user_id, template_slot_sequence)
+        if slot is None:
+            raise HTTPException(status_code=422, detail="Slot do Modelo não encontrado.")
+        with transaction() as conn:
+            default_cycle = rotation_default_cycle(conn, identity.user_id, template, slot["sequence"])
     try:
-        return rotation.offered_weeks(base_day, plan_day, length)
+        return rotation.offered_weeks(default_cycle, length)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
