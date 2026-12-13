@@ -35,6 +35,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from .domain.strength import ENGINE_STRENGTH_V1, engine_value
 from .generation.fallback_log import log_generation_fallback
 from .generation.template_request import resolve_template_and_slot
 from .models import WorkoutPlanGenerateIn
@@ -84,6 +85,10 @@ def dispatch_plan_generation(payload: WorkoutPlanGenerateIn, user_id: int) -> di
     return draft
 
 
+STRENGTH_ENGINE_NOT_READY_MESSAGE = "O motor de força ainda não gera fichas."
+
+
+
 def _dispatch_plan_generation(payload: WorkoutPlanGenerateIn, user_id: int) -> dict[str, Any]:
     """Gera o rascunho a partir do Modelo de Treino do payload.
 
@@ -98,6 +103,11 @@ def _dispatch_plan_generation(payload: WorkoutPlanGenerateIn, user_id: int) -> d
     template, template_slot = resolve_template_and_slot(
         payload.template_id, user_id, payload.template_slot_sequence
     )
+
+    # #508: Modelo de forca nao passa pelo caminho de hipertrofia (Modo A/B nem legado);
+    # o motor de forca gera fichas na entrega 3.
+    if engine_value(template.get("training_engine")) == ENGINE_STRENGTH_V1:
+        raise HTTPException(status_code=422, detail=STRENGTH_ENGINE_NOT_READY_MESSAGE)
 
     if template.get("volume_mode") == "equipment_series":
         from .generation.mode_b import generate_plan_draft_from_equipment_template
