@@ -23,9 +23,9 @@ export function rotationWeeksPath(templateId: string | number, templateSlotSeque
   return `/workout-plan-templates/${templateId}/rotation-weeks${query}`;
 }
 
-/** "Ciclo N (posição X de Y no ciclo)", só com os campos da rota. */
+/** "Ciclo N de M" (M = `cycle_length`), só com os campos da rota. */
 export function rotationWeekOptionLabel(option: RotationWeekOption, cycleLength: number): string {
-  return `Ciclo ${option.week} (posição ${option.cycle_position} de ${cycleLength} no ciclo)`;
+  return `Ciclo ${option.week} de ${cycleLength}`;
 }
 
 /**

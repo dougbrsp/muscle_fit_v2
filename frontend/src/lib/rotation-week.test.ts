@@ -22,7 +22,12 @@ const WEEKS: RotationWeeksResponse = {
 
 describe('rótulos', () => {
   it('opção usa só os campos da rota', () => {
-    expect(rotationWeekOptionLabel(WEEKS.weeks[2], WEEKS.cycle_length)).toBe('Ciclo 4 (posição 1 de 3 no ciclo)');
+    expect(rotationWeekOptionLabel({ week: 2, cycle_position: 2 }, 3)).toBe('Ciclo 2 de 3');
+  });
+
+  it('lista de ciclos 1..M gera os rótulos "Ciclo N de M"', () => {
+    const labels = [1, 2, 3].map((n) => rotationWeekOptionLabel({ week: n, cycle_position: n }, 3));
+    expect(labels).toEqual(['Ciclo 1 de 3', 'Ciclo 2 de 3', 'Ciclo 3 de 3']);
   });
 
   it('caminho com e sem template_slot_sequence, nunca plan_date', () => {

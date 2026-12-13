@@ -19,7 +19,6 @@ uma das opcoes da posicao). Nenhum deles reimplementa indice, ordem ou formato.
 from __future__ import annotations
 
 import json
-from math import lcm
 from typing import Any, Mapping, Optional
 
 from ..domain.set_measures import normalize_measure
@@ -57,6 +56,11 @@ PLANNED_PARAM_FIELDS = ("sets_count", "rpe_target")
 OPTION_SETS_MIN = 1
 
 
+def normalize_cycle(cycle: int, length: int) -> int:
+    """#510: ciclo dentro da faixa 1..`length`: ((c - 1) mod N) + 1. N <= 1 da 1."""
+    return (int(cycle) - 1) % length + 1 if length > 1 else FIRST_CYCLE
+
+
 def week_option_index(week: int, n_options: int) -> int:
     """Indice 0-based da opcao no ciclo `week`: (ciclo - 1) modulo N; ciclo
     <= 0 cai por modulo (nao negativo). N <= 1 sempre da 0. (Nome legado: `week`
@@ -64,25 +68,32 @@ def week_option_index(week: int, n_options: int) -> int:
     return (week - 1) % n_options if n_options > 1 else 0
 
 
-def next_cycle(history: Any, position: int) -> int:
+def next_cycle(history: Any, position: int, length: int) -> int:
     """#510: ciclo da ficha do dia de posicao `position` (ordinal 1..n dos slots
-    do Modelo por `sequence`). `history`: `(posicao, ciclo | None)` das fichas
-    salvas, em ordem de id. Parte do ciclo C da ultima ficha que tem ciclo (sem
-    nenhuma, ciclo 1) e avanca para C+1 se o ciclo C ja tem ficha de um dia de
-    posicao MAIOR que `position` (a sequencia dos dias recomecou). Pular um dia
-    nao atrasa; refazer o mesmo dia fica no ciclo."""
-    entries = [(int(pos), int(cycle)) for pos, cycle in history if cycle is not None]
+    do Modelo por `sequence`) em um Modelo de `length` ciclos. `history`:
+    `(posicao, ciclo | None)` das fichas salvas, em ordem de id; os ciclos sao
+    normalizados a 1..length. O ciclo atual C e o da ultima ficha com ciclo (sem
+    nenhuma, ciclo 1). Avanca para C+1 (depois de `length`, volta ao 1) se a
+    sequencia FINAL de fichas consecutivas com ciclo C tem um dia de posicao
+    MAIOR que `position` (a sequencia dos dias recomecou); uma volta anterior com
+    o mesmo numero nao conta. Pular um dia nao atrasa; refazer o mesmo dia fica."""
+    entries = [(int(pos), normalize_cycle(cycle, length)) for pos, cycle in history if cycle is not None]
     if not entries:
         return FIRST_CYCLE
     current = entries[-1][1]
-    return current + 1 if any(c == current and pos > position for pos, c in entries) else current
+    tail = []
+    for pos, cycle in reversed(entries):
+        if cycle != current:
+            break
+        tail.append(pos)
+    return current % length + 1 if length > 1 and any(pos > position for pos in tail) else current
 
 
 def cycle_length(counts: Any) -> int:
-    """Ciclos ate a rotacao inteira se repetir: mmc do numero de opcoes de cada
-    posicao (2 e 3 opcoes -> 6). Sem posicao com alternativas: `NO_ROTATION_CYCLE`."""
-    rotating = [int(n) for n in counts if int(n) > 1]
-    return lcm(*rotating) if rotating else NO_ROTATION_CYCLE
+    """Ciclos do Modelo (#510): o MAIOR numero de opcoes de uma posicao (2 e 3
+    opcoes -> 3; a de 2 volta a opcao 1 no ciclo 3). Sem posicao com
+    alternativas: `NO_ROTATION_CYCLE`."""
+    return max((int(n) for n in counts if int(n) > 1), default=NO_ROTATION_CYCLE)
 
 
 def cycle_position(cycle: int, length: int) -> int:
@@ -91,17 +102,14 @@ def cycle_position(cycle: int, length: int) -> int:
 
 
 def offered_weeks(default_cycle: int, length: int) -> dict[str, Any]:
-    """Seletor de ciclo da geracao (#483/#510): o ciclo padrao (o do gerador) e
-    `length` ciclos consecutivos a partir dele, com a posicao no ciclo. A chave
-    `week` e o numero do CICLO (nome legado, por compatibilidade com clientes
-    antigos). Sem rotacao (`length` <= 1): lista vazia."""
-    default = max(int(default_cycle), FIRST_CYCLE)
+    """Seletor de ciclo da geracao (#483/#510): os ciclos 1..`length` e o padrao
+    (o do gerador, normalizado). A chave `week` e o numero do CICLO (nome legado,
+    por compatibilidade com clientes antigos) e `cycle_position` e o proprio
+    ciclo. Sem rotacao (`length` <= 1): lista vazia."""
+    default = normalize_cycle(max(int(default_cycle), FIRST_CYCLE), length)
     weeks = []
     if length > NO_ROTATION_CYCLE:
-        weeks = [
-            {"week": c, "cycle_position": cycle_position(c, length)}
-            for c in range(default, min(default + length, MAX_ROTATION_WEEK + 1))
-        ]
+        weeks = [{"week": c, "cycle_position": c} for c in range(FIRST_CYCLE, length + 1)]
     return {
         "has_rotation": length > NO_ROTATION_CYCLE,
         "default_week": default,
@@ -143,13 +151,14 @@ def history_from_rows(rows: Any, positions: Mapping[int, int]) -> list[tuple[int
     return history
 
 
-def week_reference(cycle: int, chosen_cycle: Optional[int]) -> dict[str, Any]:
+def week_reference(cycle: int, chosen_cycle: Optional[int], length: int) -> dict[str, Any]:
     """`generation_audit.rotation` da ficha: ciclo aplicado e se veio do calculo
-    (`auto`) ou da escolha do usuario (`user`). `week` repete `cycle` (legado:
-    fichas e clientes antigos leem `week`)."""
+    (`auto`) ou da escolha do usuario (`user`), sempre normalizado a 1..`length`.
+    `week` repete `cycle` (legado: fichas e clientes antigos leem `week`)."""
     applied = int(cycle) if chosen_cycle is None else int(chosen_cycle)
     if not FIRST_CYCLE <= applied <= MAX_ROTATION_WEEK:
         raise ValueError(f"Ciclo da rotação fora do intervalo ({FIRST_CYCLE} a {MAX_ROTATION_WEEK}).")
+    applied = normalize_cycle(applied, length)
     return {
         AUDIT_LEGACY_WEEK_KEY: applied,
         AUDIT_CYCLE_KEY: applied,
