@@ -82,8 +82,8 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
   });
   const templates = assignedQuery.data?.items || [];
   const selectedTemplate = templates.find((t) => String(t.id) === templateId) || null;
-  // #483: semana da rotação; Modelo ou data novos voltam ao padrão do backend.
-  const rotation = useRotationWeekChoice(templateId, planDate);
+  // #483/#510: ciclo da rotação; Modelo ou dia novos voltam ao padrão do backend.
+  const rotation = useRotationWeekChoice(templateId, templateSlotSequence);
 
   function resetDraft() {
     setJobId(null);
@@ -303,6 +303,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
                 onChange={(v) => {
                   setTemplateSlotSequence(v || AUTO_SLOT_VALUE);
                   blurActive();
+                  rotation.reset();
                 }}
                 allowDeselect={false}
               />
@@ -314,7 +315,6 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
             <Group grow align="flex-start">
               <TextInput size="md" label="Data do plano" type="date" value={planDate} onChange={(e) => {
                 setPlanDate(e.currentTarget.value);
-                rotation.reset();
               }}
               />
               <TextInput size="md" label="Hora pretendida" type="time" value={planTime} onChange={(e) => setPlanTime(e.currentTarget.value)} />

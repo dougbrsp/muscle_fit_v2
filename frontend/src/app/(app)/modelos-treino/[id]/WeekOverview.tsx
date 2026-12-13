@@ -218,7 +218,7 @@ function ItemRow(props: {
                 {rotation && (
                   <Tooltip
                     withinPortal
-                    label={`Opção planejada nesta semana. Alternativas: ${
+                    label={`Opção planejada neste ciclo. Alternativas: ${
                       planned.others.map(pairName).join(' · ') || '—'
                     }`}
                     multiline

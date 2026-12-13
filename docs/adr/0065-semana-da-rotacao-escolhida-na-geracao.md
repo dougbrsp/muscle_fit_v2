@@ -1,6 +1,8 @@
 # ADR 0065: semana da rotação das alternativas escolhida na geração da ficha
 
-- **Status**: Proposta, 2026-12-08.
+> **Nota de 2026-12-13 (ADR 0070): vigente é o ciclo, não a semana.** O texto abaixo é a decisão de 08/12 e fica como histórico. Substituídos pela 0070: a semana 1 e a base pelo calendário (itens 1, 2, 4 e 6), `rotation_week_monday`, `first_offered_week`, `rotation_reference_days`, `monday`/`sunday` da rota, e a auditoria `generation_audit.rotation = {week, monday, source}`, que passa a `{week, cycle, source}`. Continuam: o campo de escolha na geração (agora ciclo), o seletor e o teto `MAX_ROTATION_WEEK`.
+
+- **Status**: Proposta, 2026-12-08. Parte da semana do calendário: Substituída por 0070 (2026-12-13); o ciclo, o seletor e a auditoria `{week, cycle, source}` seguem a 0070.
 - **Data**: 2026-12-08
 - **Relaciona-se a**: issue #483; #356 (alternativas por posição e rotação semanal); dono `api/app/generation/alternative_rotation.py`; `api/app/generation/mode_b.py`; `api/app/workout_plan_templates.py`; `docs/motores/FONTES_DA_VERDADE.md` (linha "Rotação semanal das alternativas").
 
@@ -35,6 +37,6 @@ Desde a #356, cada posição de um Modelo `equipment_series` pode ter até 3 op�
   - A chave `generation_audit.rotation` só existe em Modelos com rotação e muda o `audit_hash`, calculado no save a partir do mesmo bloco (`generation_runs.py:145`, `:228`, `:257`), então a ligação rascunho → ficha continua.
   - Fichas antigas ficam sem a chave.
   - Frontend web e mobile entram nesta entrega, com deploy depois do backend (`needs` em `.github/workflows/deploy-producao.yml:499`).
-- A guarda `rotacao_alternativas_fora_do_dono` segue vazia: a rota e o `mode_b` não fazem conta de semana.
+- A guarda `rotacao_alternativas_fora_do_dono` (ampliada pela 0070) segue com allowlist vazia: a rota e o `mode_b` não fazem conta de ciclo, só chamam o dono.
 - O frontend está incluído: seletor no `GenerateDraftModal` (web) e no `GerarPlanoView` (mobile), linha "Semana da rotação" no rascunho e na ficha salva (`PlanDetailClient`) e selo "Opção X de N" na ficha reaberta.
 - Data perto de 9999 com semana alta: o dono levanta `ValueError`; a rota responde 422 e a geração, `WorkoutPlanGenerationError`.

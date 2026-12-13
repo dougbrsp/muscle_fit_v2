@@ -18,8 +18,8 @@ const WITH: RotationWeeksResponse = {
   default_week: 2,
   cycle_length: 2,
   weeks: [
-    { week: 2, monday: '2026-11-09', sunday: '2026-11-15', cycle_position: 2 },
-    { week: 3, monday: '2026-11-16', sunday: '2026-11-22', cycle_position: 1 },
+    { week: 2, cycle_position: 2 },
+    { week: 3, cycle_position: 1 },
   ],
 };
 const onChange = () => {};
@@ -27,8 +27,8 @@ const onChange = () => {};
 describe('RotationWeekSelect', () => {
   it('aparece com has_rotation, pré-selecionando default_week', () => {
     const out = html(RotationWeekSelect, { data: WITH, value: null, onChange });
-    expect(out).toContain('Semana da rotação');
-    expect(out).toContain('Semana 2 · seg 09/11 (posição 2 de 2 no ciclo)');
+    expect(out).toContain('Ciclo da rotação');
+    expect(out).toContain('Ciclo 2 (posição 2 de 2 no ciclo)');
   });
 
   it('some sem rotação ou sem dados', () => {
@@ -37,14 +37,14 @@ describe('RotationWeekSelect', () => {
   });
 
   it('erro avisa que a geração segue automática', () => {
-    expect(html(RotationWeekSelect, { data: undefined, isError: true, value: null, onChange })).toContain('semana automática');
+    expect(html(RotationWeekSelect, { data: undefined, isError: true, value: null, onChange })).toContain('ciclo automático');
   });
 });
 
 describe('RotationWeekLine', () => {
   it('mostra a semana e a origem a partir do generation_audit', () => {
-    const out = html(RotationWeekLine, { source: { generation_audit: { rotation: { week: 3, monday: '2026-11-16', source: 'user' } } } });
-    expect(out).toContain('Semana da rotação: 3 (seg 16/11)');
+    const out = html(RotationWeekLine, { source: { generation_audit: { rotation: { week: 3, source: 'user' } } } });
+    expect(out).toContain('Ciclo da rotação: 3');
     expect(out).toContain('escolhida');
   });
 

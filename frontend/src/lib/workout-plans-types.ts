@@ -590,7 +590,7 @@ export type WorkoutPlanGenerateInput = {
   // automático do ciclo; um valor força esse slot específico.
   template_id: number;
   template_slot_sequence?: number | null;
-  // #483: semana da rotação de alternativas (>= 1). Ausente = semana automática pela data.
+  // #483: ciclo da rotação de alternativas (>= 1; nome legado). Ausente = ciclo automático.
   rotation_week?: number;
 };
 

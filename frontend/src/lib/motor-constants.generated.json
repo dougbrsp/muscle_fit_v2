@@ -1936,7 +1936,7 @@
       ]
     },
     "reason_labels": {
-      "WEEKLY_ROTATION": "Rotação da semana",
+      "WEEKLY_ROTATION": "Rotação do ciclo",
       "OPTION_UNAVAILABLE_IN_GYM": "Opção prevista indisponível na academia",
       "OPTION_TAKEN_IN_SLOT": "Opção prevista já usada em outra posição"
     },

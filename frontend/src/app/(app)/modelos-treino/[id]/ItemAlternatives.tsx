@@ -71,11 +71,11 @@ export function availablePairs(item: OptionItem, pairs: EquipmentExerciseLink[])
   return pairs.filter((p) => canAddOption(item, { mapping_id: p.exercise_id, equipment_id: p.equipment_id }));
 }
 
-/** "Semana 1: A · Semana 2: B"; só com mais de uma opção. A ordem vem de `optionForWeek`. */
+/** "Ciclo 1: A · Ciclo 2: B"; só com mais de uma opção. A ordem vem de `optionForWeek`. */
 export function rotationSequenceText(names: string[]): string | null {
   if (names.length < 2) return null;
   return names
-    .map((_, i) => `Semana ${i + 1}: ${names[optionForWeek(names.length, i + 1) - 1] ?? names[0]}`)
+    .map((_, i) => `Ciclo ${i + 1}: ${names[optionForWeek(names.length, i + 1) - 1] ?? names[0]}`)
     .join(' · ');
 }
 
@@ -232,7 +232,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
       {options.length > 1 && (
         <>
           <Text size="xs" c={BRAND.textMuted}>
-            Uma posição, até {MAX_ALTERNATIVE_OPTIONS} opções, uma por semana. A cada semana a ficha usa uma opção,
+            Uma posição, até {MAX_ALTERNATIVE_OPTIONS} opções, uma opção por ciclo. A cada ciclo a ficha usa uma opção,
             nesta ordem.
           </Text>
           <ScrollArea type="auto" offsetScrollbars scrollbarSize={6} viewportProps={{ style: OPTIONS_VIEWPORT_STYLE }}>

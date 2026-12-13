@@ -17,14 +17,14 @@ import {
 import { BRAND } from '@/theme';
 
 /**
- * Semanas da rotação do Modelo para a data da ficha (#483) e a escolha do usuário (`null` = padrão).
- * Quem chama zera a escolha com `reset()` ao trocar Modelo ou data.
+ * Ciclos da rotação do Modelo para o dia escolhido (#483) e a escolha do usuário (`null` = padrão).
+ * Quem chama zera a escolha com `reset()` ao trocar Modelo ou dia.
  */
-export function useRotationWeekChoice(templateId: string, planDate: string, enabled = true) {
+export function useRotationWeekChoice(templateId: string, templateSlotSequence: string, enabled = true) {
   const [choice, setChoice] = useState<number | null>(null);
   const query = useQuery({
-    queryKey: ['workout-plan-template-rotation-weeks', templateId, planDate],
-    queryFn: () => apiFetch<RotationWeeksResponse>(rotationWeeksPath(templateId, planDate)),
+    queryKey: ['workout-plan-template-rotation-weeks', templateId, templateSlotSequence],
+    queryFn: () => apiFetch<RotationWeeksResponse>(rotationWeeksPath(templateId, templateSlotSequence)),
     enabled: enabled && canGenerateDraft(templateId),
   });
   return {
@@ -46,14 +46,14 @@ type Props = {
   size?: 'sm' | 'md';
 };
 
-/** Seletor da semana da rotação. Some sem rotação; com erro, avisa que a geração segue automática. */
+/** Seletor do ciclo da rotação. Some sem rotação; com erro, avisa que a geração segue automática. */
 export function RotationWeekSelect({ data, isLoading, isError, value, onChange, size = 'sm' }: Props) {
   if (isLoading) {
     return (
       <Group gap="xs" role="status">
         <Loader size="xs" color="brand" />
         <Text size="xs" c={BRAND.textMuted}>
-          Carregando semanas da rotação...
+          Carregando ciclos da rotação...
         </Text>
       </Group>
     );
@@ -61,7 +61,7 @@ export function RotationWeekSelect({ data, isLoading, isError, value, onChange, 
   if (isError) {
     return (
       <Text size="xs" c={BRAND.textMuted} role="status">
-        Não foi possível carregar as semanas da rotação; a ficha usa a semana automática.
+        Não foi possível carregar os ciclos da rotação; a ficha usa o ciclo automático.
       </Text>
     );
   }
@@ -70,8 +70,8 @@ export function RotationWeekSelect({ data, isLoading, isError, value, onChange, 
   return (
     <Select
       size={size}
-      label="Semana da rotação"
-      description={`Padrão: semana ${defaultWeek}, pela data da ficha`}
+      label="Ciclo da rotação"
+      description={`Padrão: ciclo ${defaultWeek}, pela sequência de dias já feitos`}
       data={data.weeks.map((w) => ({ value: String(w.week), label: rotationWeekOptionLabel(w, data.cycle_length) }))}
       value={String(value ?? defaultWeek)}
       onChange={(v) => onChange(v == null || Number(v) === defaultWeek ? null : Number(v))}
@@ -81,7 +81,7 @@ export function RotationWeekSelect({ data, isLoading, isError, value, onChange, 
   );
 }
 
-/** Linha "Semana da rotação: N (seg dd/mm)" do rascunho e da ficha salva; sem `generation_audit.rotation`, nada. */
+/** Linha "Ciclo da rotação: N" do rascunho e da ficha salva; sem `generation_audit.rotation`, nada. */
 export function RotationWeekLine({ source }: { source: unknown }) {
   const ref = rotationReference(source);
   if (!ref) return null;

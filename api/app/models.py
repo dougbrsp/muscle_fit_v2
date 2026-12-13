@@ -437,9 +437,9 @@ class WorkoutPlanGenerateIn(BaseModel):
     # no popup "Gerar novo plano"); None (padrão) = continua automaticamente
     # a partir da sequência do último plano salvo com este template_id.
     template_slot_sequence: Optional[int] = None
-    # #483: semana da rotacao das alternativas escolhida na geracao (Modo B).
-    # Ausente = a semana da data da ficha (como antes). Dono da conta:
-    # `generation/alternative_rotation.py`; a base da rotacao nao muda.
+    # #483/#510: CICLO da rotacao das alternativas escolhido na geracao (Modo B; nome
+    # legado `rotation_week`). Ausente = o ciclo calculado pelo historico de fichas.
+    # Dono da conta: `generation/alternative_rotation.py`.
     rotation_week: Optional[int] = Field(default=None, ge=1, le=MAX_ROTATION_WEEK)
 
 

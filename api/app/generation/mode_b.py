@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import date, datetime
 from typing import Any, Iterable, Mapping, Optional
 
 from ..domain import cardio_prescription
@@ -56,6 +55,7 @@ from ..domain.prescription import (
 from ..domain.training_safety import resolve_training_safety_bulk, validate_technique
 from . import alternative_rotation as rotation
 from . import exercise_substitution as subst
+from . import generation_runs
 from .deterministic_prescription import (
     gym_contexts_by_gym_equipment,
     MODE_B_ENGINE_VERSION,
@@ -691,54 +691,34 @@ def _warning_text(
     return f"{label}: {code}"
 
 
-def _as_date(value: Any) -> date:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    return date.fromisoformat(str(value)[:10])
-
-
-def _first_plan_base_day(conn: Any, user_id: int, template_id: Any) -> Optional[date]:
-    """Dia da PRIMEIRA ficha salva do usuario com o Modelo (qualquer versao e
-    status): `plan_date`, ou `created_at` no dia do usuario. Sem ficha: None."""
-    from ..intelligence.dashboard import time_windows
-
+def rotation_default_cycle(conn: Any, user_id: int, template: dict[str, Any], slot_sequence: Any) -> int:
+    """Ciclo da ficha do slot `slot_sequence` (#510): le o historico de fichas do
+    usuario com o Modelo e delega a conta a `rotation.next_cycle`. Unica fonte
+    para a geracao e para o seletor de ciclo (#483), que oferecem o mesmo padrao.
+    `sequence` que nao existe mais no Modelo e ignorado; o ciclo vem de
+    `generation_audit.rotation.cycle` (na falta, `.week`, fichas antigas)."""
+    positions = rotation.slot_positions(slot["sequence"] for slot in template.get("slots") or [])
+    audit = generation_runs.audit_sql_expr("raw_payload")
+    sub = rotation.AUDIT_ROTATION_SUBPATH
+    # NULLIF: `cycle` JSON null vira a string "null" no JSON_UNQUOTE e travaria o COALESCE.
+    cycle_expr = f"NULLIF(JSON_UNQUOTE(JSON_EXTRACT({audit}, '{sub}.{rotation.AUDIT_CYCLE_KEY}')), 'null')"
+    week_expr = f"JSON_UNQUOTE(JSON_EXTRACT({audit}, '{sub}.{rotation.AUDIT_LEGACY_WEEK_KEY}'))"
     with conn.cursor() as cur:
         cur.execute(
-            """
-            SELECT plan_date, created_at
+            f"""
+            SELECT template_slot_sequence,
+                   COALESCE({cycle_expr}, {week_expr}) AS rotation_cycle
             FROM workout_plans
-            WHERE user_id = %s AND template_id = %s
+            WHERE user_id = %s AND template_id = %s AND template_slot_sequence IS NOT NULL
             ORDER BY id ASC
-            LIMIT 1
             """,
-            (user_id, template_id),
+            (user_id, template.get("id")),
         )
-        row = cur.fetchone()
-    if not row:
-        return None
-    if row.get("plan_date") is not None:
-        return _as_date(row["plan_date"])
-    created = row.get("created_at")
-    if created is None:
-        return None
-    if not isinstance(created, datetime):
-        created = datetime.fromisoformat(str(created))
-    return time_windows.db_instant_to_user_date(created, time_windows.user_timezone(conn, user_id))
-
-
-def rotation_reference_days(
-    conn: Any, user_id: int, template_id: Any, plan_date: Optional[Any]
-) -> tuple[Optional[date], date]:
-    """`(base, dia da ficha)` da rotacao: base = primeira ficha do usuario com o
-    Modelo; dia = `plan_date` ou hoje do usuario. Unica fonte para a geracao e
-    para o seletor de semana (#483), que assim oferecem a mesma semana padrao."""
-    from ..intelligence.dashboard import time_windows
-
-    base_day = _first_plan_base_day(conn, user_id, template_id)
-    plan_day = _as_date(plan_date) if plan_date else time_windows.user_today_for(conn, user_id)
-    return base_day, plan_day
+        rows = cur.fetchall() or []
+    history = rotation.history_from_rows(
+        [(row.get("template_slot_sequence"), row.get("rotation_cycle")) for row in rows], positions
+    )
+    return rotation.next_cycle(history, rotation.slot_position(positions, slot_sequence))
 
 
 def _pick_rotation_option(
@@ -864,24 +844,26 @@ def generate_plan_draft_from_equipment_template(
             # (do modelo ou escolhido para outro item nesta mesma geracao).
             taken_exercise_ids = {int(item["mapping_id"]) for item in items if item.get("mapping_id")}
             resolved: list[ResolvedEquipment] = []
-            # #356: posicao com alternativas gira por semana (dono `alternative_rotation`).
+            # #356/#510: posicao com alternativas gira por ciclo (dono `alternative_rotation`).
             # So consulta o banco quando algum item do slot tem alternativas.
             options_by_position = [rotation.item_options(item) for item in items]
             rotation_records: list[Optional[dict[str, Any]]] = [None] * len(items)
             week_reference: Optional[dict[str, Any]] = None
-            # #483: a semana vai na auditoria sempre que o MODELO gira (qualquer slot).
+            # #483: o ciclo vai na auditoria sempre que o MODELO gira (qualquer slot).
             model_rotates = rotation.template_cycle_length(template if template.get("slots") else {"slots": [slot]}) > 1
             if model_rotates or any(len(options) > 1 for options in options_by_position):
-                base_day, plan_day = rotation_reference_days(conn, user_id, template.get("id"), plan_date)
-                # #483: semana escolhida pelo usuario (ou a da data); a base nao muda.
+                # #510: ciclo calculado pelo historico; o escolhido pelo usuario o substitui (#483).
+                default_cycle = rotation_default_cycle(
+                    conn, user_id, template if template.get("slots") else {**template, "slots": [slot]}, slot.get("sequence")
+                )
                 try:
-                    week_reference = rotation.week_reference(base_day, plan_day, rotation_week)
+                    week_reference = rotation.week_reference(default_cycle, rotation_week)
                 except ValueError as exc:
                     raise WorkoutPlanGenerationError(str(exc)) from exc
             for position, item in enumerate(items):
                 options = options_by_position[position]
                 if len(options) > 1:
-                    week = week_reference["week"]
+                    week = week_reference["cycle"]
                     predicted = rotation.week_option_index(week, len(options))
                     reserved = {int(other["mapping_id"]) for other in items[position + 1 :] if other.get("mapping_id")}
                     reserved |= {int(r.mapping_id) for r in resolved if r.mapping_id}

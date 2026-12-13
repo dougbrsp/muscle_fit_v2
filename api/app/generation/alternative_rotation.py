@@ -1,48 +1,46 @@
-"""Rotacao SEMANAL das alternativas de exercicio por posicao do slot (issue #356).
+"""Rotacao POR CICLO das alternativas de exercicio por posicao do slot (issues #356, #510).
 
 DONO da regra: cada posicao (card) de um slot de Modelo por equipamento aceita
 ate `MAX_OPTIONS` opcoes de exercicio (a opcao 1 e o par `mapping_id` /
 `equipment_id` do proprio item; as opcoes 2 e 3 vem em `alternatives`); cada
-ficha gerada usa UMA, em rotacao pela ordem cadastrada, uma opcao por semana
-(segunda a domingo). Semana 1 = a da primeira ficha salva do usuario com o
-Modelo (sem ficha, a semana da propria geracao).
+ficha gerada usa UMA, em rotacao pela ordem cadastrada, uma opcao por CICLO
+(`next_cycle`: a sequencia dos dias do Modelo recomeca = ciclo seguinte). A
+ficha antiga so tem `generation_audit.rotation.week`, lida como o ciclo.
 
-Python puro: sem banco, sem FastAPI, sem relogio (datas chegam por parametro).
-Issue #483: a geracao pode receber a semana escolhida (`week_option_index`,
-`offered_weeks`, `week_reference`, `cycle_length`); a base nao muda.
+Python puro: sem banco, sem FastAPI, sem relogio. O historico chega por parametro.
+A geracao pode receber o ciclo escolhido (`week_option_index`, `offered_weeks`,
+`week_reference`, `cycle_length`).
 
-Quem consome: `mode_b.py` (escolha da opcao e auditoria; base e dia da ficha
-para a rota `GET /workout-plan-templates/{id}/rotation-weeks`), `freeze_mode_b.py`,
+Quem consome: `mode_b.py` (leitura do historico, escolha da opcao e auditoria; rota
+`GET /workout-plan-templates/{id}/rotation-weeks`), `freeze_mode_b.py`,
 `plan_goal_stamp.py` e `engine_service.py` (reconhecer a linha da ficha como
 uma das opcoes da posicao). Nenhum deles reimplementa indice, ordem ou formato.
 """
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
 from math import lcm
 from typing import Any, Mapping, Optional
 
 from ..domain.set_measures import normalize_measure
 
 MAX_OPTIONS = 3  # opcoes por posicao (a do item + ate 2 alternativas)
-DAYS_PER_WEEK = 7
-# #483: teto da semana escolhida na geracao. A semana cresce com o tempo desde a
-# primeira ficha (semana 105 = 2 anos), entao o teto e largo (~38 anos); nao e o ciclo.
+FIRST_CYCLE = 1  # ciclo da primeira ficha do Modelo
+# #483/#510: teto do ciclo escolhido na geracao (nome legado `WEEK`); largo, nao e o tamanho do ciclo.
 MAX_ROTATION_WEEK = 2000
 NO_ROTATION_CYCLE = 1  # ciclo de um Modelo sem posicao com alternativas
-ROTATION_SOURCE_AUTO = "auto"  # semana calculada pela data da ficha
-ROTATION_SOURCE_USER = "user"  # semana escolhida pelo usuario na geracao
+ROTATION_SOURCE_AUTO = "auto"  # ciclo calculado pelo historico de fichas
+ROTATION_SOURCE_USER = "user"  # ciclo escolhido pelo usuario na geracao
 
 # Auditoria: chave propria do `generation_audit` (nao entra em `substitutions[]`).
 KIND_ALTERNATIVE_ROTATION = "ALTERNATIVE_ROTATION"
-REASON_WEEKLY_ROTATION = "WEEKLY_ROTATION"  # a prevista da semana foi usada
+REASON_WEEKLY_ROTATION = "WEEKLY_ROTATION"  # a prevista do ciclo foi usada
 REASON_OPTION_UNAVAILABLE_IN_GYM = "OPTION_UNAVAILABLE_IN_GYM"  # prevista fora da academia
 REASON_OPTION_TAKEN_IN_SLOT = "OPTION_TAKEN_IN_SLOT"  # prevista ja usada em outra posicao
 
 # Rotulos em portugues dos motivos (a tela so os le, via `export_for_frontend`).
 REASON_LABELS = {
-    REASON_WEEKLY_ROTATION: "Rotação da semana",
+    REASON_WEEKLY_ROTATION: "Rotação do ciclo",
     REASON_OPTION_UNAVAILABLE_IN_GYM: "Opção prevista indisponível na academia",
     REASON_OPTION_TAKEN_IN_SLOT: "Opção prevista já usada em outra posição",
 }
@@ -59,82 +57,51 @@ PLANNED_PARAM_FIELDS = ("sets_count", "rpe_target")
 OPTION_SETS_MIN = 1
 
 
-def week_monday(day: date | datetime) -> date:
-    """Segunda-feira da semana (segunda a domingo) de `day`."""
-    d = day.date() if isinstance(day, datetime) else day
-    return d - timedelta(days=d.weekday())
-
-
-def rotation_week(base_day: Optional[date | datetime], plan_day: date | datetime) -> int:
-    """Numero da semana da rotacao (1 na semana da base). Sem base (`None`) a
-    data da ficha e a base. Data anterior a base: numero <= 0 (sem erro)."""
-    base = plan_day if base_day is None else base_day
-    return (week_monday(plan_day) - week_monday(base)).days // DAYS_PER_WEEK + 1
-
-
 def week_option_index(week: int, n_options: int) -> int:
-    """Indice 0-based da opcao na semana `week`: (semana - 1) modulo N; semana
-    <= 0 cai por modulo (nao negativo). N <= 1 sempre da 0."""
+    """Indice 0-based da opcao no ciclo `week`: (ciclo - 1) modulo N; ciclo
+    <= 0 cai por modulo (nao negativo). N <= 1 sempre da 0. (Nome legado: `week`
+    e o numero do ciclo; o regex da guarda `rotacao_alternativas_fora_do_dono` o usa.)"""
     return (week - 1) % n_options if n_options > 1 else 0
 
 
-def option_index(base_day: Optional[date | datetime], plan_day: date | datetime, n_options: int) -> tuple[int, int]:
-    """`(indice 0-based da opcao da semana, numero da semana da rotacao)`."""
-    week = rotation_week(base_day, plan_day)
-    return week_option_index(week, n_options), week
+def next_cycle(history: Any, position: int) -> int:
+    """#510: ciclo da ficha do dia de posicao `position` (ordinal 1..n dos slots
+    do Modelo por `sequence`). `history`: `(posicao, ciclo | None)` das fichas
+    salvas, em ordem de id. Parte do ciclo C da ultima ficha que tem ciclo (sem
+    nenhuma, ciclo 1) e avanca para C+1 se o ciclo C ja tem ficha de um dia de
+    posicao MAIOR que `position` (a sequencia dos dias recomecou). Pular um dia
+    nao atrasa; refazer o mesmo dia fica no ciclo."""
+    entries = [(int(pos), int(cycle)) for pos, cycle in history if cycle is not None]
+    if not entries:
+        return FIRST_CYCLE
+    current = entries[-1][1]
+    return current + 1 if any(c == current and pos > position for pos, c in entries) else current
 
 
 def cycle_length(counts: Any) -> int:
-    """Semanas ate a rotacao inteira se repetir: mmc do numero de opcoes de cada
+    """Ciclos ate a rotacao inteira se repetir: mmc do numero de opcoes de cada
     posicao (2 e 3 opcoes -> 6). Sem posicao com alternativas: `NO_ROTATION_CYCLE`."""
     rotating = [int(n) for n in counts if int(n) > 1]
     return lcm(*rotating) if rotating else NO_ROTATION_CYCLE
 
 
-def cycle_position(week: int, length: int) -> int:
-    """Posicao 1-based da semana no ciclo de `length` semanas."""
-    return week_option_index(week, length) + 1
+def cycle_position(cycle: int, length: int) -> int:
+    """Posicao 1-based do ciclo na repeticao de `length` ciclos."""
+    return week_option_index(cycle, length) + 1
 
 
-def rotation_week_monday(base_day: Optional[date | datetime], plan_day: date | datetime, week: int) -> date:
-    """Segunda-feira da semana `week` da rotacao (base `None`: a data da ficha)."""
-    base = plan_day if base_day is None else base_day
-    try:
-        return week_monday(base) + timedelta(weeks=week - 1)
-    except OverflowError as exc:  # data perto de 9999 + semana alta
-        raise ValueError("Semana da rotação fora do intervalo de datas suportado.") from exc
-
-
-def _sunday(monday: date) -> date:
-    try:
-        return monday + timedelta(days=DAYS_PER_WEEK - 1)
-    except OverflowError as exc:  # segunda em 9999-12-27 ou depois
-        raise ValueError("Semana da rotação fora do intervalo de datas suportado.") from exc
-
-
-def first_offered_week(week: int, length: int) -> int:
-    """Semana >= 1 com a mesma posicao no ciclo que `week` (data anterior a base
-    da semana <= 0, que o seletor nao aceita; as opcoes de cada posicao sao as mesmas)."""
-    return cycle_position(week, length) if week < 1 else week
-
-
-def offered_weeks(base_day: Optional[date | datetime], plan_day: date | datetime, length: int) -> dict[str, Any]:
-    """Seletor de semana da geracao (#483): a semana padrao (a do gerador para
-    `plan_day`) e `length` semanas consecutivas a partir dela, com segunda,
-    domingo e posicao no ciclo. Sem rotacao (`length` <= 1): lista vazia."""
-    default = first_offered_week(rotation_week(base_day, plan_day), max(length, NO_ROTATION_CYCLE))
+def offered_weeks(default_cycle: int, length: int) -> dict[str, Any]:
+    """Seletor de ciclo da geracao (#483/#510): o ciclo padrao (o do gerador) e
+    `length` ciclos consecutivos a partir dele, com a posicao no ciclo. A chave
+    `week` e o numero do CICLO (nome legado, por compatibilidade com clientes
+    antigos). Sem rotacao (`length` <= 1): lista vazia."""
+    default = max(int(default_cycle), FIRST_CYCLE)
     weeks = []
     if length > NO_ROTATION_CYCLE:
-        for week in range(default, min(default + length, MAX_ROTATION_WEEK + 1)):
-            monday = rotation_week_monday(base_day, plan_day, week)
-            weeks.append(
-                {
-                    "week": week,
-                    "monday": monday.isoformat(),
-                    "sunday": _sunday(monday).isoformat(),
-                    "cycle_position": cycle_position(week, length),
-                }
-            )
+        weeks = [
+            {"week": c, "cycle_position": cycle_position(c, length)}
+            for c in range(default, min(default + length, MAX_ROTATION_WEEK + 1))
+        ]
     return {
         "has_rotation": length > NO_ROTATION_CYCLE,
         "default_week": default,
@@ -143,31 +110,62 @@ def offered_weeks(base_day: Optional[date | datetime], plan_day: date | datetime
     }
 
 
-def week_reference(
-    base_day: Optional[date | datetime], plan_day: date | datetime, chosen_week: Optional[int]
-) -> dict[str, Any]:
-    """`generation_audit.rotation` da ficha: semana aplicada, a segunda dela e se
-    veio da data (`auto`) ou da escolha do usuario (`user`)."""
-    week = rotation_week(base_day, plan_day) if chosen_week is None else int(chosen_week)
+AUDIT_ROTATION_SUBPATH = "$.rotation"  # subcaminho da rotacao dentro do `generation_audit`
+AUDIT_CYCLE_KEY = "cycle"
+AUDIT_LEGACY_WEEK_KEY = "week"  # fichas antigas: so `week`, lido como o ciclo
+FALLBACK_POSITION = 1  # slot gerado fora dos slots do Modelo: trata como o 1o dia
+
+
+def slot_positions(sequences: Any) -> dict[int, int]:
+    """`sequence` do slot -> posicao ordinal 1..n (ordenada por `sequence`)."""
+    return {seq: i + 1 for i, seq in enumerate(sorted(int(s) for s in sequences))}
+
+
+def slot_position(positions: Mapping[int, int], sequence: Any) -> int:
+    """Posicao do slot gerado; ausente do Modelo cai em `FALLBACK_POSITION`."""
+    return positions.get(int(sequence), FALLBACK_POSITION)
+
+
+def history_from_rows(rows: Any, positions: Mapping[int, int]) -> list[tuple[int, Optional[int]]]:
+    """Linhas `(template_slot_sequence, ciclo_texto)` -> historico de `next_cycle`.
+    `sequence` que nao existe mais no Modelo e ignorada; ciclo nao numerico
+    (ausente, `"null"` do JSON) vira `None`."""
+    history: list[tuple[int, Optional[int]]] = []
+    for sequence, raw_cycle in rows:
+        position = positions.get(sequence)
+        if position is None:
+            continue
+        try:
+            cycle: Optional[int] = int(raw_cycle)
+        except (TypeError, ValueError):
+            cycle = None
+        history.append((position, cycle))
+    return history
+
+
+def week_reference(cycle: int, chosen_cycle: Optional[int]) -> dict[str, Any]:
+    """`generation_audit.rotation` da ficha: ciclo aplicado e se veio do calculo
+    (`auto`) ou da escolha do usuario (`user`). `week` repete `cycle` (legado:
+    fichas e clientes antigos leem `week`)."""
+    applied = int(cycle) if chosen_cycle is None else int(chosen_cycle)
+    if not FIRST_CYCLE <= applied <= MAX_ROTATION_WEEK:
+        raise ValueError(f"Ciclo da rotação fora do intervalo ({FIRST_CYCLE} a {MAX_ROTATION_WEEK}).")
     return {
-        "week": week,
-        "monday": rotation_week_monday(base_day, plan_day, week).isoformat(),
-        "source": ROTATION_SOURCE_AUTO if chosen_week is None else ROTATION_SOURCE_USER,
+        AUDIT_LEGACY_WEEK_KEY: applied,
+        AUDIT_CYCLE_KEY: applied,
+        "source": ROTATION_SOURCE_AUTO if chosen_cycle is None else ROTATION_SOURCE_USER,
     }
 
 
 def export_for_frontend() -> dict[str, Any]:
     """Espelho gerado para a tela: limite de opcoes, opcao (1-based) de cada
-    semana 1..MAX_OPTIONS para N opcoes (chaves de N como texto, por ser JSON) e
-    rotulos dos motivos. A semana 1 e a propria segunda-feira-base."""
-    base = date(2026, 1, 5)  # segunda-feira; so a diferenca de semanas importa
+    ciclo 1..MAX_OPTIONS para N opcoes (chaves de N como texto, por ser JSON) e
+    rotulos dos motivos."""
     return {
         "kind": KIND_ALTERNATIVE_ROTATION,
         "max_options": MAX_OPTIONS,
         "option_by_week": {
-            str(n): [
-                option_index(base, base + timedelta(weeks=w), n)[0] + 1 for w in range(MAX_OPTIONS)
-            ]
+            str(n): [week_option_index(c, n) + 1 for c in range(FIRST_CYCLE, MAX_OPTIONS + FIRST_CYCLE)]
             for n in range(1, MAX_OPTIONS + 1)
         },
         "reason_labels": dict(REASON_LABELS),

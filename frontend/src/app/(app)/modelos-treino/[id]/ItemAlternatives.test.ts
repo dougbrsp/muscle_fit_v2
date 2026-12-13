@@ -57,7 +57,7 @@ describe('rotationSequenceText', () => {
   it('só com mais de uma opção e segue optionForWeek', () => {
     expect(rotationSequenceText(['A'])).toBeNull();
     const names = ['Rosca Direta', 'Rosca Scott', 'Rosca Martelo'];
-    const expected = names.map((_, i) => `Semana ${i + 1}: ${names[optionForWeek(3, i + 1) - 1]}`).join(' · ');
+    const expected = names.map((_, i) => `Ciclo ${i + 1}: ${names[optionForWeek(3, i + 1) - 1]}`).join(' · ');
     expect(rotationSequenceText(names)).toBe(expected);
   });
 });

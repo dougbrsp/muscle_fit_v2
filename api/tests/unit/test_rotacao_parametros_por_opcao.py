@@ -334,9 +334,9 @@ PARAMS_SCOTT = {"sets_count": 5, "rpe_target": "9", "rest_seconds": 120}
 
 
 
-def test_geracao_semana_2_usa_parametros_da_opcao(monkeypatch):
+def test_geracao_ciclo_2_usa_parametros_da_opcao(monkeypatch):
     alts = [{**ALTS[0], **PARAMS_SCOTT}, ALTS[1]]
-    draft, _, prescribed = _gerar(monkeypatch, _rosca(alts), plan_date="2026-11-09")
+    draft, _, prescribed = _gerar(monkeypatch, _rosca(alts), ciclo=2)
     linha = _linha(draft, SCOTT)
     assert linha["rpe_target"] == "9" and linha["rest_seconds"] == 120
     assert prescribed[0].model_sets_count == 5 and prescribed[0].model_rpe_target == "9"
@@ -345,8 +345,8 @@ def test_geracao_semana_2_usa_parametros_da_opcao(monkeypatch):
 
 def test_geracao_opcao_1_e_opcao_3_sem_parametros_mantem_os_do_item(monkeypatch):
     alts = [{**ALTS[0], **PARAMS_SCOTT}, ALTS[1]]
-    for data, par in (("2026-11-04", DIRETA), ("2026-11-18", MARTELO)):
-        draft, _, prescribed = _gerar(monkeypatch, _rosca(alts), plan_date=data)
+    for ciclo, par in ((1, DIRETA), (3, MARTELO)):
+        draft, _, prescribed = _gerar(monkeypatch, _rosca(alts), ciclo=ciclo)
         linha = _linha(draft, par)
         assert (linha["rpe_target"], linha["rest_seconds"]) == ("8", 60)
         assert prescribed[0].model_sets_count == 3
@@ -354,24 +354,24 @@ def test_geracao_opcao_1_e_opcao_3_sem_parametros_mantem_os_do_item(monkeypatch)
 
 def test_geracao_reps_continuam_do_motor_mesmo_com_opcao_parametrizada(monkeypatch):
     alts = [{**ALTS[0], **PARAMS_SCOTT}, ALTS[1]]
-    sem = _gerar(monkeypatch, _rosca(ALTS), plan_date="2026-11-09")[0]
-    com = _gerar(monkeypatch, _rosca(alts), plan_date="2026-11-09")[0]
+    sem = _gerar(monkeypatch, _rosca(ALTS), ciclo=2)[0]
+    com = _gerar(monkeypatch, _rosca(alts), ciclo=2)[0]
     assert _linha(com, SCOTT)["reps_target"] == _linha(sem, SCOTT)["reps_target"]
 
 
 def test_geracao_opcao_com_medida_propria(monkeypatch):
     alts = [{**ALTS[0], "measure": "max_reps", "time_window_seconds": 60}, ALTS[1]]
     items = [{k: v for k, v in _rosca(alts)[0].items() if k != "reps_target"}]
-    draft, _, _ = _gerar(monkeypatch, items, plan_date="2026-11-09")
+    draft, _, _ = _gerar(monkeypatch, items, ciclo=2)
     assert _linha(draft, SCOTT)["measure"] == "max_reps"
 
 
 def test_regressao_geracao_sem_parametros_igual_a_de_antes(monkeypatch):
     # alternativas so com o par (forma de antes) x alternativas com parametros nulos
     nulos = [{**a, **{f: None for f in rot.OPTION_PARAM_FIELDS}} for a in ALTS]
-    for data in ("2026-11-04", "2026-11-09", "2026-11-18"):
-        a = _gerar(monkeypatch, _rosca(ALTS), plan_date=data)[0]
-        b = _gerar(monkeypatch, _rosca(nulos), plan_date=data)[0]
+    for ciclo in (1, 2, 3):
+        a = _gerar(monkeypatch, _rosca(ALTS), ciclo=ciclo)[0]
+        b = _gerar(monkeypatch, _rosca(nulos), ciclo=ciclo)[0]
         assert a["exercises"] == b["exercises"]
         assert a["raw_payload"]["generation_audit"] == b["raw_payload"]["generation_audit"]
 
@@ -419,7 +419,7 @@ def _item_modelo(alts):
 
 def test_snapshot_da_linha_da_opcao_parametrizada_bate_com_o_rascunho(monkeypatch):
     alts = [{**ALTS[0], **PARAMS_SCOTT}, ALTS[1]]
-    draft, _, _ = _gerar(monkeypatch, _rosca(alts), plan_date="2026-11-09")
+    draft, _, _ = _gerar(monkeypatch, _rosca(alts), ciclo=2)
     linha = _linha(draft, SCOTT)
     visto: list[Any] = []
     snaps = _congelar(monkeypatch, _item_modelo(alts), {
@@ -532,7 +532,7 @@ def test_planejado_so_series_proprias_herda_o_rpe_do_item():
 def test_geracao_forca_ajusta_os_parametros_da_opcao_ao_objetivo(monkeypatch):
     # 5 series e RPE 10 (opcao) acima do teto de forca: o ajuste incide sobre a opcao
     alts = [{**ALTS[0], "sets_count": 5, "rpe_target": "10"}, ALTS[1]]
-    draft, _, prescribed = _gerar(monkeypatch, _rosca(alts), plan_date="2026-11-09",
+    draft, _, prescribed = _gerar(monkeypatch, _rosca(alts), ciclo=2,
                                   template={"id": 3, "name": "T", "training_goal": "strength"})
     linha = _linha(draft, SCOTT)
     assert linha["rpe_target"] == "9"  # teto de forca, nao o 8 do item nem o 10 da opcao

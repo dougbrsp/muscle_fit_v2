@@ -1,35 +1,14 @@
 import json
-from datetime import date, datetime
 
 from app.generation import alternative_rotation as ar
 
-MON = date(2026, 11, 23)  # segunda
 
-
-def test_week_monday():
-    assert ar.week_monday(date(2026, 11, 29)) == MON  # domingo
-    assert ar.week_monday(MON) == MON
-    assert ar.week_monday(date(2026, 11, 30)) == date(2026, 11, 30)  # segunda seguinte
-    assert ar.week_monday(datetime(2026, 11, 25, 23, 0)) == MON
-
-
-def test_option_index_issue_example():
-    base = date(2026, 11, 25)
-    datas = [date(2026, 11, 25), date(2026, 12, 2), date(2026, 12, 9), date(2026, 12, 16)]
-    got = [ar.option_index(base, d, 3) for d in datas]
-    assert got == [(0, 1), (1, 2), (2, 3), (0, 4)]
-    assert ar.option_index(base, date(2026, 11, 29), 3) == (0, 1)  # mesma semana
-    assert ar.option_index(base, date(2026, 11, 30), 3) == (1, 2)  # segunda seguinte
-
-
-def test_option_index_n2_n1_sem_base_anterior_ano():
-    base = date(2026, 11, 25)
-    assert ar.option_index(base, date(2026, 12, 3), 2) == (1, 2)
-    assert ar.option_index(base, date(2026, 12, 10), 2) == (0, 3)
-    assert ar.option_index(base, date(2027, 3, 1), 1)[0] == 0
-    assert ar.option_index(None, date(2026, 11, 28), 3) == (0, 1)
-    assert ar.option_index(base, date(2026, 11, 18), 3) == (2, 0)  # semana antes da base
-    assert ar.option_index(date(2026, 12, 28), date(2027, 1, 4), 3) == (1, 2)  # virada de ano
+def test_week_option_index_e_cycle_position():
+    assert [ar.week_option_index(c, 3) for c in (1, 2, 3, 4)] == [0, 1, 2, 0]
+    assert [ar.week_option_index(c, 2) for c in (1, 2, 3)] == [0, 1, 0]
+    assert ar.week_option_index(7, 1) == 0
+    assert ar.week_option_index(0, 3) == 2  # ciclo <= 0 cai por modulo
+    assert [ar.cycle_position(c, 6) for c in (1, 6, 7)] == [1, 6, 1]
 
 
 def _item(**kw):
@@ -94,14 +73,13 @@ def test_build_rotation_audit():
     json.dumps(a)
 
 
-def test_export_option_by_week_bate_com_option_index():
+def test_export_option_by_week_bate_com_week_option_index():
     out = ar.export_for_frontend()
     assert out["max_options"] == ar.MAX_OPTIONS
     assert out["kind"] == ar.KIND_ALTERNATIVE_ROTATION
-    base = date(2026, 1, 5)
     assert set(out["option_by_week"]) == {str(n) for n in range(1, ar.MAX_OPTIONS + 1)}
     for n in range(1, ar.MAX_OPTIONS + 1):
-        esperado = [ar.option_index(base, date(2026, 1, 5 + 7 * w), n)[0] + 1 for w in range(ar.MAX_OPTIONS)]
+        esperado = [ar.week_option_index(c, n) + 1 for c in range(ar.FIRST_CYCLE, ar.FIRST_CYCLE + ar.MAX_OPTIONS)]
         assert out["option_by_week"][str(n)] == esperado
     assert out["option_by_week"]["3"] == [1, 2, 3]
     assert out["option_by_week"]["2"] == [1, 2, 1]
