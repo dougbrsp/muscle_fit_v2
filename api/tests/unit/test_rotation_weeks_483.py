@@ -38,18 +38,24 @@ from tests.unit.test_mode_b_alternativas import (
 # --- dono -------------------------------------------------------------------
 
 
-def test_cycle_length_mmc_e_sem_rotacao():
-    assert rotation.cycle_length([2, 3]) == 6
+def test_cycle_length_maximo_e_sem_rotacao():
+    assert rotation.cycle_length([2, 3]) == 3
     assert rotation.cycle_length([1, 3, 3]) == 3
+    assert rotation.cycle_length([2]) == 2
     assert rotation.cycle_length([1, 1]) == rotation.cycle_length([]) == rotation.NO_ROTATION_CYCLE == 1
 
 
-def test_offered_weeks_seis_ciclos_a_partir_do_padrao():
-    out = rotation.offered_weeks(2, 6)
-    assert out["has_rotation"] is True and out["default_week"] == 2 and out["cycle_length"] == 6
-    assert [w["week"] for w in out["weeks"]] == [2, 3, 4, 5, 6, 7]
-    assert [w["cycle_position"] for w in out["weeks"]] == [2, 3, 4, 5, 6, 1]
-    assert out["weeks"][0] == {"week": 2, "cycle_position": 2}  # sem monday/sunday
+def test_offered_weeks_lista_os_ciclos_1_a_n():
+    out = rotation.offered_weeks(2, 3)
+    assert out["has_rotation"] is True and out["default_week"] == 2 and out["cycle_length"] == 3
+    assert [w["week"] for w in out["weeks"]] == [1, 2, 3]
+    assert [w["cycle_position"] for w in out["weeks"]] == [1, 2, 3]
+    assert out["weeks"][0] == {"week": 1, "cycle_position": 1}  # sem monday/sunday
+
+
+def test_offered_weeks_padrao_legado_e_normalizado():
+    out = rotation.offered_weeks(5, 3)
+    assert out["default_week"] == 2 and [w["week"] for w in out["weeks"]] == [1, 2, 3]
 
 
 def test_offered_weeks_sem_rotacao_lista_vazia():
@@ -60,19 +66,21 @@ def test_offered_weeks_sem_rotacao_lista_vazia():
 def test_offered_weeks_ciclo_padrao_invalido_vira_1_e_respeita_o_teto():
     assert rotation.offered_weeks(0, 2)["default_week"] == 1
     assert rotation.offered_weeks(-5, 2)["default_week"] == 1
-    teto = rotation.offered_weeks(rotation.MAX_ROTATION_WEEK - 1, 6)
-    assert [w["week"] for w in teto["weeks"]] == [rotation.MAX_ROTATION_WEEK - 1, rotation.MAX_ROTATION_WEEK]
+    teto = rotation.offered_weeks(rotation.MAX_ROTATION_WEEK, 3)
+    assert teto["default_week"] == rotation.normalize_cycle(rotation.MAX_ROTATION_WEEK, 3)
+    assert [w["week"] for w in teto["weeks"]] == [1, 2, 3]
 
 
 def test_week_reference_auto_e_user():
-    assert rotation.week_reference(2, None) == {"week": 2, "cycle": 2, "source": "auto"}
-    assert rotation.week_reference(2, 4) == {"week": 4, "cycle": 4, "source": "user"}
+    assert rotation.week_reference(2, None, 3) == {"week": 2, "cycle": 2, "source": "auto"}
+    assert rotation.week_reference(2, 3, 3) == {"week": 3, "cycle": 3, "source": "user"}
+    assert rotation.week_reference(2, 4, 3) == {"week": 1, "cycle": 1, "source": "user"}  # 4 com N=3 vira 1
 
 
 @pytest.mark.parametrize("cycle,chosen", [(0, None), (rotation.MAX_ROTATION_WEEK + 1, None), (2, 0), (2, -1), (2, rotation.MAX_ROTATION_WEEK + 1)])
 def test_week_reference_fora_do_intervalo(cycle, chosen):
     with pytest.raises(ValueError):
-        rotation.week_reference(cycle, chosen)
+        rotation.week_reference(cycle, chosen, 3)
 
 
 # --- geracao (mode_b) -------------------------------------------------------
@@ -80,12 +88,12 @@ def test_week_reference_fora_do_intervalo(cycle, chosen):
 AB = [{"mapping_id": SCOTT, "equipment_id": HALTER}]  # Modelo A/B: direta, scott
 
 
-@pytest.mark.parametrize("week,esperado", [(1, DIRETA), (2, SCOTT), (3, DIRETA)])
-def test_modelo_ab_ciclo_escolhido(monkeypatch, week, esperado):
+@pytest.mark.parametrize("week,esperado,ciclo", [(1, DIRETA, 1), (2, SCOTT, 2), (3, DIRETA, 1)])
+def test_modelo_ab_ciclo_escolhido(monkeypatch, week, esperado, ciclo):  # N=2: o ciclo 3 volta ao 1
     draft, _, _ = _gerar(monkeypatch, [_item(DIRETA, BARRA, 1, AB)], rotation_week=week)
     assert draft["exercises"][0]["mapping_id"] == esperado
-    assert _audit(draft)["rotation"] == {"week": week, "cycle": week, "source": "user"}
-    assert _audit(draft)["alternative_rotations"][0]["rotation_week"] == week
+    assert _audit(draft)["rotation"] == {"week": ciclo, "cycle": ciclo, "source": "user"}
+    assert _audit(draft)["alternative_rotations"][0]["rotation_week"] == ciclo
 
 
 def test_mesmo_ciclo_duas_vezes_mesmo_resultado(monkeypatch):
@@ -94,14 +102,15 @@ def test_mesmo_ciclo_duas_vezes_mesmo_resultado(monkeypatch):
     assert a["exercises"] == b["exercises"] and _audit(a) == _audit(b)
 
 
-def test_posicoes_de_2_e_3_opcoes_ciclo_6(monkeypatch):
+def test_posicoes_de_2_e_3_opcoes_ciclo_3(monkeypatch):
     items = [_item(DIRETA, BARRA, 1, ALTS), _item(SUPINO, BARRA, 2, [{"mapping_id": 21, "equipment_id": 1}])]
     vistos = []
-    for week in range(1, 7):
+    for week in range(1, 5):
         draft, _, _ = _gerar(monkeypatch, copy.deepcopy(items), rotation_week=week)
         vistos.append(tuple(e["mapping_id"] for e in draft["exercises"]))
-    assert vistos == [(DIRETA, SUPINO), (SCOTT, 21), (MARTELO, SUPINO), (DIRETA, 21), (SCOTT, SUPINO), (MARTELO, 21)]
-    assert len(set(vistos)) == rotation.cycle_length([3, 2]) == 6
+    # 3 opcoes: 1, 2, 3; 2 opcoes: 1, 2, 1; o ciclo 4 volta ao 1
+    assert vistos == [(DIRETA, SUPINO), (SCOTT, 21), (MARTELO, SUPINO), (DIRETA, SUPINO)]
+    assert len(set(vistos[:3])) == rotation.cycle_length([3, 2]) == 3
 
 
 def test_sem_rotation_week_identico_ao_de_antes_mais_o_ciclo_auto(monkeypatch):
@@ -199,7 +208,14 @@ def test_rota_default_week_igual_ao_do_gerador(monkeypatch):
     out = _rota(monkeypatch, tpl, conn=conn)
     draft, _, _ = _gerar(monkeypatch, [_item(DIRETA, BARRA, 1, ALTS)], conn=conn, template=tpl)
     assert out["default_week"] == _audit(draft)["rotation"]["week"] == 3
-    assert out["cycle_length"] == 3 and [w["week"] for w in out["weeks"]] == [3, 4, 5]
+    assert out["cycle_length"] == 3 and [w["week"] for w in out["weeks"]] == [1, 2, 3]
+
+
+def test_rota_depois_do_ultimo_ciclo_volta_ao_1(monkeypatch):
+    conn = FakeConn([{"template_slot_sequence": 2, "rotation_cycle": "3"}])
+    tpl = _template([_item(DIRETA, BARRA, 1, ALTS)])
+    assert _rota(monkeypatch, tpl, conn=conn, template_slot_sequence=1)["default_week"] == 1
+    assert _rota(monkeypatch, tpl, conn=conn, template_slot_sequence=2)["default_week"] == 3
 
 
 def test_rota_sem_historico_ciclo_1(monkeypatch):

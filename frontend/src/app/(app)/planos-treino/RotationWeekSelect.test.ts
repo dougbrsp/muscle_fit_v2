@@ -28,7 +28,7 @@ describe('RotationWeekSelect', () => {
   it('aparece com has_rotation, pré-selecionando default_week', () => {
     const out = html(RotationWeekSelect, { data: WITH, value: null, onChange });
     expect(out).toContain('Ciclo da rotação');
-    expect(out).toContain('Ciclo 2 (posição 2 de 2 no ciclo)');
+    expect(out).toContain('Ciclo 2 de 2');
   });
 
   it('some sem rotação ou sem dados', () => {

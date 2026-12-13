@@ -718,7 +718,9 @@ def rotation_default_cycle(conn: Any, user_id: int, template: dict[str, Any], sl
     history = rotation.history_from_rows(
         [(row.get("template_slot_sequence"), row.get("rotation_cycle")) for row in rows], positions
     )
-    return rotation.next_cycle(history, rotation.slot_position(positions, slot_sequence))
+    return rotation.next_cycle(
+        history, rotation.slot_position(positions, slot_sequence), rotation.template_cycle_length(template)
+    )
 
 
 def _pick_rotation_option(
@@ -850,14 +852,14 @@ def generate_plan_draft_from_equipment_template(
             rotation_records: list[Optional[dict[str, Any]]] = [None] * len(items)
             week_reference: Optional[dict[str, Any]] = None
             # #483: o ciclo vai na auditoria sempre que o MODELO gira (qualquer slot).
-            model_rotates = rotation.template_cycle_length(template if template.get("slots") else {"slots": [slot]}) > 1
+            rotation_template = template if template.get("slots") else {**template, "slots": [slot]}
+            model_cycles = rotation.template_cycle_length(rotation_template)
+            model_rotates = model_cycles > 1
             if model_rotates or any(len(options) > 1 for options in options_by_position):
                 # #510: ciclo calculado pelo historico; o escolhido pelo usuario o substitui (#483).
-                default_cycle = rotation_default_cycle(
-                    conn, user_id, template if template.get("slots") else {**template, "slots": [slot]}, slot.get("sequence")
-                )
+                default_cycle = rotation_default_cycle(conn, user_id, rotation_template, slot.get("sequence"))
                 try:
-                    week_reference = rotation.week_reference(default_cycle, rotation_week)
+                    week_reference = rotation.week_reference(default_cycle, rotation_week, model_cycles)
                 except ValueError as exc:
                     raise WorkoutPlanGenerationError(str(exc)) from exc
             for position, item in enumerate(items):
