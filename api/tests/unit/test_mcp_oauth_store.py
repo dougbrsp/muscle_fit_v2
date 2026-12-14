@@ -111,6 +111,7 @@ class _Cur:
                 "user_id": None,
                 "granted_domains": None,
                 "granted_access": None,
+                "granted_write_sections": "",
                 "code_hash": None,
                 "code_expires_at": None,
                 "connection_id": None,
@@ -129,20 +130,21 @@ class _Cur:
             r = db.requests.get(params[0])
             self._rows = [dict(r)] if r else []
         elif q.startswith("UPDATE mcp_oauth_requests SET user_id"):
-            r = db.requests.get(params[5])
+            r = db.requests.get(params[6])
             ok = (
                 r
                 and r["user_id"] is None
                 and r["used_at"] is None
-                and r["expires_at"] > params[6]
+                and r["expires_at"] > params[7]
             )
             if ok:
                 r.update(
                     user_id=params[0],
                     granted_domains=params[1],
                     granted_access=params[2],
-                    code_hash=params[3],
-                    code_expires_at=params[4],
+                    granted_write_sections=params[3],
+                    code_hash=params[4],
+                    code_expires_at=params[5],
                 )
             self.rowcount = int(bool(ok))
         elif q.startswith("SELECT COUNT(*)"):
@@ -168,6 +170,7 @@ class _Cur:
                 "token_prefix",
                 "access",
                 "domains",
+                "write_sections",
                 "kind",
                 "oauth_client_id",
                 "client_name",
@@ -225,6 +228,7 @@ class _Cur:
                         "user_id": t["user_id"],
                         "access": t["access"],
                         "domains": t["domains"],
+                        "write_sections": t.get("write_sections", ""),
                         "connection_kind": t["kind"],
                         "oauth_client_id": t["oauth_client_id"],
                         "connection_revoked_at": t["revoked_at"],
@@ -294,7 +298,7 @@ def _pedido(db, verifier=VERIFIER, client=CLIENT):
 
 def _aprovado(db):
     rid = _pedido(db)
-    code = store.approve_request(rid, 1, ["nutricao", "treino"], "write")
+    code = store.approve_request(rid, 1, ["nutricao", "treino"], ["treino_ao_vivo", "nutricao"])
     return rid, code
 
 
@@ -323,10 +327,10 @@ def test_criar_e_consumir_pedido(db):
     rid = _pedido(db)
     assert len(rid) == 43
     assert store.get_request(rid)["redirect_uri"] == REDIRECT
-    code = store.approve_request(rid, 1, ["treino"], "read")
+    code = store.approve_request(rid, 1, ["treino"], [])
     assert code and store.get_request(rid) is None  # nao esta mais pendente
     assert (
-        store.approve_request(rid, 1, ["treino"], "read") is None
+        store.approve_request(rid, 1, ["treino"], []) is None
     )  # segunda aprovacao nao cria outra conexao
     assert db.tokens == []  # aprovar nao cria conexao: ela nasce na troca
     assert db.requests[rid]["granted_domains"] == "treino" and db.requests[rid]["granted_access"] == "read"
@@ -338,16 +342,16 @@ def test_pedido_expirado_ou_negado(db):
     rid = _pedido(db)
     db.requests[rid]["expires_at"] = store._now() - timedelta(seconds=1)
     assert store.get_request(rid) is None
-    assert store.approve_request(rid, 1, ["treino"], "read") is None
+    assert store.approve_request(rid, 1, ["treino"], []) is None
     tardio = _pedido(db)
-    assert store.approve_request(tardio, 1, ["treino"], "read")
+    assert store.approve_request(tardio, 1, ["treino"], [])
     assert store.deny_request(tardio) is False  # negar depois de aprovar nao mexe no pedido
     assert db.requests[tardio]["used_at"] is None
     rid2 = _pedido(db)
     assert store.deny_request(rid2) is True and store.deny_request(rid2) is False
     assert (
         store.get_request(rid2) is None
-        and store.approve_request(rid2, 1, ["treino"], "read") is None
+        and store.approve_request(rid2, 1, ["treino"], []) is None
     )
 
 
@@ -363,40 +367,42 @@ def test_troca_cria_conexao_oauth_inutilizavel_como_token(db):
         and conn["client_name"] == "Cliente X"
     )
     assert conn["domains"] == "treino,nutricao" and conn["access"] == "write"
+    assert conn["write_sections"] == "treino_ao_vivo,nutricao"  # ordem canonica, sem alimentos_receitas
+    assert db.requests[rid]["granted_write_sections"] == "treino_ao_vivo,nutricao"
     assert (
         len(conn["token_hash"]) == 64
         and conn["token_hash"] != hashlib.sha256(code.encode()).hexdigest()
     )
     with pytest.raises(ValueError):
-        store.approve_request(_pedido(db), 1, ["admin"], "read")
+        store.approve_request(_pedido(db), 1, ["admin"], [])
     with pytest.raises(ValueError):
-        store.approve_request(_pedido(db), 1, ["treino"], "admin")
+        store.approve_request(_pedido(db), 1, ["treino"], ["nutricao"])  # secao fora do dominio
 
 
 def test_teto_no_aprovar_e_de_novo_na_troca(db):
     teto = mcp_tokens.MCP_TOKEN_MAX_ACTIVE_PER_USER
     clientes = [f"{CLIENT}?app={i}" for i in range(teto + 1)]  # apps distintos: nao se substituem
-    codes = [store.approve_request(_pedido(db, client=c), 1, ["treino"], "read") for c in clientes]
+    codes = [store.approve_request(_pedido(db, client=c), 1, ["treino"], []) for c in clientes]
     assert all(codes) and db.tokens == []  # pendentes nao ocupam o teto
     trocas = [store.exchange_code(code, c, REDIRECT, VERIFIER) for code, c in zip(codes, clientes)]
     assert all(trocas[:teto]) and trocas[teto] is None  # a troca confere o teto de novo
     assert len(db.tokens) == teto
     rid = _pedido(db)
     with pytest.raises(store.McpOAuthLimitError):  # o aprovar devolve o 409 cedo
-        store.approve_request(rid, 1, ["treino"], "read")
+        store.approve_request(rid, 1, ["treino"], [])
     assert db.requests[rid]["user_id"] is None
     db.tokens[0]["revoked_at"] = datetime.now()
-    assert store.approve_request(rid, 1, ["treino"], "read")
+    assert store.approve_request(rid, 1, ["treino"], [])
 
 
 def test_no_teto_reconecta_o_mesmo_app_mas_nao_conecta_app_novo(db):
     teto = mcp_tokens.MCP_TOKEN_MAX_ACTIVE_PER_USER
     clientes = [f"{CLIENT}?app={i}" for i in range(teto)]
     for c in clientes:
-        assert store.exchange_code(store.approve_request(_pedido(db, client=c), 1, ["treino"], "read"), c, REDIRECT, VERIFIER)
+        assert store.exchange_code(store.approve_request(_pedido(db, client=c), 1, ["treino"], []), c, REDIRECT, VERIFIER)
     with pytest.raises(store.McpOAuthLimitError):
-        store.approve_request(_pedido(db, client=CLIENT), 1, ["treino"], "read")
-    code = store.approve_request(_pedido(db, client=clientes[0]), 1, ["treino"], "read")
+        store.approve_request(_pedido(db, client=CLIENT), 1, ["treino"], [])
+    code = store.approve_request(_pedido(db, client=clientes[0]), 1, ["treino"], [])
     assert code and store.exchange_code(code, clientes[0], REDIRECT, VERIFIER)
 
 
@@ -410,7 +416,7 @@ def test_conexao_vencida_recusa_access_e_refresh_com_token_valido(db):
 def test_reconectar_o_mesmo_app_revoga_a_conexao_anterior(db):
     t1 = _tokens(db)
     outro = "https://outro.example/mcp.json"
-    store.exchange_code(store.approve_request(_pedido(db, client=outro), 1, ["treino"], "read"), outro, REDIRECT, VERIFIER)
+    store.exchange_code(store.approve_request(_pedido(db, client=outro), 1, ["treino"], []), outro, REDIRECT, VERIFIER)
     t2 = _tokens(db)  # mesmo usuario e mesmo app: substitui so a primeira
     assert t2 and [t["revoked_at"] is not None for t in db.tokens] == [True, False, False]
     assert store.resolve_oauth_access_token(t1.access_token) is None
@@ -477,7 +483,7 @@ def test_pkce_desafio_fora_do_formato_nao_quebra(db):
 
 def test_criar_pedido_limpa_expirados_nunca_aprovados(db):
     velho, aprovado = _pedido(db), _pedido(db)
-    store.approve_request(aprovado, 1, ["treino"], "read")
+    store.approve_request(aprovado, 1, ["treino"], [])
     for rid in (velho, aprovado):
         db.requests[rid]["expires_at"] = store._now() - timedelta(seconds=1)
     novo = _pedido(db)
@@ -556,7 +562,7 @@ def test_resolve_access_valido_expirado_e_revogado(db):
     t = _tokens(db)
     rec = store.resolve_oauth_access_token(t.access_token)
     assert rec == mcp_tokens.McpTokenRecord(
-        1, 1, "regular", "write", ("treino", "nutricao")
+        1, 1, "regular", "write", ("treino", "nutricao"), ("treino_ao_vivo", "nutricao")
     )
     assert db.tokens[0]["last_used_at"] is not None
     assert store.resolve_oauth_access_token(t.refresh_token) is None

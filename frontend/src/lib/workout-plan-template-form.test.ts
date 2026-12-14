@@ -351,6 +351,30 @@ describe('hydrateSlots -> slotsToPayload (round-trip)', () => {
   });
 });
 
+describe('set_plan (#508): eco no PUT replace-all', () => {
+  const setPlan = [
+    { type: 'top_set', load_pct: 85, load_basis: 'e1rm', reps_min: 3, reps_max: 5, rpe: 8.5, rest_seconds: 180 },
+    { type: 'back_off', load_pct: 75, load_basis: 'e1rm', reps_min: 6, reps_max: 8, rpe: 8, rest_seconds: 120 },
+  ];
+
+  it('item hidratado com set_plan sai igual no payload', () => {
+    const [payloadSlot] = slotsToPayload(
+      hydrateSlots([apiSlot({ items: [apiItem({ item_kind: 'equipment', set_plan: setPlan })] })]),
+    );
+    expect(payloadSlot.items[0].set_plan).toEqual(setPlan);
+  });
+
+  it('item sem set_plan não leva a chave no payload', () => {
+    const [payloadSlot] = slotsToPayload(hydrateSlots([apiSlot({ items: [apiItem({ item_kind: 'equipment' })] })]));
+    expect('set_plan' in payloadSlot.items[0]).toBe(false);
+  });
+
+  it('newItem nasce com set_plan nulo', () => {
+    expect(newItem('muscle_group').set_plan).toBeNull();
+    expect(newItem('equipment').set_plan).toBeNull();
+  });
+});
+
 describe('validateSlots', () => {
   const okEquipment = () =>
     item({ item_kind: 'equipment', muscle_group_id: 1, equipment_id: 2, mapping_id: 3, sets_count: 3 });

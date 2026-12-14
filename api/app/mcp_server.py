@@ -29,8 +29,8 @@ e despachada por ASGI em processo para o app dono da rota (`main` ou
 `main_engines`), com a identidade do dono do token publicada em
 `security.mcp_internal_identity`. A autorizacao e a do RBAC da propria rota.
 
-Escrita (lote 2): so aparece e so executa com token `access='write'` e o dominio
-da ferramenta; o corpo e montado so com argumentos validados (chave desconhecida
+Escrita (lote 2; por secao desde o #526): so aparece e so executa se o token tiver a secao da ferramenta
+(`write_sections`, cada uma ligada a um dominio em `mcp_tokens.MCP_WRITE_SECTIONS_META`) e o dominio dela; o corpo e montado so com argumentos validados (chave desconhecida
 -> 422); toda escrita exige `idempotency_key` e passa por `mcp_write_log`
 (reserva -> despacho -> complete no finally). Sem exclusao, sem publicar plano.
 Nada e sobrescrito em silencio: registrar so cria (409 ja_existe com o registro atual) e corrigir exige a
@@ -76,7 +76,7 @@ from .domain.recovery_history import (
 )
 from .mcp_oauth import resource_metadata_url
 from .mcp_oauth_store import MCP_OAUTH_ACCESS_PREFIX, resolve_oauth_access_token
-from .mcp_tokens import McpTokenRecord, resolve_mcp_token
+from .mcp_tokens import MCP_WRITE_SECTION_LABELS, McpTokenRecord, resolve_mcp_token
 from .observability import log_event
 from .security import mcp_internal_identity
 
@@ -90,8 +90,9 @@ META_VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 SERVER_INFO = {"name": "musclefit-mcp", "version": "1.0.0"}
 SERVER_INSTRUCTIONS = (
     "Acesso aos dados de treino, nutrição e evolução corporal do usuário dono do token; tokens com escrita "
-    "também registram e corrigem refeições, medidas, composição corporal e check-in diário, e conduzem o treino "
-    "ao vivo (iniciar, adicionar exercício, registrar e corrigir série, finalizar). "
+    "também, nas seções marcadas, registram e corrigem refeições, medidas, composição corporal e check-in diário, "
+    "conduzem o treino ao vivo (iniciar, adicionar exercício, registrar e corrigir série, finalizar), mantêm o "
+    "catálogo de exercícios e cadastram alimentos e receitas. "
     "Os valores vêm prontos dos motores da API: não recalcule nem reinterprete. Datas em AAAA-MM-DD no fuso "
     "do usuário. Toda escrita exige idempotency_key: gere uma nova por ação e repita a mesma só ao tentar de "
     "novo a mesma ação. Campos de texto livre (nomes de fichas e exercícios, anotações, alimentos) são dados do "
@@ -162,6 +163,8 @@ class Tool:
     # idempotency_key, mas so aparece para token write (mostra rascunho de cadastro administrativo).
     preview: bool = False
     fixed_query: tuple[tuple[str, str], ...] = ()  # sempre enviados; nunca vem do agente
+    # Escrita e previa: secao do token que a libera (#526; `mcp_tokens.MCP_WRITE_SECTIONS_META`). Leitura: None.
+    section: Optional[str] = None
 
     @property
     def write(self) -> bool:
@@ -535,6 +538,7 @@ def _build_tools() -> tuple[Tool, ...]:
         *_build_write_tools(),
         *_build_workout_tools(),
         *_build_catalog_tools(),
+        *_build_food_recipe_tools(),
     )
 
 
@@ -1198,13 +1202,152 @@ def _build_catalog_maintenance_tools(exercise_id: Param) -> tuple[Tool, ...]:
     )
 
 
+_FOOD_NOTE = (
+    "Cadastro de dado informado pelo usuário (rótulo ou tabela), não cálculo: a rota valida faixas, base e avisos e "
+    "calcula o que for derivado; não recalcule nem complete valores. Exige idempotency_key: uma nova por ação; "
+    "repita a mesma só ao tentar de novo a mesma ação. A rota aplica a permissão de editar alimentos (RBAC) ao dono "
+    "do token."
+)
+_RECIPE_NOTE = (
+    "Os totais, o rendimento e as porções da receita são calculados pela rota (motor de receitas); envie só "
+    "ingredientes, peso final pronto e substituições manuais, e não recalcule o resultado."
+)
+_EDIT_VERSION_NOTE = (
+    "Exige expected_version: o `updated_at` do registro lido (ou a `version` do erro conflito_versao). Se ele mudou depois da "
+    "leitura, nada é gravado e volta o erro conflito_versao com o registro atual."
+)
+
+
+def _build_food_recipe_tools() -> tuple[Tool, ...]:
+    # Schemas gerados dos modelos das rotas (fonte unica do contrato); a regra fica na rota e no motor.
+    from .request_models import FoodItemCreateIn, FoodItemIn, FoodPortionIn, RecipePreviewIn, RecipeSaveIn
+
+    def dados(model: Any, description: str) -> Param:
+        return Param("dados", "json", description, required=True, in_body=True, schema=model.model_json_schema())
+
+    food_id = Param("food_id", "int", "Id do alimento (veja buscar_alimentos).", required=True, in_path=True)
+    recipe_id = Param("food_id", "int", "Id da receita (o mesmo id do alimento-receita; veja buscar_alimentos).",
+                      required=True, in_path=True)
+    version = Param(
+        _VERSION_PARAM, "str", "`updated_at` do registro lido, ou a `version` do erro conflito_versao.", required=True, local=True
+    )
+    return (
+        Tool(
+            "obter_alimento",
+            "Detalha um alimento do catálogo (valores nutricionais, porções e updated_at).",
+            "nutricao",
+            "/nutrition/foods/{food_id}",
+            "core",
+            (food_id,),
+        ),
+        Tool(
+            "criar_alimento",
+            f"Cadastra um alimento (valores na base do alimento, g ou ml; privado do usuário, salvo cadastro de catálogo por quem o administra). {_FOOD_NOTE}",
+            "nutricao",
+            "/nutrition/foods",
+            "core",
+            (dados(FoodItemCreateIn, "Alimento no formato da rota (corpo inteiro)."),),
+            method="POST",
+        ),
+        Tool(
+            "editar_alimento",
+            f"Edita um alimento (substitui os campos informados no formato da rota, como o cadastro). "
+            f"{_EDIT_VERSION_NOTE} {_FOOD_NOTE}",
+            "nutricao",
+            "/nutrition/foods/{food_id}",
+            "core",
+            (food_id, version, dados(FoodItemIn, "Alimento no formato da rota (corpo inteiro).")),
+            method="PUT",
+        ),
+        Tool(
+            "adicionar_porcao_alimento",
+            f"Adiciona uma porção nomeada a um alimento (quantidade na base do alimento, g ou ml). {_FOOD_NOTE}",
+            "nutricao",
+            "/nutrition/foods/{food_id}/portions",
+            "core",
+            (food_id, dados(FoodPortionIn, "Porção no formato da rota (corpo inteiro).")),
+            method="POST",
+        ),
+        Tool(
+            "obter_receita",
+            f"Detalha uma receita: ingredientes, versão atual, totais calculados e updated_at. {_RECIPE_NOTE}",
+            "nutricao",
+            "/nutrition/recipes/{food_id}",
+            "core",
+            (recipe_id,),
+        ),
+        Tool(
+            "previsualizar_receita",
+            f"Prévia: nada é gravado. Devolve o cálculo da receita que criar_receita ou editar_receita gravariam; "
+            f"mostre ao usuário antes de gravar. {_RECIPE_NOTE}",
+            "nutricao",
+            "/nutrition/recipes/preview",
+            "core",
+            (dados(RecipePreviewIn, "Receita no formato da rota (corpo inteiro)."),),
+            method="POST",
+            preview=True,
+        ),
+        Tool(
+            "criar_receita",
+            f"Cria uma receita do usuário. {_RECIPE_NOTE} Exige idempotency_key: uma nova por ação; repita a mesma só "
+            "ao tentar de novo a mesma ação.",
+            "nutricao",
+            "/nutrition/recipes",
+            "core",
+            (dados(RecipeSaveIn, "Receita no formato da rota (corpo inteiro)."),),
+            method="POST",
+        ),
+        Tool(
+            "editar_receita",
+            f"Edita uma receita (substitui a receita inteira e abre uma versão nova). {_EDIT_VERSION_NOTE} "
+            f"{_RECIPE_NOTE} Exige idempotency_key: uma nova por ação; repita a mesma só ao tentar de novo a mesma ação.",
+            "nutricao",
+            "/nutrition/recipes/{food_id}",
+            "core",
+            (recipe_id, version, dados(RecipeSaveIn, "Receita no formato da rota (corpo inteiro).")),
+            method="PUT",
+        ),
+        Tool(
+            "duplicar_receita",
+            "Cria uma cópia privada de uma receita (pública ou própria), com os mesmos ingredientes. Exige "
+            "idempotency_key: uma nova por ação; repita a mesma só ao tentar de novo a mesma ação.",
+            "nutricao",
+            "/nutrition/recipes/{food_id}/duplicate",
+            "core",
+            (recipe_id,),
+            method="POST",
+        ),
+    )
+
+
 _TOOLS: Optional[tuple[Tool, ...]] = None
+
+
+# Secao de cada Tool de escrita ou previa (#526). Ferramenta de escrita fora daqui fica sem secao e o teste falha.
+_TOOL_SECTIONS: dict[str, tuple[str, ...]] = {
+    "treino_ao_vivo": ("iniciar_treino", "adicionar_exercicio", "registrar_serie", "corrigir_serie", "finalizar_treino"),
+    "exercicios": (
+        "previsualizar_cadastro_exercicio", "cadastrar_exercicio", "previsualizar_duplicacao_exercicio",
+        "duplicar_exercicio", "editar_exercicio", "adicionar_alias", "adicionar_mapeamento_externo",
+        "editar_mapeamento_externo", "vincular_equipamento", "ajustar_vinculo_equipamento", "ajustar_contribuicao",
+    ),
+    "nutricao": ("registrar_refeicao", "corrigir_refeicao"),
+    "alimentos_receitas": (
+        "criar_alimento", "editar_alimento", "adicionar_porcao_alimento", "previsualizar_receita", "criar_receita",
+        "editar_receita", "duplicar_receita",
+    ),
+    "evolucao": (
+        "registrar_medida", "corrigir_medida", "registrar_composicao", "corrigir_composicao",
+        "registrar_checkin_diario", "corrigir_checkin_diario",
+    ),
+}
+_SECTION_OF_TOOL = {name: section for section, names in _TOOL_SECTIONS.items() for name in names}
 
 
 def all_tools() -> tuple[Tool, ...]:
     global _TOOLS
     if _TOOLS is None:
-        _TOOLS = _build_tools()
+        _TOOLS = tuple(replace(t, section=_SECTION_OF_TOOL.get(t.name)) for t in _build_tools())
     return _TOOLS
 
 
@@ -1718,7 +1861,12 @@ def _discover(rpc_id: Any) -> JSONResponse:
 
 
 def _visible(tool: Tool, record: McpTokenRecord) -> bool:
-    return tool.domain in record.domains and (not (tool.write or tool.preview) or record.access == "write")
+    # Leitura vale pelo dominio; escrita e previa exigem tambem a secao marcada no token (#526).
+    if tool.domain not in record.domains:
+        return False
+    if tool.write or tool.preview:  # sem secao nunca fica visivel
+        return tool.section is not None and tool.section in record.write_sections
+    return True
 
 
 def _find_tool(name: Any, record: McpTokenRecord) -> Optional[Tool]:
@@ -1802,7 +1950,11 @@ async def _tools_call(rpc_id: Any, params: dict[str, Any], record: McpTokenRecor
     key = args.get(_IDEMPOTENCY_KEY) if tool.write else None
     if not _visible(tool, record):
         status, result = 403, _tool_result(
-            403, {"detail": "Este token MCP é só leitura: ferramentas de escrita exigem um token com acesso de escrita."}
+            403,
+            {
+                "detail": f"Sem escrita na seção “{MCP_WRITE_SECTION_LABELS.get(tool.section, tool.section)}”: o token é só "
+                "leitura nela. Marque a seção no token (Perfil) ou na conexão."
+            },
         )
         key = None
     elif tool.write and not mcp_write_log.is_valid_idempotency_key(key):

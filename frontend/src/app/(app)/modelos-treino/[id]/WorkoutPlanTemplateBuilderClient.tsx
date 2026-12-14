@@ -246,6 +246,8 @@ export function WorkoutPlanTemplateBuilderClient() {
   // M97 F3: objetivo do Modelo (valor de `GET /training-goals`). null = ainda
   // não informado: o PUT sem o campo preserva o gravado e a criação usa o default.
   const [trainingGoal, setTrainingGoal] = useState<string | null>(null);
+  // #508: sem UI; só ecoa o motor gravado (ausente = a API preserva).
+  const [trainingEngine, setTrainingEngine] = useState<string | null>(null);
   const trainingGoalsQuery = useTrainingGoals();
   const trainingGoals = trainingGoalsQuery.data;
   const [isActive, setIsActive] = useState(true);
@@ -530,6 +532,8 @@ export function WorkoutPlanTemplateBuilderClient() {
     setVolumeMode(source.volume_mode || 'percent_budget');
     setCountingMode(normalizeCountingMode(source.volume_counting_mode));
     setTrainingGoal(source.training_goal ?? null);
+    // O motor vem do GET do Modelo (fonte da verdade); rascunho antigo sem o campo não o zera.
+    setTrainingEngine(source.training_engine ?? detail.training_engine ?? null);
     setIsActive(source.is_active ?? true);
     setVisibility(source.visibility ?? detail.visibility ?? 'publico');
     const { slots: hydratedSlots, itemServerIds: hydratedItemServerIds } = hydrateSlotsWithItemIds(
@@ -762,6 +766,7 @@ export function WorkoutPlanTemplateBuilderClient() {
       volume_mode: volumeMode,
       volume_counting_mode: countingMode,
       ...(trainingGoal != null ? { training_goal: trainingGoal } : {}),
+      ...(trainingEngine != null ? { training_engine: trainingEngine } : {}),
       is_active: isActive,
       ...(visibility != null ? { visibility } : {}),
       // Só num rascunho de periodização ainda não salvo. É isto que marca

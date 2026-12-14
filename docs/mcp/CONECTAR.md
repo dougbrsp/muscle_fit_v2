@@ -6,12 +6,21 @@ Um agente de IA (Claude Code, Claude Desktop ou outro cliente MCP) pode consulta
 
 1. Entre no app e abra **Perfil**.
 2. Em **Conexões MCP (agentes de IA)**, clique em **Nova conexão**.
-3. Informe um nome (ex.: "Claude Code"), marque os domínios que o agente pode ler (**Treino**, **Nutrição**, **Evolução**) e, se quiser, uma validade em dias. Sem validade, o token não expira. Para o agente também poder registrar ou corrigir dados, marque **Permitir registrar dados (escrita)**. A opção vem desmarcada, e uma conexão criada sem ela não ganha escrita depois: gere outra.
+3. Informe um nome (ex.: "Claude Code"), marque os domínios que o agente pode ler (**Treino**, **Nutrição**, **Evolução**) e, se quiser, uma validade em dias. Sem validade, o token não expira. Para o agente também poder gravar dados, marque **Permitir registrar dados (escrita)** e, em seguida, as **seções de escrita** que ele pode usar (ADR [0072](../adr/0072-mcp-escrita-por-secao.md)). As seções são:
+   - **Treino ao vivo (sessão e séries)**: iniciar, registrar e corrigir séries, finalizar treino. Exige o domínio Treino.
+   - **Catálogo de exercícios**: cadastro e manutenção do catálogo. Exige o domínio Treino e a permissão de administração de catálogos do seu usuário.
+   - **Refeições**: registrar e corrigir refeições. Exige o domínio Nutrição.
+   - **Alimentos e receitas**: cadastrar e editar alimentos e receitas. Exige o domínio Nutrição. Vem **desmarcada**: marque só se quiser que o agente altere o catálogo de alimentos.
+   - **Medidas, composição e check-in**: registrar e corrigir medidas, composição corporal e check-in diário. Exige o domínio Evolução.
+   
+   Uma seção só aparece se o domínio dela estiver marcado. A escrita vem desmarcada por padrão, e uma conexão criada sem seção não ganha escrita depois: gere outra. Planos e Modelos de treino não são gravados pelo agente, e nada é excluído.
 4. Clique em **Gerar token** e copie o token `mfp_...` e a **URL do servidor MCP**.
 
 O token aparece **uma única vez**. Se perder, revogue a conexão e crie outra. A lista do Perfil mostra só o prefixo, os domínios, a validade e o último uso.
 
 Cada usuário pode ter até `MCP_TOKEN_MAX_ACTIVE_PER_USER` tokens ativos (`api/app/mcp_tokens.py`). Ao tentar criar mais um, a API responde 409; revogue um antigo antes.
+
+**Mudança de contrato (ADR [0072](../adr/0072-mcp-escrita-por-secao.md)).** A criação (`POST /mcp-tokens`) e a decisão do consentimento OAuth não aceitam mais o campo `access`: enviá-lo responde 422 com a orientação de usar `write_sections`. Antes, o campo era ignorado em silêncio e o token saía só de leitura. Quem integra por API deve enviar as seções de escrita.
 
 **URL do servidor:** `<base da API>/mcp`. Use a URL exibida na tela de criação, com o botão de copiar.
 
@@ -50,7 +59,7 @@ Esses clientes fazem login por OAuth (ADR [0054](../adr/0054-mcp-oauth.md)) e n�
    - o selo de identidade: **Domínio verificado: <domínio>** (o aplicativo publicou um documento de cliente no próprio domínio) ou **Não verificado** (o aplicativo só se declarou na conexão). Domínios com acento aparecem em punycode (`xn--...`).
    O aviso pede que você só permita se iniciou a conexão agora. Ele aparece sempre.
 4. Escolha os **domínios** que o agente pode ler (Treino, Nutrição e Evolução, todos marcados por padrão). Sem nenhum marcado, **Permitir** fica desabilitado.
-5. A opção **Permitir registrar dados (escrita)** só aparece se o aplicativo pediu escrita. Marque-a só se quiser que o agente registre e corrija dados. O aviso lista o que ele pode gravar; nada é excluído.
+5. A opção **Permitir registrar dados (escrita)** só aparece se o aplicativo pediu escrita. Marque-a só se quiser que o agente registre e corrija dados. Em seguida, marque as **seções de escrita** que ele pode usar (as mesmas da seção 1, com a de alimentos e receitas desmarcada). Só são enviadas seções dos domínios marcados. O aviso lista o que ele pode gravar; nada é excluído.
 6. **Permitir** devolve você ao aplicativo. **Negar** devolve o erro `access_denied` ao aplicativo.
 
 Depois de conectado, a conexão aparece no Perfil, em **Conexões MCP (agentes de IA)**, com o nome do aplicativo e "via OAuth". Para cortar o acesso, clique em **Revogar** ali. A revogação vale na próxima chamada, e o cliente precisa de uma conexão nova para voltar.
@@ -72,12 +81,12 @@ O token pessoal (`mfp_...`, seções 1 e 2) continua valendo para Claude Code, C
 | `invalid_grant` no cliente | O código de autorização expirou (`MCP_OAUTH_CODE_TTL_SECONDS`, uso único), já foi usado, ou o teto de conexões foi atingido na troca. | Comece a conexão de novo pelo cliente. |
 | Renovação recusada com `invalid_grant`, mas a conexão segue ativa no Perfil | O refresh venceu (`MCP_OAUTH_REFRESH_TTL_DAYS` sem renovar), foi revogado, ou foi apresentado por outro cliente. Reapresentar um refresh já trocado não é motivo de recusa: ele gera um par novo (ADR 0067). | Conecte de novo. |
 | `401` no `/mcp` depois de um tempo | O token de acesso vale por `MCP_OAUTH_ACCESS_TTL_SECONDS`, com tolerância de `MCP_OAUTH_ACCESS_EXPIRY_GRACE_SECONDS` depois do vencimento para chamadas paralelas à renovação; o 401 traz `error="invalid_token"` no desafio Bearer. O cliente deve renová-lo sozinho com o refresh. Se a renovação falhar (refresh expirado, conexão revogada ou usuário inativo), a conexão não volta. | Conecte de novo. |
-| Escrita não aparece para o agente | O aplicativo não pediu escrita, ou você não marcou a opção no consentimento. | Conecte de novo e marque a escrita, se quiser. |
+| Escrita não aparece para o agente | O aplicativo não pediu escrita, ou você não marcou a opção no consentimento, ou a seção da ferramenta não está marcada. | Conecte de novo e marque a escrita e a seção, se quiser. |
 | Login leva para "Perfil" com troca de senha | Senha temporária pendente. O retorno ao consentimento não é preservado. | Troque a senha, depois comece a conexão de novo pelo cliente. |
 
 ## 3. Ferramentas
 
-As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, as do treino ao vivo na seção 3.3 e as do catálogo de exercícios na seção 3.7. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
+As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, as do treino ao vivo na seção 3.3, as do catálogo de exercícios na seção 3.7 e as de alimentos e receitas na seção 3.8. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
 
 | Ferramenta | Domínio | Parâmetros | Exemplos de perguntas |
 |---|---|---|---|
@@ -103,7 +112,7 @@ As ferramentas desta seção são somente leitura. As de escrita estão na seç�
 
 ### 3.1 Ferramentas de escrita
 
-Só aparecem no `tools/list` e só executam para token com **escrita** e com o domínio marcado (`api/app/mcp_server.py`, `_visible`). Um token de leitura que chama uma delas recebe 403. Toda escrita exige `idempotency_key` (seção 3.2). Registrar só cria: se o registro do dia já existe, nada é gravado e a resposta é 409 `ja_existe`; para mudar, use `corrigir_*` com a `version` que veio nessa resposta. O servidor não calcula nada: o que é registrado é o que você envia. Por isso, em `quick_entry`, kcal e macros vêm já calculados pelo agente, e a rota soma os totais.
+Só aparecem no `tools/list` e só executam para token com **escrita**, com o domínio marcado e com a **seção** da ferramenta marcada (`api/app/mcp_server.py`, `_visible`; seção em `_TOOL_SECTIONS`). O filtro é fail-closed: ferramenta de escrita ou prévia sem seção cadastrada nunca aparece. Um token sem a seção, ou de leitura, que chama uma delas recebe 403 com o nome da seção. Toda escrita exige `idempotency_key` (seção 3.2). Registrar só cria: se o registro do dia já existe, nada é gravado e a resposta é 409 `ja_existe`; para mudar, use `corrigir_*` com a `version` que veio nessa resposta. O servidor não calcula nada: o que é registrado é o que você envia. Por isso, em `quick_entry`, kcal e macros vêm já calculados pelo agente, e a rota soma os totais.
 
 `*` = obrigatório. Datas em `AAAA-MM-DD`. Textos têm o limite do próprio parâmetro (`max_length` em `api/app/mcp_server.py`; o padrão é `MAX_STRING_ARG_LENGTH`).
 
@@ -316,6 +325,26 @@ Ferramentas do domínio Treino para consultar e manter o catálogo canônico de 
 **Depois de um 504 ou erro de rede no cadastro ou na duplicação.** O 504 significa resultado desconhecido: a rota pode ter concluído a gravação depois do prazo. Não repita às cegas. Chame `buscar_exercicios_catalogo` com o nome exato e `active_only=false`. Se o exercício aparece, a gravação aconteceu: não repita. Se não aparece, repita com **chave nova**. Se mesmo assim ele já existir, a repetição dá 409 com `atual` e nada é duplicado. Na manutenção, leia `obter_exercicio_catalogo` antes de repetir.
 
 
+### 3.8 Alimentos e receitas
+
+Sete ferramentas de escrita e prévia, da seção **Alimentos e receitas** (ADR [0072](../adr/0072-mcp-escrita-por-secao.md)), mais duas de leitura. As de escrita exigem o domínio Nutrição, a seção marcada e `idempotency_key` (seção 3.2), exceto as prévias, que não gravam. A rota aplica também a permissão de editar alimentos (RBAC) do dono do token. Os totais, o rendimento e as porções das receitas são calculados pela rota: envie só os ingredientes e os valores informados, sem recalcular.
+
+| Ferramenta | Rota | Argumentos | Efeito |
+|---|---|---|---|
+| `obter_alimento` (leitura) | `GET /nutrition/foods/{food_id}` | `food_id`\* | Valores nutricionais, porções e `updated_at`. |
+| `obter_receita` (leitura) | `GET /nutrition/recipes/{food_id}` | `food_id`\* (id da receita) | Ingredientes, versão atual, totais calculados e `updated_at`. |
+| `criar_alimento` | `POST /nutrition/foods` | `dados`\* (alimento no formato da rota, corpo inteiro) | Cadastra um alimento privado do usuário. |
+| `editar_alimento` | `PUT /nutrition/foods/{food_id}` | `food_id`\*, `expected_version`\* (o `updated_at` lido, ou a `version` do erro), `dados`\* | Substitui os campos informados. Se o alimento mudou depois da leitura: 409 `conflito_versao`, sem gravar. |
+| `adicionar_porcao_alimento` | `POST /nutrition/foods/{food_id}/portions` | `food_id`\*, `dados`\* (porção no formato da rota) | Adiciona uma porção nomeada, com quantidade na base do alimento (g ou ml). |
+| `previsualizar_receita` | `POST /nutrition/recipes/preview` | `dados`\* (receita no formato da rota) | Prévia: nada é gravado. Mostre o resultado ao usuário antes de criar ou editar. Sem `idempotency_key`. |
+| `criar_receita` | `POST /nutrition/recipes` | `dados`\* (receita no formato da rota) | Cria uma receita do usuário. |
+| `editar_receita` | `PUT /nutrition/recipes/{food_id}` | `food_id`\*, `expected_version`\* (o `updated_at` lido, ou a `version` do erro), `dados`\* | Substitui a receita inteira e abre uma versão nova. Versão divergente: 409 `conflito_versao`. |
+| `duplicar_receita` | `POST /nutrition/recipes/{food_id}/duplicate` | `food_id`\* (id da receita) | Cria uma cópia privada, pública ou própria, com os mesmos ingredientes. |
+
+- A prévia de receita mostra o cálculo que `criar_receita` ou `editar_receita` gravariam. Mostre-o ao usuário antes de gravar.
+- Em `criar_alimento` e `editar_alimento`, valores são o que o usuário informou (rótulo ou tabela). O servidor não calcula derivados fora da rota.
+- Depois de um 5xx, 504 ou erro de rede, siga a seção 3.2: leia o alimento ou a receita com `obter_alimento` ou `obter_receita` antes de repetir com chave nova.
+
 ## 4. Erros
 
 Erros do treino ao vivo (`sessao_ativa`, série inexistente, sessão finalizada) estão na seção 3.4. Há dois níveis. Um erro de **conexão** aparece como código HTTP na resposta do `/mcp`. Um erro de **ferramenta** vem com resposta HTTP 200 e a mensagem `Erro <status> (<categoria>): <detalhe>`.
@@ -325,7 +354,7 @@ Erros do treino ao vivo (`sessao_ativa`, série inexistente, sessão finalizada)
 | **401** | Conexão | Token inválido, revogado ou expirado. Também ocorre se o usuário estiver inativo ou com troca de senha pendente. | Confira se o token foi copiado inteiro. Se a conexão foi revogada ou expirou, gere outra no Perfil. |
 | **403** | Conexão | `Origin` não permitida. Clientes locais normalmente não enviam esse cabeçalho. | Use o cliente MCP diretamente, sem página web intermediária. |
 | **403** | Ferramenta (`permissao`) | O RBAC da rota negou o acesso, por exemplo a um aluno sem vínculo com quem pediu. | Peça acesso pelo fluxo normal do app. |
-| **403** | Ferramenta (`permissao`) | Token **sem escrita** chamou uma ferramenta de escrita. Nada foi gravado nem registrado. | Gere uma conexão nova com **Permitir registrar dados (escrita)** marcado. |
+| **403** | Ferramenta (`permissao`) | Token **sem escrita**, ou sem a **seção** da ferramenta, chamou uma ferramenta de escrita ou prévia. A mensagem cita o nome da seção. Nada foi gravado nem registrado. | Gere uma conexão nova com **Permitir registrar dados (escrita)** e a seção marcados. |
 | **409** | Ferramenta (`conflito`), com o campo `motivo` | `conflito_versao`: o registro mudou desde a sua leitura (`corrigir_refeicao`, `corrigir_medida`, `corrigir_composicao`, `corrigir_checkin_diario` ou `corrigir_serie`). Nada foi gravado. | Em refeição, leia `nutricao_dia` de novo e use o `updated_at` novo. Nas demais, use a `version` do campo `version` desta resposta. Depois, uma chave nova. |
 | **409** | Ferramenta (`conflito`), com o campo `motivo` | `ja_existe`: já há registro no dia (e no local, para medida) e a criação não substitui. Nada foi gravado. A resposta traz o registro atual (`atual`) e a `version`. | Use a ferramenta `corrigir_*` correspondente, com o `id` de `atual` e a `version`, e uma chave nova. |
 | **409** | Ferramenta (`conflito`), com o campo `motivo` | `nao_verificavel`: em `registrar_composicao`, ou ao mudar o dia em `corrigir_composicao`, a lista de composições (500 mais recentes) está cheia e o dia pedido é mais antigo que ela, então o servidor não consegue conferir se já existe registro. Nada foi gravado. | Localize o registro desse dia e use `corrigir_composicao` com o `id` e a `version` dele. Se não achar, fale com o usuário. |
@@ -358,7 +387,7 @@ Ferramenta que não existe ou não está nos domínios do token recebe a mensage
 - Revogar uma conexão não afeta as outras. Use um token por cliente, para revogar só o que precisar.
 - Dê apenas os domínios que o agente precisa. Use validade quando a conexão for temporária.
 - **Auditoria.** Cada chamada gera o log `mcp.tool_call` com token, usuário dono, aluno alvo (`target_user_id`, quando a ferramenta recebe `user_id`), ferramenta, status e duração. Nas escritas, o log traz `write` e um prefixo curto da chave. Cada escrita também fica em `mcp_write_log` (token, dono, alvo, ferramenta, chave, status e o corpo da resposta até o prazo de `MCP_IDEMPOTENCY_TTL_HOURS` horas). Nessa tabela, o alvo passa a ser o dono real do dado quando a resposta o informa. O log `mcp.tool_call` nunca registra o token nem o conteúdo. As linhas somem se o usuário ou o token for excluído.
-- **Escrita sem confirmação por ação.** Quem gera um token com escrita autoriza o agente a registrar e corrigir os dados dos domínios marcados. Não há aprovação a cada gravação. Revise o que o agente gravou (diário de nutrição, medidas, composição, check-in e treinos) e revogue a conexão se preciso.
+- **Escrita sem confirmação por ação.** Quem gera um token com escrita autoriza o agente a registrar e corrigir os dados das seções marcadas (seção 1). Não há aprovação a cada gravação. Revise o que o agente gravou (diário de nutrição, medidas, composição, check-in e treinos) e revogue a conexão se preciso.
 - **Sem exclusão.** Nenhuma ferramenta apaga dados; a exclusão continua só no app.
 - **Token de personal ou admin alcança outros alunos.** Nas ferramentas `nutricao_hoje` e `nutricao_dia`, o parâmetro `user_id` consulta os alunos que o RBAC do papel do dono do token permite; o acesso é recusado para quem não tem vínculo. O papel é lido a cada chamada (`resolve_mcp_token`, em `api/app/mcp_tokens.py`), então uma mudança de papel ou de vínculo vale na próxima chamada, sem trocar o token. Gere e distribua token de personal ou admin só para quem precisa desse alcance.
 - **Trocar a senha, recuperar a senha ou ter a senha resetada por um administrador revoga todos os tokens MCP do usuário.** O agente perde o acesso na hora e é preciso gerar uma conexão nova no Perfil.

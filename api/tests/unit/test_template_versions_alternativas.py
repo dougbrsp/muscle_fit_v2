@@ -37,7 +37,7 @@ def test_modelo_aceita_0_1_e_2_e_recusa_3_e_ids_nao_positivos():
 
 
 def test_coluna_esta_nos_tres_sql():
-    assert tv.ITEM_FIELDS[-1] == "alternatives_json"
+    assert "alternatives_json" in tv.ITEM_FIELDS
     assert "i.alternatives_json" in tv.VERSION_ITEMS_SQL
     assert "i.alternatives_json" in tv.COPY_ITEMS_SQL
     assert "alternatives_json" in tv.INSERT_ITEM_SQL

@@ -39,13 +39,19 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from . import mcp_oauth_store as store
 from .client_ip import client_ip
 from .db import transaction
-from .mcp_tokens import require_session_credential
+from .mcp_tokens import (
+    MCP_WRITE_SECTIONS,
+    McpSectionError,
+    reject_legacy_access,
+    require_session_credential,
+    write_sections_catalog,
+)
 from .runtime_guard import em_lambda_real
 from .security import Identity
 
@@ -608,9 +614,14 @@ def oauth_authorize(
 
 
 class DecisaoIn(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def _sem_access(cls, data):
+        return reject_legacy_access(data)
+
     approve: bool
     domains: list[str] = Field(default_factory=list, max_length=10)
-    access: str = Field(default="read", pattern="^(read|write)$")
+    write_sections: list[str] = Field(default_factory=list, max_length=len(MCP_WRITE_SECTIONS))
 
 
 def _pending_or_404(request_id: str) -> dict:
@@ -636,6 +647,7 @@ def oauth_request_info(request_id: str, identity: Identity = Depends(require_ses
         "redirect_host": ascii_host(urlsplit(pedido["redirect_uri"]).hostname),
         "scope": scope,
         "write_requested": SCOPE_WRITE in scope.split(),
+        "write_sections_catalog": write_sections_catalog(),
     }
 
 
@@ -649,12 +661,14 @@ def oauth_request_decision(
         if not store.deny_request(request_id):
             raise HTTPException(status_code=410, detail="Pedido ja encerrado.")
         return {"redirect_url": _with_query(pedido["redirect_uri"], {"error": "access_denied", **base})}
-    if payload.access == "write" and SCOPE_WRITE not in (pedido.get("scope") or "").split():
+    if payload.write_sections and SCOPE_WRITE not in (pedido.get("scope") or "").split():
         raise HTTPException(status_code=400, detail="O cliente nao pediu escrita (mcp:write).")
     try:
-        code = store.approve_request(request_id, identity.user_id, payload.domains, payload.access)
+        code = store.approve_request(request_id, identity.user_id, payload.domains, payload.write_sections)
     except store.McpOAuthLimitError:
         raise HTTPException(status_code=409, detail="Limite de conexoes e tokens ativos atingido. Revogue um no Perfil.")
+    except McpSectionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except ValueError:
         raise HTTPException(status_code=400, detail="Escolha ao menos um dominio valido.")
     if code is None:

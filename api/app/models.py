@@ -3,10 +3,13 @@ from decimal import Decimal
 from typing import Any, ClassVar, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
+from .domain.strength import optional_engine_value
+from .domain.strength.set_plan import normalize_set_plan
 from .domain.training_goal import optional_goal_value
 from .generation.alternative_rotation import MAX_OPTIONS, MAX_ROTATION_WEEK, OPTION_PARAM_FIELDS, OPTION_SETS_MIN
 from .domain.training_history import compose_rpe_target, normalize_rpe_target
 from .domain.prescription_defaults import DEFAULT_MAX_REST_SECONDS, DEFAULT_MIN_REST_SECONDS
+from .domain.prescription_limits import REST_SECONDS_FIELD_MAX, REST_SECONDS_FIELD_MIN
 from .domain.set_measures import MEASURE_UNKNOWN, item_validation_message, parse_measure
 from .domain.set_sides import apply_canonical_to_model
 from .request_models import NOTES_MAX
@@ -443,10 +446,6 @@ class WorkoutPlanGenerateIn(BaseModel):
     rotation_week: Optional[int] = Field(default=None, ge=1, le=MAX_ROTATION_WEEK)
 
 
-# Faixa do descanso por exercicio no editor (item e alternativa, mesmo limite).
-REST_SECONDS_FIELD_MAX = 600
-
-
 class SlotItemAlternativeIn(BaseModel):
     mapping_id: int = Field(gt=0)
     equipment_id: int = Field(gt=0)
@@ -454,7 +453,7 @@ class SlotItemAlternativeIn(BaseModel):
     # ausente/nulo herda do item. Mesmas faixas do item.
     sets_count: Optional[int] = None
     rpe_target: Optional[str] = None
-    rest_seconds: Optional[int] = Field(default=None, ge=1, le=REST_SECONDS_FIELD_MAX)
+    rest_seconds: Optional[int] = Field(default=None, ge=REST_SECONDS_FIELD_MIN, le=REST_SECONDS_FIELD_MAX)
     measure: Optional[str] = None
     time_window_seconds: Optional[int] = None
 
@@ -572,7 +571,7 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
     # intervalo sem ser limitado por ele. Mesmos limites de
     # warmup_rest_seconds; só faz sentido para item_kind='equipment'
     # (validado em _validate_template_payload).
-    rest_seconds: Optional[int] = Field(default=None, ge=1, le=REST_SECONDS_FIELD_MAX)
+    rest_seconds: Optional[int] = Field(default=None, ge=REST_SECONDS_FIELD_MIN, le=REST_SECONDS_FIELD_MAX)
     # Medida da série (Lote T2; colunas da 089; dono `domain/set_measures.py`):
     # `reps` (default; None = reps) | `duration` (exige
     # `duration_seconds_target`) | `max_reps` (`time_window_seconds`
@@ -589,6 +588,22 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
     training_goal: Optional[str] = None
     # RPE-alvo por série (#146): ver `WorkoutPlanExerciseIn.rpe_targets_by_set`.
     rpe_targets_by_set: Optional[list[float]] = None
+    # Plano por série do motor de força (#508; dono `domain/strength/set_plan.py`).
+    # Só em Modelo com `training_engine='strength_v1'` (422 no Modelo de motor padrao, em
+    # `workout_plan_templates`). Nulo/vazio = sem plano e fora do dump.
+    set_plan: Optional[list[dict[str, Any]]] = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_set_plan(self, handler):
+        data = handler(self)
+        if data.get("set_plan") is None:
+            data.pop("set_plan", None)
+        return data
+
+    @field_validator("set_plan")
+    @classmethod
+    def _set_plan_valido(cls, value):
+        return normalize_set_plan(value) or None
 
     @field_validator("training_goal")
     @classmethod
@@ -689,7 +704,23 @@ class WorkoutPlanTemplateIn(BaseModel):
     # e a edição PRESERVA o gravado (`workout_plan_templates.
     # _resolve_training_goal`). Valor fora do vocabulário -> 422.
     training_goal: Optional[str] = None
+    # Motor do Modelo (#508; dono `domain/strength`): `standard` | `strength_v1`.
+    # `None` = preserva o gravado (como `training_goal`); criação grava o default.
+    training_engine: Optional[str] = None
     slots: list[WorkoutPlanTemplateSlotIn] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_engine(self, handler):
+        # Ausente nao sai no dump (a forma de antes da #508 se mantem); no PUT ausente = preserva.
+        data = handler(self)
+        if data.get("training_engine") is None:
+            data.pop("training_engine", None)
+        return data
+
+    @field_validator("training_engine")
+    @classmethod
+    def _training_engine_valido(cls, value: Optional[str]) -> Optional[str]:
+        return optional_engine_value(value)
 
     @field_validator("volume_counting_mode")
     @classmethod

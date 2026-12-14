@@ -105,7 +105,23 @@ export type WorkoutPlanTemplateSlotItem = {
   // M97 F3 (coluna da 093): override do objetivo do Modelo neste item (valor de
   // `GET /training-goals`); null = herda. Só item de grupo muscular/equipamento.
   training_goal?: string | null;
+  // Motor de força (#508): plano por série gravado; null/ausente = sem plano. Só ecoado.
+  set_plan?: WorkoutPlanTemplateSetPlanEntry[] | null;
 } & CardioPrescriptionExtras;
+
+/** Série do plano por série (#508); valores vêm da API e são ecoados sem tocar. */
+export type WorkoutPlanTemplateSetPlanEntry = {
+  type: string;
+  load_pct?: number | null;
+  load_basis?: string | null;
+  load_kg?: number | null;
+  reps_min: number;
+  reps_max: number;
+  rpe?: number | null;
+  rest_seconds?: number | null;
+  tempo?: string | null;
+  note?: string | null;
+};
 
 export type WorkoutPlanTemplateSlotType = 'normal' | 'descanso';
 
@@ -159,6 +175,8 @@ export type WorkoutPlanTemplateListItem = {
   volume_counting_mode?: string;
   /** Objetivo de treino do Modelo (093; valor de `GET /training-goals`). Ausente = default. */
   training_goal?: string;
+  /** Motor de prescrição (#508): valor do motor, ecoado da API. Ausente na API = preserva o gravado. */
+  training_engine?: string;
   is_active: boolean;
   created_by_user_id: number;
   created_by_username: string | null;
@@ -238,6 +256,8 @@ export type WorkoutPlanTemplateDetail = {
   volume_counting_mode?: string;
   /** Objetivo de treino do Modelo (093; valor de `GET /training-goals`). Ausente = default. */
   training_goal?: string;
+  /** Motor de prescrição (#508): valor do motor, ecoado da API. Ausente na API = preserva o gravado. */
+  training_engine?: string;
   is_active: boolean;
   created_by_user_id: number;
   visibility: TemplateVisibility;
@@ -291,7 +311,7 @@ export type WorkoutPlanTemplateVersionSlot = Omit<WorkoutPlanTemplateSlot, 'item
 
 export type WorkoutPlanTemplateVersionDetail = Pick<
   WorkoutPlanTemplateDetail,
-  'id' | 'name' | 'description' | 'training_type_id' | 'volume_mode' | 'grid_rows' | 'grid_cols' | 'training_goal'
+  'id' | 'name' | 'description' | 'training_type_id' | 'volume_mode' | 'grid_rows' | 'grid_cols' | 'training_goal' | 'training_engine'
 > & {
   slots: WorkoutPlanTemplateVersionSlot[];
   version: {
@@ -344,6 +364,8 @@ export type WorkoutPlanTemplateSlotItemPayload = {
   // M97 F3 (coluna da 093): override do objetivo do Modelo neste item (valor de
   // `GET /training-goals`); null = herda. Só item de grupo muscular/equipamento.
   training_goal?: string | null;
+  // Motor de força (#508): plano por série gravado; null/ausente = sem plano. Só ecoado.
+  set_plan?: WorkoutPlanTemplateSetPlanEntry[] | null;
 } & CardioPrescriptionExtras;
 
 export type WorkoutPlanTemplateSlotPayload = {
@@ -369,6 +391,8 @@ export type WorkoutPlanTemplatePayload = {
   volume_counting_mode?: string | null;
   /** Objetivo de treino do Modelo (093). Ausente = a API preserva o gravado (criação: default). */
   training_goal?: string | null;
+  /** Ecoa o gravado (#508); ausente = a API preserva. */
+  training_engine?: string;
   is_active: boolean;
   /** Ausente: criar = público; editar = mantém o gravado. */
   visibility?: TemplateVisibility;

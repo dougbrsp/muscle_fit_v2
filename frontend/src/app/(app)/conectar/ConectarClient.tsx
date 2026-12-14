@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { BRAND } from '@/theme';
+import { pruneWriteSections, WriteSectionMeta, WriteSectionsField } from '../perfil/McpTokensCard';
 
 type McpDomain = 'treino' | 'nutricao' | 'evolucao';
 
@@ -27,22 +28,28 @@ export interface OAuthRequestInfo {
   client_id_host: string | null;
   scope: string;
   write_requested: boolean;
+  write_sections_catalog?: WriteSectionMeta[];
 }
 
 export interface DecisionBody {
   approve: boolean;
   domains: string[];
-  access: 'read' | 'write';
+  write_sections: string[];
 }
 
-/** Corpo do POST de decisão; escrita só vale se foi pedida e marcada. */
+/** Corpo do POST de decisão; escrita só vale se foi pedida, e só nas seções dos domínios marcados. */
 export function buildDecisionBody(
   approve: boolean,
   domains: string[],
-  allowWrite: boolean,
+  writeSections: string[],
   writeRequested: boolean,
+  catalog: WriteSectionMeta[] = [],
 ): DecisionBody {
-  return { approve, domains: approve ? domains : [], access: approve && allowWrite && writeRequested ? 'write' : 'read' };
+  return {
+    approve,
+    domains: approve ? domains : [],
+    write_sections: approve && writeRequested ? pruneWriteSections(writeSections, catalog, domains) : [],
+  };
 }
 
 export function showWriteOption(info: Pick<OAuthRequestInfo, 'write_requested'> | undefined): boolean {
@@ -90,7 +97,7 @@ const ERROR_TEXT: Record<ConnectErrorKind, { title: string; body: string }> = {
 export function ConectarClient() {
   const pedido = useSearchParams().get('pedido');
   const [domains, setDomains] = useState<string[]>(DOMAIN_OPTIONS.map((o) => o.value));
-  const [allowWrite, setAllowWrite] = useState(false);
+  const [writeSections, setWriteSections] = useState<string[]>([]);
 
   const infoQuery = useQuery({
     queryKey: ['oauth-request', pedido],
@@ -99,6 +106,7 @@ export function ConectarClient() {
     retry: false,
   });
   const info = infoQuery.data;
+  const catalog = info?.write_sections_catalog ?? [];
 
   const decide = useMutation({
     mutationFn: (body: DecisionBody) =>
@@ -178,7 +186,14 @@ export function ConectarClient() {
             <Alert color="yellow" icon={<IconAlertTriangle />}>
               Só permita se você mesmo iniciou esta conexão agora.
             </Alert>
-            <Checkbox.Group label="Domínios" value={domains} onChange={setDomains}>
+            <Checkbox.Group
+              label="Domínios"
+              value={domains}
+              onChange={(next) => {
+                setDomains(next);
+                setWriteSections((current) => pruneWriteSections(current, catalog, next));
+              }}
+            >
               <Group mt="xs">
                 {DOMAIN_OPTIONS.map((option) => (
                   <Checkbox key={option.value} value={option.value} label={option.label} />
@@ -186,25 +201,13 @@ export function ConectarClient() {
               </Group>
             </Checkbox.Group>
             {showWriteOption(info) && (
-              <>
-                <Checkbox
-                  label="Permitir registrar dados (escrita)"
-                  checked={allowWrite}
-                  onChange={(event) => setAllowWrite(event.currentTarget.checked)}
-                />
-                {allowWrite && (
-                  <Alert color="yellow" icon={<IconAlertTriangle />}>
-                    O agente poderá registrar e corrigir refeições, medidas, composição corporal, check-ins diários e treinos (iniciar, registrar séries e finalizar).
-                    Nunca poderá excluir.
-                  </Alert>
-                )}
-              </>
+              <WriteSectionsField catalog={catalog} domains={domains} value={writeSections} onChange={setWriteSections} />
             )}
             <Group justify="flex-end">
               <Button
                 variant="default"
                 disabled={busy}
-                onClick={() => decide.mutate(buildDecisionBody(false, domains, allowWrite, info.write_requested))}
+                onClick={() => decide.mutate(buildDecisionBody(false, domains, writeSections, info.write_requested, catalog))}
               >
                 Negar
               </Button>
@@ -212,7 +215,7 @@ export function ConectarClient() {
                 color="brand"
                 loading={busy}
                 disabled={domains.length === 0}
-                onClick={() => decide.mutate(buildDecisionBody(true, domains, allowWrite, info.write_requested))}
+                onClick={() => decide.mutate(buildDecisionBody(true, domains, writeSections, info.write_requested, catalog))}
               >
                 Permitir
               </Button>

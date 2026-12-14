@@ -20,6 +20,9 @@ Regras, em ordem (a primeira que casa decide):
    `moderate`/`high` só existem com perfis confiáveis nos dois lados.
 Ordem dos níveis (`LEVEL_ORDER`, `level_rank`, `at_least`) e piso de exibição (`DISPLAY_MIN_LEVEL`) moram aqui:
 rota e tela não decidem ordem nem piso.
+Exibição (#519, aditivo): `display_level` separa dado faltante de baixa de verdade. `insufficient` ("Sem dados
+suficientes") vale para `unknown` e para o `low` da regra 5 (motivo `no_reliable_profile`); o `low` das regras 3 e 4 segue
+`low`. `cycle_similarity` compara as opções de cada ciclo da rotação (ciclo -> opção via `alternative_rotation`).
 Confiança: perfis confiáveis nos dois lados -> a menor confiança entre eles; caso contrário `low`.
 """
 
@@ -28,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields
 from typing import Any, Final, Iterable, Mapping, Optional
 
+from ..generation.alternative_rotation import week_option_index
 from . import resistance_profile as rp
 
 REDUNDANCY_VERSION: Final = "redundancy-v1"
@@ -48,6 +52,12 @@ LEVELS: Final[dict[str, str]] = {
 # Do menos ao mais redundante.
 LEVEL_ORDER: Final = (UNKNOWN, LOW, MODERATE, HIGH, NEAR_DUPLICATE)
 DISPLAY_MIN_LEVEL: Final = MODERATE  # piso padrão de exibição do aviso
+
+
+INSUFFICIENT: Final = "insufficient"
+# Vocabulário de exibição (não altera LEVELS/LEVEL_ORDER): do menos ao mais parecido.
+DISPLAY_LEVELS: Final[dict[str, str]] = {INSUFFICIENT: "Sem dados suficientes", **{k: v for k, v in LEVELS.items() if k != UNKNOWN}}
+DISPLAY_LEVEL_ORDER: Final = (INSUFFICIENT, LOW, MODERATE, HIGH, NEAR_DUPLICATE)
 
 
 def level_rank(level: str) -> int:
@@ -300,4 +310,48 @@ def to_dict(r: RedundancyResult) -> dict[str, Any]:
         "matching": list(r.matching),
         "diverging": list(r.diverging),
         "limitations": [REASONS.get(x, x) for x in r.limitations],
+    }
+
+
+def display_level(r: RedundancyResult) -> str:
+    """Nível de exibição: dado faltante (`unknown` ou `low` por `no_reliable_profile`) vira `insufficient`."""
+    if r.level == UNKNOWN or (r.level == LOW and "no_reliable_profile" in r.reasons):
+        return INSUFFICIENT
+    return r.level
+
+
+def cycle_similarity(items: Iterable[Iterable[Optional[Candidate]]], cycle_length: int) -> dict[str, Any]:
+    """Semelhança entre os ciclos da rotação. `items`: por posição do dia, as opções em ordem (None = fora do
+    catálogo, comparado como desconhecido). Item com menos de 2 opções fica fora (não rotaciona).
+    Devolve `items` (cada ciclo 2..N contra o ciclo 1) e `pairs` (Ci x Cj, i<j: contagem por nível de exibição)."""
+    n = max(int(cycle_length), 1)
+    opts_by_item = [list(o) for o in items]
+    kept = [(k, o) for k, o in enumerate(opts_by_item) if len(o) > 1]
+
+    def cmp(o: list, i: int, j: int) -> RedundancyResult:
+        a, b = (o[week_option_index(c, len(o))] or Candidate() for c in (i, j))
+        return compare(a, b)
+
+    out_items = []
+    for k, o in kept:
+        comps = []
+        for c in range(2, n + 1):
+            r = cmp(o, 1, c)
+            d = display_level(r)
+            comps.append({
+                "cycle": c, "option_index": week_option_index(c, len(o)),
+                "display_level": d, "display_label": DISPLAY_LEVELS[d], **to_dict(r),
+            })
+        out_items.append({"item_index": k, "base_option_index": week_option_index(1, len(o)), "comparisons": comps})
+    pairs = []
+    for i in range(1, n + 1):
+        for j in range(i + 1, n + 1):
+            counts = dict.fromkeys(DISPLAY_LEVEL_ORDER, 0)
+            for _, o in kept:
+                counts[display_level(cmp(o, i, j))] += 1
+            pairs.append({"cycle_a": i, "cycle_b": j, "counts": counts})
+    return {
+        "version": REDUNDANCY_VERSION, "cycle_length": n,
+        "display_levels": [{"level": k, "label": DISPLAY_LEVELS[k]} for k in DISPLAY_LEVEL_ORDER],
+        "items": out_items, "pairs": pairs,
     }

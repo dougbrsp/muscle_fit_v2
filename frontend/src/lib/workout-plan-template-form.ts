@@ -32,6 +32,7 @@ import type {
   WorkoutPlanTemplateItemKind,
   WorkoutPlanTemplateSlot,
   WorkoutPlanTemplateSlotItemPayload,
+  WorkoutPlanTemplateSetPlanEntry,
   WorkoutPlanTemplateSlotPayload,
   WorkoutPlanTemplateSlotType,
 } from '@/lib/workout-plan-templates-types';
@@ -191,6 +192,8 @@ export type ItemState = {
   // M97 F3: override do objetivo do Modelo (valor de `GET /training-goals`);
   // null = herda. Só em item de grupo muscular/equipamento (cardio vai null).
   training_goal: string | null;
+  // Plano por série (#508): guardado como veio da API, só ecoado no PUT.
+  set_plan: WorkoutPlanTemplateSetPlanEntry[] | null;
   // Só do navegador (nunca vai no payload): o usuário já escolheu a medida
   // deste item. Enquanto false, escolher o exercício aplica o
   // `default_measure` do par. Item hidratado (salvo ou rascunho da
@@ -238,6 +241,7 @@ export function newItem(kind: WorkoutPlanTemplateItemKind): ItemState {
     duration_seconds_target: null,
     time_window_seconds: null,
     training_goal: null,
+    set_plan: null,
     measure_touched: false,
     // M98 C1: cardio novo nasce no modo padrão do dono com os seus padrões
     // (`cardio_prescription.DEFAULTS`, via JSON gerado).
@@ -345,6 +349,7 @@ export function hydrateSlotsWithItemIds(slots: WorkoutPlanTemplateSlot[]): {
             duration_seconds_target: item.duration_seconds_target ?? null,
             time_window_seconds: item.time_window_seconds ?? null,
             training_goal: item.training_goal ?? null,
+            set_plan: item.set_plan ?? null,
             // M98 C0/C1: prescrição de cardio gravada, como veio. Modo ausente
             // (item antigo) fica ausente: a tela o lê como Normal
             // (`cardioMode`) e o save sem mudança não abre versão.
@@ -437,6 +442,8 @@ export function slotsToPayload(slots: SlotState[]): WorkoutPlanTemplateSlotPaylo
         // M97 F3: o PUT é replace-all dos itens; sem o campo o override se
         // perderia a cada save. Cardio não tem objetivo.
         training_goal: isMuscleGroup || isEquipment ? item.training_goal : null,
+        // #508: replace-all apagaria o plano por série; sem plano, a chave não vai.
+        ...(item.set_plan ? { set_plan: item.set_plan } : {}),
         // M98 C0: o PUT é replace-all; sem os campos novos a prescrição de
         // cardio (aquecimento, zona, HIIT) se perderia a cada save.
         ...(item.item_kind === 'cardio' ? pickCardioExtras(item) : {}),

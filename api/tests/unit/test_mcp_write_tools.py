@@ -29,9 +29,9 @@ RAW_W = "mfp_escrita"
 RAW_R = "mfp_leitura"
 RAW_W_NUT = "mfp_escrita-so-nutricao"
 RECORDS = {
-    RAW_W: McpTokenRecord(1, 7, "regular", "write", ("nutricao", "evolucao")),
+    RAW_W: McpTokenRecord(1, 7, "regular", "write", ("nutricao", "evolucao"), ("nutricao", "evolucao")),
     RAW_R: McpTokenRecord(2, 7, "regular", "read", ("nutricao", "evolucao")),
-    RAW_W_NUT: McpTokenRecord(3, 7, "regular", "write", ("nutricao",)),
+    RAW_W_NUT: McpTokenRecord(3, 7, "regular", "write", ("nutricao",), ("nutricao",)),
 }
 WRITE_TOOLS = {
     "registrar_refeicao", "corrigir_refeicao", "registrar_medida", "corrigir_medida",
@@ -311,6 +311,10 @@ def test_ferramentas_de_escrita_conferem_com_o_openapi_do_app_real():
         op = spec["paths"].get(tool.path, {}).get(tool.method.lower())
         assert op is not None, f"{tool.name}: {tool.method} {tool.path} não existe"
         path_params = {p["name"] for p in op.get("parameters", []) if p["in"] == "path"}
+        if "requestBody" not in op:  # rota sem corpo (ex.: duplicar_receita): nada vai no corpo, só no path
+            assert not [p for p in tool.params if p.in_body], tool.name
+            assert {p.name for p in tool.params if p.in_path} == path_params, tool.name
+            continue
         corpo = resolve(op["requestBody"]["content"]["application/json"]["schema"])
         if "properties" not in corpo:
             continue  # rota com corpo Dict livre (manutenção do catálogo, #453): conferido em test_mcp_exercise_tools.py
@@ -345,7 +349,7 @@ def test_registrar_medida_ponta_a_ponta_contra_o_app_real_com_rbac_real(monkeypa
     monkeypatch.setattr(body_measurements, "_fetch_by_key", lambda *a: next(lidas))
     monkeypatch.setattr(mcp_write_log, "reserve", log.reserve)
     monkeypatch.setattr(mcp_write_log, "complete", log.complete)
-    monkeypatch.setitem(RECORDS, "mfp_sem-editar", McpTokenRecord(4, 9, "regular", "write", ("evolucao",)))
+    monkeypatch.setitem(RECORDS, "mfp_sem-editar", McpTokenRecord(4, 9, "regular", "write", ("evolucao",), ("evolucao",)))
     monkeypatch.setattr(mcp_server, "resolve_mcp_token", lambda raw: RECORDS.get(raw))
     monkeypatch.setattr(mcp_server, "_target_app", lambda kind: main.app)
     mcp = FastAPI()

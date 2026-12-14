@@ -45,6 +45,7 @@ export interface McpTokenItem {
   revoked: boolean;
   expired: boolean;
   access: string;
+  write_sections?: string[];
   kind?: 'pessoal' | 'oauth';
   client_name?: string | null;
 }
@@ -54,9 +55,63 @@ export function mcpConnectionLabel(token: Pick<McpTokenItem, 'name' | 'kind' | '
   return token.kind === 'oauth' ? `${token.client_name || token.name} · via OAuth` : token.name;
 }
 
-/** Rótulo do acesso do token; qualquer valor diferente de 'write' é leitura. */
-export function mcpAccessLabel(access: string): string {
-  return access === 'write' ? 'Leitura e escrita' : 'Leitura';
+/** Seção de escrita do catálogo do backend (`write_sections_catalog`). */
+export interface WriteSectionMeta {
+  id: string;
+  label: string;
+  domain: string;
+}
+
+/** Seções habilitadas: só as dos domínios marcados. */
+export function enabledWriteSections(catalog: WriteSectionMeta[], domains: string[]): WriteSectionMeta[] {
+  return catalog.filter((section) => domains.includes(section.domain));
+}
+
+/** Descarta as seções marcadas cujo domínio foi desmarcado (ou que não estão no catálogo). */
+export function pruneWriteSections(sections: string[], catalog: WriteSectionMeta[], domains: string[]): string[] {
+  const allowed = new Set(enabledWriteSections(catalog, domains).map((section) => section.id));
+  return sections.filter((id) => allowed.has(id));
+}
+
+/** Rótulo do acesso do token: seções com escrita, ou "Leitura" se não houver. */
+export function mcpAccessLabel(sections: string[] | undefined, catalog: WriteSectionMeta[]): string {
+  if (!sections || sections.length === 0) return 'Leitura';
+  const labels = sections.map((id) => catalog.find((section) => section.id === id)?.label ?? id);
+  return `Escrita: ${labels.join(', ')}`;
+}
+
+/** Checkboxes de escrita por seção; sem catálogo (backend antigo) não renderiza nada. */
+export function WriteSectionsField({
+  catalog,
+  domains,
+  value,
+  onChange,
+}: {
+  catalog: WriteSectionMeta[];
+  domains: string[];
+  value: string[];
+  onChange: (sections: string[]) => void;
+}) {
+  if (catalog.length === 0) return null;
+  return (
+    <Checkbox.Group
+      label="Permitir registrar dados (escrita)"
+      description="Marque as seções em que o agente poderá registrar e corrigir dados. Nunca poderá excluir."
+      value={value}
+      onChange={onChange}
+    >
+      <Stack gap="xs" mt="xs">
+        {catalog.map((section) => (
+          <Checkbox
+            key={section.id}
+            value={section.id}
+            label={section.label}
+            disabled={!domains.includes(section.domain)}
+          />
+        ))}
+      </Stack>
+    </Checkbox.Group>
+  );
 }
 
 /** Resposta de `POST /mcp-tokens`: o token cru só vem aqui, uma vez. */
@@ -130,7 +185,7 @@ export function McpTokensCard() {
   const [name, setName] = useState('');
   const [domains, setDomains] = useState<string[]>([]);
   const [expiresInDays, setExpiresInDays] = useState<number | string>('');
-  const [allowWrite, setAllowWrite] = useState(false);
+  const [writeSections, setWriteSections] = useState<string[]>([]);
   const [created, setCreated] = useState<CreatedMcpToken | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<McpTokenItem | null>(null);
 
@@ -138,11 +193,11 @@ export function McpTokensCard() {
 
   const tokensQuery = useQuery({
     queryKey: MCP_TOKENS_QUERY_KEY,
-    queryFn: () => apiFetch<{ items: McpTokenItem[] }>('/mcp-tokens'),
+    queryFn: () => apiFetch<{ items: McpTokenItem[]; write_sections_catalog?: WriteSectionMeta[] }>('/mcp-tokens'),
   });
 
   const createMutation = useMutation({
-    mutationFn: (body: { name: string; domains: string[]; access: 'read' | 'write'; expires_in_days?: number }) =>
+    mutationFn: (body: { name: string; domains: string[]; write_sections: string[]; expires_in_days?: number }) =>
       apiFetch<CreatedMcpToken>('/mcp-tokens', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (data) => {
       setCreated(data);
@@ -164,7 +219,7 @@ export function McpTokensCard() {
     setName('');
     setDomains([]);
     setExpiresInDays('');
-    setAllowWrite(false);
+    setWriteSections([]);
     setCreateOpen(true);
   }
 
@@ -173,7 +228,7 @@ export function McpTokensCard() {
     setName('');
     setDomains([]);
     setExpiresInDays('');
-    setAllowWrite(false);
+    setWriteSections([]);
     // O token sai da memória da tela ao fechar: não volta a ser exibido.
     setCreated(null);
     // Limpa também o cache de mutations, onde o token cru ficaria em `data`.
@@ -188,7 +243,7 @@ export function McpTokensCard() {
     createMutation.mutate({
       name: trimmed,
       domains,
-      access: allowWrite ? 'write' : 'read',
+      write_sections: pruneWriteSections(writeSections, catalog, domains),
       ...(days ? { expires_in_days: days } : {}),
     });
   }
@@ -199,6 +254,7 @@ export function McpTokensCard() {
   }
 
   const items = tokensQuery.data?.items ?? [];
+  const catalog = tokensQuery.data?.write_sections_catalog ?? [];
 
   return (
     <Card withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
@@ -215,7 +271,7 @@ export function McpTokensCard() {
           </Button>
         </Group>
         <Text size="sm" c={BRAND.textMuted}>
-          Tokens para agentes de IA acessarem seus dados. O acesso é de leitura, e a escrita é opcional.
+          Tokens para agentes de IA acessarem seus dados. O acesso é de leitura por domínio, e a escrita é opcional, por seção.
         </Text>
 
         {tokensQuery.isLoading && (
@@ -254,7 +310,7 @@ export function McpTokensCard() {
                           <Code>{token.token_prefix}…</Code> ·{' '}
                         </>
                       )}
-                      {token.domains.map(domainLabel).join(', ')} · {mcpAccessLabel(token.access)}
+                      {token.domains.map(domainLabel).join(', ')} · {mcpAccessLabel(token.write_sections, catalog)}
                     </Text>
                     <Text size="xs" c={BRAND.textMuted}>
                       Criada em {formatDateTimeOrDash(token.created_at)} · Último uso{' '}
@@ -302,24 +358,21 @@ export function McpTokensCard() {
                 required
                 data-autofocus
               />
-              <Checkbox.Group label="Domínios" value={domains} onChange={setDomains}>
+              <Checkbox.Group
+                label="Domínios"
+                value={domains}
+                onChange={(next) => {
+                  setDomains(next);
+                  setWriteSections((current) => pruneWriteSections(current, catalog, next));
+                }}
+              >
                 <Group mt="xs">
                   {DOMAIN_OPTIONS.map((option) => (
                     <Checkbox key={option.value} value={option.value} label={option.label} />
                   ))}
                 </Group>
               </Checkbox.Group>
-              <Checkbox
-                label="Permitir registrar dados (escrita)"
-                checked={allowWrite}
-                onChange={(event) => setAllowWrite(event.currentTarget.checked)}
-              />
-              {allowWrite && (
-                <Alert color="yellow" icon={<IconAlertTriangle />}>
-                  O agente poderá registrar e corrigir refeições, medidas, composição corporal, check-ins diários e treinos (iniciar, registrar séries e finalizar).
-                  Nunca poderá excluir.
-                </Alert>
-              )}
+              <WriteSectionsField catalog={catalog} domains={domains} value={writeSections} onChange={setWriteSections} />
               <NumberInput
                 label="Validade em dias (opcional)"
                 description="Vazio = sem validade."
