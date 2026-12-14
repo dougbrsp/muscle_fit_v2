@@ -13,6 +13,9 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping, Optional
 
+from ..prescription_limits import REST_SECONDS_FIELD_MAX, REST_SECONDS_FIELD_MIN
+from ..training_history import rpe_target_scale
+
 TYPE_WARMUP = "warmup"
 TYPE_TOP_SET = "top_set"
 TYPE_BACK_OFF = "back_off"
@@ -29,7 +32,7 @@ LOAD_PCT_MAX = 150.0
 LOAD_KG_MAX = 1000.0
 REPS_MIN = 1
 REPS_MAX = 30
-REST_SECONDS_MIN = 0
+REST_SECONDS_MIN = REST_SECONDS_FIELD_MIN
 TEMPO_MAX_LEN = 16
 NOTE_MAX_LEN = 200
 
@@ -68,10 +71,6 @@ def _text(n: int, name: str, value: Any, max_len: int) -> Optional[str]:
 
 
 def _normalize_set(n: int, raw: Any) -> dict[str, Any]:
-    # Import tardio: `models` importa este modulo (ciclo); tetos do dono, sem redeclarar.
-    from ...models import REST_SECONDS_FIELD_MAX
-    from ..training_history import rpe_target_scale
-
     if not isinstance(raw, Mapping):
         _fail(n, "formato invalido.")
     unknown = set(raw) - set(FIELDS)

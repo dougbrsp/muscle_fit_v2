@@ -39,9 +39,9 @@
    - cada série tem `type` (`warmup`, `top_set`, `back_off`, `pyramid`), carga relativa (`load_pct` com `load_basis` `anchor` ou `e1rm`) **ou** `load_kg`, nunca as duas;
    - reps (`reps_min`, `reps_max`), e opcionais `rpe`, `rest_seconds`, `tempo` e `note`;
    - RPE: a escala vem do dono existente, `training_history.rpe_target_scale()` (de 1 a 10, passo de 0,5), consumida e não redeclarada;
-   - descanso: o teto é `models.REST_SECONDS_FIELD_MAX` (600 s), por reuso (import tardio, porque `models` importa este módulo);
+   - descanso: o teto e o piso vêm de `api/app/domain/prescription_limits.py` (`REST_SECONDS_FIELD_MAX` 600 s, `REST_SECONDS_FIELD_MIN` 1 s), importados no topo por este módulo e por `models.py` (entrega 2: sem import tardio);
    - limites nomeados no módulo (`MAX_SETS = 12`, `LOAD_PCT_MIN/MAX`, `LOAD_KG_MAX`, `REPS_MIN/MAX`, `REST_SECONDS_MIN`, `TEMPO_MAX_LEN`, `NOTE_MAX_LEN`);
-   - aceito **só** com `strength_v1`. A regra é `set_plan_allowed(engine)` em `api/app/domain/strength/__init__.py`, consumida por `workout_plan_templates._validate_set_plan_engine`; com motor padrão, 422;
+   - aceito **só** com `strength_v1`. A regra é `set_plan_allowed(engine)` em `api/app/domain/strength/__init__.py`, consumida por `workout_plan_templates._validate_set_plan_engine`; com motor padrão, 422. Chamada no POST (`create_template`) e no PUT; no PUT `/draft` (`save_template_draft`) só a partir da entrega 2. Correção de texto: a entrega 1 e o mapa diziam que a regra já valia no `/draft`, mas o código não chamava a validação ali (ver "Entrega 2");
    - a forma canônica (`normalize_set_plan`) traz só as chaves preenchidas, em ordem fixa (`FIELDS`), e é gravada à parte da forma canônica do item.
 5. **Cliente antigo bloqueado.** PUT e PUT `/draft` de um Modelo `strength_v1` sem `training_engine` no payload devolvem 409 com `STALE_CLIENT_MESSAGE`. O motivo: o PUT substitui o Modelo inteiro, e um PWA antigo, que não ecoa o campo, apagaria o `set_plan_json` em silêncio. Donos: `stale_client_blocked(stored_engine, echoed)` e `STALE_CLIENT_MESSAGE`, em `api/app/domain/strength/__init__.py`; a rota só chama `_reject_stale_client` (`workout_plan_templates.py`). O cliente novo sempre ecoa o campo. Modelo `standard` não é bloqueado.
 6. **Frontend sem regra.** O frontend só ecoa `training_engine`, tipado como `string` (`frontend/src/lib/workout-plan-templates-types.ts`, enviado por `WorkoutPlanTemplateBuilderClient.tsx`). Não há literal do vocabulário nem regra de motor na tela.
@@ -81,6 +81,38 @@
 - Ficha gerada, versão e duplicação de Modelo `standard` seguem como antes; a forma canônica não ganha chave nova para eles.
 - A aposentadoria do M97 não entra nesta entrega.
 
+## Entrega 2: domínio do motor de força
+
+Donos: `api/app/domain/strength/prescription.py` (carga, âncora e tempo do plano por série; Python puro, só consome os donos listados abaixo) e `api/app/domain/prescription_limits.py` (teto e piso do descanso). Testes: `api/tests/unit/test_motor_forca_dominio_508.py`. Nada chama `prescription.py` ainda: o consumo começa na entrega 3.
+
+**Bases de carga e ordem de prioridade (`resolve_set_loads`).**
+- Série âncora: 1) `anchor_kg` recebido, sem arredondar, mesmo que a série tenha `load_kg`; 2) `load_kg` da própria série, absoluto; 3) `load_pct` sobre o e1RM (`load_basis = e1rm`), arredondado; 4) RPE × `reps_max` pelo e1RM, arredondado; 5) sem nenhuma referência, `None`. Um `load_pct` com `load_basis = anchor` sem `anchor_kg` dá `None`.
+- Demais séries: 1) `load_kg`, absoluto, sem arredondar; 2) `load_pct` sobre a âncora (`load_basis = anchor`) ou sobre o e1RM (`e1rm`), arredondado; 3) RPE × `reps_max` pelo e1RM, arredondado; 4) sem referência, `None`.
+- Arredondamento: `progression_engine.round_to_equipment_step` com o `step_kg` do `LoadIncrement` que o chamador resolve. Só % e RPE são arredondados; `load_kg` é valor digitado e passa como está.
+- Ramo RPE × `reps_max`: com a forma canônica de `set_plan.normalize_set_plan`, toda série traz `load_kg` ou `load_pct`, então esse ramo não é alcançado pela entrada validada. Fica como defesa e é candidato a remoção na entrega 3.
+
+**Regra da âncora (`anchor_index`).** A primeira `top_set`. Sem ela, numa pirâmide, a série de maior carga (`load_kg`, senão `load_pct`), com empate na primeira. Sem `top_set` nem pirâmide, não há âncora. `warmup` e `back_off` nunca são âncora.
+
+**Tempo (`estimate_set_plan_seconds`).** Por série: `periodization/time_estimate.reps_execution_seconds(reps_max, peak_contraction_seconds)` mais `rest_seconds`; sem descanso, `REST_WHEN_UNDEFINED_SECONDS`, o mesmo padrão da estimativa do Modelo.
+
+**Donos consumidos (nenhuma fórmula nova):** `domain/e1rm.py` (`epley_multiplier`, `rir_from_rpe`); `domain/progression_engine.py` (`LoadIncrement`, `round_to_equipment_step`); `periodization/time_estimate.py` (`reps_execution_seconds`, `REST_WHEN_UNDEFINED_SECONDS`); `domain/strength/set_plan.py` (tipos e bases de carga); `domain/prescription_limits.py` (descanso).
+
+**Pendências P2 e P3 da revisão da entrega 1, resolvidas.** A lista da revisão não está no repositório; os itens abaixo são o que foi resolvido, pelo conteúdo:
+- o teto e o piso do descanso têm um dono só, `domain/prescription_limits.py`, importado no topo por `models.py` e `set_plan.py`;
+- o piso do descanso do plano por série passou de 0 para 1 s (`REST_SECONDS_MIN` = `REST_SECONDS_FIELD_MIN`);
+- `save_template_draft` chama `_validate_set_plan_engine` (`workout_plan_templates.py`, linha 2358): o `/draft` passa a validar o plano por série;
+- o editor hidrata o motor do GET quando o rascunho não traz o campo (`frontend/src/app/(app)/modelos-treino/[id]/WorkoutPlanTemplateBuilderClient.tsx`: `source.training_engine ?? detail.training_engine`).
+
+**Correção da entrega 1.** A entrega 1 (mapa §3.10, linha de `set_plan_allowed`) dizia que a validação valia no PUT e no `/draft`, mas o `save_template_draft` da entrega 1 não a chamava. A entrega 2 acrescenta a chamada. A decisão 4 acima passa a listar as rotas.
+
+**Limites conhecidos:**
+- A cadência (`tempo`) não entra no tempo: é texto livre, sem regra no dono do tempo.
+- O arredondamento usa `step_kg`, que é igual para composto e isolador. Não há passo por tipo de exercício.
+- Numa pirâmide que mistura `load_kg` e `load_pct`, a âncora compara as duas escalas (kg contra %), o que não é comparação real. É limite da v1; revisar na entrega 3.
+- O ramo RPE × `reps_max` não é alcançado pela forma canônica (ver acima).
+
+**Impacto em produção** (por leitura do código e do briefing; não medido nesta entrega): nenhum consumidor ainda e nenhuma mudança de comportamento para Modelo `standard`. Duas mudanças visíveis: um `set_plan` com `rest_seconds` 0 é recusado (o piso passou de 0 para 1), e o `/draft` de Modelo `standard` com `set_plan` dá 422. Em produção não há Modelo `strength_v1`: a coluna `training_engine` só existe depois da migração 138, que a promoção ainda não aplicou.
+
 ## Status
 
-Proposta em 2026-12-13, entrega 1 da #508. Vira Aceita quando a entrega 1 for mesclada na `develop` com o golden e a guarda verdes.
+Proposta em 2026-12-13, entrega 1 da #508; entrega 2 (domínio) no mesmo documento. Vira Aceita quando a entrega 1 for mesclada na `develop` com o golden e a guarda verdes.
