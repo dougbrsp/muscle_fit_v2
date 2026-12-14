@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCyclesPayload, levelColor, pairSegments, rotatingItems } from './cycle-similarity-view';
+import {
+  buildCyclesPayload,
+  comparisonFor,
+  cycleSummarySegments,
+  levelColor,
+  pairSegments,
+  rotatingItems,
+  rotatingRowIndexes,
+} from './cycle-similarity-view';
 import type { SlotState } from './workout-plan-template-form';
 
 const item = (mapping_id: number | null, equipment_id: number | null, alternatives: unknown[] = []) =>
@@ -29,6 +37,36 @@ describe('cycle-similarity-view', () => {
     expect(buildCyclesPayload([], 9).cycle_length).toBe(9);
     expect(buildCyclesPayload([], 0).cycle_length).toBe(0);
     expect(rotatingItems(slots, 'a')).toEqual([]);
+  });
+
+  it('liga a linha do dia ao item_index da API e acha a comparação por ciclo', () => {
+    const rows = slots[1].items;
+    expect(rotatingRowIndexes(rows)).toEqual([null, 0, null]);
+    const data = {
+      version: '1',
+      cycle_length: 3,
+      display_levels: [{ level: 'high', label: 'Alta' }],
+      items: [{ item_index: 0, base_option_index: 0, comparisons: [{ cycle: 2, display_level: 'high' }, { cycle: 3, display_level: 'low' }] }],
+      pairs: [
+        { cycle_a: 1, cycle_b: 2, counts: { high: 1 } },
+        { cycle_a: 2, cycle_b: 3, counts: { high: 5 } },
+      ],
+    } as never;
+    expect(comparisonFor(data, 0, 3)?.display_level).toBe('low');
+    expect(comparisonFor(data, null, 2)).toBeUndefined();
+    expect(comparisonFor(data, 0, 1)).toBeUndefined();
+  });
+
+  it('resumo por coluna usa só o par C1 x Cn', () => {
+    const data = {
+      display_levels: [{ level: 'high', label: 'Alta' }],
+      pairs: [
+        { cycle_a: 1, cycle_b: 2, counts: { high: 2 } },
+        { cycle_a: 2, cycle_b: 3, counts: { high: 5 } },
+      ],
+    } as never;
+    expect(cycleSummarySegments(data, 2).map((s) => [s.level, s.count, s.percent])).toEqual([['high', 2, 100]]);
+    expect(cycleSummarySegments(data, 3)).toEqual([]);
   });
 
   it('mapeia nível para cor', () => {
