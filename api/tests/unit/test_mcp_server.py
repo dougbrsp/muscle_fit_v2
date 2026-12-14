@@ -141,7 +141,9 @@ def test_tools_list_filtrado_por_dominio(client):
     todos = {t["name"] for t in rpc(client, "tools/list").json()["result"]["tools"]}
     assert {"listar_planos_treino", "nutricao_hoje", "painel_corporal"} <= todos
     so_nutricao = rpc(client, "tools/list", token=RAW_NUTRICAO).json()["result"]["tools"]
-    assert {t["name"] for t in so_nutricao} == {"nutricao_hoje", "nutricao_dia", "plano_alimentar", "buscar_alimentos"}
+    assert {t["name"] for t in so_nutricao} == {
+        "nutricao_hoje", "nutricao_dia", "plano_alimentar", "buscar_alimentos", "obter_alimento", "obter_receita",
+    }
     assert all(t["annotations"]["readOnlyHint"] for t in so_nutricao)
 
 

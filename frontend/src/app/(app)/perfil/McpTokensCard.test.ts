@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { canRevokeMcpToken, mcpAccessLabel, mcpConnectionLabel, mcpServerUrl, mcpTokenStatus } from './McpTokensCard';
+import {
+  canRevokeMcpToken,
+  enabledWriteSections,
+  mcpAccessLabel,
+  mcpConnectionLabel,
+  mcpServerUrl,
+  mcpTokenStatus,
+  pruneWriteSections,
+} from './McpTokensCard';
 
 /** Funções puras do cartão de tokens MCP (#417). */
 
@@ -25,14 +33,32 @@ describe('canRevokeMcpToken', () => {
   });
 });
 
+const CATALOG = [
+  { id: 'treino_ao_vivo', label: 'Treino ao vivo', domain: 'treino' },
+  { id: 'exercicios', label: 'Exercícios', domain: 'treino' },
+  { id: 'nutricao', label: 'Nutrição', domain: 'nutricao' },
+];
+
 describe('mcpAccessLabel', () => {
-  it.each([
-    ['write', 'Leitura e escrita'],
-    ['read', 'Leitura'],
-    ['', 'Leitura'],
-    ['admin', 'Leitura'],
-  ])('%s -> %s', (access, label) => {
-    expect(mcpAccessLabel(access)).toBe(label);
+  it('sem seções é Leitura', () => {
+    expect(mcpAccessLabel([], CATALOG)).toBe('Leitura');
+    expect(mcpAccessLabel(undefined, CATALOG)).toBe('Leitura');
+  });
+  it('lista os rótulos das seções com escrita', () => {
+    expect(mcpAccessLabel(['treino_ao_vivo', 'nutricao'], CATALOG)).toBe('Escrita: Treino ao vivo, Nutrição');
+  });
+});
+
+describe('seções de escrita por domínio', () => {
+  it('habilita só as seções dos domínios marcados', () => {
+    expect(enabledWriteSections(CATALOG, ['nutricao']).map((s) => s.id)).toEqual(['nutricao']);
+    expect(enabledWriteSections(CATALOG, [])).toEqual([]);
+  });
+  it('desmarcar o domínio desmarca as seções dele', () => {
+    expect(pruneWriteSections(['treino_ao_vivo', 'nutricao'], CATALOG, ['nutricao'])).toEqual(['nutricao']);
+  });
+  it('sem catálogo nenhuma escrita é enviada', () => {
+    expect(pruneWriteSections(['nutricao'], [], ['nutricao'])).toEqual([]);
   });
 });
 

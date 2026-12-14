@@ -17,9 +17,9 @@ RAW_W = "mfp_escrita-treino"
 RAW_R = "mfp_leitura-treino"
 RAW_NUT = "mfp_escrita-nutricao"
 RECORDS = {
-    RAW_W: McpTokenRecord(1, 7, "admin", "write", ("treino",)),
+    RAW_W: McpTokenRecord(1, 7, "admin", "write", ("treino",), ("treino_ao_vivo", "exercicios")),
     RAW_R: McpTokenRecord(2, 7, "admin", "read", ("treino",)),
-    RAW_NUT: McpTokenRecord(3, 7, "admin", "write", ("nutricao",)),
+    RAW_NUT: McpTokenRecord(3, 7, "admin", "write", ("nutricao",), ("nutricao",)),
 }
 LEITURAS = {
     "buscar_exercicios_catalogo", "obter_exercicio_catalogo", "listar_grupos_musculares", "listar_equipamentos",

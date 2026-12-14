@@ -26,7 +26,11 @@ from .mcp_tokens import (
     MCP_TOKEN_NAME_MAX_LENGTH,
     McpTokenRecord,
     _hash,
+    access_for,
     count_active_mcp_tokens,
+    normalize_write_sections,
+    record_from_row,
+    split_csv,
 )
 from .security import _auth_backend_unavailable
 
@@ -208,14 +212,16 @@ def get_request(request_id: str) -> dict | None:
 
 
 def approve_request(
-    request_id: str, user_id: int, domains: list[str], access: str
+    request_id: str, user_id: int, domains: list[str], write_sections: list[str] | None = None
 ) -> str | None:
     """Grava no pedido o usuario, os dominios e o acesso escolhidos e devolve o codigo cru (uso
     unico). A conexao so nasce na troca (`exchange_code`). None se o pedido nao esta mais
     pendente; `McpOAuthLimitError` no teto (checado aqui para o 409 sair cedo e de novo na troca)."""
     doms = [d for d in MCP_DOMAINS if d in domains]
-    if not doms or access not in MCP_OAUTH_ACCESS_LEVELS:
-        raise ValueError("dominios ou acesso invalidos")
+    if not doms:
+        raise ValueError("dominios invalidos")
+    sections = normalize_write_sections(write_sections, doms)  # McpSectionError (ValueError) se fora do dominio
+    access = access_for(sections)
     now = _now()
     code = secrets.token_urlsafe(MCP_OAUTH_RANDOM_BYTES)
     with transaction() as conn:
@@ -233,12 +239,13 @@ def approve_request(
             # Reserva atomica: dois envios do consentimento nao geram dois codigos.
             cur.execute(
                 "UPDATE mcp_oauth_requests SET user_id = %s, granted_domains = %s, granted_access = %s, "
-                "code_hash = %s, code_expires_at = %s WHERE id = %s AND user_id IS NULL "
+                "granted_write_sections = %s, code_hash = %s, code_expires_at = %s WHERE id = %s AND user_id IS NULL "
                 "AND used_at IS NULL AND expires_at > %s",
                 (
                     user_id,
                     ",".join(doms),
                     access,
+                    ",".join(sections),
                     _hash(code),
                     now + timedelta(seconds=MCP_OAUTH_CODE_TTL_SECONDS),
                     request_id,
@@ -315,7 +322,7 @@ def _issue_pair(
 def _lookup_token(cur, raw: str) -> dict | None:
     cur.execute(
         "SELECT o.id, o.kind, o.connection_id, o.expires_at, o.revoked_at, o.replaced_by, t.user_id, t.access, "
-        "t.domains, t.kind AS connection_kind, t.oauth_client_id, t.revoked_at AS connection_revoked_at, "
+        "t.domains, t.write_sections, t.kind AS connection_kind, t.oauth_client_id, t.revoked_at AS connection_revoked_at, "
         "t.expires_at AS connection_expires_at, "
         "u.role, u.is_active, u.must_change_password FROM mcp_oauth_tokens o "
         "JOIN mcp_tokens t ON t.id = o.connection_id JOIN users u ON u.id = t.user_id WHERE o.token_hash = %s",
@@ -350,7 +357,7 @@ def exchange_code(
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT r.id, r.client_id, r.redirect_uri, r.code_challenge, r.code_expires_at, r.connection_id, "
-                "r.used_at, r.user_id, r.granted_domains, r.granted_access, c.client_name "
+                "r.used_at, r.user_id, r.granted_domains, r.granted_access, r.granted_write_sections, c.client_name "
                 "FROM mcp_oauth_requests r LEFT JOIN mcp_oauth_clients c ON c.client_id = r.client_id "
                 "WHERE r.code_hash = %s",
                 (_hash(code_raw),),
@@ -397,8 +404,8 @@ def exchange_code(
             # expires_at da conexao = expiracao do refresh (janela deslizante no refresh): sem
             # refresh vivo, a conexao sai do teto e aparece expirada no Perfil.
             cur.execute(
-                "INSERT INTO mcp_tokens (user_id, name, token_hash, token_prefix, access, domains, kind, "
-                "oauth_client_id, client_name, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "INSERT INTO mcp_tokens (user_id, name, token_hash, token_prefix, access, domains, write_sections, kind, "
+                "oauth_client_id, client_name, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     user_id,
                     (client_name or row["client_id"])[:MCP_TOKEN_NAME_MAX_LENGTH],
@@ -406,6 +413,7 @@ def exchange_code(
                     MCP_OAUTH_CONNECTION_PREFIX,
                     row["granted_access"],
                     row["granted_domains"],
+                    row["granted_write_sections"] or "",
                     "oauth",
                     row["client_id"],
                     client_name,
@@ -446,7 +454,7 @@ def refresh(refresh_raw: str, client_id: str) -> OAuthTokens | None:
                 or not _connection_usable(row)
             ):
                 return None
-            tokens, new_refresh_id = _issue_pair(cur, row["connection_id"], row["access"], now)
+            tokens, new_refresh_id = _issue_pair(cur, row["connection_id"], access_for(split_csv(row["write_sections"])), now)
             cur.execute(  # so rastreio; corrida concorrente: o ultimo sucessor vence
                 "UPDATE mcp_oauth_tokens SET replaced_by = %s WHERE id = %s",
                 (new_refresh_id, row["id"]),
@@ -493,12 +501,6 @@ def resolve_oauth_access_token(raw: str) -> McpTokenRecord | None:
                     "UPDATE mcp_tokens SET last_used_at = CURRENT_TIMESTAMP WHERE id = %s",
                     (row["connection_id"],),
                 )
-                return McpTokenRecord(
-                    token_id=row["connection_id"],
-                    user_id=row["user_id"],
-                    role=row["role"],
-                    access=row["access"],
-                    domains=tuple(d for d in (row["domains"] or "").split(",") if d),
-                )
+                return record_from_row(row, row["connection_id"])
     except Exception as exc:  # noqa: BLE001 - falha de consulta vira 503, nunca 401
         raise _auth_backend_unavailable("mcp_oauth_token", exc) from exc
