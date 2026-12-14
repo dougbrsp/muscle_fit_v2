@@ -2355,6 +2355,7 @@ def save_template_draft(
             with conn.cursor() as cur:
                 live = _live_template_or_404(cur, template_id)
                 _reject_stale_client(live.get("training_engine"), payload)
+                _validate_set_plan_engine(payload, _resolve_training_engine(payload, live.get("training_engine")))
                 return _decorate_draft(template_drafts.save_draft(cur, template_id, body, actor=identity.user_id))
     except template_drafts.DraftTooLarge as exc:
         raise HTTPException(status_code=413, detail="Rascunho grande demais para ser salvo.") from exc

@@ -532,7 +532,8 @@ export function WorkoutPlanTemplateBuilderClient() {
     setVolumeMode(source.volume_mode || 'percent_budget');
     setCountingMode(normalizeCountingMode(source.volume_counting_mode));
     setTrainingGoal(source.training_goal ?? null);
-    setTrainingEngine(source.training_engine ?? null);
+    // O motor vem do GET do Modelo (fonte da verdade); rascunho antigo sem o campo não o zera.
+    setTrainingEngine(source.training_engine ?? detail.training_engine ?? null);
     setIsActive(source.is_active ?? true);
     setVisibility(source.visibility ?? detail.visibility ?? 'publico');
     const { slots: hydratedSlots, itemServerIds: hydratedItemServerIds } = hydrateSlotsWithItemIds(

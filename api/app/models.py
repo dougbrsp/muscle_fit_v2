@@ -9,6 +9,7 @@ from .domain.training_goal import optional_goal_value
 from .generation.alternative_rotation import MAX_OPTIONS, MAX_ROTATION_WEEK, OPTION_PARAM_FIELDS, OPTION_SETS_MIN
 from .domain.training_history import compose_rpe_target, normalize_rpe_target
 from .domain.prescription_defaults import DEFAULT_MAX_REST_SECONDS, DEFAULT_MIN_REST_SECONDS
+from .domain.prescription_limits import REST_SECONDS_FIELD_MAX, REST_SECONDS_FIELD_MIN
 from .domain.set_measures import MEASURE_UNKNOWN, item_validation_message, parse_measure
 from .domain.set_sides import apply_canonical_to_model
 from .request_models import NOTES_MAX
@@ -445,10 +446,6 @@ class WorkoutPlanGenerateIn(BaseModel):
     rotation_week: Optional[int] = Field(default=None, ge=1, le=MAX_ROTATION_WEEK)
 
 
-# Faixa do descanso por exercicio no editor (item e alternativa, mesmo limite).
-REST_SECONDS_FIELD_MAX = 600
-
-
 class SlotItemAlternativeIn(BaseModel):
     mapping_id: int = Field(gt=0)
     equipment_id: int = Field(gt=0)
@@ -456,7 +453,7 @@ class SlotItemAlternativeIn(BaseModel):
     # ausente/nulo herda do item. Mesmas faixas do item.
     sets_count: Optional[int] = None
     rpe_target: Optional[str] = None
-    rest_seconds: Optional[int] = Field(default=None, ge=1, le=REST_SECONDS_FIELD_MAX)
+    rest_seconds: Optional[int] = Field(default=None, ge=REST_SECONDS_FIELD_MIN, le=REST_SECONDS_FIELD_MAX)
     measure: Optional[str] = None
     time_window_seconds: Optional[int] = None
 
@@ -574,7 +571,7 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
     # intervalo sem ser limitado por ele. Mesmos limites de
     # warmup_rest_seconds; só faz sentido para item_kind='equipment'
     # (validado em _validate_template_payload).
-    rest_seconds: Optional[int] = Field(default=None, ge=1, le=REST_SECONDS_FIELD_MAX)
+    rest_seconds: Optional[int] = Field(default=None, ge=REST_SECONDS_FIELD_MIN, le=REST_SECONDS_FIELD_MAX)
     # Medida da série (Lote T2; colunas da 089; dono `domain/set_measures.py`):
     # `reps` (default; None = reps) | `duration` (exige
     # `duration_seconds_target`) | `max_reps` (`time_window_seconds`
