@@ -26,6 +26,7 @@ import {
   type ItemState,
   type SlotState,
 } from './workout-plan-template-form';
+import { WARMUP_TYPE_CODE } from './strength-set-plan';
 import { ADVANCED_BLOCK_PRESENCE_FIELDS, DEFAULT_MEASURE, MEASURE_LIMITS, MEASURE_OPTIONS, MEASURE_VALUES } from './set-measures';
 import motorConstants from './motor-constants.generated.json';
 import { OPTION_PARAM_FIELDS, effectiveItem, reorderOptionsPreservingEffective } from './alternative-rotation';
@@ -390,6 +391,14 @@ describe('validateSlots', () => {
     expect(run([{ ...good, load_pct: null }])).toMatch(/carga/);
     expect(run([{ ...good, load_pct: undefined, load_basis: undefined, load_kg: 0 }])).toMatch(/carga/);
     expect(run([{ type: 'work', load_kg: 100, reps_min: 5, reps_max: 5 }])).toBeNull();
+  });
+
+  it('plano só de aquecimento não vale: exige série de trabalho e cita o slot', () => {
+    const w = { type: WARMUP_TYPE_CODE, load_kg: 20, reps_min: 10, reps_max: 10 };
+    const run = (plan: object[]) =>
+      validateSlots([slot({ name: 'Peito', items: [{ ...okEquipment(), sets_count: null, set_plan: plan as never }] })], 'equipment_series', null);
+    expect(run([w])).toMatch(/Slot "Peito".*série de trabalho/);
+    expect(run([w, { ...w, type: 'work' }])).toBeNull();
   });
 
   it('no máximo 8 slots (espelha o backend)', () => {

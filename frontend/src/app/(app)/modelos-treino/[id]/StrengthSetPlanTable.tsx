@@ -133,7 +133,7 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
                           <NativeSelect
                             size="xs"
                             aria-label={`Base da carga da série ${n}`}
-                            data={LOAD_BASIS_OPTIONS.map((o) => ({ value: o.code, label: o.label }))}
+                            data={[{ value: '', label: 'Escolha a base' }, ...LOAD_BASIS_OPTIONS.map((o) => ({ value: o.code, label: o.label }))]}
                             value={r.load_basis ?? ''}
                             onChange={(e) => patch(i, { load_basis: e.currentTarget.value })}
                           />
