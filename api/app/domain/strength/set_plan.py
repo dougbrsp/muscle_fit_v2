@@ -14,13 +14,14 @@ import math
 from typing import Any, Mapping, Optional
 
 from ..prescription_limits import REST_SECONDS_FIELD_MAX, REST_SECONDS_FIELD_MIN
-from ..training_history import rpe_target_scale
+from ..training_history import compose_rpe_target, rpe_target_scale
 
 TYPE_WARMUP = "warmup"
 TYPE_TOP_SET = "top_set"
 TYPE_BACK_OFF = "back_off"
 TYPE_PYRAMID = "pyramid"
-SET_TYPES = (TYPE_WARMUP, TYPE_TOP_SET, TYPE_BACK_OFF, TYPE_PYRAMID)
+TYPE_WORK = "work"  # serie de trabalho neutra (ex.: "Series iguais")
+SET_TYPES = (TYPE_WARMUP, TYPE_TOP_SET, TYPE_BACK_OFF, TYPE_PYRAMID, TYPE_WORK)
 
 BASIS_ANCHOR = "anchor"
 BASIS_E1RM = "e1rm"
@@ -29,10 +30,12 @@ LOAD_BASES = (BASIS_ANCHOR, BASIS_E1RM)
 MAX_SETS = 12
 LOAD_PCT_MIN = 10.0
 LOAD_PCT_MAX = 150.0
+LOAD_KG_MIN = 0.5  # piso da carga absoluta (kg); 0 nao e carga
 LOAD_KG_MAX = 1000.0
 REPS_MIN = 1
 REPS_MAX = 30
 REST_SECONDS_MIN = REST_SECONDS_FIELD_MIN
+REST_SECONDS_MAX = REST_SECONDS_FIELD_MAX
 TEMPO_MAX_LEN = 16
 NOTE_MAX_LEN = 200
 
@@ -40,6 +43,40 @@ NOTE_MAX_LEN = 200
 FIELDS = (
     "type", "load_pct", "load_basis", "load_kg", "reps_min", "reps_max", "rpe", "rest_seconds", "tempo", "note",
 )
+
+
+SET_TYPE_LABELS = {
+    TYPE_WARMUP: "Aquecimento",
+    TYPE_TOP_SET: "Top set",
+    TYPE_BACK_OFF: "Back-off",
+    TYPE_PYRAMID: "Pirâmide",
+    TYPE_WORK: "Trabalho",
+}
+LOAD_BASIS_LABELS = {BASIS_ANCHOR: "Âncora", BASIS_E1RM: "e1RM"}
+
+
+def derive_item_fields(plan: Any) -> Optional[dict[str, Any]]:
+    """Campos de nivel de item derivados do `set_plan` (#508, entrega 3), so das
+    series de TRABALHO (sem `warmup`); `None` se nao ha plano ou so ha aquecimento.
+
+    - `sets_count`: numero de series de trabalho.
+    - `reps_target`: `"n"` se todas iguais, senao `"menor reps_min-maior reps_max"`
+      (pirâmide 8..2 -> `"2-8"`): a faixa cobre o plano inteiro.
+    - `rpe_target`: rampa por serie (`"7-8-9"`, dono `compose_rpe_target`) so se TODA
+      serie de trabalho tem `rpe`; senao `None` (rampa parcial mentiria).
+    - `rest_seconds`: o primeiro nao nulo entre as series de trabalho (`None` se nenhuma tem).
+    """
+    work = [s for s in normalize_set_plan(plan) if s["type"] != TYPE_WARMUP]
+    if not work:
+        return None
+    lo, hi = min(s["reps_min"] for s in work), max(s["reps_max"] for s in work)
+    rpes = [s.get("rpe") for s in work]
+    return {
+        "sets_count": len(work),
+        "reps_target": str(lo) if lo == hi else f"{lo}-{hi}",
+        "rpe_target": compose_rpe_target(rpes) if all(r is not None for r in rpes) else None,
+        "rest_seconds": next((s["rest_seconds"] for s in work if s.get("rest_seconds") is not None), None),
+    }
 
 
 def _fail(n: int, msg: str) -> None:
@@ -95,8 +132,8 @@ def _normalize_set(n: int, raw: Any) -> dict[str, Any]:
         out["load_pct"], out["load_basis"] = p, basis
     else:
         k = _num(n, "load_kg", kg)
-        if not 0 < k <= LOAD_KG_MAX:
-            _fail(n, f"load_kg deve ficar entre 0 (exclusivo) e {LOAD_KG_MAX:g}.")
+        if not LOAD_KG_MIN <= k <= LOAD_KG_MAX:
+            _fail(n, f"load_kg deve ficar entre {LOAD_KG_MIN:g} e {LOAD_KG_MAX:g}.")
         out["load_kg"] = k
 
     lo = _int(n, "reps_min", raw.get("reps_min"), REPS_MIN, REPS_MAX)

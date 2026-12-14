@@ -36,7 +36,7 @@
    - Duplicar o Modelo copia o valor.
    - Leitura tolerante (`engine_value`): ausente ou desconhecido vira `standard`.
 4. **Contrato do `set_plan_json`** (por item do Modelo, dono `api/app/domain/strength/set_plan.py`):
-   - cada série tem `type` (`warmup`, `top_set`, `back_off`, `pyramid`), carga relativa (`load_pct` com `load_basis` `anchor` ou `e1rm`) **ou** `load_kg`, nunca as duas;
+   - cada série tem `type` (`warmup`, `top_set`, `back_off`, `pyramid`, e `work` desde a entrega 3, tipo neutro de série igual), carga relativa (`load_pct` com `load_basis` `anchor` ou `e1rm`) **ou** `load_kg`, nunca as duas;
    - reps (`reps_min`, `reps_max`), e opcionais `rpe`, `rest_seconds`, `tempo` e `note`;
    - RPE: a escala vem do dono existente, `training_history.rpe_target_scale()` (de 1 a 10, passo de 0,5), consumida e não redeclarada;
    - descanso: o teto e o piso vêm de `api/app/domain/prescription_limits.py` (`REST_SECONDS_FIELD_MAX` 600 s, `REST_SECONDS_FIELD_MIN` 1 s), importados no topo por este módulo e por `models.py` (entrega 2: sem import tardio);
@@ -45,7 +45,7 @@
    - a forma canônica (`normalize_set_plan`) traz só as chaves preenchidas, em ordem fixa (`FIELDS`), e é gravada à parte da forma canônica do item.
 5. **Cliente antigo bloqueado.** PUT e PUT `/draft` de um Modelo `strength_v1` sem `training_engine` no payload devolvem 409 com `STALE_CLIENT_MESSAGE`. O motivo: o PUT substitui o Modelo inteiro, e um PWA antigo, que não ecoa o campo, apagaria o `set_plan_json` em silêncio. Donos: `stale_client_blocked(stored_engine, echoed)` e `STALE_CLIENT_MESSAGE`, em `api/app/domain/strength/__init__.py`; a rota só chama `_reject_stale_client` (`workout_plan_templates.py`). O cliente novo sempre ecoa o campo. Modelo `standard` não é bloqueado.
 6. **Frontend sem regra.** O frontend só ecoa `training_engine`, tipado como `string` (`frontend/src/lib/workout-plan-templates-types.ts`, enviado por `WorkoutPlanTemplateBuilderClient.tsx`). Não há literal do vocabulário nem regra de motor na tela.
-7. **Meio-estado.** Até a entrega 3, gerar ficha de um Modelo `strength_v1` dá 422 (`STRENGTH_ENGINE_NOT_READY_MESSAGE`), por uma guarda única em `plan_generation_core._dispatch_plan_generation`. A guarda fica antes do ramo `equipment_series` (Modo B) e do legado, então cobre os dois caminhos. A entrega 1 não gera nada de força.
+7. **Meio-estado.** Até a entrega 4, gerar ficha de um Modelo `strength_v1` dá 422 (`STRENGTH_ENGINE_NOT_READY_MESSAGE`), por uma guarda única em `plan_generation_core._dispatch_plan_generation`. A guarda fica antes do ramo `equipment_series` (Modo B) e do legado, então cobre os dois caminhos. A entrega 1 não gera nada de força.
 8. **Prova do motor atual inalterado.**
    - Golden `api/tests/unit/test_golden_hipertrofia_508.py`, gravado na base intacta, cobrindo payload, forma canônica e rascunho do Modo B;
    - paridade M97 verde (guarda `objetivo_treino_literal` e `objetivo_treino_filtro_sql` com allowlist vazia);
@@ -54,15 +54,16 @@
 10. **Fatiamento revisto.**
     - Entrega 1: fronteira e armazenamento (esta ADR, migração 138, vocabulário, `set_plan` com formato e limites, guarda e golden).
     - Entrega 2: domínio do motor (plano, âncora, kg a partir de % e RPE, tempo).
-    - Entrega 3: geração e Modo Treino desktop, com a cópia para a ficha e o snapshot. Retira o 422 do meio-estado.
-    - Entrega 4: editor do modo força.
+    - Entrega 3: editor do modo força (seção "Entrega 3" abaixo).
+    - Entrega 4: geração e Modo Treino desktop, com a cópia para a ficha e o snapshot. Retira o 422 do meio-estado. Back-off "% do executado" recalcula ao vivo. Primeiro treino sem histórico de força: a carga da top set em % é estimada pelo e1RM do histórico do motor padrão; sem histórico, o usuário digita.
     - Entrega 5: progressão própria.
+    - Decisões do usuário de 14/12/2026 que mudaram esta ordem e os itens acima: E3 é o editor, E4 é geração e Modo Treino desktop, E5 é progressão.
     - O Cluster sai da v1, por decisão do usuário.
 
 ## Trade-offs
 
 - **Ganha**: o motor novo não mexe em nenhum motor de hipertrofia; o Modelo `standard` continua idêntico; a migração não reescreve dados; o vocabulário de motor e o de objetivo ficam separados e com guardas próprias.
-- **Paga**: dois conceitos parecidos (objetivo e motor) convivem até a aposentadoria do M97, e o time precisa lembrar qual é qual. A guarda de vocabulário e o nome da coluna são a defesa contra a confusão. Até a entrega 3, o modo força não gera nada: um Modelo `strength_v1` existe, mas não tem ficha. Há uma pré-condição de deploy: a 138 antes do backend, que o repositório não automatiza (`RUN_DB_MIGRATIONS=false`).
+- **Paga**: dois conceitos parecidos (objetivo e motor) convivem até a aposentadoria do M97, e o time precisa lembrar qual é qual. A guarda de vocabulário e o nome da coluna são a defesa contra a confusão. Até a entrega 4, o modo força não gera nada: um Modelo `strength_v1` existe, mas não tem ficha. Há uma pré-condição de deploy: a 138 antes do backend, que o repositório não automatiza (`RUN_DB_MIGRATIONS=false`).
 - O `set_plan_json` é JSON livre no banco: a validação em `set_plan.py` é o único controle, e tem de rodar em toda gravação do item.
 
 ## Consequências
@@ -113,6 +114,31 @@ Donos: `api/app/domain/strength/prescription.py` (carga, âncora e tempo do plan
 
 **Impacto em produção** (por leitura do código e do briefing; não medido nesta entrega): nenhum consumidor ainda e nenhuma mudança de comportamento para Modelo `standard`. Duas mudanças visíveis: um `set_plan` com `rest_seconds` 0 é recusado (o piso passou de 0 para 1), e o `/draft` de Modelo `standard` com `set_plan` dá 422. Em produção não há Modelo `strength_v1`: a coluna `training_engine` só existe depois da migração 138, que a promoção ainda não aplicou.
 
+## Entrega 3: editor do modo força
+
+Decisões do usuário de 14/12/2026, registradas na issue #508:
+- **Seletor de motor** nas configurações do Modelo (`TrainingEngineSelect.tsx`, rótulos do dono). Sair de Força para Padrão pede confirmação ("Trocar o motor do Modelo?") e, ao confirmar, tira o `set_plan` de todos os itens (`withoutSetPlans`); só vale depois de salvar. Ir de Padrão para Força não pede confirmação.
+- **Estruturas** (dono `api/app/domain/strength/structures.py`, `STRUCTURES`; a tela só copia as linhas):
+  - Séries iguais: 5×5 a 80% do e1RM, RPE 8, 180 s, tipo `work`;
+  - Top + back-off: top 1×3 a RPE 8, mais 3×5 a 85% da âncora, 180 s. A top set é a própria âncora (`load_pct` 100, base `anchor`), porque a forma canônica exige carga em toda série;
+  - Pirâmide: 70/75/80/85/90% do e1RM com 8/6/5/3/2 reps, 150 s;
+  - sem aquecimento.
+  - O tipo `work` ("Trabalho") entra em `set_plan.py` (`TYPE_WORK`, `SET_TYPES`), para a série igual não usar `top_set` nem `back_off`.
+- **Campos de item derivados** (`derive_item_fields`, `set_plan.py`), aplicados em `models.py` (`_rpe_target_resolved`) quando há `set_plan`. Sobrescrevem `sets_count` (só séries de trabalho), `reps_target` (faixa do plano), `rpe_target` (rampa por `compose_rpe_target`, só se toda série de trabalho tem RPE) e `rest_seconds` (o primeiro não nulo entre as séries de trabalho; `None` se nenhuma tem), e zeram `rpe_targets_by_set`. Nenhuma conta é feita no frontend.
+- **Rótulos**: `ENGINE_LABELS` em `strength/__init__.py`; `SET_TYPE_LABELS` e `LOAD_BASIS_LABELS` em `set_plan.py`.
+- **Espelho**: seção `strength_editor` de `frontend/src/lib/motor-constants.generated.json` (motores, tipos, bases, limites, estruturas e defaults da linha nova: `strength_engine`, `warmup_template`, `new_set_template`, `default_load_pct_by_basis`), gerada por `structures.export_for_frontend` e conferida por `test_m76_lote1b_espelhos_fe.py`. `frontend/src/lib/strength-set-plan.ts` só consome: o motor de força é o segundo item do catálogo (`ENGINE_OPTIONS[1]`), sem literal.
+- **Interface**: `StrengthSetPlanTable.tsx` no bloco "Séries válidas" do editor avançado (só desktop); `ItemEditForm.tsx` mostra o "Plano por série" só leitura para item de força, no lugar de Prescrição e Intensidade; `WorkoutPlanTemplateBuilderClient.tsx` liga o seletor e a troca.
+
+- **Validação e defaults.** `LOAD_KG_MIN` = 0,5 kg (`set_plan.py`) é validado em `normalize_set_plan`. Mudança de semântica: antes a carga absoluta exigia só `> 0`; agora 0 e valores abaixo de 0,5 são recusados. O aquecimento padrão (`WARMUP_TEMPLATE` em `structures.py`: 50% do e1RM, 8 reps, 60 s, sem RPE) é decisão do Tech Lead, revisável pelo usuário. A linha nova do editor copia `new_set_template` (primeira série de "Séries iguais") e a troca de base usa `default_load_pct_by_basis` (e1RM 80, âncora 100).
+
+**Limites da v1:**
+- os cards do mobile (`EquipmentSeriesItemCard.tsx`, `PercentBudgetItemCard.tsx`) mostram os campos de item já derivados (séries, reps, RPE, descanso), não a tabela por série;
+- Modelo de força com `volume_mode` `percent_budget` não abre o editor avançado (`advancedEditorModel.ts`, `canOpenAdvanced`); o plano por série só é editável em `equipment_series`;
+- o 422 do meio-estado da geração (`STRENGTH_ENGINE_NOT_READY_MESSAGE`) continua até a entrega 4;
+- os P3 da revisão da entrega 2 seguem abertos; a lista não está no repositório.
+
+**Impacto em produção** (14/12/2026, por leitura do código; não medido): nenhum Modelo `standard` muda, e nenhuma geração muda. Só um Modelo `strength_v1` passa a gravar `set_plan`, e a validação de `load_kg` passa a recusar valores abaixo de 0,5 kg; em produção não há Modelo `strength_v1` (medição de 13/12, na seção Consequências). Não verificado nesta entrega: execução de testes e da guarda, e a tela no navegador.
+
 ## Status
 
-Proposta em 2026-12-13, entrega 1 da #508; entrega 2 (domínio) no mesmo documento. Vira Aceita quando a entrega 1 for mesclada na `develop` com o golden e a guarda verdes.
+Proposta em 2026-12-13, entrega 1 da #508; entrega 2 (domínio) no mesmo documento; entrega 3 (editor), registrada em 2026-12-14. Vira Aceita quando a entrega 1 for mesclada na `develop` com o golden e a guarda verdes.

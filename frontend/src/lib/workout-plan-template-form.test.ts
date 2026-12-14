@@ -379,6 +379,19 @@ describe('validateSlots', () => {
   const okEquipment = () =>
     item({ item_kind: 'equipment', muscle_group_id: 1, equipment_id: 2, mapping_id: 3, sets_count: 3 });
 
+  it('item de força: sets_count é pulado, mas reps e carga são exigidas por série', () => {
+    const run = (plan: object[], sets: number | null = null) =>
+      validateSlots([slot({ items: [{ ...okEquipment(), sets_count: sets, set_plan: plan as never }] })], 'equipment_series', null);
+    const good = { type: 'work', load_pct: 80, load_basis: 'e1rm', reps_min: 5, reps_max: 5 };
+    expect(run([good])).toBeNull();
+    expect(run([good, { ...good, reps_min: null }])).toMatch(/série 2/);
+    expect(run([{ ...good, reps_min: 6, reps_max: 5 }])).toMatch(/série 1/);
+    expect(run([{ ...good, reps_max: 999 }])).toMatch(/reps/);
+    expect(run([{ ...good, load_pct: null }])).toMatch(/carga/);
+    expect(run([{ ...good, load_pct: undefined, load_basis: undefined, load_kg: 0 }])).toMatch(/carga/);
+    expect(run([{ type: 'work', load_kg: 100, reps_min: 5, reps_max: 5 }])).toBeNull();
+  });
+
   it('no máximo 8 slots (espelha o backend)', () => {
     const nine = Array.from({ length: 9 }, () => slot({}));
     expect(validateSlots(nine, 'percent_budget', null)).toBe('Um modelo pode ter no máximo 8 slots.');

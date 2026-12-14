@@ -1915,6 +1915,224 @@
     "max": 10.0,
     "step": 0.5
   },
+  "strength_editor": {
+    "strength_engine": "strength_v1",
+    "warmup_type": "warmup",
+    "warmup_template": {
+      "type": "warmup",
+      "load_pct": 50.0,
+      "load_basis": "e1rm",
+      "reps_min": 8,
+      "reps_max": 8,
+      "rest_seconds": 60
+    },
+    "new_set_template": {
+      "type": "work",
+      "load_pct": 80.0,
+      "load_basis": "e1rm",
+      "reps_min": 5,
+      "reps_max": 5,
+      "rpe": 8.0,
+      "rest_seconds": 180
+    },
+    "default_load_pct_by_basis": {
+      "e1rm": 80.0,
+      "anchor": 100.0
+    },
+    "engines": [
+      {
+        "code": "standard",
+        "label": "Padrão"
+      },
+      {
+        "code": "strength_v1",
+        "label": "Força"
+      }
+    ],
+    "set_types": [
+      {
+        "code": "warmup",
+        "label": "Aquecimento"
+      },
+      {
+        "code": "top_set",
+        "label": "Top set"
+      },
+      {
+        "code": "back_off",
+        "label": "Back-off"
+      },
+      {
+        "code": "pyramid",
+        "label": "Pirâmide"
+      },
+      {
+        "code": "work",
+        "label": "Trabalho"
+      }
+    ],
+    "load_bases": [
+      {
+        "code": "anchor",
+        "label": "Âncora"
+      },
+      {
+        "code": "e1rm",
+        "label": "e1RM"
+      }
+    ],
+    "limits": {
+      "max_sets": 12,
+      "load_pct_min": 10.0,
+      "load_pct_max": 150.0,
+      "load_kg_min": 0.5,
+      "load_kg_max": 1000.0,
+      "reps_min": 1,
+      "reps_max": 30,
+      "rest_seconds_min": 1,
+      "rest_seconds_max": 600,
+      "tempo_max_len": 16,
+      "note_max_len": 200
+    },
+    "structures": [
+      {
+        "code": "straight",
+        "label": "Séries iguais",
+        "sets": [
+          {
+            "type": "work",
+            "load_pct": 80.0,
+            "load_basis": "e1rm",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rpe": 8.0,
+            "rest_seconds": 180
+          },
+          {
+            "type": "work",
+            "load_pct": 80.0,
+            "load_basis": "e1rm",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rpe": 8.0,
+            "rest_seconds": 180
+          },
+          {
+            "type": "work",
+            "load_pct": 80.0,
+            "load_basis": "e1rm",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rpe": 8.0,
+            "rest_seconds": 180
+          },
+          {
+            "type": "work",
+            "load_pct": 80.0,
+            "load_basis": "e1rm",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rpe": 8.0,
+            "rest_seconds": 180
+          },
+          {
+            "type": "work",
+            "load_pct": 80.0,
+            "load_basis": "e1rm",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rpe": 8.0,
+            "rest_seconds": 180
+          }
+        ]
+      },
+      {
+        "code": "top_back_off",
+        "label": "Top + back-off",
+        "sets": [
+          {
+            "type": "top_set",
+            "load_pct": 100.0,
+            "load_basis": "anchor",
+            "reps_min": 3,
+            "reps_max": 3,
+            "rpe": 8.0,
+            "rest_seconds": 180
+          },
+          {
+            "type": "back_off",
+            "load_pct": 85.0,
+            "load_basis": "anchor",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rest_seconds": 180
+          },
+          {
+            "type": "back_off",
+            "load_pct": 85.0,
+            "load_basis": "anchor",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rest_seconds": 180
+          },
+          {
+            "type": "back_off",
+            "load_pct": 85.0,
+            "load_basis": "anchor",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rest_seconds": 180
+          }
+        ]
+      },
+      {
+        "code": "pyramid",
+        "label": "Pirâmide",
+        "sets": [
+          {
+            "type": "pyramid",
+            "load_pct": 70.0,
+            "load_basis": "e1rm",
+            "reps_min": 8,
+            "reps_max": 8,
+            "rest_seconds": 150
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 75.0,
+            "load_basis": "e1rm",
+            "reps_min": 6,
+            "reps_max": 6,
+            "rest_seconds": 150
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 80.0,
+            "load_basis": "e1rm",
+            "reps_min": 5,
+            "reps_max": 5,
+            "rest_seconds": 150
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 85.0,
+            "load_basis": "e1rm",
+            "reps_min": 3,
+            "reps_max": 3,
+            "rest_seconds": 150
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 90.0,
+            "load_basis": "e1rm",
+            "reps_min": 2,
+            "reps_max": 2,
+            "rest_seconds": 150
+          }
+        ]
+      }
+    ]
+  },
   "alternative_rotation": {
     "kind": "ALTERNATIVE_ROTATION",
     "max_options": 3,

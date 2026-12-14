@@ -58,6 +58,7 @@ if __name__ == "__main__":  # execução direta (--gravar): `app` importável se
 
 from app.domain import body_measurement_sites as bms  # noqa: E402
 from app.domain import movement_patterns as mpat  # noqa: E402
+from app.domain.strength import structures as strength_structures  # noqa: E402
 from app.domain import intensity_density as idd  # noqa: E402
 from app.domain import nutrition  # noqa: E402
 from app.generation import alternative_rotation as altrot  # noqa: E402
@@ -211,6 +212,9 @@ def constantes() -> dict[str, Any]:
         # 2026-11-15 (#146, RPE esperado por série): escala do alvo (mín, máx, passo);
         # dono `domain/training_history.py`.
         "rpe_target_scale": th.export_rpe_scale_for_frontend(),
+        # #508 (entrega 3): motores com rótulo, vocabulário e limites do `set_plan` e as 3 estruturas
+        # (dono `domain/strength`); lido pelo editor do motor de força.
+        "strength_editor": strength_structures.export_for_frontend(),
         # 2026-11-16: limiares do status de progressão que as frases de motivo do FE citam
         # (dono `metrics_registry.THRESHOLDS`; teto do e1RM em `domain/e1rm.py`). Percentuais inteiros.
         # 2026-11-28 (#356, fase C): limite de opções por posição, opção de cada semana da

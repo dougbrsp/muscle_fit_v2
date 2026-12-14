@@ -3,6 +3,7 @@
 // sem mudança de comportamento: tipos do formulário, hidratação a partir do
 // backend, conversão para o payload de save, validação client-side e o
 // casamento dos avisos de segurança (PR-12) com os itens do builder.
+import { STRENGTH_LIMITS, setPlanPayload } from './strength-set-plan';
 import { isSetsOnlyTechnique } from '@/lib/advanced-techniques';
 import {
   CARDIO_LIMITS,
@@ -443,7 +444,7 @@ export function slotsToPayload(slots: SlotState[]): WorkoutPlanTemplateSlotPaylo
         // perderia a cada save. Cardio não tem objetivo.
         training_goal: isMuscleGroup || isEquipment ? item.training_goal : null,
         // #508: replace-all apagaria o plano por série; sem plano, a chave não vai.
-        ...(item.set_plan ? { set_plan: item.set_plan } : {}),
+        ...(setPlanPayload(item.set_plan) ? { set_plan: setPlanPayload(item.set_plan) } : {}),
         // M98 C0: o PUT é replace-all; sem os campos novos a prescrição de
         // cardio (aquecimento, zona, HIIT) se perderia a cada save.
         ...(item.item_kind === 'cardio' ? pickCardioExtras(item) : {}),
@@ -649,6 +650,23 @@ export type ValidateSlotsOptions = {
   maxSlots?: number;
 };
 
+/** Série do plano de força sem reps válidas ou sem carga (limites do dono; a validação final é do backend). */
+function setPlanError(slotName: string, plan: ItemState['set_plan']): string | null {
+  const L = STRENGTH_LIMITS;
+  for (let i = 0; i < (plan?.length ?? 0); i++) {
+    const r = plan![i];
+    const at = `Slot "${slotName}", série ${i + 1}`;
+    const ok = (v: unknown) => Number.isInteger(v);
+    if (!ok(r.reps_min) || !ok(r.reps_max) || r.reps_min < L.reps_min || r.reps_max > L.reps_max || r.reps_min > r.reps_max) {
+      return `${at}: informe reps mínimas e máximas inteiras entre ${L.reps_min} e ${L.reps_max}, com mínimo não maior que o máximo.`;
+    }
+    const kgOk = r.load_kg != null && r.load_kg >= L.load_kg_min && r.load_kg <= L.load_kg_max;
+    const pctOk = r.load_kg == null && r.load_pct != null && !!r.load_basis;
+    if (!kgOk && !pctOk) return `${at}: informe a carga (% com base, ou kg entre ${L.load_kg_min} e ${L.load_kg_max}).`;
+  }
+  return null;
+}
+
 export function validateSlots(
   slots: SlotState[],
   volumeMode: VolumeMode,
@@ -700,7 +718,10 @@ export function validateSlots(
         if (!item.mapping_id !== !item.equipment_id) {
           return `Slot "${slot.name}": todo item de equipamento precisa do par equipamento — exercício, ou de "O motor escolhe o exercício".`;
         }
-        if (!item.sets_count || item.sets_count < 1) {
+        const planError = setPlanError(slot.name, item.set_plan);
+        if (planError) return planError;
+        // Com set_plan o dono deriva sets_count ao salvar.
+        if (!item.set_plan?.length && (!item.sets_count || item.sets_count < 1)) {
           return `Slot "${slot.name}": todo item de equipamento precisa de ao menos 1 série de trabalho.`;
         }
         const measureError = measureShapeError(slot.name, item);
