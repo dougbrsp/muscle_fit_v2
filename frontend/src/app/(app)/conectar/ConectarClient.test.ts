@@ -2,16 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/lib/api';
 import { buildDecisionBody, connectErrorKind, formatRedirectHost, highlightedHost, showWriteOption, verificationLabel } from './ConectarClient';
 
+const CATALOG = [
+  { id: 'treino_ao_vivo', label: 'Treino ao vivo', domain: 'treino' },
+  { id: 'nutricao', label: 'Nutrição', domain: 'nutricao' },
+];
+
 describe('buildDecisionBody', () => {
-  it('permitir com leitura', () => {
-    expect(buildDecisionBody(true, ['treino'], false, true)).toEqual({ approve: true, domains: ['treino'], access: 'read' });
+  it('permitir só leitura', () => {
+    expect(buildDecisionBody(true, ['treino'], [], true, CATALOG)).toEqual({ approve: true, domains: ['treino'], write_sections: [] });
   });
-  it('escrita só se pedida e marcada', () => {
-    expect(buildDecisionBody(true, ['treino'], true, true).access).toBe('write');
-    expect(buildDecisionBody(true, ['treino'], true, false).access).toBe('read');
+  it('escrita só se pedida e só nas seções dos domínios marcados', () => {
+    expect(buildDecisionBody(true, ['treino'], ['treino_ao_vivo', 'nutricao'], true, CATALOG).write_sections).toEqual(['treino_ao_vivo']);
+    expect(buildDecisionBody(true, ['treino'], ['treino_ao_vivo'], false, CATALOG).write_sections).toEqual([]);
   });
   it('negar não envia domínios nem escrita', () => {
-    expect(buildDecisionBody(false, ['treino'], true, true)).toEqual({ approve: false, domains: [], access: 'read' });
+    expect(buildDecisionBody(false, ['treino'], ['treino_ao_vivo'], true, CATALOG)).toEqual({ approve: false, domains: [], write_sections: [] });
+  });
+  it('sem catálogo (backend antigo) não envia escrita', () => {
+    expect(buildDecisionBody(true, ['treino'], ['treino_ao_vivo'], true).write_sections).toEqual([]);
   });
 });
 

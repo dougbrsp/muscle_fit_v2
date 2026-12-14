@@ -48,9 +48,9 @@ class _Cur:
         flat = " ".join(sql.split())
         t = self.db.tokens
         if flat.startswith("INSERT"):
-            uid, name, h, prefix, access, domains, exp = params
+            uid, name, h, prefix, access, domains, sections, exp = params
             t.append({"id": len(t) + 1, "user_id": uid, "name": name, "token_hash": h, "token_prefix": prefix,
-                      "access": access, "domains": domains, "created_at": datetime.now(), "expires_at": exp,
+                      "access": access, "domains": domains, "write_sections": sections, "created_at": datetime.now(), "expires_at": exp,
                       "last_used_at": None, "revoked_at": None, "kind": "pessoal", "client_name": None})
             self.lastrowid = len(t)
         elif flat.startswith("SELECT COUNT(*)"):
@@ -58,7 +58,7 @@ class _Cur:
                 1 for r in t if r["user_id"] == params[0] and r["revoked_at"] is None
                 and (r["expires_at"] is None or r["expires_at"] > datetime.now()))}]
         elif flat.startswith("SELECT id, name"):
-            self._rows = [{k: r[k] for k in ("id", "name", "token_prefix", "access", "domains", "kind",
+            self._rows = [{k: r[k] for k in ("id", "name", "token_prefix", "access", "domains", "write_sections", "kind",
                                              "client_name", "created_at", "expires_at", "last_used_at",
                                              "revoked_at")}
                           for r in t if r["user_id"] == params[0]]
@@ -138,18 +138,44 @@ def test_teto_de_tokens_ativos_por_usuario(env):
     assert _criar(client).status_code == 200
 
 
-def test_criacao_write_e_listagem_devolve_access(env):
+def test_criacao_com_secoes_deriva_access_e_listagem_devolve_secoes(env):
     db, client, _ = env
-    r = _criar(client, access="write")
+    r = _criar(client, write_sections=["alimentos_receitas", "treino_ao_vivo"])
+    # ordem canonica, access derivado, coluna em CSV
     assert r.status_code == 200 and r.json()["access"] == "write"
-    assert db.tokens[0]["access"] == "write"
-    assert _criar(client).json()["access"] == "read"
-    assert {i["access"] for i in client.get("/mcp-tokens").json()["items"]} == {"read", "write"}
+    assert r.json()["write_sections"] == ["treino_ao_vivo", "alimentos_receitas"]
+    assert db.tokens[0]["access"] == "write" and db.tokens[0]["write_sections"] == "treino_ao_vivo,alimentos_receitas"
+    leitura = _criar(client).json()
+    assert leitura["access"] == "read" and leitura["write_sections"] == []
+    body = client.get("/mcp-tokens").json()
+    assert {i["access"] for i in body["items"]} == {"read", "write"}
+    assert {tuple(i["write_sections"]) for i in body["items"]} == {(), ("treino_ao_vivo", "alimentos_receitas")}
+    # o frontend le o catalogo (id, rotulo, dominio) daqui
+    assert [c["id"] for c in body["write_sections_catalog"]] == list(mcp_tokens.MCP_WRITE_SECTIONS)
+    assert all(c["label"] and c["domain"] in mcp_tokens.MCP_DOMAINS for c in body["write_sections_catalog"])
+
+
+def test_secao_fora_do_dominio_concedido_e_422_e_nao_grava(env):
+    db, client, _ = env
+    r = client.post("/mcp-tokens", json={"name": "x", "domains": ["treino"], "write_sections": ["nutricao"]})
+    assert r.status_code == 422 and "nutricao" in r.json()["detail"]
+    assert client.post("/mcp-tokens", json={"name": "x", "domains": ["treino"], "write_sections": ["inexistente"]}).status_code == 422
+    assert db.tokens == []
+
+
+def test_resolve_deriva_access_das_secoes_e_ignora_secao_sem_dominio(env):
+    db, client, _ = env
+    raw = _criar(client, write_sections=["nutricao", "exercicios"]).json()["token"]
+    rec = mcp_tokens.resolve_mcp_token(raw)
+    assert rec.access == "write" and rec.write_sections == ("exercicios", "nutricao")
+    # linha adulterada/antiga: secao de dominio nao concedido nao vale
+    db.tokens[0]["write_sections"] = "evolucao"
+    rec = mcp_tokens.resolve_mcp_token(raw)
+    assert rec.access == "read" and rec.write_sections == ()
 
 
 def test_acesso_e_dominio_invalido_recusados(env):
     _, client, _ = env
-    assert _criar(client, access="admin").status_code == 422
     assert client.post("/mcp-tokens", json={"name": "x", "domains": ["admin"]}).status_code == 422
     assert client.post("/mcp-tokens", json={"name": "x", "domains": []}).status_code == 422
 
@@ -200,7 +226,7 @@ def test_resolve_ok_atualiza_last_used(env):
     db, client, _ = env
     raw = _criar(client).json()["token"]
     rec = mcp_tokens.resolve_mcp_token(raw)
-    assert rec == mcp_tokens.McpTokenRecord(1, 1, "regular", "read", ("treino", "nutricao"))
+    assert rec == mcp_tokens.McpTokenRecord(1, 1, "regular", "read", ("treino", "nutricao"), ())
     assert db.tokens[0]["last_used_at"] is not None
 
 
@@ -338,7 +364,7 @@ def _conexao_oauth(db, user_id=1):
     """Linha oauth como `mcp_oauth_store.exchange_code` grava, com um access e um refresh."""
     cid = len(db.tokens) + 1
     db.tokens.append({"id": cid, "user_id": user_id, "name": "Cliente", "token_hash": "h" * 64,
-                      "token_prefix": "oauth", "access": "read", "domains": "treino", "created_at": datetime.now(),
+                      "token_prefix": "oauth", "access": "read", "domains": "treino", "write_sections": "", "created_at": datetime.now(),
                       "expires_at": None, "last_used_at": None, "revoked_at": None, "kind": "oauth",
                       "client_name": "Cliente"})
     db.otokens += [{"connection_id": cid, "revoked_at": None}, {"connection_id": cid, "revoked_at": None}]

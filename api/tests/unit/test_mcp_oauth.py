@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from app import mcp_oauth
 from app import mcp_oauth_store as store
 from app.cors_config import cors_middleware_kwargs
+from app import mcp_tokens
 from app.mcp_tokens import McpTokenRecord
 from app.security import Identity, get_current_identity
 
@@ -62,15 +63,17 @@ class FakeStore:
         r = self.requests.get(rid)
         return None if r is None or r["fechado"] else r
 
-    def approve_request(self, rid, user_id, domains, access):
+    def approve_request(self, rid, user_id, domains, write_sections=None):
         if self.limite:
             raise store.McpOAuthLimitError
         if not domains:
             raise ValueError
+        sections = tuple(mcp_tokens.normalize_write_sections(write_sections, domains))
+        access = mcp_tokens.access_for(sections)
         r = self.requests[rid]
         r["fechado"] = True
         code = f"code-{rid}"
-        self.codes[code] = {**r, "user_id": user_id, "access": access, "domains": tuple(domains)}
+        self.codes[code] = {**r, "user_id": user_id, "access": access, "domains": tuple(domains), "sections": sections}
         return code
 
     def deny_request(self, rid):
@@ -80,7 +83,7 @@ class FakeStore:
     def _par(self, info):
         n = len(self.access)
         acc, ref = f"mfa_a{n}", f"mfr_r{n}"
-        self.access[acc] = McpTokenRecord(n, info["user_id"], "regular", info["access"], info["domains"])
+        self.access[acc] = McpTokenRecord(n, info["user_id"], "regular", info["access"], info["domains"], info["sections"])
         self.refreshes[ref] = info
         return store.OAuthTokens(acc, ref, store.MCP_OAUTH_ACCESS_TTL_SECONDS, info["access"])
 
@@ -141,9 +144,9 @@ def _query(url):
     return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
 
 
-def _code(client, access="read"):
+def _code(client, access="read", sections=None):
     pedido = _query(_authorize(client).headers["location"])["pedido"]
-    r = client.post(f"/oauth/authorize/requests/{pedido}/decisao", json={"approve": True, "domains": ["nutricao"], "access": access})
+    r = client.post(f"/oauth/authorize/requests/{pedido}/decisao", json={"approve": True, "domains": ["nutricao"], "write_sections": sections if sections is not None else (["nutricao"] if access == "write" else [])})
     return _query(r.json()["redirect_url"])["code"]
 
 
@@ -309,13 +312,14 @@ def test_consentimento_info_aprovar_e_negar(client, fake):
     assert info["client_name"] == "Cliente" and info["redirect_host"] == "cliente.exemplo.com"
     assert info["registration"] == "dcr" and info["write_requested"] is True
     assert info["verified"] is False and info["client_id_host"] is None
-    r = client.post(f"/oauth/authorize/requests/{pedido}/decisao", json={"approve": True, "domains": ["nutricao"], "access": "write"})
+    assert [c["id"] for c in info["write_sections_catalog"]] == list(mcp_tokens.MCP_WRITE_SECTIONS)
+    r = client.post(f"/oauth/authorize/requests/{pedido}/decisao", json={"approve": True, "domains": ["nutricao"], "write_sections": ["nutricao"]})
     q = _query(r.json()["redirect_url"])
     assert q["code"] and q["state"] == "st" and q["iss"] == BASE
     assert client.get(f"/oauth/authorize/requests/{pedido}").status_code == 404  # encerrado
 
     outro = _query(_authorize(client, scope="mcp:read").headers["location"])["pedido"]
-    sem_escrita = client.post(f"/oauth/authorize/requests/{outro}/decisao", json={"approve": True, "domains": ["nutricao"], "access": "write"})
+    sem_escrita = client.post(f"/oauth/authorize/requests/{outro}/decisao", json={"approve": True, "domains": ["nutricao"], "write_sections": ["nutricao"]})
     assert sem_escrita.status_code == 400
     fake.limite = True
     assert client.post(f"/oauth/authorize/requests/{outro}/decisao", json={"approve": True, "domains": ["nutricao"]}).status_code == 409
@@ -642,3 +646,21 @@ def test_redirect_uri_loopback_e_fragmento():
     assert not mcp_oauth.valid_redirect_uri("https://a.com/cb#x")
     assert not mcp_oauth.valid_redirect_uri("https://user:pw@a.com/cb")
     assert not mcp_oauth.valid_redirect_uri("javascript:alert(1)")
+
+
+def test_consentimento_secao_fora_do_dominio_e_422_e_secao_valida_vira_escrita(client, fake):
+    pedido = _query(_authorize(client).headers["location"])["pedido"]
+    url = f"/oauth/authorize/requests/{pedido}/decisao"
+    ruim = client.post(url, json={"approve": True, "domains": ["nutricao"], "write_sections": ["treino_ao_vivo"]})
+    assert ruim.status_code == 422 and fake.requests[pedido]["fechado"] is False
+    ok = client.post(url, json={"approve": True, "domains": ["nutricao"], "write_sections": ["alimentos_receitas"]})
+    assert ok.status_code == 200
+    code = _query(ok.json()["redirect_url"])["code"]
+    assert fake.codes[code]["sections"] == ("alimentos_receitas",) and fake.codes[code]["access"] == "write"
+
+
+def test_consentimento_secao_sem_scope_write_e_400(client, fake):
+    pedido = _query(_authorize(client, scope="mcp:read").headers["location"])["pedido"]
+    r = client.post(f"/oauth/authorize/requests/{pedido}/decisao",
+                    json={"approve": True, "domains": ["nutricao"], "write_sections": ["nutricao"]})
+    assert r.status_code == 400

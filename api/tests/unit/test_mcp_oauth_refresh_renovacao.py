@@ -50,7 +50,8 @@ def relogio(monkeypatch):
 def _conectar(access="write"):
     store.save_client(CLIENT, "cimd", "Cliente X", "https://cliente.example", [REDIRECT])
     rid = store.create_request(CLIENT, REDIRECT, _challenge(VERIFIER), "st", "https://api/mcp", None)
-    code = store.approve_request(rid, 1, ["nutricao", "treino"], access)
+    secoes = ["nutricao", "treino_ao_vivo", "exercicios"] if access == "write" else []
+    code = store.approve_request(rid, 1, ["nutricao", "treino"], secoes)
     return store.exchange_code(code, CLIENT, REDIRECT, VERIFIER)
 
 

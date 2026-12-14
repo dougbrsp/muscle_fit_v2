@@ -29,7 +29,7 @@ def rpc(client, method, params=None, token=RAW_W):
 
 
 RECORDS = {
-    RAW_W: McpTokenRecord(1, 1, "regular", "write", ("treino",)),
+    RAW_W: McpTokenRecord(1, 1, "regular", "write", ("treino",), ("treino_ao_vivo", "exercicios")),
     RAW_R: McpTokenRecord(2, 1, "regular", "read", ("treino",)),
 }
 READ = {"treino_ativo", "sessao_treino"}
@@ -239,7 +239,7 @@ def test_registrar_serie_ponta_a_ponta_contra_o_app_real_com_rbac_real(monkeypat
     monkeypatch.setattr(access_service, "_db", perms)
     monkeypatch.setattr(mcp_write_log, "reserve", log.reserve)
     monkeypatch.setattr(mcp_write_log, "complete", log.complete)
-    monkeypatch.setitem(RECORDS, "mfp_so-ver", McpTokenRecord(3, 2, "regular", "write", ("treino",)))
+    monkeypatch.setitem(RECORDS, "mfp_so-ver", McpTokenRecord(3, 2, "regular", "write", ("treino",), ("treino_ao_vivo", "exercicios")))
     monkeypatch.setattr(mcp_server, "resolve_mcp_token", lambda raw: RECORDS.get(raw))
     monkeypatch.setattr(mcp_server, "_target_app", lambda kind: main.app)
     mcp = FastAPI()
