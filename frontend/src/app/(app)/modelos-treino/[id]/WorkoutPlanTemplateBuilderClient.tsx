@@ -171,6 +171,8 @@ import type { EquipmentExerciseLink } from '@/lib/equipment-exercises-types';
 import type { ApiListResponse as EquipmentApiListResponse } from '@/lib/equipment-exercise-mappings-types';
 import { DesktopEditorHeader, type DesktopEditorTab } from './DesktopEditorHeader';
 import { TemplateSettingsView, type TemplateSettingsSubview } from './TemplateSettingsView';
+import { TrainingEngineSelect } from './TrainingEngineSelect';
+import { hasAnySetPlan, isStrengthEngine, withoutSetPlans } from '@/lib/strength-set-plan';
 import { WeekOverview, type WeekOverviewSelection } from './WeekOverview';
 import { itemKey, priorFatigueAt } from './weekOverviewModel';
 import { ItemSidePanel, type PanelFlush } from './ItemSidePanel';
@@ -246,7 +248,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   // M97 F3: objetivo do Modelo (valor de `GET /training-goals`). null = ainda
   // não informado: o PUT sem o campo preserva o gravado e a criação usa o default.
   const [trainingGoal, setTrainingGoal] = useState<string | null>(null);
-  // #508: sem UI; só ecoa o motor gravado (ausente = a API preserva).
+  // #508: motor do Modelo (seletor nas configurações); ausente = a API preserva.
   const [trainingEngine, setTrainingEngine] = useState<string | null>(null);
   const trainingGoalsQuery = useTrainingGoals();
   const trainingGoals = trainingGoalsQuery.data;
@@ -1431,6 +1433,16 @@ export function WorkoutPlanTemplateBuilderClient() {
         onChange={(v) => v && setVisibility(v as TemplateVisibility)}
         allowDeselect={false}
       />
+      <TrainingEngineSelect
+        value={trainingEngine}
+        hasSetPlans={hasAnySetPlan(slots)}
+        disabled={readOnly}
+        onChange={(engine) => {
+          // Sair do motor de força apaga os planos por série antes do envio.
+          if (!isStrengthEngine(engine)) setSlots((prev) => withoutSetPlans(prev));
+          setTrainingEngine(engine);
+        }}
+      />
       <BlurCommitTextarea
         label="Descrição"
         mt="sm"
@@ -2044,6 +2056,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           priorFatigue: itemPriorFatigueByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
           directShare: itemDirectShareByKey.get(itemActivationKey(selectedSlotIndex + 1, selectedItemIndex)),
           volumeMode,
+          strength: isStrengthEngine(trainingEngine),
           trainingGoals,
           templateGoal: trainingGoal ?? null,
           slotSequence: selectedSlotIndex + 1,
@@ -2161,6 +2174,7 @@ export function WorkoutPlanTemplateBuilderClient() {
                   rotationWeek={rotationWeek}
                   readOnly={readOnly}
                   volumeMode={volumeMode}
+                  strength={isStrengthEngine(trainingEngine)}
                   selectedItemKey={selectedSlot && selectedItem ? itemKey(selectedSlot.localId, selectedItem.localId) : null}
                   onSelectItem={selectWeekItem}
                   exerciseName={(pair) => exerciseLabelByPair.get(`${pair.equipment_id}:${pair.mapping_id}`)}

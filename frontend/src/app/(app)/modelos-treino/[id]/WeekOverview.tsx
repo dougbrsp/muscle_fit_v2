@@ -75,6 +75,8 @@ export type WeekOverviewProps = {
   rotationWeek: number;
   readOnly?: boolean;
   volumeMode: 'percent_budget' | 'equipment_series';
+  /** Modelo de motor de força: séries, reps, RPE e descanso vêm do plano por série. */
+  strength?: boolean;
   /** `itemKey(slot.localId, item.localId)` do item selecionado, ou null. */
   selectedItemKey?: string | null;
   onSelectItem?: (selection: WeekOverviewSelection) => void;
@@ -134,7 +136,9 @@ function ItemRow(props: {
   else title = 'Exercício não escolhido';
 
   const thumb = equipmentThumb(state, planned.pair, p.equipmentInfo);
-  const summary = prescriptionSummary(planned.item);
+  const hasSetPlan = item.item_kind === 'equipment' && (item.set_plan?.length ?? 0) > 0;
+  // sets_count é derivado pelo dono ao salvar (não conta aquecimento).
+  const summary = p.strength && hasSetPlan && item.sets_count != null ? `${item.sets_count} séries (plano por série)` : prescriptionSummary(planned.item);
   const rotation = rotationBadgeText(planned);
   // #499: resumo e selos da Edição avançada (só exercício de equipamento; cardio e grupo seguem como antes).
   const techniqueLabel = p.techniqueLabel ?? NO_TECHNIQUE_LABEL;

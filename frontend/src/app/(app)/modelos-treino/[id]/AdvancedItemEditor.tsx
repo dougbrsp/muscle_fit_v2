@@ -36,6 +36,7 @@ import {
   WorkPrescriptionFields,
   type EquipmentCardContext,
 } from './ItemEditForm';
+import { StrengthSetPlanTable } from './StrengthSetPlanTable';
 import { placeSafetyWarnings } from './itemEditFormModel';
 import { ItemSafetyWarnings } from './ItemSafetyWarnings';
 import { READ_ONLY_ITEM_NOTICE } from './itemSidePanelState';
@@ -312,9 +313,15 @@ export function AdvancedItemEditor(props: Props) {
               )}
               <Block n={withPrep ? 3 : 1} title="Séries válidas" on>
                 <Stack gap="xs">
-                  <WorkPrescriptionFields item={view} onUpdate={onOptionUpdate} placeholders={placeholders} />
-                  <ItemRpeField item={view} onUpdate={onOptionUpdate} hint={placeholders?.rpe} />
-                  <ItemSafetyWarnings warnings={warningsAt.rpe} />
+                  {ctx.strength ? (
+                    <StrengthSetPlanTable rows={item.set_plan ?? []} onChange={(rows) => onUpdate({ set_plan: rows })} />
+                  ) : (
+                    <>
+                      <WorkPrescriptionFields item={view} onUpdate={onOptionUpdate} placeholders={placeholders} />
+                      <ItemRpeField item={view} onUpdate={onOptionUpdate} hint={placeholders?.rpe} />
+                      <ItemSafetyWarnings warnings={warningsAt.rpe} />
+                    </>
+                  )}
                   <PrioritizeCheckbox item={item} onUpdate={onUpdate} />
                 </Stack>
               </Block>
