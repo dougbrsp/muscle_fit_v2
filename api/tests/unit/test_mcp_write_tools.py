@@ -36,8 +36,9 @@ RECORDS = {
 WRITE_TOOLS = {
     "registrar_refeicao", "corrigir_refeicao", "registrar_medida", "corrigir_medida",
     "registrar_composicao", "registrar_checkin_diario", "corrigir_composicao", "corrigir_checkin_diario",
+    "registrar_sono", "corrigir_sono",
 }
-EVOLUCAO = ("/body-measurements", "/body-composition", "/daily-checkins")
+EVOLUCAO = ("/body-measurements", "/body-composition", "/daily-checkins", "/sleep-metrics")
 KEY = "chave-0001"
 MEDIDA = {"local_date": "2026-12-01", "site": "waist", "value_cm": 80.5}
 UPDATED = "2026-12-01T10:00:00"
@@ -82,9 +83,9 @@ def _stub_app(calls: list, rows: dict | None = None) -> FastAPI:
         @app.get(base)
         def listar(
             limit: int = 200, date_from: str | None = None, date_to: str | None = None, site: str | None = None,
-            identity: Identity = Depends(ident),
+            days: int | None = None, identity: Identity = Depends(ident),
         ):
-            calls.append(("GET", base, {"limit": limit, "date_from": date_from, "date_to": date_to, "site": site}))
+            calls.append(("GET", base, {"limit": limit, "date_from": date_from, "date_to": date_to, "site": site, "days": days}))
             return {"items": [r for r in rows[base] if site is None or r.get("site") == site]}
 
         @app.get(base + "/{entry_id}")
@@ -367,14 +368,17 @@ def test_registrar_medida_ponta_a_ponta_contra_o_app_real_com_rbac_real(monkeypa
 
 
 MEDIDA_ROW = {"id": 5, "local_date": "2026-12-01", "site": "waist", "value_cm": 79.0, "updated_at": UPDATED}
-COMP_ROW = {"id": 6, "local_date": "2026-12-01", "weight_kg": 80.1, "source": "manual"}  # sem updated_at
+COMP_ROW = {"id": 6, "local_date": "2026-12-01", "weight_kg": 80.1}  # sem updated_at
 CHECKIN_ROW = {"id": 8, "local_date": "2026-12-01", "energy": 3, "notes": None, "updated_at": UPDATED}
+SLEEP_ROW = {"id": 9, "local_date": "2026-12-01", "duration_hours": 7.5, "notes": None, "updated_at": UPDATED}
 CASOS_REGISTRO = (
+    ("registrar_sono", "/sleep-metrics", SLEEP_ROW, {"local_date": "2026-12-01", "duration_hours": 8}),
     ("registrar_medida", "/body-measurements", MEDIDA_ROW, MEDIDA),
     ("registrar_composicao", "/body-composition", COMP_ROW, {"local_date": "2026-12-01", "weight_kg": 81}),
     ("registrar_checkin_diario", "/daily-checkins", CHECKIN_ROW, {"local_date": "2026-12-01", "energy": 4}),
 )
 CASOS_CORRECAO = (
+    ("corrigir_sono", "/sleep-metrics", SLEEP_ROW, {"duration_hours": 6.5}),
     ("corrigir_medida", "/body-measurements", MEDIDA_ROW, {"value_cm": 80}),
     ("corrigir_composicao", "/body-composition", COMP_ROW, {"weight_kg": 80.5}),
     ("corrigir_checkin_diario", "/daily-checkins", CHECKIN_ROW, {"energy": 5}),

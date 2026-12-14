@@ -159,15 +159,30 @@ class BodyCompositionUpdateIn(_StrictIn):
     notes: Optional[str] = Field(default=None, max_length=NOTES_MAX)
 
 
+# Faixas do sono: entram na prontidao (recovery_signals_service); valor fora delas e erro de digitacao.
+SLEEP_HOURS_MIN, SLEEP_HOURS_MAX = 0, 24
+SLEEP_REGULARITY_MIN, SLEEP_REGULARITY_MAX = 0, 100
+SLEEP_AWAKE_COUNT_MIN = 0
+_SleepHours = Annotated[Number, Field(ge=SLEEP_HOURS_MIN, le=SLEEP_HOURS_MAX, allow_inf_nan=False)]
+
+
 class SleepMetricsUpdateIn(_StrictIn):
     local_date: Optional[str] = Field(default=None, max_length=32)
-    duration_hours: Optional[Number] = None
-    regularity_percent: Optional[Number] = None
-    deep_sleep_hours: Optional[Number] = None
-    rem_sleep_hours: Optional[Number] = None
-    awake_count: Optional[int] = None
-    awake_hours: Optional[Number] = None
+    duration_hours: Optional[_SleepHours] = None
+    regularity_percent: Optional[
+        Annotated[Number, Field(ge=SLEEP_REGULARITY_MIN, le=SLEEP_REGULARITY_MAX, allow_inf_nan=False)]
+    ] = None
+    deep_sleep_hours: Optional[_SleepHours] = None
+    rem_sleep_hours: Optional[_SleepHours] = None
+    awake_count: Optional[int] = Field(default=None, ge=SLEEP_AWAKE_COUNT_MIN)
+    awake_hours: Optional[_SleepHours] = None
     notes: Optional[str] = Field(default=None, max_length=NOTES_MAX)
+
+
+class SleepMetricsIn(SleepMetricsUpdateIn):
+    """POST /sleep-metrics (upsert por dia): as mesmas faixas, com a data obrigatoria."""
+
+    local_date: str = Field(min_length=1, max_length=32)
 
 
 class MuscleGroupBodyMapIn(_StrictIn):
@@ -657,6 +672,7 @@ __all__ = [
     "ResistanceProfileIn",
     "ResistanceSuggestIn",
     "NutritionTargetsRecomputeIn",
+    "SleepMetricsIn",
     "SleepMetricsUpdateIn",
     "UserCreateIn",
     "UserProfileUpdateIn",

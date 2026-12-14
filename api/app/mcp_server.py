@@ -90,7 +90,7 @@ META_VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
 SERVER_INFO = {"name": "musclefit-mcp", "version": "1.0.0"}
 SERVER_INSTRUCTIONS = (
     "Acesso aos dados de treino, nutrição e evolução corporal do usuário dono do token; tokens com escrita "
-    "também, nas seções marcadas, registram e corrigem refeições, medidas, composição corporal e check-in diário, "
+    "também, nas seções marcadas, registram e corrigem refeições, medidas, composição corporal, sono e check-in diário, "
     "conduzem o treino ao vivo (iniciar, adicionar exercício, registrar e corrigir série, finalizar), mantêm o "
     "catálogo de exercícios e cadastram alimentos e receitas. "
     "Os valores vêm prontos dos motores da API: não recalcule nem reinterprete. Datas em AAAA-MM-DD no fuso "
@@ -221,8 +221,8 @@ class Tool:
                 local[p.name] = value
             else:
                 query.append((p.name, ("true" if value else "false") if p.kind == "bool" else value))
-        if self.name == "registrar_composicao" and not set(body) - {"local_date", "notes"}:
-            raise ToolInputError("Informe ao menos um valor da composição (ex.: weight_kg); só a data não registra nada.")
+        if self.name in ("registrar_composicao", "registrar_sono") and not set(body) - {"local_date", "notes"}:
+            raise ToolInputError("Informe ao menos um valor medido (ex.: weight_kg, duration_hours); só a data não registra nada.")
         return self.path.format(**path_values), urlencode(query), (body if self.method != "GET" else None), local
 
 
@@ -535,6 +535,28 @@ def _build_tools() -> tuple[Tool, ...]:
             "core",
             (date_from, date_to, Param("limit", "int", _LIMIT), Param("offset", "int", _OFFSET)),
         ),
+        Tool(
+            "sono",
+            "Indicadores de sono registrados (duração, regularidade, fases, despertares em horas/contagem/%), mais "
+            "recentes primeiro; um por dia. A rota filtra só pelos últimos `days` dias (sem date_from/date_to) e não "
+            f"pagina. {DATES_NOTE} Somente do dono do token.",
+            "evolucao",
+            "/sleep-metrics",
+            "core",
+            (Param("days", "int", "Opcional. Só os registros dos últimos N dias (a rota valida a faixa)."), Param("limit", "int", _LIMIT)),
+        ),
+        *(
+            Tool(
+                nome, f"{texto} pelo id (veja {lista}). Somente do dono do token.", "evolucao", f"{base}/{{entry_id}}", "core",
+                (Param("entry_id", "int", "Id do registro.", required=True, in_path=True),),
+            )
+            for nome, texto, lista, base in (
+                ("obter_checkin_diario", "Um check-in diário", "checkins_diarios", "/daily-checkins"),
+                ("obter_composicao", "Um registro de composição corporal", "composicao_corporal", "/body-composition"),
+                ("obter_medida", "Uma medida corporal", "medidas_corporais", "/body-measurements"),
+                ("obter_sono", "Um registro de sono", "sono", "/sleep-metrics"),
+            )
+        ),
         *_build_write_tools(),
         *_build_workout_tools(),
         *_build_catalog_tools(),
@@ -592,8 +614,8 @@ def _build_write_tools() -> tuple[Tool, ...]:
     version = Param(
         _VERSION_PARAM,
         "str",
-        "Versão do registro lido: o `version` devolvido no erro 409 ja_existe ou conflito_versao (para medida e "
-        "check-in é o updated_at do registro; para composição, um hash do registro).",
+        "Versão do registro lido: o `version` devolvido no erro 409 ja_existe ou conflito_versao (para medida, "
+        "check-in e sono é o updated_at do registro; para composição, um hash do registro).",
         required=True,
         local=True,
         max_length=MAX_STRING_ARG_LENGTH,
@@ -609,6 +631,16 @@ def _build_write_tools() -> tuple[Tool, ...]:
     comp_body = (
         *(body(name, "number", f"Opcional. {text}") for name, text in comp_fields),
         body("metabolic_age", "int", "Opcional. Idade metabólica em anos, como a balança informa."),
+        body("measured_at", "str", "Opcional. Instante da medição, data e hora ISO (AAAA-MM-DDTHH:MM:SS).", max_length=40),
+    )
+    sleep_body = (
+        body("duration_hours", "number", "Opcional. Duração do sono em horas."),
+        body("regularity_percent", "number", "Opcional. Regularidade do sono em %."),
+        body("deep_sleep_hours", "number", "Opcional. Sono profundo em horas."),
+        body("rem_sleep_hours", "number", "Opcional. Sono REM em horas."),
+        body("awake_count", "int", "Opcional. Número de despertares."),
+        body("awake_hours", "number", "Opcional. Tempo acordado em horas."),
+        body("notes", "text", "Opcional. Anotação livre.", max_length=NOTES_MAX),
     )
     return (
         Tool(
@@ -748,6 +780,33 @@ def _build_write_tools() -> tuple[Tool, ...]:
             "/daily-checkins/{entry_id}",
             "core",
             (entry_id, version, *(body(name, "int", score) for name in (*SCORE_FIELDS, *INFO_SCORE_FIELDS)), short_notes),
+            method="PUT",
+        ),
+        Tool(
+            "registrar_sono",
+            f"Registra os indicadores de sono de um dia. Informe ao menos um valor medido. "
+            f"{exists_note.format(chave='no mesmo dia', corrigir='corrigir_sono')} "
+            f"{_WRITE_NOTE} {DATES_NOTE} Somente do dono do token.",
+            "evolucao",
+            "/sleep-metrics",
+            "core",
+            (body("local_date", "date", f"Dia do sono. {DATES_NOTE}", True), *sleep_body),
+            method="POST",
+        ),
+        Tool(
+            "corrigir_sono",
+            f"Corrige um registro de sono; só os campos enviados mudam. Campo omitido ou null não muda (esta ferramenta "
+            f"não limpa campo). {version_note} {_WRITE_NOTE} "
+            "Somente do dono do token.",
+            "evolucao",
+            "/sleep-metrics/{entry_id}",
+            "core",
+            (
+                Param("entry_id", "int", "Id do registro (veja sono).", required=True, in_path=True),
+                version,
+                body("local_date", "date", f"Opcional. Novo dia. {DATES_NOTE}"),
+                *sleep_body,
+            ),
             method="PUT",
         ),
     )
@@ -1339,6 +1398,7 @@ _TOOL_SECTIONS: dict[str, tuple[str, ...]] = {
     "evolucao": (
         "registrar_medida", "corrigir_medida", "registrar_composicao", "corrigir_composicao",
         "registrar_checkin_diario", "corrigir_checkin_diario",
+        "registrar_sono", "corrigir_sono",
     ),
 }
 _SECTION_OF_TOOL = {name: section for section, names in _TOOL_SECTIONS.items() for name in names}
@@ -1460,7 +1520,10 @@ _EXISTING_LOOKUP = {
     "registrar_medida": ("/body-measurements", ("site",)),
     "registrar_composicao": ("/body-composition", ()),
     "registrar_checkin_diario": ("/daily-checkins", ()),
+    "registrar_sono": ("/sleep-metrics", ()),
 }
+# Listagens sem filtro por data: a busca do dia le a janela recente e confere o dia no cliente.
+_UNFILTERED_LISTS = ("/body-composition", "/sleep-metrics")
 
 
 def _version(row: Any) -> str:
@@ -1473,10 +1536,43 @@ def _version(row: Any) -> str:
     return mcp_write_log.request_hash(row if isinstance(row, dict) else {"_": row})
 
 
-def _conflict(motivo: str, detail: str, atual: Any, com_version: bool = True) -> tuple[int, bytes]:
-    corpo = {"motivo": motivo, "detail": detail, "atual": atual}
+# Detalhe por id de composicao e sono e `SELECT *` na rota (traz user_id, source, raw_payload): o MCP expoe so as colunas
+# que a listagem da mesma rota ja expoe, sem source (origem tecnica).
+_PODA_DETALHE = {
+    "/body-composition": (
+        "id", "local_date", "measured_at", "weight_kg", "bmi", "body_fat_percent", "fat_mass_kg", "fat_free_mass_kg",
+        "muscle_mass_kg", "skeletal_muscle_percent", "body_water_percent", "visceral_fat_rating", "bone_mass_kg",
+        "bmr_kcal", "subcutaneous_fat_percent", "protein_percent", "metabolic_age", "notes", "created_at",
+    ),
+    "/sleep-metrics": (
+        "id", "local_date", "duration_hours", "regularity_percent", "deep_sleep_hours", "rem_sleep_hours",
+        "awake_count", "awake_hours", "notes", "created_at", "updated_at",
+    ),
+}
+
+
+def _podar(base: str, row: Any) -> Any:
+    allow = _PODA_DETALHE.get(base)
+    return {k: v for k, v in row.items() if k in allow} if allow and isinstance(row, dict) else row
+
+
+async def _obter_detalhe(path: str, record: McpTokenRecord) -> tuple[int, bytes]:
+    """GET por id podado; a composicao (sem updated_at) leva a `version` calculada sobre a linha crua, como no 409."""
+    status, raw = await _route("core", "GET", path, "", record)
+    base = path.rsplit("/", 1)[0]
+    if status != 200 or base not in _PODA_DETALHE:
+        return status, raw
+    row = json.loads(raw) if raw else None
+    out = _podar(base, row)
+    if base == "/body-composition" and isinstance(out, dict):
+        out["version"] = _version(row)
+    return status, _json_bytes(out)
+
+
+def _conflict(motivo: str, detail: str, atual: Any, com_version: bool = True, base: str = "") -> tuple[int, bytes]:
+    corpo = {"motivo": motivo, "detail": detail, "atual": _podar(base, atual)}
     if com_version:
-        corpo["version"] = _version(atual)
+        corpo["version"] = _version(atual)  # sobre a linha crua: e o que a GET por id devolve ao comparar
     return 409, _json_bytes(corpo)
 
 
@@ -1484,7 +1580,9 @@ async def _find_day(
     base: str, keys: tuple[str, ...], body: dict[str, Any], day: str, record: McpTokenRecord
 ) -> tuple[Optional[tuple[int, bytes]], Optional[dict[str, Any]]]:
     """(erro, registro do dia). Erro tambem quando a composicao nao permite verificar o dia (fora da janela)."""
-    if base != "/body-composition":
+    # shortcut: a checagem do dia e a gravacao nao sao atomicas e o POST do sono e upsert; um sync concorrente que
+    # grave o mesmo dia nessa janela e sobrescrito. Aceito pelo volume; subir para chave de idempotencia por dia se doer.
+    if base not in _UNFILTERED_LISTS:
         query = urlencode([*((k, body[k]) for k in keys), ("date_from", day), ("date_to", day), ("limit", "1")])
     else:  # a listagem de composicao nao filtra por data
         query = urlencode([("limit", str(_COMPOSITION_LIST_MAX))])
@@ -1496,7 +1594,7 @@ async def _find_day(
     found = next((i for i in items if str(i.get("local_date"))[:10] == day and all(i.get(k) == body[k] for k in keys)), None)
     # Lista cheia cujo registro mais antigo ainda e >= ao dia: o dia pode estar fora da janela (datas ISO comparam como texto).
     if (
-        found is None and base == "/body-composition" and len(items) >= _COMPOSITION_LIST_MAX
+        found is None and base in _UNFILTERED_LISTS and len(items) >= _COMPOSITION_LIST_MAX
         and min(str(i.get("local_date"))[:10] for i in items) >= day
     ):
         return (
@@ -1505,7 +1603,7 @@ async def _find_day(
                 {
                     "motivo": "nao_verificavel",
                     "detail": "O dia pedido é mais antigo que os registros que o servidor consegue conferir; nada foi "
-                    "gravado. Localize o registro desse dia e use corrigir_composicao, ou fale com o usuário.",
+                    "gravado. Localize o registro desse dia e use a ferramenta corrigir_* dele, ou fale com o usuário.",
                 }
             ),
         ), None
@@ -1532,6 +1630,7 @@ async def _ja_existe(base: str, found: dict[str, Any], record: McpTokenRecord) -
         "ja_existe",
         "Já existe registro para este dia; nada foi gravado. Para mudar, use a ferramenta corrigir_* com a version.",
         json.loads(raw) if raw else None,
+        base=base,
     )
 
 
@@ -1546,12 +1645,13 @@ async def _corrigir_versionado(path: str, body: dict[str, Any], local: dict[str,
             "O registro mudou desde a leitura (versão diferente); nada foi gravado. Confira o registro atual e repita "
             "com a version nova se a correção ainda fizer sentido.",
             atual,
+            base=path.rsplit("/", 1)[0],
         )
     base = path.rsplit("/", 1)[0]
     new_day = body.get("local_date")
-    # A rota de composicao nao trata o UNIQUE (dia): mudar o dia para um que ja tem registro viraria 500.
+    # As rotas de composicao e sono nao tratam o UNIQUE (dia): mudar o dia para um que ja tem registro viraria 500.
     # (A de medida ja responde 409 sozinha.)
-    if base == "/body-composition" and new_day and new_day != str((atual or {}).get("local_date"))[:10]:
+    if base in _UNFILTERED_LISTS and new_day and new_day != str((atual or {}).get("local_date"))[:10]:
         erro, found = await _find_day(base, (), body, new_day, record)
         if erro:
             return erro
@@ -1978,6 +2078,8 @@ async def _tools_call(rpc_id: Any, params: dict[str, Any], record: McpTokenRecor
                     read = lambda: _route(tool.app, tool.method, path, "&".join(q for q in (query, _PREVIEW_QUERY) if q), record, body)  # noqa: E731
                 elif tool.name == "sessao_treino":
                     read = lambda: _sessao_treino(path, record)  # noqa: E731
+                elif tool.name in ("obter_composicao", "obter_sono"):
+                    read = lambda: _obter_detalhe(path, record)  # noqa: E731
                 elif tool.name == _SUGESTOES_TOOL:
                     read = lambda: _sugestoes_biomecanicas(record)  # noqa: E731
                 else:

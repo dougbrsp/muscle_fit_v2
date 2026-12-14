@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from .db import get_conn
 from .db_helpers import connect_or_503
-from .request_models import SleepMetricsUpdateIn
+from .request_models import SleepMetricsIn, SleepMetricsUpdateIn
 from .access import require_permission
 from .security import Identity
 
@@ -35,13 +35,10 @@ _ALLOWED_FIELDS = {
 
 @router.post("")
 def create_or_update_sleep_metrics(
-    payload: Dict[str, Any],
+    body: SleepMetricsIn,
     identity: Identity = Depends(require_permission("corpo.indicadores", "editar")),
 ):
-    if not payload.get("local_date"):
-        raise HTTPException(status_code=400, detail="local_date é obrigatório.")
-
-    fields = {k: v for k, v in payload.items() if k in _ALLOWED_FIELDS}
+    fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k in _ALLOWED_FIELDS}
     fields["user_id"] = identity.user_id
 
     columns = list(fields.keys())
