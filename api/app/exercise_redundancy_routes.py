@@ -1,6 +1,7 @@
 """Prévia de redundância do editor manual de Modelo (issue #288, fatia 2).
 
     POST /workout-plan-templates/redundancy-preview   modelos.treino/editar (a mesma do editor)
+    POST /workout-plan-templates/redundancy-cycles    idem (#519: semelhança entre ciclos da rotação, sem escrita)
 
     GET  /workout-plan-templates/{id}/redundancy-diagnostic   modelos.treino/ver (a mesma da leitura do Modelo)
 
@@ -24,7 +25,7 @@ from .db_helpers import connect_or_503
 from .domain import exercise_redundancy as red
 from . import workout_plan_templates as wpt
 from .intelligence.redundancy_candidates import load_candidates, load_candidates_with_names
-from .request_models import RedundancyPreviewIn
+from .request_models import RedundancyCyclesIn, RedundancyPreviewIn
 
 router = APIRouter(prefix="/workout-plan-templates", tags=["workout-plan-templates"])
 
@@ -68,6 +69,19 @@ def redundancy_preview(payload: RedundancyPreviewIn) -> dict[str, Any]:
         for n, i in enumerate(items)
     ]
     return {"items": out, "options": options}
+
+
+@router.post(
+    "/redundancy-cycles",
+    dependencies=[Depends(require_permission("modelos.treino", "editar", min_scope="alunos"))],
+)
+def redundancy_cycles(payload: RedundancyCyclesIn) -> dict[str, Any]:
+    """Somente leitura: semelhança entre os ciclos da rotação (cálculo no dono `exercise_redundancy`)."""
+    pairs = [[(int(o.mapping_id), int(o.equipment_id) if o.equipment_id else None) for o in item] for item in payload.items]
+    with connect_or_503(get_conn) as conn:
+        with conn.cursor() as cur:
+            loaded = load_candidates(cur, [p for item in pairs for p in item])
+    return red.cycle_similarity([[loaded.get(p) for p in item] for item in pairs], payload.cycle_length)
 
 
 @router.get("/{template_id}/redundancy-diagnostic")

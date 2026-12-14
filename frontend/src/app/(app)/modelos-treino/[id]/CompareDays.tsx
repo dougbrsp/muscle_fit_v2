@@ -34,6 +34,7 @@ import {
 } from './compareDaysModel';
 import type { ResistanceInfo } from './compareWeeksModel';
 import { CompareWeeks } from './CompareWeeks';
+import { CycleSimilarityChart } from './CycleSimilarityChart';
 
 export type CompareView = 'movimento' | 'musculo';
 
@@ -90,18 +91,26 @@ export function CompareDays(props: CompareDaysProps) {
         style={{ alignSelf: 'flex-start' }}
       />
       {mode === 'semanas' ? (
-        <CompareWeeks
-          draftSlots={props.draftSlots}
-          weeks={props.rotationWeeks}
-          exerciseName={props.exerciseName}
-          movement={props.movement}
-          resistance={props.resistance}
-          muscleGroupNameById={props.muscleGroupNameById}
-          pairsLoading={props.movementLoading}
-          pairsError={props.movementError}
-          day={props.weeksDay}
-          onDayChange={props.onWeeksDayChange}
-        />
+        <>
+          <CompareWeeks
+            draftSlots={props.draftSlots}
+            weeks={props.rotationWeeks}
+            exerciseName={props.exerciseName}
+            movement={props.movement}
+            resistance={props.resistance}
+            muscleGroupNameById={props.muscleGroupNameById}
+            pairsLoading={props.movementLoading}
+            pairsError={props.movementError}
+            day={props.weeksDay}
+            onDayChange={props.onWeeksDayChange}
+          />
+          <CycleSimilarityChart
+            draftSlots={props.draftSlots}
+            day={props.weeksDay}
+            rotationWeeks={props.rotationWeeks}
+            exerciseName={props.exerciseName}
+          />
+        </>
       ) : (
         <CompareBetweenDays {...props} />
       )}

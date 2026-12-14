@@ -269,6 +269,34 @@ Substitui o teto de 6 pares por clique dos lotes 42b e 43. `SUGGEST_MAX_PAIRS` s
 - **Impacto em produção.** Por leitura do código, 25/11/2026: nenhuma tela de usuário final muda, e a rota segue só para o admin do catálogo. Não medido em produção.
 - **Não verificado nesta decisão:** testes unitários da mudança (não executados nesta tarefa); concorrência real com o Modo Treino sob carga; o clique de 30 pares em produção.
 
+## #519 — similaridade entre ciclos (2026-12-13)
+
+Worktree `C:\muscle_fit-wt\similaridade-519`, sem commit. Não promovido a produção. Mapa: `docs/motores/FONTES_DA_VERDADE.md`, seção 3.9 ("#519").
+
+**Contexto.** O Modelo com alternativas roda os exercícios por ciclo (`generation/alternative_rotation.py`). O usuário quer ver, na edição, quanto cada ciclo se parece com o C1 e entre si, usando a mesma escala da redundância (fatia 2) em vez de uma escala nova.
+
+**Decisões do usuário (13/12/2026, comentário na issue #519).** Registradas aqui como foram passadas ao Tech Lead; a leitura direta do comentário não foi feita neste registro.
+1. O índice de semelhança usa os níveis da redundância e as mesmas cores.
+2. Há duas visões: resumo por par de ciclos (barra de contagem por nível) e detalhe por exercício (cada ciclo contra o C1).
+3. Sem perfil revisado nos dois lados, a comparação mostra o cinza "Sem dados suficientes" (e não "Baixa").
+4. Só no desktop (`visibleFrom=sm`).
+
+**Decisão: `display_level` no dono (`api/app/domain/exercise_redundancy.py`).** O nível de exibição é um campo a mais; `compare`, `LEVELS` e `LEVEL_ORDER` não mudam, e a redundância da geração e do aviso continua igual. `display_level` vira `insufficient` quando o resultado é `unknown` (dado de contribuição ou padrão faltante) ou `low` pelo motivo `no_reliable_profile` (regra 5). Os `low` das regras 3 e 4 (grupos primários diferentes, padrão ou articulação diferentes) seguem `low`, porque aí há dado e a diferença é real. Isso separa "não sei" de "é diferente".
+
+**Decisão: rota sem escrita (`POST /workout-plan-templates/redundancy-cycles`).** Usa a permissão do `redundancy-preview` (`modelos.treino`/`editar`, `min_scope="alunos"`). `cycle_length` é limitado a `MAX_OPTIONS` do dono da rotação; a tela passa o número máximo de opções do Modelo, então o número de ciclos comparados é no máximo 3.
+
+**Limites da v1.**
+- O motivo do cinza aparece só no tooltip do badge; a legenda mostra só o rótulo.
+- O cinza cobre os dois casos (dado faltante e sem perfil revisado) sob o mesmo rótulo. A distinção fica no motivo do tooltip.
+- A semelhança é calculada na tela de edição, sem persistência: nada é salvo e nada muda no Modelo.
+- O frontend conhece a chave `insufficient` e o rótulo de apresentação, mas não aplica regra. Se o dono mudar a chave, a cor cai no cinza padrão.
+
+**Consequências.** Nova dependência do dono `exercise_redundancy` sobre `generation.alternative_rotation` (só `week_option_index`). Nenhuma tabela nova.
+
+**Impacto em produção** (13/12/2026, por leitura do código, não medido em produção): a rota é nova e só de leitura; o aviso de redundância existente (lote 45) e o desempate do `mode_a` (lote 47) não mudam; nenhum dado é gravado.
+
+**Não verificado nesta entrega:** execução de `api/tests/unit/test_exercise_redundancy_ciclos_519.py`, dos testes do frontend (`cycle-similarity-view.test.ts`) e da guarda de fontes; a tela no navegador.
+
 ## Verificação
 
 Este ADR não registra execução de testes. Arquivos de teste da entrega (não executados nesta tarefa):

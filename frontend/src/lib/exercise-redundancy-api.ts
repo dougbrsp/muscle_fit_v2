@@ -62,6 +62,33 @@ export function previewRedundancy(
   });
 }
 
+export type CycleSimilarityComparison = {
+  cycle: number;
+  option_index: number;
+  display_level: string;
+  display_label: string;
+  level: string;
+  reasons: { code: string; label: string }[];
+};
+
+export type CycleSimilarityPair = { cycle_a: number; cycle_b: number; counts: Record<string, number> };
+
+export type CycleSimilarityResponse = {
+  version: string;
+  cycle_length: number;
+  display_levels: { level: string; label: string }[];
+  items: { item_index: number; base_option_index: number; comparisons: CycleSimilarityComparison[] }[];
+  pairs: CycleSimilarityPair[];
+};
+
+/** Somente leitura: semelhança entre os ciclos da rotação (nível, rótulo e motivos prontos da API). */
+export function fetchCycleSimilarity(
+  payload: { cycle_length: number; items: RedundancyPreviewItem[][] },
+  signal?: AbortSignal,
+): Promise<CycleSimilarityResponse> {
+  return apiFetch('/workout-plan-templates/redundancy-cycles', { method: 'POST', body: JSON.stringify(payload), signal });
+}
+
 export type RedundancyDiagnosticPair = Omit<RedundancyPair, 'a_index' | 'b_index' | 'version'> & {
   a_item_id: number | null;
   b_item_id: number | null;
