@@ -313,9 +313,10 @@ export function AdvancedItemEditor(props: Props) {
               )}
               <Block n={withPrep ? 3 : 1} title="Séries válidas" on>
                 <Stack gap="xs">
-                  {ctx.strength ? (
+                  {ctx.strength && (
                     <StrengthSetPlanTable rows={item.set_plan ?? []} onChange={(rows) => onUpdate({ set_plan: rows })} />
-                  ) : (
+                  )}
+                  {!(ctx.strength && (item.set_plan?.length ?? 0) > 0) && (
                     <>
                       <WorkPrescriptionFields item={view} onUpdate={onOptionUpdate} placeholders={placeholders} />
                       <ItemRpeField item={view} onUpdate={onOptionUpdate} hint={placeholders?.rpe} />

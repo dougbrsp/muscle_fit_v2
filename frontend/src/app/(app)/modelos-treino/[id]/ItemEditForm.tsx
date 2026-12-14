@@ -334,7 +334,7 @@ function EquipmentForm({
       <SummaryLine item={item} />
       <ItemSafetyWarnings warnings={warningsAt.top} />
 
-      {ctx.strength ? (
+      {ctx.strength && (item.set_plan?.length ?? 0) > 0 ? (
         <FormSectionBlock title="Plano por série">
           <StrengthSetPlanTable rows={item.set_plan ?? []} onChange={() => {}} readOnly />
         </FormSectionBlock>

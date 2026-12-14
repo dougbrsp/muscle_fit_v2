@@ -3,7 +3,7 @@
 // sem mudança de comportamento: tipos do formulário, hidratação a partir do
 // backend, conversão para o payload de save, validação client-side e o
 // casamento dos avisos de segurança (PR-12) com os itens do builder.
-import { STRENGTH_LIMITS, setPlanPayload } from './strength-set-plan';
+import { STRENGTH_LIMITS, WARMUP_TYPE_CODE, setPlanPayload } from './strength-set-plan';
 import { isSetsOnlyTechnique } from '@/lib/advanced-techniques';
 import {
   CARDIO_LIMITS,
@@ -720,7 +720,10 @@ export function validateSlots(
         }
         const planError = setPlanError(slot.name, item.set_plan);
         if (planError) return planError;
-        // Com set_plan o dono deriva sets_count ao salvar.
+        // Com set_plan o dono deriva sets_count ao salvar; só aquecimento não gera série de trabalho (derive_item_fields devolve None).
+        if (item.set_plan?.length && item.set_plan.every((r) => r.type === WARMUP_TYPE_CODE)) {
+          return `Slot "${slot.name}": o plano por série precisa de ao menos 1 série de trabalho (além do aquecimento).`;
+        }
         if (!item.set_plan?.length && (!item.sets_count || item.sets_count < 1)) {
           return `Slot "${slot.name}": todo item de equipamento precisa de ao menos 1 série de trabalho.`;
         }
