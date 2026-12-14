@@ -277,16 +277,18 @@ Worktree `C:\muscle_fit-wt\similaridade-519`, sem commit. Não promovido a produ
 
 **Decisões do usuário (13/12/2026, comentário na issue #519).** Registradas aqui como foram passadas ao Tech Lead; a leitura direta do comentário não foi feita neste registro.
 1. O índice de semelhança usa os níveis da redundância e as mesmas cores.
-2. Há duas visões: resumo por par de ciclos (barra de contagem por nível) e detalhe por exercício (cada ciclo contra o C1).
+2. Há duas visões: resumo por par de ciclos (barra de contagem por nível) e detalhe por exercício (cada ciclo contra o C1). Desde 14/12 as duas ficam na mesma tabela (item 5).
 3. Sem perfil revisado nos dois lados, a comparação mostra o cinza "Sem dados suficientes" (e não "Baixa").
-4. Só no desktop (`visibleFrom=sm`).
+4. Só no desktop (`useMediaQuery('(min-width: 48em)')` em `CompareWeeks.tsx`).
+5. **Layout (14/12/2026, decisão do usuário).** As marcações ficam na mesma linha das posições dos exercícios, dentro da tabela Entre ciclos, e não num componente à parte. Cada célula de ciclo a partir do C2, em linha com rotação, ganha uma barra colorida na borda; a cor é o nível de exibição em relação ao C1 e o tooltip mostra o rótulo e os motivos que vêm da API. O resumo vira a última linha da tabela, "Similaridade × C1", com uma barra empilhada por coluna de ciclo (contagens do par C1×Cn). Não há componente separado: a implementação está em `CompareWeeks.tsx` (`comparisonFor`, `cycleSummarySegments` e `levelColor` de `cycle-similarity-view.ts`).
 
 **Decisão: `display_level` no dono (`api/app/domain/exercise_redundancy.py`).** O nível de exibição é um campo a mais; `compare`, `LEVELS` e `LEVEL_ORDER` não mudam, e a redundância da geração e do aviso continua igual. `display_level` vira `insufficient` quando o resultado é `unknown` (dado de contribuição ou padrão faltante) ou `low` pelo motivo `no_reliable_profile` (regra 5). Os `low` das regras 3 e 4 (grupos primários diferentes, padrão ou articulação diferentes) seguem `low`, porque aí há dado e a diferença é real. Isso separa "não sei" de "é diferente".
 
 **Decisão: rota sem escrita (`POST /workout-plan-templates/redundancy-cycles`).** Usa a permissão do `redundancy-preview` (`modelos.treino`/`editar`, `min_scope="alunos"`). `cycle_length` é limitado a `MAX_OPTIONS` do dono da rotação; a tela passa o número máximo de opções do Modelo, então o número de ciclos comparados é no máximo 3.
 
 **Limites da v1.**
-- O motivo do cinza aparece só no tooltip do badge; a legenda mostra só o rótulo.
+- O motivo do cinza aparece só no tooltip da barra da célula, junto com o rótulo. A legenda da tabela não explica a escala de cores.
+- Linhas sem rotação (menos de 2 opções) não recebem barra; a linha de rodapé só aparece quando há mais de um ciclo.
 - O cinza cobre os dois casos (dado faltante e sem perfil revisado) sob o mesmo rótulo. A distinção fica no motivo do tooltip.
 - A semelhança é calculada na tela de edição, sem persistência: nada é salvo e nada muda no Modelo.
 - O frontend conhece a chave `insufficient` e o rótulo de apresentação, mas não aplica regra. Se o dono mudar a chave, a cor cai no cinza padrão.

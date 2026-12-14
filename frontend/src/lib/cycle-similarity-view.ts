@@ -1,6 +1,6 @@
 // Visão da semelhança entre ciclos (#519). Só monta o payload e mapeia nível -> cor; nível, rótulo, ordem e motivos
 // vêm da API (dono: api/app/domain/exercise_redundancy.py). Sem regra de redundância aqui.
-import type { CycleSimilarityPair } from './exercise-redundancy-api';
+import type { CycleSimilarityPair, CycleSimilarityResponse } from './exercise-redundancy-api';
 import { itemOptions, type SlotState } from './workout-plan-template-form';
 import type { SlotItemAlternative } from './workout-plan-templates-types';
 
@@ -19,6 +19,24 @@ export function buildCyclesPayload(items: CycleRotationItem[], rotationWeeks: nu
     cycle_length: rotationWeeks, // limites são do backend (422)
     items: items.map((it) => it.options.map((o) => ({ mapping_id: o.mapping_id, equipment_id: o.equipment_id }))),
   };
+}
+
+/** Por linha do dia: o `item_index` da API (posição na lista de `rotatingItems`) ou null se a linha não rotaciona. */
+export function rotatingRowIndexes(items: SlotState['items']): (number | null)[] {
+  let n = 0;
+  return items.map((it) => (itemOptions(it).length > 1 ? n++ : null));
+}
+
+/** Comparação do ciclo `cycle` contra o C1 para o item; undefined = sem dado (C1, sem rotação ou fora da resposta). */
+export function comparisonFor(data: CycleSimilarityResponse, itemIndex: number | null, cycle: number) {
+  if (itemIndex === null) return undefined;
+  return data.items.find((i) => i.item_index === itemIndex)?.comparisons.find((c) => c.cycle === cycle);
+}
+
+/** Segmentos da barra de resumo da coluna do ciclo (par C1 × Cn da API). */
+export function cycleSummarySegments(data: CycleSimilarityResponse, cycle: number) {
+  const pair = data.pairs.find((p) => p.cycle_a === 1 && p.cycle_b === cycle);
+  return pair ? pairSegments(pair, data.display_levels) : [];
 }
 
 const LEVEL_COLOR: Record<string, string> = {
