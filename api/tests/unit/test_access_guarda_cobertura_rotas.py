@@ -123,6 +123,7 @@ ROTAS_NOVAS_RECEITAS: dict[str, tuple[str, str]] = {
 
 # #288 fatia 2: previa de redundancia no editor de Modelo, mesma permissao das rotas de edicao do editor.
 ROTA_NOVA_REDUNDANCIA = "POST /workout-plan-templates/redundancy-preview"
+ROTA_NOVA_CICLOS_REDUNDANCIA = "POST /workout-plan-templates/redundancy-cycles"  # #519: leitura, mesma permissao do preview
 # #288 fatia 3: diagnostico de Modelo, mesma permissao da leitura do Modelo (`template_guard("ver")`).
 ROTA_NOVA_DIAGNOSTICO = "GET /workout-plan-templates/{template_id}/redundancy-diagnostic"
 # #344: comparacao de planos de nutricao, mesma permissao da previa (`POST /nutrition/plans/{plan_id}/preview`).
@@ -196,6 +197,7 @@ ROTAS_NOVAS_POS_RETRATO: dict[str, tuple[str, str]] = {
     **ROTAS_NOVAS_RECEITAS,
     **ROTAS_NOVAS_PERFIS_RESISTENCIA,
     ROTA_NOVA_REDUNDANCIA: ("modelos.treino", "editar"),
+    ROTA_NOVA_CICLOS_REDUNDANCIA: ("modelos.treino", "editar"),  # #519
     ROTA_NOVA_DIAGNOSTICO: ("modelos.treino", "ver"),
     ROTA_NOVA_COMPARACAO_PLANO: ("nutricao.plano", "editar"),
     **ROTAS_NOVAS_FASES,
@@ -660,10 +662,11 @@ def test_divida_real_tem_teto_0_e_nao_contem_as_rotas_convertidas():
     # #467: + POST /exercises/{exercise_id}/duplicate: 400 e 428.
     # #453: + POST /exercises/import: 401 e 429.
     # #483: + GET /workout-plan-templates/{template_id}/rotation-weeks: 402 e 430.
-    assert len(com_permissao) == 402
+    # #519: + POST /workout-plan-templates/redundancy-cycles: 403 e 431.
+    assert len(com_permissao) == 403
     assert set(ROTAS_NOVAS_POS_RETRATO) <= com_permissao
     assert not com_permissao & set(divida["rotas"])
-    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 430
+    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 431
     assert not com_permissao & {item["rota"] for item in allowlist["publicas"] + allowlist["so_autenticacao"]}
 
 
@@ -678,13 +681,13 @@ def test_com_divida_zerada_toda_rota_viva_esta_em_exatamente_uma_das_tres_catego
     publicas = {item["rota"] for item in allowlist["publicas"]}
     so_autenticacao = {item["rota"] for item in allowlist["so_autenticacao"]}
     assert so_autenticacao == SO_AUTENTICACAO_APROVADAS
-    assert len(publicas) == 13 and len(so_autenticacao) == 15 and len(com_permissao) == 402
+    assert len(publicas) == 13 and len(so_autenticacao) == 15 and len(com_permissao) == 403
     assert not (com_permissao & publicas) and not (com_permissao & so_autenticacao) and not (publicas & so_autenticacao)
     sem_categoria = set(vivas) - com_permissao - publicas - so_autenticacao
     assert sem_categoria == set(), sorted(sem_categoria)
     # e nenhuma categoria lista rota que nao existe mais
     assert (publicas | so_autenticacao) <= set(vivas)
-    assert len(vivas) == 430  # #421: + reinicio da progressao; #444: + barcode; #467: + duplicar; #453: + import; #483: + semanas da rotacao
+    assert len(vivas) == 431  # #519: + ciclos da redundancia; #421: + reinicio da progressao; #444: + barcode; #467: + duplicar; #453: + import; #483: + semanas da rotacao
 
 
 def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_admin_grupos():
@@ -704,15 +707,15 @@ def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_adm
                 vivas[chave] = declared_permissions(route)
     # 14 de access_admin + 2 de treino (#164, #179) + 1 de academia (#188) + 1 de alimentos (#195)  + 1 de registro (#216) + 1 de exclusao de alimento (#140) + 7 de receitas (#286) + 6 de perfis de resistencia (#288)
     # + 3 de periodos de refeed/diet break (#385 L93c2)
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 1 + 2 + 1 + 1 + 1 + 1 + 1  # +1 do #396, +2 do #417, +1 do #421, +1 do #444, +1 do #467, +1 do #453, +1 do #483
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1  # +1 do #519, +1 do #396, +2 do #417, +1 do #421, +1 do #444, +1 do #467, +1 do #453, +1 do #483
     esperadas = set(ROTAS_NOVAS_POS_RETRATO) - {
         ROTA_NOVA_TREINO, ROTA_NOVA_TREINO_EQUIP, ROTA_NOVA_ACADEMIA_FABRICANTE, ROTA_NOVA_ALIMENTOS_LISTA,
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
-        *ROTAS_NOVAS_PERFIS_RESISTENCIA, ROTA_NOVA_REDUNDANCIA, ROTA_NOVA_DIAGNOSTICO,
+        *ROTAS_NOVAS_PERFIS_RESISTENCIA, ROTA_NOVA_REDUNDANCIA, ROTA_NOVA_CICLOS_REDUNDANCIA, ROTA_NOVA_DIAGNOSTICO,
         ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES, *ROTAS_NOVAS_TREINO_PREVISTO,
         *ROTAS_NOVAS_TREINO_AO_VIVO, ROTA_NOVA_PAINEL_SEM_PROGRESSAO, ROTA_NOVA_REINICIO_PROGRESSAO,
         ROTA_NOVA_ALIMENTOS_BARCODE, ROTA_NOVA_DUPLICAR_EXERCICIO, ROTA_NOVA_IMPORTAR_EXERCICIO,
-        ROTA_NOVA_SEMANAS_ROTACAO,
+        ROTA_NOVA_SEMANAS_ROTACAO, ROTA_NOVA_CICLOS_REDUNDANCIA,
     }
     assert set(vivas) == esperadas, sorted(set(vivas) ^ esperadas)
     acao_por_metodo = {"GET": "ver", "POST": "editar", "PUT": "editar", "PATCH": "editar", "DELETE": "excluir"}

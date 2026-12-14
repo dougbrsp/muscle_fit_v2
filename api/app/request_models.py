@@ -20,6 +20,7 @@ from typing import Annotated, Any, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, StringConstraints, field_validator, model_validator
 
+from .generation.alternative_rotation import MAX_OPTIONS as _ROTATION_MAX_OPTIONS
 from .domain.equipment_context import MANUFACTURER_MAX_LENGTH
 from .domain.resistance_profile import SUGGEST_MAX_PAIRS_PER_REQUEST
 from .domain.nutrition import activity_energy as _activity_energy
@@ -600,6 +601,26 @@ class RedundancyPreviewIn(_StrictIn):
     def _target_in_range(self):
         if self.target_index is not None and self.target_index >= len(self.items):
             raise ValueError("target_index fora de items")
+        return self
+
+
+# O nº de ciclos é o maior nº de opções por posição: ambos vêm do dono da rotação.
+REDUNDANCY_CYCLES_MAX_OPTIONS = _ROTATION_MAX_OPTIONS
+REDUNDANCY_CYCLES_MAX_CYCLES = _ROTATION_MAX_OPTIONS
+
+
+class RedundancyCyclesIn(_StrictIn):
+    """POST /workout-plan-templates/redundancy-cycles: `items` = posições do dia, cada uma com as opções em ordem."""
+
+    cycle_length: StrictInt = Field(ge=1, le=REDUNDANCY_CYCLES_MAX_CYCLES)
+    items: List[List[RedundancyPreviewItemIn]] = Field(
+        min_length=1, max_length=REDUNDANCY_PREVIEW_MAX_ITEMS
+    )
+
+    @model_validator(mode="after")
+    def _options_bounded(self):
+        if any(not 1 <= len(o) <= REDUNDANCY_CYCLES_MAX_OPTIONS for o in self.items):
+            raise ValueError(f"cada item aceita de 1 a {REDUNDANCY_CYCLES_MAX_OPTIONS} opções")
         return self
 
 
