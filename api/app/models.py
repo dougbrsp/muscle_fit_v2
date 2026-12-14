@@ -4,7 +4,7 @@ from typing import Any, ClassVar, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 from .domain.strength import optional_engine_value
-from .domain.strength.set_plan import normalize_set_plan
+from .domain.strength.set_plan import derive_item_fields, normalize_set_plan
 from .domain.training_goal import optional_goal_value
 from .generation.alternative_rotation import MAX_OPTIONS, MAX_ROTATION_WEEK, OPTION_PARAM_FIELDS, OPTION_SETS_MIN
 from .domain.training_history import compose_rpe_target, normalize_rpe_target
@@ -613,6 +613,12 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
     @model_validator(mode="after")
     def _rpe_target_resolved(self):
         _resolve_rpe_target(self)
+        # Item com plano por serie: os campos de nivel de item vem do dono (set_plan.derive_item_fields).
+        derived = derive_item_fields(self.set_plan)
+        if derived:
+            self.rpe_targets_by_set = None
+            for name, value in derived.items():
+                setattr(self, name, value)
         # Alternativa sem series proprias herda as do item: normaliza o RPE com elas.
         collapse = self.sets_count is not None and self.sets_count >= 1
         for alt in self.alternatives:

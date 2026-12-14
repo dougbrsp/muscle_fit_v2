@@ -74,13 +74,17 @@ import {
   useEquipmentExercisesForGroup,
   useItemDirectSetsLines,
 } from './itemEditFormModel';
+import { StrengthSetPlanTable } from './StrengthSetPlanTable';
 import { PriorFatigueStripe } from './ItemCollapsedSummary';
 
 /** Contexto que os cards já recebem hoje do builder; o painel só repassa. */
 export type EquipmentCardContext = Omit<
   ComponentProps<typeof EquipmentSeriesItemCard>,
   'item' | 'itemIndex' | 'dragHandle' | 'expanded' | 'onToggleExpanded' | 'collapsed' | 'onToggleCollapsed' | 'onUpdate' | 'onRemove'
->;
+> & {
+  /** Modelo de motor de força (#508): séries, reps, RPE e descanso do item vêm do `set_plan`. */
+  strength?: boolean;
+};
 export type PercentCardContext = Omit<
   ComponentProps<typeof PercentBudgetItemCard>,
   'item' | 'itemIndex' | 'dragHandle' | 'collapsed' | 'onToggleCollapsed' | 'onChangeItem' | 'onRemoveItem'
@@ -330,14 +334,22 @@ function EquipmentForm({
       <SummaryLine item={item} />
       <ItemSafetyWarnings warnings={warningsAt.top} />
 
-      <FormSectionBlock title="Prescrição">
-        <WorkPrescriptionFields item={item} onUpdate={onUpdate} placeholders={placeholders} />
-      </FormSectionBlock>
+      {ctx.strength && (item.set_plan?.length ?? 0) > 0 ? (
+        <FormSectionBlock title="Plano por série">
+          <StrengthSetPlanTable rows={item.set_plan ?? []} onChange={() => {}} readOnly />
+        </FormSectionBlock>
+      ) : (
+        <>
+          <FormSectionBlock title="Prescrição">
+            <WorkPrescriptionFields item={item} onUpdate={onUpdate} placeholders={placeholders} />
+          </FormSectionBlock>
 
-      <FormSectionBlock title="Intensidade">
-        <ItemRpeField item={item} onUpdate={onUpdate} hint={placeholders?.rpe} />
-        <ItemSafetyWarnings warnings={warningsAt.rpe} />
-      </FormSectionBlock>
+          <FormSectionBlock title="Intensidade">
+            <ItemRpeField item={item} onUpdate={onUpdate} hint={placeholders?.rpe} />
+            <ItemSafetyWarnings warnings={warningsAt.rpe} />
+          </FormSectionBlock>
+        </>
+      )}
 
       <Group gap="sm" align="flex-end" wrap="wrap">
         <Box style={{ flex: 1, minWidth: 160 }}>

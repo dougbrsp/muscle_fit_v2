@@ -26,7 +26,7 @@ import pytest
 from starlette.requests import Request
 
 # Importados no topo: `use_dataapi` so troca o backend de modulos ja importados.
-from app.request_models import GymCreateIn, SleepMetricsUpdateIn
+from app.request_models import GymCreateIn, SleepMetricsIn, SleepMetricsUpdateIn
 from app import (  # noqa: E402
     db_dataapi,  # noqa: F401 - importado no topo de proposito (ver comentario acima)
     db_pymysql,
@@ -355,7 +355,10 @@ def _intervals_summary(env, monkeypatch):
 
 def _metric_routes(module, table, create, list_, get, update, delete, env_key, field, value):
     def _create(env, monkeypatch):
-        out = getattr(module, create)({"local_date": "2026-09-10", field: value}, identity=_identity(env))
+        payload = {"local_date": "2026-09-10", field: value}
+        if module is sleep_metrics:  # SEG-11: a rota recebe o modelo estrito
+            payload = SleepMetricsIn(**payload)
+        out = getattr(module, create)(payload, identity=_identity(env))
         assert _count(env, f"SELECT COUNT(*) FROM {table} WHERE id = %s AND user_id = %s", (out["id"], env["user"])) == 1
 
     def _list(env, monkeypatch):
