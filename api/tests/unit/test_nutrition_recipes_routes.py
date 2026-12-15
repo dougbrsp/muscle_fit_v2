@@ -760,11 +760,13 @@ def test_previa_sem_peso_final_usa_o_cru_e_salvar_continua_exigindo(db):
     assert _client().put(f"/nutrition/recipes/{criada['id']}", json={**corpo, **nome}).status_code == 422
 
 
-def test_previa_ml_sem_peso_422_com_codigo_e_campo_extra_segue_422(db):
+def test_previa_ml_sem_peso_usa_a_soma_e_campo_extra_segue_422(db):
     ml = db.add_food("Leite", basis="ml", energy_kcal=60, carbohydrates_g=5, protein_g=3, total_fat_g=3)
     corpo = {"ingredients": [{"food_id": ml, "quantity": 200, "unit": "ml"}]}
     r = _client().post("/nutrition/recipes/preview", json=corpo)
-    assert r.status_code == 422 and _codigo(r) == "recipe_final_weight_required_ml" and r.json()["detail"]["message"]
+    assert r.status_code == 200, r.text
+    assert r.json()["raw_weight_g"] == r.json()["final_weight_g"] == 200 and r.json()["final_weight_source"] == "auto"
+    assert r.json()["limitations"][0]["code"] == "recipe_raw_weight_assumes_ml_density"
     assert _client().post("/nutrition/recipes/preview", json=_corpo(db, instructions="x")).status_code == 422
 
 
@@ -777,3 +779,18 @@ def test_compute_sem_auto_weight_exige_o_peso_final_mesmo_sem_o_pydantic(monkeyp
     with pytest.raises(HTTPException) as exc:
         recipes_mod._compute(None, None, payload)
     assert exc.value.status_code == 422 and exc.value.detail["code"] == engine.ERR_INVALID_FINAL_WEIGHT
+
+
+@pytest.mark.parametrize("base,unidade", [("g", "ml"), ("ml", "g")])
+def test_previa_peso_automatico_com_unidade_diferente_da_base_do_alimento(db, base, unidade):
+    from app.domain.nutrition.meal_math import DEFAULT_DENSITY_G_PER_ML
+
+    outro = db.add_food("Outro", basis=base, energy_kcal=60, carbohydrates_g=5, protein_g=3, total_fat_g=3)
+    corpo = {"ingredients": [
+        {"food_id": db.arroz, "quantity": 100, "unit": "g"},
+        {"food_id": outro, "quantity": 200, "unit": unidade},
+    ]}
+    r = _client().post("/nutrition/recipes/preview", json=corpo)
+    assert r.status_code == 200, r.text
+    esperado = 100 + (200 * DEFAULT_DENSITY_G_PER_ML if unidade == "ml" else 200)
+    assert r.json()["raw_weight_g"] == r.json()["final_weight_g"] == pytest.approx(esperado)

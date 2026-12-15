@@ -35,8 +35,14 @@
    - Rendimento = peso final ÷ peso cru.
    - Checagem de energia pelo dono existente, `meal_math.atwater_check` (aviso `WARN_ATWATER`, não bloqueia).
    - Ajuste manual: `apply_overrides` devolve os valores efetivos, preserva os calculados e informa quais campos foram substituídos. Valor nulo significa "sem substituição": o campo usa o calculado. A plausibilidade vem de `catalog.validate_food_values`.
-   - Constantes (`recipe.py`): `RECIPE_ENGINE_VERSION = "recipe-v1"`, `RECIPE_MAX_INGREDIENTS = diary.MEAL_MAX_ITEMS` (hoje 30; o mesmo teto de itens de uma refeição, por derivação e não por literal), `RECIPE_YIELD_MIN_SHARE = 0.10`, `RECIPE_YIELD_MAX_SHARE = 5.0` (500%), `RECIPE_FINAL_WEIGHT_MAX_G = 20000.0`.
-4. **Ingrediente em ml.** Os nutrientes entram normalmente (valor por 100 ml × ml), mas ml não vira massa: o peso cru soma só os gramas, com a limitação `recipe_raw_weight_excludes_ml`; havendo qualquer ingrediente em ml o rendimento não é calculado (fica vazio) e a trava de faixa não se aplica: vale só o teto absoluto `RECIPE_FINAL_WEIGHT_MAX_G`.
+   - Constantes (`recipe.py`): `RECIPE_ENGINE_VERSION = "recipe-v2"` (#534), `RECIPE_MAX_INGREDIENTS = diary.MEAL_MAX_ITEMS` (hoje 30; o mesmo teto de itens de uma refeição, por derivação e não por literal), `RECIPE_YIELD_MIN_SHARE = 0.10`, `RECIPE_YIELD_MAX_SHARE = 5.0` (500%), `RECIPE_FINAL_WEIGHT_MAX_G = 20000.0`.
+4. **Ingrediente em ml** (revisão #534, 2026-12-15). Os nutrientes entram normalmente (valor por 100 ml × ml).
+   - O peso cru soma todos os ingredientes convertidos em gramas por `meal_math.resolve_grams` (dono da conversão).
+   - Ml entra a `DEFAULT_DENSITY_G_PER_ML`, porque o cadastro não tem densidade, com a limitação `recipe_raw_weight_assumes_ml_density` (o rótulo cita a densidade assumida).
+   - O rendimento e a trava de faixa (item 3) valem também com ml.
+   - O peso automático da prévia deixa de exigir peso quando há ml. `recipe_final_weight_required_ml` fica como legado: o motor não o lança mais.
+   - `recipe_raw_weight_excludes_ml` fica como código legado, só com rótulo, para receitas antigas, que mostram "salve de novo" até serem salvas outra vez.
+   - Impacto em produção (#534, 2026-12-15): havia 3 receitas com ml. Os novos rendimentos ficam dentro da faixa. Uma delas foi salva com o peso sem o líquido e se corrige ao salvar de novo.
 5. **Nutriente incompleto não vira zero.** *(Substituído em 2026-12-09 pela ADR 0068: na receita o nutriente ausente conta 0 e `incomplete_fields` fica vazio.)* Se algum ingrediente não informa um campo, o campo entra em `incomplete_fields`, o valor por 100 g dele fica `None`, e o total é só um mínimo. Os ingredientes que faltam são listados por campo em `missing_by_field`.
    - A linha da receita no catálogo exige só energia (`catalog.RECIPE_REQUIRED_PER_100_FIELDS = ("energy_kcal",)`, lote 37c). Um macro que nenhum ingrediente informa fica nulo na linha, nunca zero; sem energia, 400 `invalid_food`. Alimento comum continua exigindo os quatro (`catalog.REQUIRED_PER_100_FIELDS`).
 6. **Estimativa.** A receita é estimativa pela composição dos ingredientes e pelo rendimento. Não há modelo de retenção ou perda de nutriente no cozimento.
@@ -60,7 +66,7 @@
 - Ganha: nenhuma duplicação de busca, favoritos, diário ou relatórios; um único dono para o cálculo; histórico de refeições estável, porque o snapshot congela valores e versão.
 - Ganha: como ingrediente só entra alimento comum, o cálculo não tem recursão nem subreceitas para expandir.
 - Paga: o cálculo é estimativa; não modela perda ou ganho de nutriente no cozimento, e o rendimento é só uma razão, sem modelo de cozimento.
-- Paga: a limitação de 10% a 500% no rendimento é trava de erro de digitação, decidida na implementação e sem fonte bibliográfica, e só se aplica a receita sem ingrediente em ml.
+- Paga: a limitação de 10% a 500% no rendimento é trava de erro de digitação, decidida na implementação e sem fonte bibliográfica, e vale também com ingrediente em ml (#534).
 - Paga: na primeira fatia a receita não pode ser pública nem entrar na leitura de refeição por IA.
 - Paga (lote 37c): a linha de receita pode guardar macro nulo. Quem lê o catálogo tem que tratar nulo como "não informado", nunca como zero.
 
@@ -200,7 +206,7 @@ Conferência depois do deploy (na promoção, só leitura): (b) as duas tabelas 
 - Linha de alimento: quem administra o catálogo ainda vê, pela busca de alimentos privados e por `GET /nutrition/foods/{id}`, a linha de alimento da receita de outro usuário (nome e valores por 100 g, sem ingredientes, versões nem modo de preparo). É a regra já existente dos alimentos privados; essa pessoa não pode editar, excluir nem promover a receita.
 - Erros de quantidade do ingrediente: o número na mensagem (`Ingrediente <n>`) começa em 1 (lote 37b); o `index` do erro estruturado começa em 0.
 - Receita cujo ingrediente não informa um macro aparece na prévia com o campo incompleto e é salva com esse campo nulo (lote 37c). Sem energia, 400 `invalid_food`; a substituição manual do campo continua disponível.
-- Com qualquer ingrediente em ml, o rendimento não é calculado e a trava de rendimento não se aplica; vale só o teto absoluto do peso final.
+- Ingrediente em ml entra a 1 g/ml (`DEFAULT_DENSITY_G_PER_ML`); rendimento e trava de faixa valem também com ml (#534).
 
 ## Verificação
 

@@ -99,20 +99,20 @@ def test_limites_de_rendimento_sao_aceitos():
     assert rc.calculate_recipe([_ing("a", 100, ARROZ)], 500).yield_percent == pytest.approx(500)
 
 
-def test_ingrediente_em_ml_entra_nos_nutrientes_mas_nao_no_peso_cru():
+def test_ingrediente_em_ml_entra_nos_nutrientes_e_no_peso_cru():
     leite = {**FRANGO, "energy_kcal": 60}
     r = rc.calculate_recipe([_ing("arroz", 100, ARROZ), _ing("leite", 200, leite, Unit.MILLILITER)], 250)
-    assert r.raw_weight_g == 100
-    assert rc.LIMIT_RAW_WEIGHT_EXCLUDES_ML in r.limitations
+    assert r.raw_weight_g == 300
+    assert rc.LIMIT_RAW_WEIGHT_ASSUMES_ML_DENSITY in r.limitations
     assert r.totals["energy_kcal"] == pytest.approx(350 + 120)
-    assert r.yield_percent is None
+    assert r.yield_percent == pytest.approx(250 / 300 * 100)
 
 
-def test_gramas_mais_ml_nao_aplica_trava_de_rendimento():
+def test_gramas_mais_ml_aplica_rendimento():
     leite = {**FRANGO, "energy_kcal": 60}
     r = rc.calculate_recipe([_ing("aveia", 50, ARROZ), _ing("leite", 500, leite, Unit.MILLILITER)], 550)
-    assert r.yield_percent is None and r.raw_weight_g == 50
-    assert rc.LIMIT_RAW_WEIGHT_EXCLUDES_ML in r.limitations
+    assert r.yield_percent == pytest.approx(100) and r.raw_weight_g == 550
+    assert rc.LIMIT_RAW_WEIGHT_ASSUMES_ML_DENSITY in r.limitations
 
 
 def test_gramas_mais_ml_continua_com_teto_absoluto_do_peso_final():
@@ -122,9 +122,9 @@ def test_gramas_mais_ml_continua_com_teto_absoluto_do_peso_final():
     assert erro.value.code == rc.ERR_INVALID_FINAL_WEIGHT
 
 
-def test_so_ml_sem_peso_cru_nao_calcula_rendimento():
+def test_so_ml_calcula_rendimento():
     r = rc.calculate_recipe([_ing("leite", 200, FRANGO, Unit.MILLILITER)], 200)
-    assert r.raw_weight_g == 0 and r.yield_percent is None
+    assert r.raw_weight_g == 200 and r.yield_percent == pytest.approx(100)
 
 
 def test_checagem_de_energia_avisa_quando_inconsistente():
