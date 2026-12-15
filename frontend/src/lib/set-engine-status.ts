@@ -55,6 +55,9 @@ export type NextSetLoad = {
   rule_text?: string | null;
   ruleset_version?: number | null;
   magnitude?: { kind: string; value: number } | null;
+  // #508: posição (0-based) da próxima série no plano por série do motor de força, pronta do
+  // servidor; null = plano concluído ou exercício fora do motor de força.
+  plan_index?: number | null;
 };
 
 /** Resposta de `POST /workout-sessions/{id}/exercises/{eid}/sets` (campos da intensidade). */
@@ -67,6 +70,8 @@ export type SavedSetIntensity = {
   safety_event?: string | null;
   safety_event_label?: string | null;
   next_set_load?: NextSetLoad | null;
+  // #508: tamanho do plano por série quando ele termina nesta série; null nos demais casos.
+  strength_plan_index?: number | null;
   // Eco do gravado (também no replay `duplicate`): a fila offline compara com o enviado.
   weight_kg?: number | null;
   set_type?: string | null;

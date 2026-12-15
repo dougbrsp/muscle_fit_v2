@@ -17,6 +17,8 @@ import type { AdvancedTechniqueParameters } from './workout-mode-intensive';
 import type { RecoverySignal } from './intensity-status';
 import type { SessionLoadPlan } from './workout-mode-load-suggestions';
 import type { ManufacturerSource } from './gyms-types';
+import type { StrengthSeries } from './workout-mode-strength';
+import type { WorkoutPlanTemplateSetPlanEntry } from './workout-plan-templates-types';
 
 export type ApiListResponse<T> = { items: T[] };
 
@@ -437,6 +439,8 @@ export type WorkoutPlanExercise = {
   // carimbado pelo servidor no congelamento. Ecoado no save (ausente = o
   // servidor preserva o gravado).
   training_goal?: string | null;
+  // Motor de força (#508): plano por série da linha (vem da geração do Modo B); repassado no save.
+  set_plan?: WorkoutPlanTemplateSetPlanEntry[] | null;
   // Prescrição CONGELADA (PR-11) — read-only, nunca enviada no save.
   // `null` com prescription_status='LEGACY' = ficha anterior ao PR-11.
   prescription?: WorkoutPlanPrescription | null;
@@ -450,6 +454,9 @@ export type WorkoutPlanExercise = {
   // ficha JÁ limitada pelo servidor (`cap_load_to_ceiling`). Null = sem teto.
   max_load_kg?: number | null;
   load_within_ceiling?: number | null;
+  // Motor de força (#508): série pronta do servidor (tipo, reps, RPE, descanso, carga prevista, tipo registrado);
+  // `null` = exercício sem plano por série (comportamento de sempre). Só leitura.
+  series?: StrengthSeries[] | null;
   // Exercício que exige uma escolha do usuário antes de executar (ex.:
   // técnica prescrita inválida para o equipamento).
   requires_user_choice?: boolean;
@@ -500,6 +507,8 @@ export type WorkoutPlanExerciseInput = {
   time_window_seconds?: number | null;
   // M97 F3: objetivo da linha, ecoado como veio (`undefined` some do JSON).
   training_goal?: string | null;
+  // Motor de força (#508): ecoado como veio (`undefined` some do JSON e o save preserva o gravado).
+  set_plan?: WorkoutPlanTemplateSetPlanEntry[] | null;
   // #178: exercício de GERAÇÃO da linha carimbada; o servidor trava o grupo
   // muscular contra ele. Ausente em linha manual e em ficha já salva.
   generated_mapping_id?: number | null;
