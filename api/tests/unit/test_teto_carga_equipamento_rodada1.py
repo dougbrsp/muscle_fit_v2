@@ -681,3 +681,15 @@ def test_trilha_propria_sem_mudanca(base, proposta, decision, carga, estado, inc
 @pytest.mark.parametrize(("from_other_gym", "esperado"), [(True, None), (False, D("100"))])
 def test_ceiling_reference_ponto_unico_da_excecao(from_other_gym, esperado):
     assert pe.ceiling_reference(D("100"), from_other_gym=from_other_gym) == esperado
+
+
+def test_series_congeladas_da_ficha_passam_pelo_teto_vigente(monkeypatch):
+    from app import services
+
+    monkeypatch.setattr(services, "_safety_by_exercise_row", lambda conn, exercises: {})
+    monkeypatch.setattr(services, "_load_steps_by_row", lambda conn, exercises: {})
+    monkeypatch.setattr(services, "_ceilings_by_row", lambda conn, user_id, exercises: {7: (D("90"), None)})
+    snap = {"series": [{"type": "top_set", "load_kg": 100.0}, {"type": "back_off", "load_kg": 80.0}, {"type": "x", "load_kg": None}]}
+    ex = [{"workout_plan_exercise_id": 7, "prescription_json": snap}]
+    services._expose_frozen_prescriptions(object(), ex, user_id=1)
+    assert [s["load_kg"] for s in ex[0]["series"]] == [90.0, 80.0, None]

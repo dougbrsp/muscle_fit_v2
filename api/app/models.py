@@ -312,6 +312,14 @@ class WorkoutPlanExerciseIn(BaseModel):
     # RPE-alvo por série (#146): lista de números, só na entrada; quando enviada
     # é a fonte e compõe `rpe_target` (dono `training_history`). [] = sem alvo.
     rpe_targets_by_set: Optional[list[float]] = None
+    # Plano por série da ficha de força (#508; dono `domain/strength/set_plan.py`): só a forma
+    # canônica. Ausente = não enviado (o save preserva o gravado); null/[] limpa.
+    set_plan: Optional[list[dict[str, Any]]] = None
+
+    @field_validator("set_plan")
+    @classmethod
+    def _set_plan_valido(cls, value):
+        return normalize_set_plan(value) or None
 
     @field_validator("measure")
     @classmethod

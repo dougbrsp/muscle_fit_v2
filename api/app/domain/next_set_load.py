@@ -118,7 +118,7 @@ Python puro, sem I/O.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Any, Final, Mapping, Optional, Union
@@ -1201,6 +1201,19 @@ def evaluate_ruleset(facts: SetFacts, ruleset: RuleSet) -> Optional[NextSetLoad]
         ruleset_version=ruleset.version,
         magnitude=match.magnitude,
     )
+
+
+# Conjunto sem regras: so a dor (que vale antes de qualquer regra) casa.
+_PAIN_ONLY = replace(DEFAULT_RULESET, rules=())
+
+derived_direction = _derived_direction  # publico: quem tem a carga pronta (ex.: plano de forca) so le a direcao
+
+
+def pain_next_set_load(facts: SetFacts) -> Optional[NextSetLoad]:
+    """Sugestao da regra de DOR (reduzir um passo) ou `None` sem dor/sem regra aplicavel.
+    Mesma dor do motor padrao, sem as regras de carga; consumida por `strength.live`."""
+    found = evaluate_ruleset(facts, _PAIN_ONLY)
+    return found if found is not None and found.reason == REASON_PAIN else None
 
 
 def classify_next_set(

@@ -1,0 +1,254 @@
+"""Sessao ao vivo do motor de forca (#508, entrega 4): a PROXIMA serie do plano.
+
+Dono da regra "back-off ao vivo": a serie ancora do plano (`anchor_index`) vale pela carga
+EXECUTADA (nao pela prevista) e as series `load_basis=anchor` partem dela, arredondadas ao
+passo do equipamento (mesmo `LoadIncrement` da geracao). Sem ancora executada vale a carga
+prevista (congelada na ficha). Python puro; so CONSOME `prescription`, `generation` e
+`set_plan`. `workout_sessions.py` so chama `next_planned_set` / `next_set_load_from_plan`.
+
+A i-esima serie registrada (tipos do vocabulario do registro que o PLANO usa,
+`generation.LOGGED_SET_TYPES`) corresponde ao i-esimo item do plano; series de outros tipos
+(laboral, tecnica) nao contam. Teto de carga do par, teto de RPE e dor valem como no motor padrao.
+"""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from dataclasses import dataclass
+from typing import Any, Mapping, Optional, Sequence
+
+from ...set_types import WARMUP, WORKING
+from ..next_set_load import REASON_RULE_MATCHED, NextSetLoad, SetFacts, derived_direction, pain_next_set_load
+from ..progression_engine import HOLD, cap_load_to_ceiling
+from .generation import cap_rpe, increment_for_step, logged_set_type, reps_prefill
+from .prescription import anchor_index, resolve_set_loads
+from .set_plan import SET_TYPE_LABELS, normalize_set_plan
+
+@dataclass(frozen=True)
+class PlannedNextSetLoad(NextSetLoad):
+    """`NextSetLoad` com a POSICAO da proxima serie no plano (`plan_index`, 0-based): o
+    cliente nao conta series, so le o indice pronto."""
+
+    plan_index: Optional[int] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**super().to_dict(), "plan_index": self.plan_index}
+
+
+def _decimal(value: Any) -> Optional[Decimal]:
+    if value in (None, ""):
+        return None
+    d = Decimal(str(value))
+    return d if d > 0 else None
+
+
+def _json(value: Any) -> Any:
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8", errors="replace")
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return None
+    return value
+
+
+def read_plan(set_plan_json: Any, prescription_json: Any = None) -> tuple[list[dict[str, Any]], list[Optional[float]]]:
+    """`set_plan` canonico (`[]` se ausente/invalido) e as cargas PREVISTAS congeladas por serie
+    (`prescription_json.series[].load_kg`, `None` onde faltam)."""
+    try:
+        plan = normalize_set_plan(_json(set_plan_json))
+    except ValueError:
+        return [], []
+    presc = _json(prescription_json)
+    series = presc.get("series") if isinstance(presc, Mapping) else None
+    frozen = [(s or {}).get("load_kg") if isinstance(s, Mapping) else None for s in (series or [])]
+    return plan, [*frozen, *[None] * (len(plan) - len(frozen))][: len(plan)]
+
+
+def next_planned_set(
+    set_plan: Sequence[dict[str, Any]],
+    recorded: Sequence[Mapping[str, Any]],
+    *,
+    frozen_loads: Sequence[Any] = (),
+    e1rm_kg: Any = None,
+    step_kg: Any = None,
+    max_load_kg: Any = None,
+) -> Optional[dict[str, Any]]:
+    """Proxima serie do plano. `recorded` = series ja registradas do exercicio na sessao, em
+    ordem (`weight_kg`, `set_type`). Devolve `index`, `type`, `logged_set_type`, `reps_min`,
+    `reps_max`, `rpe`, `rest_seconds`, `load_kg` (float ou `None` sem referencia),
+    `anchor_executed_kg` (carga real da ancora, ou `None`); `None` com o plano concluido.
+    A carga nunca passa de `max_load_kg` (teto do par)."""
+    plan = list(set_plan)
+    idx, matched = _align(recorded, plan)
+    if not plan or idx >= len(plan):
+        return None
+    a_idx = anchor_index(plan)
+    anchor = _decimal(matched[a_idx].get("weight_kg")) if a_idx in matched else None
+    e1rm = _decimal(e1rm_kg)
+    load = resolve_set_loads(plan, anchor_kg=anchor, e1rm_kg=e1rm, increment=increment_for_step(step_kg))[idx]
+    if load is None and idx < len(frozen_loads):
+        load = _decimal(frozen_loads[idx])
+    load = cap_load_to_ceiling(load, max_load_kg)
+    s = plan[idx]
+    return {
+        "index": idx,
+        "type": s["type"],
+        "logged_set_type": logged_set_type(s["type"]),
+        "reps_min": s["reps_min"],
+        "reps_max": s["reps_max"],
+        "reps_prefill": reps_prefill(s),
+        "rpe": s.get("rpe"),
+        "rest_seconds": s.get("rest_seconds"),
+        "load_kg": None if load is None else float(load),
+        "anchor_executed_kg": None if anchor is None else float(anchor),
+    }
+
+
+def recorded_through(rows: Sequence[Mapping[str, Any]], current: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Series que contam para a proxima do plano apos `current`: as de `set_number` menor
+    e a propria `current` (edicao de serie que nao e a ultima nao ve as posteriores)."""
+    n = current["set_number"]
+    return sorted([*(r for r in rows if r["set_number"] < n), current], key=lambda r: r["set_number"])
+
+
+def planned_rpe_for_set(
+    set_plan: Sequence[dict[str, Any]],
+    rows: Sequence[Mapping[str, Any]],
+    set_number: int,
+    *,
+    ceiling: Any = None,
+) -> Optional[float]:
+    """RPE planejado da serie `set_number`: o da posicao dela entre as registradas anteriores,
+    cortado pelo teto de seguranca (`ceiling`); `None` sem plano ou sem RPE na posicao."""
+    position = plan_position([r for r in rows if r["set_number"] < set_number], set_plan)
+    rpe = set_plan[position].get("rpe") if 0 <= position < len(set_plan) else None
+    return cap_rpe(rpe, ceiling)
+
+
+def next_set_load_from_plan(
+    set_plan: Sequence[dict[str, Any]],
+    recorded: Sequence[Mapping[str, Any]],
+    *,
+    executed_kg: Any,
+    step_kg: Any,
+    frozen_loads: Sequence[Any] = (),
+    e1rm_kg: Any = None,
+    max_load_kg: Any = None,
+    rpe_ceiling: Any = None,
+    set_type: Any = None,
+    reps: Any = None,
+    joint_pain: Any = None,
+    muscle_pain: Any = None,
+    load_convention: Any = None,
+) -> Optional[PlannedNextSetLoad]:
+    """`NextSetLoad` (formato do Modo Treino) da proxima serie do plano, com `plan_index`;
+    `None` com o plano concluido. `direction` pela comparacao com `executed_kg` (a serie
+    recem-registrada). Dor na serie de trabalho recem-registrada: a mesma regra do motor padrao
+    (dono `next_set_load`: reduzir um passo), antes do plano."""
+    nxt = next_planned_set(
+        set_plan, recorded, frozen_loads=frozen_loads, e1rm_kg=e1rm_kg, step_kg=step_kg, max_load_kg=max_load_kg
+    )
+    if nxt is None:
+        return None
+    planned_rpe = cap_rpe(nxt["rpe"], rpe_ceiling)
+    step = increment_for_step(step_kg)
+    executed = _decimal(executed_kg) or Decimal(0)
+    load = nxt["load_kg"]
+    pain = (
+        pain_next_set_load(
+            SetFacts(
+                set_type=set_type,
+                reps=reps,
+                weight_kg=executed_kg,
+                step_kg=step.step_kg,
+                load_convention=load_convention,
+                joint_pain=joint_pain,
+                muscle_pain=muscle_pain,
+            )
+        )
+        if set_type == WORKING
+        else None
+    )
+    if pain is not None:
+        # Dor: o menor entre a carga de dor (executada - um passo) e a do plano, no teto do par.
+        if pain.load_kg is not None and load is not None:
+            load = min(pain.load_kg, load)
+        elif pain.load_kg is not None:
+            load = pain.load_kg
+        capped = cap_load_to_ceiling(None if load is None else Decimal(str(load)), max_load_kg)
+        load = None if capped is None else float(capped)
+        return PlannedNextSetLoad(
+            **{**pain.__dict__, "load_kg": load, "direction": derived_direction(load, executed), "planned_rpe": planned_rpe},
+            plan_index=nxt["index"],
+        )
+    return PlannedNextSetLoad(
+        plan_index=nxt["index"],
+        direction=derived_direction(load, executed) if load is not None else HOLD,
+        load_kg=load,
+        reason=REASON_RULE_MATCHED,
+        executed_kg=float(executed),
+        step_kg=float(step.step_kg),
+        planned_rpe=planned_rpe,
+        rule_text=f"Série {nxt['index'] + 1} do plano: {SET_TYPE_LABELS[nxt['type']]}",
+    )
+
+
+def next_load_after_confirmed(
+    set_plan: Sequence[dict[str, Any]],
+    confirmed: Sequence[Mapping[str, Any]],
+    *,
+    frozen_loads: Sequence[Any] = (),
+    step_kg: Any = None,
+    max_load_kg: Any = None,
+    load_convention: Any = None,
+) -> Optional[PlannedNextSetLoad]:
+    """Releitura da sessao (GET): a mesma proxima serie do POST (`next_set_load_from_plan`), tendo
+    como serie recem-registrada a ULTIMA confirmada (carga, tipo, reps e dor dela). Sem serie
+    confirmada: a primeira do plano."""
+    last = confirmed[-1] if confirmed else {}
+    return next_set_load_from_plan(
+        set_plan,
+        confirmed,
+        executed_kg=last.get("weight_kg"),
+        step_kg=step_kg,
+        frozen_loads=frozen_loads,
+        max_load_kg=max_load_kg,
+        set_type=last.get("set_type"),
+        reps=last.get("reps"),
+        joint_pain=last.get("joint_pain"),
+        muscle_pain=last.get("muscle_pain"),
+        load_convention=load_convention,
+    )
+
+
+def _align(recorded: Sequence[Mapping[str, Any]], set_plan: Sequence[Mapping[str, Any]]) -> tuple[int, dict[int, Mapping[str, Any]]]:
+    """Alinha, em ordem, as series registradas ao plano (UNICA contagem de posicao). Para cada
+    registrada de tipo usado pelo plano: se ela nao e aquecimento, os itens de aquecimento
+    pendentes do plano ficam pulados (usuario pulou o aquecimento); depois ela consome o item
+    atual. Tipo que nao casa com o item atual (ex.: back-off antes da top set) AINDA consome o
+    item (mantem a contagem antiga), mas nao vira a ancora: so o casamento exato entra no mapa.
+    Tipo que o plano nao usa nao conta. Devolve (ponteiro final, {indice do plano: serie casada})."""
+    types = [logged_set_type(s["type"]) for s in set_plan]
+    used, ptr, matched = set(types), 0, {}
+    for r in recorded:
+        t = r.get("set_type")
+        if t not in used:
+            continue
+        if t == WARMUP and ptr < len(types) and types[ptr] != WARMUP:
+            continue  # aquecimento extra alem dos do plano: nao consome a serie de trabalho
+        while t != WARMUP and ptr < len(types) and types[ptr] == WARMUP:
+            ptr += 1
+        if ptr >= len(types):
+            break
+        if types[ptr] == t:
+            matched[ptr] = r
+        ptr += 1
+    return ptr, matched
+
+
+def plan_position(recorded: Sequence[Mapping[str, Any]], set_plan: Sequence[Mapping[str, Any]]) -> int:
+    """Posicao (0-based) da proxima serie no plano: ver `_align`."""
+    return _align(recorded, set_plan)[0]

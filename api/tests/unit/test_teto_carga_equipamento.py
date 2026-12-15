@@ -313,3 +313,64 @@ def test_migracao_110_forma_divergente_falha_antes_de_qualquer_statement():
         _mod()["plan"](_FakeDB(engine="MyISAM"))
     with pytest.raises(err):
         _mod()["plan"](_FakeDB(primary=["user_id"]))
+
+
+# ---------------------------------------------------------------------------
+# Paridade: `ceilings_for_pairs` (leitura em bloco) x `pair_ceiling` (leitura do par)
+# ---------------------------------------------------------------------------
+
+
+class _SqliteConn:
+    """sqlite com o MESMO SQL do modulo; linhas como dict (como a Data API)."""
+
+    def __init__(self):
+        import sqlite3
+
+        self._db = sqlite3.connect(":memory:", check_same_thread=False)
+        self._db.executescript(
+            f"""
+            CREATE TABLE gym_equipment (id INTEGER, equipment_id INTEGER, mapping_id INTEGER);
+            CREATE TABLE exercise_legacy_id_map (old_exercise_id INTEGER, canonical_exercise_id INTEGER);
+            CREATE TABLE equipment_exercises (id INTEGER, equipment_id INTEGER, exercise_id INTEGER, is_active INTEGER);
+            CREATE TABLE {elc.CEILINGS_TABLE} (user_id INTEGER, equipment_exercise_id INTEGER, max_load_kg REAL);
+            INSERT INTO exercise_legacy_id_map VALUES (50, 5);
+            INSERT INTO gym_equipment VALUES (9, 33, 5), (10, 34, 5);
+            INSERT INTO equipment_exercises VALUES (7, 33, 5, 1), (8, 34, 5, 1);
+            INSERT INTO {elc.CEILINGS_TABLE} VALUES (1, 7, 90.0);
+            """
+        )
+        self._cur = self._db.cursor()
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        self._cur = self._db.cursor()
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self._cur.execute(sql.replace("%s", "?"), tuple(params or ()))
+
+    def _rows(self, rows):
+        names = [c[0] for c in self._cur.description]
+        return [dict(zip(names, r)) for r in rows]
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        return None if row is None else self._rows([row])[0]
+
+    def fetchall(self):
+        return self._rows(self._cur.fetchall())
+
+
+@pytest.mark.parametrize("mapping", [50, 5])  # legado e canonico
+@pytest.mark.parametrize("gym_equipment", [9, 10, 99])  # com teto, sem teto, inexistente
+def test_ceilings_for_pairs_tem_paridade_com_pair_ceiling(mapping, gym_equipment):
+    conn = _SqliteConn()
+    esperado = elc.pair_ceiling(conn, 1, mapping, gym_equipment)
+    obtido = elc.ceilings_for_pairs(conn, 1, [(mapping, gym_equipment)])
+    assert (obtido[(mapping, gym_equipment)].ceiling if obtido else None) == esperado
+    assert (gym_equipment == 9) == bool(obtido)

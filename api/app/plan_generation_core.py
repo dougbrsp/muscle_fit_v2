@@ -85,7 +85,9 @@ def dispatch_plan_generation(payload: WorkoutPlanGenerateIn, user_id: int) -> di
     return draft
 
 
-STRENGTH_ENGINE_NOT_READY_MESSAGE = "O motor de força ainda não gera fichas."
+STRENGTH_ENGINE_NEEDS_EQUIPMENT_SERIES_MESSAGE = (
+    "O motor de força só gera fichas de Modelo com volume por séries de equipamento."
+)
 
 
 
@@ -104,10 +106,10 @@ def _dispatch_plan_generation(payload: WorkoutPlanGenerateIn, user_id: int) -> d
         payload.template_id, user_id, payload.template_slot_sequence
     )
 
-    # #508: Modelo de forca nao passa pelo caminho de hipertrofia (Modo A/B nem legado);
-    # o motor de forca gera fichas na entrega 3.
-    if engine_value(template.get("training_engine")) == ENGINE_STRENGTH_V1:
-        raise HTTPException(status_code=422, detail=STRENGTH_ENGINE_NOT_READY_MESSAGE)
+    # #508: Modelo de forca so gera pelo Modo B (series de equipamento; o motor de forca monta
+    # o item la). Modo A e legado nao o conhecem: 422 com mensagem propria.
+    if engine_value(template.get("training_engine")) == ENGINE_STRENGTH_V1 and template.get("volume_mode") != "equipment_series":
+        raise HTTPException(status_code=422, detail=STRENGTH_ENGINE_NEEDS_EQUIPMENT_SERIES_MESSAGE)
 
     if template.get("volume_mode") == "equipment_series":
         from .generation.mode_b import generate_plan_draft_from_equipment_template
