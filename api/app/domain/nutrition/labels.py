@@ -869,7 +869,10 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     recipe_mod.ERR_INVALID_FINAL_WEIGHT: "Peso final da receita inválido.",
     recipe_mod.ERR_FINAL_WEIGHT_REQUIRED_ML: "Informe o peso final pronto: há ingrediente em ml e a soma em gramas não vale como peso.",
     recipe_mod.ERR_YIELD_IMPLAUSIBLE: "Rendimento implausível: confira o peso final e os ingredientes.",
-    recipe_mod.LIMIT_RAW_WEIGHT_EXCLUDES_ML: "Há ingrediente em ml: o rendimento (peso cru) não foi calculado.",
+    recipe_mod.LIMIT_RAW_WEIGHT_EXCLUDES_ML: "Receita gravada antes do cálculo com líquidos: salve de novo para recalcular o peso cru e o rendimento.",
+    recipe_mod.LIMIT_RAW_WEIGHT_ASSUMES_ML_DENSITY: (
+        f"Líquidos convertidos a {meal_math_mod.DEFAULT_DENSITY_G_PER_ML:g} g/ml no peso cru (o cadastro não tem densidade)."
+    ),
     recipe_mod.ERR_OVERRIDE_FIELD: "Há nutriente que não pode ser editado na receita.",
     recipe_mod.ERR_INGREDIENT_NOT_FOUND: "Ingrediente não encontrado.",
     recipe_mod.ERR_INGREDIENT_IS_RECIPE: "Receita não pode ser ingrediente de outra receita.",

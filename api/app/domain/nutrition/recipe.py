@@ -9,10 +9,10 @@ Decisões (defaults de desenho, SEM fonte bibliográfica):
 - `RECIPE_MAX_INGREDIENTS` = 30, o mesmo teto de itens de uma refeição (`diary.MEAL_MAX_ITEMS`).
 - Rendimento (peso pronto ÷ peso cru) entre 10% e 500%: trava de erro de digitação (ex.: 45 g em vez de 450 g), não
   modelo de cozimento; arroz e massa passam de 200%, carne perde água e fica abaixo de 100%.
-- Ingrediente em ml: seus nutrientes entram normalmente (valor por 100 ml x ml), mas ml não vira massa: o peso cru
-  soma só os gramas. Com QUALQUER ingrediente em ml o rendimento NÃO é calculado (`yield_percent` = `None`), a trava
-  de faixa acima não se aplica (vale só o teto absoluto `RECIPE_FINAL_WEIGHT_MAX_G`) e a limitação
-  `recipe_raw_weight_excludes_ml` registra isso.
+- Peso cru (issue #534): soma de TODOS os ingredientes em gramas via `meal_math.resolve_grams` (dono da conversão);
+  ml entra a `DEFAULT_DENSITY_G_PER_ML` (não há densidade no cadastro) e a limitação
+  `recipe_raw_weight_assumes_ml_density` avisa. Rendimento e trava de faixa valem também com ml. Ingrediente sem
+  conversão é recusado com `recipe_invalid_ingredient_amount:<índice>`, nunca somado como 0 em silêncio.
 - Substituição manual (`apply_overrides`): valor `None` = sem substituição (vale o calculado); campo fora de
   `catalog.PER_100_FIELDS` é erro; `bool` não é número. O calculado é preservado ao lado do efetivo.
 - A energia entra por nome (`energy_kcal` em `catalog.PER_100_FIELDS`), como qualquer outro campo.
@@ -39,6 +39,7 @@ from .meal_math import (
     normalize_unit,
     per_reference_from_serving,
     positive_number,
+    resolve_grams,
     sum_scaled_fields,
 )
 
@@ -67,8 +68,8 @@ ERR_NO_INGREDIENTS = "recipe_no_ingredients"
 ERR_TOO_MANY_INGREDIENTS = "recipe_too_many_ingredients"
 ERR_INVALID_FINAL_WEIGHT = "recipe_invalid_final_weight"
 ERR_INVALID_INGREDIENT_AMOUNT = "recipe_invalid_ingredient_amount"  # `:<índice>`
-ERR_FINAL_WEIGHT_REQUIRED_ML = "recipe_final_weight_required_ml"  # sem peso final e com ingrediente em ml
-FINAL_WEIGHT_SOURCE_AUTO = "auto"  # peso final = peso cru (todos os ingredientes em g)
+ERR_FINAL_WEIGHT_REQUIRED_ML = "recipe_final_weight_required_ml"  # legado (#438): o motor não o lança mais (#534)
+FINAL_WEIGHT_SOURCE_AUTO = "auto"  # peso final = peso cru (soma convertida a g)
 FINAL_WEIGHT_SOURCE_INFORMED = "informed"
 ERR_YIELD_IMPLAUSIBLE = "recipe_yield_implausible"
 ERR_OVERRIDE_FIELD = "recipe_override_field_invalid"  # sem sufixo: a chave recebida não é ecoada
@@ -88,7 +89,8 @@ ERR_PUBLISH_ARCHIVED = "recipe_publish_archived"
 ERR_PUBLIC_EDIT_FORBIDDEN = "recipe_public_edit_forbidden"
 ERR_PUBLIC_EDIT_FORBIDDEN_STATUS = 403  # pública existe para todos: não há o que esconder (privada alheia é 404)
 
-LIMIT_RAW_WEIGHT_EXCLUDES_ML = "recipe_raw_weight_excludes_ml"
+LIMIT_RAW_WEIGHT_EXCLUDES_ML = "recipe_raw_weight_excludes_ml"  # legado (#534): não é mais emitido; receitas antigas o guardam
+LIMIT_RAW_WEIGHT_ASSUMES_ML_DENSITY = "recipe_raw_weight_assumes_ml_density"
 LIMIT_INCOMPLETE = "recipe_incomplete"  # `:<campo>`
 WARN_ATWATER = catalog.WARN_ATWATER
 
@@ -156,8 +158,8 @@ def _atwater_of(per_100: Mapping[str, Optional[float]]) -> Optional[AtwaterCheck
 def calculate_recipe(
     ingredients: Sequence[RecipeIngredient], final_weight_g: Any, allow_auto_weight: bool = False
 ) -> RecipeResult:
-    """`allow_auto_weight` (prévia): sem `final_weight_g`, o peso final é o peso cru se todos os ingredientes estão em g;
-    com ml, `ERR_FINAL_WEIGHT_REQUIRED_ML`. Sem a flag, peso ausente é `ERR_INVALID_FINAL_WEIGHT`."""
+    """`allow_auto_weight` (prévia): sem `final_weight_g`, o peso final é o peso cru (soma convertida a g, ml a
+    `DEFAULT_DENSITY_G_PER_ML`). Sem a flag, peso ausente é `ERR_INVALID_FINAL_WEIGHT`."""
     if not ingredients:
         raise RecipeError(ERR_NO_INGREDIENTS)
     if len(ingredients) > RECIPE_MAX_INGREDIENTS:
@@ -170,22 +172,23 @@ def calculate_recipe(
         if not isinstance(ingrediente.amount, (int, float)) or not math.isfinite(ingrediente.amount) or ingrediente.amount <= 0:
             raise RecipeError(f"{ERR_INVALID_INGREDIENT_AMOUNT}:{indice}")
 
-    peso_cru = float(sum(i.amount for i in ingredients if i.basis == Unit.GRAM))
+    limitacoes: list[str] = []
+    peso_cru = 0.0
+    for indice, i in enumerate(ingredients):
+        gramas = resolve_grams(i.amount, i.basis).grams
+        if gramas is None:  # sem conversão: recusa nomeando o ingrediente, nunca soma 0 em silêncio
+            raise RecipeError(f"{ERR_INVALID_INGREDIENT_AMOUNT}:{indice}")
+        peso_cru += gramas
+    if any(i.basis == Unit.MILLILITER for i in ingredients):
+        limitacoes.append(LIMIT_RAW_WEIGHT_ASSUMES_ML_DENSITY)
     if automatico:
-        if any(i.basis == Unit.MILLILITER for i in ingredients):
-            raise RecipeError(ERR_FINAL_WEIGHT_REQUIRED_ML)
-        if peso_cru > RECIPE_FINAL_WEIGHT_MAX_G:
+        if peso_cru <= 0 or peso_cru > RECIPE_FINAL_WEIGHT_MAX_G:
             raise RecipeError(ERR_INVALID_FINAL_WEIGHT)
         peso_final = peso_cru
-    limitacoes: list[str] = []
-    tem_ml = any(i.basis == Unit.MILLILITER for i in ingredients)
-    if tem_ml:
-        limitacoes.append(LIMIT_RAW_WEIGHT_EXCLUDES_ML)
     # `<código>:<índice>` diz QUAL ingrediente (o texto sai "Ingrediente N: ...").
     limitacoes.extend(f"{codigo}:{indice}" for indice, i in enumerate(ingredients) for codigo in i.limitations)
     rendimento: Optional[float] = None
-    # Com ml o peso cru é parcial: sem rendimento e sem a trava da faixa.
-    if peso_cru > 0 and not tem_ml:
+    if peso_cru > 0:
         razao = peso_final / peso_cru
         if not RECIPE_YIELD_MIN_SHARE <= razao <= RECIPE_YIELD_MAX_SHARE:
             raise RecipeError(ERR_YIELD_IMPLAUSIBLE)
