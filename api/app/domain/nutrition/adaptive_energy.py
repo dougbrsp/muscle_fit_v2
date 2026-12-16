@@ -432,6 +432,31 @@ class CompositionSensitivity:
 
 
 @dataclass(frozen=True)
+class ObservedTerms:
+    """Termos do gasto observado guardado (#538): observado = ingestão média − inclinação × densidade.
+    `intake_days` = dias completos do período alinhado que entraram na média."""
+
+    intake_mean_kcal: float
+    intake_days: int
+    density_kcal_per_kg: float
+    slope_term_kcal: float
+    slope_kg_per_day: float  # inclinação usada no termo: slope_term_kcal = slope_kg_per_day × densidade
+
+    def to_dict(self, kcal_digits: Optional[int] = None) -> dict[str, Any]:
+        publico = kcal_digits is not None
+        return {
+            "slope_kg_per_day": _pub_opt(self.slope_kg_per_day, SLOPE_KG_PER_DAY_PUBLIC_DECIMALS if publico else None),
+            "slope_kg_per_week": _pub_opt(
+                self.slope_kg_per_day * DAYS_PER_WEEK, WEIGHT_KG_PUBLIC_DECIMALS if publico else None
+            ),
+            "intake_mean_kcal": _pub_opt(self.intake_mean_kcal, kcal_digits),
+            "intake_days": self.intake_days,
+            "energy_density_kcal_per_kg": _pub_opt(self.density_kcal_per_kg, kcal_digits),
+            "slope_term_kcal": _pub_opt(self.slope_term_kcal, kcal_digits),
+        }
+
+
+@dataclass(frozen=True)
 class AdaptiveEnergyState:
     """Estado do dia (retrato no espírito do `DailyEnergySnapshot`, spec §18).
 
@@ -474,6 +499,7 @@ class AdaptiveEnergyState:
     # `EVENT_TARGET_WINDOW_DAYS` dias que já saíram do buffer (bloco "antes" da mudança de meta no começo do buffer).
     plan_events: tuple[tuple[date, str], ...] = ()
     plan_lookback: tuple[WindowDay, ...] = ()
+    observed_terms: Optional[ObservedTerms] = None
 
     @property
     def selected_window(self) -> tuple[WindowDay, ...]:
@@ -516,6 +542,7 @@ class AdaptiveEnergyState:
             "max_weighin_gap_days": self.weight.max_gap_days,
             "observed_uncertainty_kcal": _pub_opt(self.observed_uncertainty_kcal, kcal),
             "composition_sensitivity": None if self.composition is None else self.composition.to_dict(kcal, frac),
+            "observed_terms": None if self.observed_terms is None else self.observed_terms.to_dict(kcal),
             "estimate_age_days": self.estimate_age_days,
             "mix_weight": _pub_opt(self.mix_weight, frac),
             # v4 (aditivo): eventos do plano e degrau de peso estimado em cada um (None = não estimado).
@@ -1026,6 +1053,12 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
             # densidade (este vai em `composition_sensitivity`).
             incerteza = (se_kcal**2 + (escolhida.intake_se or 0.0) ** 2) ** 0.5
         composicao = _composition_sensitivity(escolhida, massa_gorda)
+    termos = prev.observed_terms if prev else None
+    if not motivos and observado is not None:
+        termos = ObservedTerms(
+            escolhida.intake_mean, escolhida.coverage.complete, densidade,
+            peso.slope_kg_per_day * densidade, peso.slope_kg_per_day,
+        )
 
     # Confiança e base (médias da rotina sempre na janela PRINCIPAL: a rotina não oscila com a janela escolhida).
     media_bootstrap = _mean([w.bootstrap_kcal for w in principal if w.bootstrap_kcal is not None])
@@ -1094,6 +1127,7 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
         mix_weight=peso_mistura,
         plan_events=eventos_plano,
         plan_lookback=lookback,
+        observed_terms=termos,
     )
 
 
@@ -1396,6 +1430,7 @@ def bootstrap_only_estimate(day: date, bmr_kcal: Any, history_unavailable: bool 
         "max_weighin_gap_days": None,
         "observed_uncertainty_kcal": None,
         "composition_sensitivity": None,
+        "observed_terms": None,
         "estimate_age_days": None,
         "mix_weight": 0.0,
         "plan_events": [],

@@ -82,7 +82,34 @@ export type DashboardPlan = {
   goal_body_fat_percent: number | null;
 };
 
+/** Curva de peso até o alvo (dono: `phases.project_curves`); a tela só desenha os pontos prontos. */
+export type ProjectionCurve = {
+  status: 'projected' | 'goal_reached' | 'unavailable';
+  reason: string | null;
+  weeks: number | null;
+  eta_date: string | null;
+  weekly_rate_kg: number | null;
+  points: { week: number; date: string | null; weight_kg: number }[];
+  reason_items: NutritionLimitation[];
+};
+
+/** `plan`: ritmo composto do plano; `observed`: ritmo real do peso. */
+export type ProjectionCurves = { plan: ProjectionCurve; observed: ProjectionCurve };
+
+/** Termos do gasto observado (#538): observado = ingestão média − termo da inclinação. Chegam prontos. */
+export type ObservedTerms = {
+  intake_mean_kcal: number | null;
+  intake_days: number | null;
+  energy_density_kcal_per_kg: number | null;
+  slope_term_kcal: number | null;
+  /** Inclinação usada no termo (em suspensão repete a do último observado válido); ausente em dia antigo. */
+  slope_kg_per_day?: number | null;
+  slope_kg_per_week?: number | null;
+};
+
 export type GoalProjection = {
+  /** Curvas plano × ritmo real (#538); ausente em backend antigo. */
+  curves?: ProjectionCurves | null;
   status: 'projected' | 'goal_reached' | 'incoherent_with_strategy' | 'insufficient_data';
   goal_kind: 'weight' | 'body_fat' | null;
   current: number | null;
@@ -214,6 +241,8 @@ export type AdaptiveEnergyState = {
   /** Dias desde a última atualização válida (0 = hoje; null = nunca). */
   estimate_age_days?: number | null;
   mix_weight?: number | null;
+  /** Termos do gasto observado (#538); null/ausente sem observado ou em backend antigo. */
+  observed_terms?: ObservedTerms | null;
   /** Eventos do plano na janela (v4); `kind` com rótulo em `plan_event_kind`. */
   plan_events?: { date: string; kind: string }[] | null;
   /** Degrau de peso estimado em cada evento (kg; null = não estimado). */
@@ -421,6 +450,44 @@ export function bodyRows(points: readonly BodyPoint[], label: (isoDate: string) 
 /** Há ao menos um ponto com o valor (o gráfico só aparece com dado). */
 export function hasSeries(rows: readonly BodyRow[], key: 'peso' | 'gordura' | 'musculo'): boolean {
   return rows.some((linha) => linha[key] != null);
+}
+
+export type CurveRow = { date: string; label: string; plano: number | null; ritmo: number | null; peso: number | null };
+
+/** Rótulos dos estados da curva (só apresentação; o estado vem pronto do motor). */
+export const CURVE_STATUS_LABEL: Record<ProjectionCurve['status'], string> = {
+  projected: 'Projetada',
+  goal_reached: 'Já no alvo',
+  unavailable: 'Indisponível',
+};
+
+/** Junta, por data, os pontos das duas curvas e as pesagens reais, em ordem de data. Só reorganiza valores prontos. */
+export function curveRows(curves: ProjectionCurves, points: readonly BodyPoint[], label: (isoDate: string) => string): CurveRow[] {
+  const porData = new Map<string, CurveRow>();
+  const linha = (data: string) => {
+    const dia = data.slice(0, 10);
+    let l = porData.get(dia);
+    if (!l) {
+      l = { date: dia, label: label(dia), plano: null, ritmo: null, peso: null };
+      porData.set(dia, l);
+    }
+    return l;
+  };
+  for (const p of points) if (p.weight_kg != null) linha(p.local_date).peso = p.weight_kg;
+  for (const pt of curves.plan.points) if (pt.date) linha(pt.date).plano = pt.weight_kg;
+  for (const pt of curves.observed.points) if (pt.date) linha(pt.date).ritmo = pt.weight_kg;
+  const rows = [...porData.values()].sort((a, b) => a.date.localeCompare(b.date));
+  // Intervalo cruzando o ano: rótulo com o ano, para não repetir dd/mm ambíguo. Só compara os anos das datas ISO.
+  if (rows.length > 1 && rows[0].date.slice(0, 4) !== rows[rows.length - 1].date.slice(0, 4)) {
+    for (const r of rows) r.label = dateLabelWithYear(r.date);
+  }
+  return rows;
+}
+
+/** Rótulo dd/mm/aa de uma data ISO, sem escorregar de fuso. */
+export function dateLabelWithYear(isoDate: string): string {
+  const [ano, mes, dia] = isoDate.slice(0, 10).split('-');
+  return ano && mes && dia ? `${dia}/${mes}/${ano.slice(2)}` : isoDate;
 }
 
 /** Rótulo curto dd/mm de uma data ISO, sem escorregar de fuso. */
