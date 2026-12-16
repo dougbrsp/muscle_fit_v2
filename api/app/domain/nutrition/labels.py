@@ -986,6 +986,9 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     phases_mod.REASON_RATE_OUTSIDE_RANGE: (
         "O ritmo que o plano implica está fora da faixa recomendada da estratégia; a projeção usa o ritmo do plano."
     ),
+    phases_mod.REASON_TREND_PAST_TARGET_WEIGHT: (
+        "A tendência do peso já chegou ao peso-alvo; o alvo de gordura depende da próxima medida de composição."
+    ),
     phases_mod.REASON_LEAN_MASS_CONSTANT: (
         "Estimativa mínima: supõe a massa livre de gordura atual constante; o prazo real tende a ser maior."
     ),

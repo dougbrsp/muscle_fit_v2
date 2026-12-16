@@ -70,6 +70,7 @@ REASON_START_WRONG_SIDE = "projection_start_on_wrong_side"
 REASON_MISSING_TARGET_WEIGHT = "projection_missing_target_weight"
 REASON_BEYOND_HORIZON = "projection_beyond_horizon"
 REASON_LEAN_MASS_CONSTANT = "projection_lean_mass_constant"
+REASON_TREND_PAST_TARGET_WEIGHT = "projection_trend_past_target_weight"
 REASON_RATE_OUTSIDE_RANGE = "projection_rate_outside_range"
 REASON_TARGET_AGAINST_STRATEGY = "projection_target_against_strategy"
 REASON_TARGET_MOVES_WITHOUT_STRATEGY = "projection_maintenance_with_distant_target"
@@ -566,6 +567,7 @@ def project_goal(
         atual = float(current_body_fat_percent)
         partida = float(start_body_fat_percent) if body_fat_is_valid(start_body_fat_percent) else None
         tolerancia = PROJECTION_BODY_FAT_TOLERANCE_PERCENT
+        # Ordem: o peso-alvo usa a última pesagem (par do %G atual); só depois `peso` vira a tendência (partida do prazo).
         peso_alvo = target_weight_for_body_fat(ffm_kg(peso, atual), alvo)
         peso = positive_number(trend_weight_kg) or peso
 
@@ -621,6 +623,8 @@ def project_goal(
     if weekly_rate_share is None and faixa_ritmo is not None and not faixa_ritmo[0] <= ritmo <= faixa_ritmo[1]:
         motivos.append(REASON_RATE_OUTSIDE_RANGE)  # o ritmo do plano é projetado como está; só se avisa
     if kind == GoalKind.BODY_FAT:
+        if peso <= peso_alvo if quer_perder else peso >= peso_alvo:
+            motivos.append(REASON_TREND_PAST_TARGET_WEIGHT)  # a tendência já cruzou o peso-alvo; `semanas` já é 0
         motivos.append(REASON_LEAN_MASS_CONSTANT)
     return _result(
         ProjectionStatus.PROJECTED,
@@ -811,10 +815,15 @@ def _project_curves(
 
     ritmo_plano = projection.weekly_rate_share
     if projection.status == ProjectionStatus.PROJECTED and projection.weeks is not None and alvo is not None and ritmo_plano:
-        fator = (1.0 - ritmo_plano) if alvo < peso else (1.0 + ritmo_plano)
+        cruzou = REASON_TREND_PAST_TARGET_WEIGHT in projection.reasons
+        # o sentido vem da estratégia (%/alvo atual acima do alvo = cutting), não de `alvo < peso`, que a tendência pode inverter
+        fator = (1.0 - ritmo_plano) if projection.current > projection.target else (1.0 + ritmo_plano)
+        pontos = _curve_points(projection.weeks, as_of, alvo, lambda k: peso * fator**k)
+        if cruzou:
+            pontos.insert(0, _curve_point(0.0, as_of, peso))  # partida (tendência) e alvo
         plano = _curve(
             CURVE_STATUS_PROJECTED,
-            _curve_points(projection.weeks, as_of, alvo, lambda k: peso * fator**k),
+            pontos,
             projection.weeks,
             projection.eta_date,
             weekly_rate_kg=peso * (fator - 1.0),
@@ -836,7 +845,9 @@ def _project_curves(
     if ritmo is None:
         return {"plan": plano, "observed": _curve(CURVE_STATUS_UNAVAILABLE, reason=REASON_CURVE_OBSERVED_RATE_MISSING)}
     falta = alvo - peso
-    if ritmo == 0.0:
+    if REASON_TREND_PAST_TARGET_WEIGHT in projection.reasons:
+        motivo = REASON_TREND_PAST_TARGET_WEIGHT
+    elif ritmo == 0.0:
         motivo = REASON_CURVE_OBSERVED_RATE_ZERO
     elif ritmo * falta <= 0.0:
         motivo = REASON_CURVE_OBSERVED_RATE_AWAY

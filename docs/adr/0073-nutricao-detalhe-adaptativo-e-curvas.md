@@ -178,3 +178,28 @@ A pendência abaixo continua aberta: é decisão do usuário, junto com o limiar
 ### Testes
 
 Rodada 2 (16/12/2026), informada pelo Tech Lead: `test_nutrition_*`, **3663 passed**; guarda `api/tests/unit/test_guarda_fontes_da_verdade.py`, **530 passed**. Números do Tech Lead, não medidos nesta rodada de documentação, que não executou testes.
+
+### Caso de borda: tendência além do peso-alvo (meta por %G)
+
+**Contexto.** Na meta de %G o peso-alvo sai da última pesagem e a tendência só entra no prazo e no ritmo (decisão 2). Assim, a tendência pode já estar do lado do peso-alvo no sentido da estratégia (cutting: tendência ≤ peso-alvo; bulking: tendência ≥ peso-alvo) enquanto o %G ainda não foi atingido. O prazo não pode ficar negativo, e a curva não pode dizer que o alvo foi medido.
+
+**Ordem do cálculo** (comentada em `api/app/domain/nutrition/phases.py`, `project_goal`): 1) o peso-alvo sai da última pesagem com o % atual (`target_weight_for_body_fat`); 2) só então `peso` vira a tendência (`trend_weight_kg`); 3) a checagem de cruzamento compara essa tendência com o peso-alvo.
+
+**Decisões.**
+
+1. `project_goal`, meta de %G ainda não atingida: a tendência cruzou o peso-alvo no sentido da estratégia (`peso <= peso_alvo` em cutting, `peso >= peso_alvo` em bulking). O motivo `REASON_TREND_PAST_TARGET_WEIGHT` (`projection_trend_past_target_weight`) entra em `reasons`, e o status continua `PROJECTED`, com `weeks = 0` (clamp `max(..., 0.0)`), `eta_date = as_of` e `progress_percent` em %. O rótulo em `labels.py` diz que o alvo de gordura depende da próxima medida de composição.
+   - Se o %G já passou no sentido certo e a partida também, o resultado é `GOAL_REACHED`; se a partida está do lado errado, `INCOHERENT`. O caso de borda só existe com o %G ainda não atingido.
+   - Na meta de peso a tendência é o próprio peso atual: cruzar o alvo já é a meta atingida (`GOAL_REACHED`) ou incoerência. O motivo não é usado ali.
+2. `project_curves`, curva `plan`: o sinal de `weekly_rate_kg` vem do sentido da projeção (`projection.current > projection.target` = cutting), não de `alvo < peso`, que a tendência pode inverter. No caso cruzado, `weeks = 0` gera um único ponto exato (o alvo, semana 0), e a partida (tendência, semana 0) entra na frente. A curva fica `projected`, com dois pontos, ambos na semana 0.
+3. Curva `observed`: fica `unavailable` com `REASON_TREND_PAST_TARGET_WEIGHT`, antes de `REASON_CURVE_OBSERVED_RATE_ZERO` e `REASON_CURVE_OBSERVED_RATE_AWAY` (o ritmo `rate_away` seria um motivo falso, pois a tendência já está do lado do alvo). Não se usa `goal_reached` porque o alvo de %G ainda não foi medido. A ausência de ritmo observado (`REASON_CURVE_OBSERVED_RATE_MISSING`) continua vindo antes, por ser checada primeiro.
+
+**Trade-offs.**
+- O card mostra 0 semanas e a data de hoje enquanto a %G não é medida. Quem lê precisa do motivo, por isso o texto do rótulo é obrigatório junto com o número.
+- Mostrar a tendência como partida de uma curva que já está no alvo é mais honesto que esconder o caso, mas pode parecer contraditório; o aviso explica.
+- Não usar `goal_reached` evita afirmar uma meta de %G que nenhuma medida confirmou.
+
+**Consequências.** Card e curvas continuam saindo do mesmo `project_goal` (decisão 3). A rota e o frontend não ganham regra nova: só exibem o motivo e os pontos prontos.
+
+**Impacto em produção.** Medido no DEV em 16/12/2026, com dados de produção: a tendência (89,52 kg) ainda está acima do peso-alvo (88,44 kg), então o caso de borda não ocorre hoje para o único usuário com plano.
+
+**Testes.** `api/tests/unit/test_nutrition_projecao_tendencia_542.py`: `test_tendencia_alem_do_peso_alvo_zera_prazo_e_mantem_sinal_da_estrategia` (cutting e bulking cruzados) e `test_tendencia_no_lado_de_ca_do_alvo_nao_marca_cruzou` (sem cruzar). Nesta rodada de documentação os testes não foram executados; o resultado da suíte não é afirmado aqui.
