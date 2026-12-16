@@ -18,6 +18,8 @@ import { fmtDate, fmtDecimal } from '@/lib/dashboard-format';
 import {
   curveRows,
   CURVE_STATUS_LABEL,
+  START_WEIGHT_SOURCE_LABEL,
+  type StartWeightSource,
   shortDateLabel,
   type BodyPoint,
   type ProjectionCurve,
@@ -41,6 +43,16 @@ function CurveSummary({ nome, curva, testId }: { nome: string; curva: Projection
           {curva.weekly_rate_kg == null ? 'ritmo -' : `${fmtDecimal(curva.weekly_rate_kg, 2)} kg/semana`}
         </Text>
       )}
+      {curva.source_label && (
+        <Text size="xs" c="dimmed" data-testid={`${testId}-origem`}>
+          {curva.source_label}
+        </Text>
+      )}
+      {(curva.warning_items ?? []).map((w) => (
+        <Text key={w.code} size="xs" c="orange.8" data-testid={`${testId}-aviso`}>
+          {w.label}
+        </Text>
+      ))}
       {curva.status === 'unavailable' &&
         (curva.reason_items.length > 0 ? (
           curva.reason_items.map((r) => (
@@ -61,8 +73,12 @@ export function ProjectionCurvesChart({
   curves,
   points,
   goal,
+  startWeightKg = null,
+  startWeightSource = null,
 }: {
   curves: ProjectionCurves;
+  startWeightKg?: number | null;
+  startWeightSource?: StartWeightSource | null;
   points: readonly BodyPoint[];
   /** Peso-alvo (kg) como linha de referência. */
   goal: number | null;
@@ -86,7 +102,7 @@ export function ProjectionCurvesChart({
               />
               <Legend wrapperStyle={CHART_LEGEND_STYLE} />
               {goal != null && (
-                <ReferenceLine y={goal} stroke={CHART_COLORS.secondary} strokeDasharray="4 4" ifOverflow="extendDomain" label={{ value: 'Peso-alvo', fill: CHART_AXIS_TICK.fill, fontSize: 12, position: 'insideTopRight' }} />
+                <ReferenceLine y={goal} stroke={CHART_COLORS.secondary} strokeDasharray="4 4" ifOverflow="extendDomain" label={{ value: 'Peso-alvo', fill: CHART_AXIS_TICK.fill, fontSize: 12, position: 'insideTopLeft' }} />
               )}
               <Line type="monotone" dataKey="peso" name="Peso real" stroke={CHART_COLORS.compare} strokeWidth={1} dot={{ r: 2 }} connectNulls />
               <Line type="monotone" dataKey="plano" name="Plano" stroke={CHART_COLORS.primary} strokeWidth={2} dot={false} connectNulls />
@@ -99,10 +115,16 @@ export function ProjectionCurvesChart({
           Nenhuma das duas curvas pôde ser desenhada; veja os motivos abaixo.
         </Text>
       )}
-      <CurveSummary nome="Plano" curva={curves.plan} testId="curva-plano" />
-      <Text size="xs" c="dimmed" data-testid="curva-ritmo-origem">
-        Ritmo real: o ritmo do período selecionado na tela.
+      {startWeightKg != null && (
+        <Text size="sm" data-testid="curva-peso-partida">
+          Peso de partida: <b>{fmtDecimal(startWeightKg, 1)} kg</b>
+          {startWeightSource ? ` (${START_WEIGHT_SOURCE_LABEL[startWeightSource] ?? startWeightSource})` : ''}
+        </Text>
+      )}
+      <Text size="xs" c="dimmed" data-testid="curva-plano-explica">
+        A linha do plano é o cenário de quem come a meta todos os dias.
       </Text>
+      <CurveSummary nome="Plano" curva={curves.plan} testId="curva-plano" />
       <CurveSummary nome="Ritmo real" curva={curves.observed} testId="curva-ritmo" />
     </Stack>
   );

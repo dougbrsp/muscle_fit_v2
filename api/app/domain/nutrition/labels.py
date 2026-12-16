@@ -978,6 +978,10 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     phases_mod.REASON_CURVE_OBSERVED_RATE_ZERO: "O peso está estável: no ritmo observado não chega ao alvo.",
     phases_mod.REASON_CURVE_OBSERVED_RATE_AWAY: "O peso está indo no sentido contrário ao alvo: no ritmo observado não chega lá.",
     phases_mod.REASON_CURVE_PLAN_UNAVAILABLE: "Sem projeção pelo ritmo do plano.",
+    phases_mod.WARN_PLAN_CHANGED_IN_WINDOW: "O plano mudou dentro da janela do ritmo real: o ritmo pode não refletir o plano vigente.",
+    phases_mod.WARN_EXECUTION_DIVERGES: (
+        "Você comeu nos últimos dias bem diferente da média da janela: o ritmo real pode não se repetir daqui para frente."
+    ),
     phases_mod.REASON_START_WRONG_SIDE: "O ponto de partida está do lado errado do alvo: o percentual do caminho não se aplica.",
     phases_mod.REASON_RATE_OUTSIDE_RANGE: (
         "O ritmo que o plano implica está fora da faixa recomendada da estratégia; a projeção usa o ritmo do plano."
@@ -1627,6 +1631,21 @@ def limitation_label(code: str) -> str:
     if modelo.startswith("Ingrediente {field}") and campo.isdigit():
         return modelo.format(field=int(campo) + 1)  # índice 0-based no código, posição 1-based no texto
     return modelo.format(field=_FIELD_LABELS.get(campo, campo))
+
+
+def projection_plan_rate_label(share: Any) -> str | None:
+    """Origem do ritmo da curva do plano (#542): a fração do peso por semana, em %, do `project_goal`."""
+    if not isinstance(share, (int, float)):
+        return None
+    percentual = _decimal_text(round(float(share) * ps_mod.SHARE_TO_PERCENT, ps_mod.PERCENT_LABEL_DECIMALS))
+    return f"ritmo do plano: {percentual}% do peso por semana"
+
+
+def projection_observed_source_label(kind: Any, window_days: Any) -> str:
+    """Origem do ritmo real (#542): o da janela do adaptativo, ou o do período selecionado na tela (fallback)."""
+    if kind == phases_mod.CURVE_SOURCE_SCREEN_PERIOD:
+        return "ritmo do período selecionado na tela"
+    return f"ritmo da janela passada de {window_days} dias" if window_days else "ritmo da janela passada"
 
 
 def limitation_items(codes: Any) -> list[dict[str, str]]:

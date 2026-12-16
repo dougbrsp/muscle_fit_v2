@@ -144,7 +144,7 @@ function Painel({ data }: { data: NutritionDashboard }) {
       <CurvasProjecao data={data} />
       <ListGroup title="Como o seu gasto adaptativo é calculado">
         <ListBlock>
-          <AdaptiveCalculationDetails energy={data.adaptive_energy} bare />
+          <AdaptiveCalculationDetails energy={data.adaptive_energy} averageTarget={data.average_target} bare />
         </ListBlock>
       </ListGroup>
       <div className={styles.gap}>
@@ -355,7 +355,7 @@ function CurvasProjecao({ data }: { data: NutritionDashboard }) {
     <ListGroup title="Caminho até o alvo: plano × ritmo real" footer="O plano segue o ritmo definido; o ritmo real segue o que o seu peso vem fazendo. A linha tracejada é o peso-alvo.">
       <ListBlock>
         {curvas ? (
-          <ProjectionCurvesChart curves={curvas} points={data.body.points} goal={data.projection?.target_weight_kg ?? null} />
+          <ProjectionCurvesChart curves={curvas} points={data.body.points} goal={data.projection?.target_weight_kg ?? null} startWeightKg={data.projection?.start_weight_kg} startWeightSource={data.projection?.start_weight_source} />
         ) : (
           <p className={styles.body}>Defina o peso-alvo no plano e registre pesagens para ver o caminho até o alvo.</p>
         )}
