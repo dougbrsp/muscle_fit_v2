@@ -27,6 +27,7 @@ Acesso: `nutrition_access` (D-L). Tabelas ausentes: 503 citando a migração.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Optional
 
@@ -40,7 +41,9 @@ from .domain.nutrition import dashboard as dash
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition.body_composition import resolved_fat_mass_kg
 from .domain.nutrition.plan import PROJECTION_TRAINING_WINDOW_DAYS, plan_in_force, project_plan_goal, projection_tdee
-from .domain.nutrition.phases import project_curves
+from .domain.nutrition.phases import (
+    START_SOURCE_TREND, GoalKind, execution_warnings, goal_kind_of, project_curves, select_observed_rate, select_start_weight,
+)
 from .domain.nutrition.subject import resolve_subject
 from .domain.nutrition.weekly_budget import day_balance, target_macros
 from .intelligence.dashboard.body_service import moving_average_points
@@ -289,22 +292,41 @@ def get_dashboard(
             tdee_estavel, premissas = projection_tdee(
                 comp_hoje.target.tdee, past_training_kcal(entradas, configuracao, hoje), configuracao.manual_adds_training
             )
+            # #542: partida pelo peso de tendência do motor adaptativo (regra no dono `phases.select_start_weight`).
+            estado_energia = energia_adaptativa.get("state") or {}
+            tipo_alvo = goal_kind_of(configuracao.goal_weight_kg, configuracao.goal_body_fat_percent)
+            peso_partida, origem_partida = select_start_weight(
+                estado_energia.get("trend_weight_kg"), comp_hoje.subject.subject.weight_kg
+            )
+            # Meta de peso: a tendência vira o peso atual. Meta de %G: o sujeito segue com a última pesagem (peso-alvo
+            # pareado ao % atual) e a tendência entra só como partida (`trend_weight_kg`).
+            sujeito_partida = (
+                replace(comp_hoje.subject.subject, weight_kg=peso_partida) if tipo_alvo == GoalKind.WEIGHT else comp_hoje.subject.subject
+            )
             resultado = project_plan_goal(
                 configuracao,
-                comp_hoje.subject.subject,
+                sujeito_partida,
                 tdee_estavel,
                 hoje,
                 premissas,
                 start_weight_kg=partida_peso,
                 start_body_fat_percent=partida_gordura,
+                trend_weight_kg=peso_partida if origem_partida == START_SOURCE_TREND else None,
             )
             projecao = resultado.to_dict()
             projecao["reason_items"] = nutrition_labels.limitation_items(resultado.reasons)
-            curvas = project_curves(
-                resultado, comp_hoje.subject.subject.weight_kg, tendencia_peso.get("weekly_change_kg"), hoje
+            projecao["start_weight_kg"] = peso_partida
+            projecao["start_weight_source"] = origem_partida
+            ritmo, janela_ritmo, origem_ritmo = select_observed_rate(
+                energia_adaptativa, tendencia_peso.get("weekly_change_kg"), len(dias)
             )
+            avisos = execution_warnings(energia_adaptativa, hoje, dias_lidos, dash.adaptive_intake_kcal(dias_lidos, hoje, totais_lidos))
+            curvas = project_curves(resultado, peso_partida, ritmo, hoje, janela_ritmo, avisos, origem_ritmo)
             for curva in curvas.values():
                 curva["reason_items"] = nutrition_labels.limitation_items([curva["reason"]] if curva["reason"] else [])
+            curvas["plan"]["source_label"] = nutrition_labels.projection_plan_rate_label(curvas["plan"]["weekly_rate_share"])
+            curvas["observed"]["source_label"] = nutrition_labels.projection_observed_source_label(origem_ritmo, janela_ritmo)
+            curvas["observed"]["warning_items"] = nutrition_labels.limitation_items(curvas["observed"]["warnings"])
             projecao["curves"] = curvas
 
     # --- TDEE adaptativo: só sugere (o bloco devolve `applied: false`) -------------------------------
@@ -336,6 +358,7 @@ def get_dashboard(
         "weeks": semanas,
         "body": {"points": pontos, "weight_trend": tendencia_peso},
         "projection": projecao,
+        "average_target": dash.average_target_kcal(dias_lidos, hoje, alvos_lidos),
         "adaptive_tdee": adaptativo,
         "adaptive_energy": energia_adaptativa,
     }
