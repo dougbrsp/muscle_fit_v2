@@ -232,7 +232,9 @@ def _read_weekday(cur: Any, aluno: int) -> Optional[int]:
 # ---------------------------------------------------------------------------
 
 
-def _build_inputs(cur: Any, aluno: int, plan_id: int, settings: Any, week_start: date, hoje: date) -> wc.CheckinInputs:
+def _build_inputs(
+    cur: Any, aluno: int, plan_id: int, settings: Any, week_start: date, hoje: date, plan_settings: Optional[dict[int, Any]] = None
+) -> wc.CheckinInputs:
     """Alinha por dia as leituras gravadas da janela (metas, totais das refeições, corpo) para o motor."""
     dias = wc.window_dates(week_start)
     # Só as séries do aluno (peso, %G, perfil) entram aqui: sem passar o plano, o plano adaptativo não carrega o histórico
@@ -262,6 +264,8 @@ def _build_inputs(cur: Any, aluno: int, plan_id: int, settings: Any, week_start:
             else target_macros(_num(linha.get("kcal_target")), _num(linha.get("protein_g")), _num(linha.get("carbs_g")),
                                _num(linha.get("fat_g")), _num(linha.get("fiber_g")))
         )
+        id_dia = None if linha is None or linha.get("plan_id") is None else int(linha["plan_id"])
+        config_dia = (plan_settings or {}).get(id_dia) if id_dia != plan_id else settings
         lista.append(
             wc.CheckinDay(
                 local_date=dia,
@@ -271,7 +275,8 @@ def _build_inputs(cur: Any, aluno: int, plan_id: int, settings: Any, week_start:
                 weight_kg=pesos[i],
                 body_fat_percent=gorduras[i],
                 muscle_mass_kg=massas[i],
-                plan_id=None if linha is None or linha.get("plan_id") is None else int(linha["plan_id"]),
+                plan_id=id_dia,
+                strategy=None if config_dia is None else config_dia.strategy,
             )
         )
     sujeito = resolve_subject(series.readings_on(hoje), hoje, settings.subject_activity_level)
@@ -444,7 +449,7 @@ def ensure_checkin(conn: Any, aluno: int, hoje: date) -> dict[str, Any]:
         if not any(r.effective_from <= fim_da_semana for r in planos.refs):  # nenhum plano valia nessa semana
             return {**base, "none_reason": wc.NONE_PLAN_AFTER_WEEK}
         configuracao = planos.settings[ref.plan_id]
-        entradas = _build_inputs(cur, aluno, ref.plan_id, configuracao, semana, hoje)
+        entradas = _build_inputs(cur, aluno, ref.plan_id, configuracao, semana, hoje, planos.settings)
         _insert_checkin(cur, aluno, semana, vencimento, hoje, ref.plan_id, configuracao, entradas)
         cur.execute(_BY_WEEK_SHARE_SQL, (aluno, semana))
         return {**base, "row": cur.fetchone()}
