@@ -23,6 +23,7 @@ from app.domain.nutrition.strategy import (
     CUT_WEEKLY_RATE_SHARE_DEFAULT,
     CUT_WEEKLY_RATE_SHARE_RANGE,
     MAINT_KCAL_ADJUST_RANGE,
+    Strategy,
 )
 from app.domain.nutrition.weekly_budget import MIN_LOGGED_DAYS_FOR_WEEK, target_macros
 
@@ -236,19 +237,36 @@ def test_maintenance_kcal_adjust_zero_deixa_o_plano_antigo_igual_bit_a_bit():
 # --- plano mudou na semana (dupla correção) e massa magra de uma fonte só ------------------------------------------------
 
 
-def test_plano_mudou_no_meio_da_semana_so_os_dias_do_vigente_julgam():
-    r = wc.evaluate_week(_cenario(mudanca_kg_semana=-0.1, dias_plano_antigo=3))  # 4 dias sob o vigente (< 5)
-    assert r.verdict == V.INCONCLUSIVE and wc.MISSING_PLAN_CHANGED_IN_WEEK in r.missing
-    assert wc.MISSING_FEW_COMPLETE_DAYS not in r.missing and r.proposal is None
-    assert r.summary.days_with_target == 4
-    julga = wc.evaluate_week(_cenario(mudanca_kg_semana=-0.1, dias_plano_antigo=2))  # 5 dias sob o vigente
-    assert julga.verdict == V.SLOW and julga.summary.days_with_target == wc.MIN_DAYS_UNDER_CURRENT_PLAN
+def test_plano_mudou_no_meio_da_semana_todos_os_dias_julgam():  # #541
+    r = wc.evaluate_week(_cenario(mudanca_kg_semana=-0.1, dias_plano_antigo=3))  # 3 dias no antigo + 4 no vigente
+    assert wc.MISSING_PLAN_CHANGED_IN_WEEK not in r.missing and r.missing == ()
+    assert r.summary.days_with_target == 7 and r.summary.complete_days == 7
+    assert r.verdict == V.SLOW and r.proposal is not None
+    assert r.reasons == wc.evaluate_week(_cenario(mudanca_kg_semana=-0.1)).reasons
 
 
-def test_plano_republicado_antes_de_abrir_nao_tem_dia_sob_o_vigente():
-    r = wc.evaluate_week(_cenario(mudanca_kg_semana=-0.1, dias_plano_antigo=7))
-    assert r.verdict == V.INCONCLUSIVE and r.missing[0] == wc.MISSING_PLAN_CHANGED_IN_WEEK
-    assert r.summary.days_with_target == 0 and r.summary.complete_days == 0
+def test_plano_mudou_com_poucos_dias_completos_segue_inconclusivo():  # #541
+    r = wc.evaluate_week(_cenario(mudanca_kg_semana=-0.1, dias_plano_antigo=3, dias_completos=3))
+    assert r.verdict == V.INCONCLUSIVE and wc.MISSING_FEW_COMPLETE_DAYS in r.missing and r.proposal is None
+    assert wc.MISSING_PLAN_CHANGED_IN_WEEK not in r.missing
+
+
+def test_plano_unico_na_semana_identico_ao_anterior():  # #541: o mesmo resultado com ou sem plan_id nos dias
+    base = _cenario(mudanca_kg_semana=-0.1)
+    com_id = replace(base, days=tuple(replace(d, plan_id=2, strategy=base.settings.strategy) for d in base.days), plan_id=2)
+    assert wc.evaluate_week(com_id) == wc.evaluate_week(base)
+
+
+def test_troca_de_estrategia_na_semana_da_veredito_sem_proposta():  # #541
+    base = _cenario(mudanca_kg_semana=-0.1)
+    dias = tuple(
+        replace(d, plan_id=1 if i < 3 else 2, strategy=Strategy.MAINTENANCE if i < 3 else Strategy.CUTTING)
+        for i, d in enumerate(base.days[-7:])
+    )
+    entradas = replace(base, days=base.days[:-7] + dias, plan_id=2)
+    r = wc.evaluate_week(entradas)
+    assert r.verdict != V.INCONCLUSIVE and r.missing == () and r.proposal is None
+    assert wc.REASON_STRATEGY_CHANGED_IN_WEEK in r.reasons
 
 
 def test_massa_magra_usa_uma_grandeza_so_por_janela():
