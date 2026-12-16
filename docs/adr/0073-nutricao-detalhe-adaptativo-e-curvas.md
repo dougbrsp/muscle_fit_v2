@@ -112,3 +112,69 @@ Sem alvo (peso ou %G), `projection` é `null` na rota (`nutrition_dashboard.py`,
 - Mapa: `docs/motores/FONTES_DA_VERDADE.md`, §3.7 (linhas de curvas, termos e proibições) e §82 (painel: "Peso", "Projeção até o alvo" e TDEE adaptativo).
 - ADR anterior de gasto: [0016](0016-kcal-do-intervals-ativa-por-padrao.md).
 - Testes existentes: ver Consequências.
+
+## Correção #542 (2026-12-16)
+
+Ajuste da projeção do dashboard (`api/app/nutrition_dashboard.py`, `get_dashboard`) para partir do peso de tendência, com avisos da curva real. Dono de cada regra: `phases.py` (partida, avisos, curvas), `dashboard.py` (meta média), `labels.py` (textos). A rota só monta.
+
+Esta correção substitui, nas seções 2 e 3 deste ADR, os trechos que diziam que `weekly_rate_kg` da `plan` é sempre `null` e que `warnings`/`warning_items` só existem na `observed`. Agora `weekly_rate_kg` da `plan` vem preenchido (variação da 1ª semana), e `warnings` vem nas duas curvas (na `plan`, `[]`). Só `warning_items` continua exclusivo da `observed`.
+
+Também substitui o ritmo real da curva `observed` que a #538 fixava no recorte da tela: a seção 2 (fonte do ritmo da `observed`), a seção 3 (`observed.source`) e o bullet "Janela do ritmo real" de Trade-offs. Esses trechos ficam como histórico da #538; o que vale é o abaixo.
+
+**Decisão do Tech Lead (rodada 1, 16/12/2026, na #542): o ritmo real tem um dono só, a janela do adaptativo.** `phases.select_observed_rate` devolve a inclinação e a janela de `observed_terms.slope_kg_per_week` (senão `weight_slope_kg_per_week`) do mesmo estado `adaptive_energy`, com `window_days` do mesmo estado (`CURVE_SOURCE_PAST_WINDOW`). Sem bloco `available`, janela ou inclinação, o ritmo cai no do período da tela (`body.weight_trend.weekly_change_kg`, `CURVE_SOURCE_SCREEN_PERIOD`, rótulo "ritmo do período selecionado na tela"). A curva `observed`, o passo 2 do detalhe do gasto (`AdaptiveCalculationDetails.tsx`) e os avisos (`execution_warnings`) leem essa mesma inclinação e essa mesma janela. A rota (`nutrition_dashboard.py`) só chama as funções do motor.
+
+### Contexto
+
+A projeção partia da última pesagem, e o card e as curvas podiam mostrar um peso de partida diferente do que o cartão do gasto adaptativo mostra. Além disso, a curva real não avisava quando o plano mudou na janela nem quando a ingestão recente se afastou da média. A meta média do período também não existia.
+
+### Decisões
+
+1. **Partida pelo peso de tendência.** `phases.select_start_weight(trend_kg, last_weighing_kg)`, sem `goal_kind`, devolve o `trend_weight_kg` do `adaptive_energy` (o mesmo valor do cartão do gasto) quando ele é positivo; sem ele, a última pesagem; sem nenhum, `None`. A origem sai em `START_SOURCE_TREND` (`trend`) ou `START_SOURCE_LAST_WEIGHING` (`last_weighing`). Vale para os dois tipos de meta. A rota (`nutrition_dashboard.py`, `get_dashboard`) chama com `estado_energia.get("trend_weight_kg")` e a última pesagem do sujeito de hoje.
+2. **Meta por %G: a tendência só entra no prazo e no ritmo.** Decisão do Tech Lead de 16/12/2026, registrada na #542: o plano vigente do usuário tem alvo por %G (13,5%), e a medição em produção mostrou isso. Na meta de peso, a rota troca o sujeito pelo peso de partida, que já vira o peso atual. Na meta de %G, o sujeito segue com a última pesagem: o peso-alvo sai de `target_weight_for_body_fat` com o % medido no mesmo dia (massa magra pareada), e a tendência chega a `project_goal` como `trend_weight_kg` só quando a origem é `trend`. Em `phases.project_goal`, esse valor substitui o peso só no cálculo de `weeks`, `eta_date` e do ritmo derivado (`weekly_rate_share_for`). `target_weight_kg` continua derivado da última pesagem; `current`, `target` e `progress_percent` seguem em %. `weeks` nunca fica negativo (`max(..., 0)`). `plan.project_plan_goal` repassa `trend_weight_kg` a `project_goal` sem outra regra.
+3. **Card e curvas saem do mesmo `project_goal`.** O resultado de `plan.project_plan_goal` alimenta `projection` e `phases.project_curves`. Não há segundo cálculo.
+4. **Prévia do plano não muda.** `nutrition_plans.py` (chamada de `project_plan_goal` sem partida nova) segue igual.
+5. **Curva `plan`**: `source = {kind: plan_rate}`, `source_label` ("ritmo do plano: …% do peso por semana", `labels.projection_plan_rate_label`), `weekly_rate_kg` assinado (variação da 1ª semana) e `weekly_rate_share` do `project_goal`.
+6. **Curva `observed`**: `source = {kind: past_window, window_days}` com a janela do adaptativo, ou `{kind: screen_period, window_days}` só no fallback (ver a decisão acima). `source_label` (`labels.projection_observed_source_label`: "ritmo da janela passada de N dias" ou "ritmo do período selecionado na tela"), `warnings` e `warning_items`.
+7. **Avisos (`phases.execution_warnings`)**, sobre a janela do adaptativo (a mesma da inclinação). Recebem só `adaptive_energy`, hoje e os dias com ingestão. Sem bloco `available` ou sem janela, devolvem `[]`; a rota não passa janela nenhuma, então não existe mais o `janela or 0` que deslocava o início da janela:
+   - `plan_changed_in_window` (`WARN_PLAN_CHANGED_IN_WINDOW`): há evento de `plan_events` do `adaptive_energy` em data igual ou posterior a `hoje - (window_days - 1)`.
+   - `execution_diverges` (`WARN_EXECUTION_DIVERGES`): a média dos últimos `RECENT_INTAKE_DAYS` dias corridos fechados (antes de hoje; com ao menos `MIN_RECENT_INTAKE_DAYS` com ingestão) difere da ingestão média da janela (`observed_terms.intake_mean_kcal`) em mais de `EXECUTION_DIVERGENCE_SHARE` do gasto. O denominador é `observed_tdee`, ou `base_tdee` quando o primeiro falta. O limiar é default de desenho, a confirmar com o usuário. Os valores ficam nas constantes de `phases.py`, não no mapa nem neste ADR.
+8. **Meta média no período.** `dashboard.average_target_kcal`: média do `weekly_budget` dos últimos `AVERAGE_TARGET_DAYS` dias corridos que terminam hoje (dias futuros ficam fora), dividida pelos dias que têm meta. Não é a semana de segunda a domingo. Sai no bloco `average_target` (`kcal`, `days_with_target`, `window_days`) e alimenta o passo "Meta média no período" de `AdaptiveCalculationDetails.tsx`.
+9. **Rótulo de origem do peso**: `START_WEIGHT_SOURCE_LABEL` em `frontend/src/lib/nutrition-dashboard.ts` é exceção de apresentação, igual a `CURVE_STATUS_LABEL` (seção 5 deste ADR). Só traduz o valor `trend`/`last_weighing` que já vem pronto do motor.
+
+### Contrato (aditivo)
+
+```
+projection.start_weight_kg       = number | null
+projection.start_weight_source   = "trend" | "last_weighing" | null
+projection.curves.{plan,observed}.source        = {kind, window_days?} | null   # plan: plan_rate; observed: past_window | screen_period
+projection.curves.{plan,observed}.source_label  = string | null
+projection.curves.{plan,observed}.weekly_rate_share  (plan; ritmo do project_goal)
+projection.curves.plan.weekly_rate_kg           = número assinado (1ª semana)
+projection.curves.{plan,observed}.warnings      = [código] (na plan, sempre [])
+projection.curves.observed.warning_items        = [{code, label}]
+average_target = {kcal, days_with_target, window_days}
+```
+
+`warning_items` existe só na curva `observed`; a `plan` não tem a chave (o frontend a trata como opcional).
+
+### Pendência do usuário (não resolvida aqui)
+
+A pendência abaixo continua aberta: é decisão do usuário, junto com o limiar, antes do merge. As divergências (a) e (b) da conferência anterior foram resolvidas pela decisão de ritmo com dono único (ver acima); (b) agora é silêncio explícito, sem `janela or 0`:
+
+- **(c) Denominador do aviso de divergência.** Usa o gasto observado (ou a base) e não está nomeado no texto da tela. Confirmar com o usuário junto com o limiar.
+
+### Impacto em produção
+
+- **Medido** por leitura de produção em 16/12/2026, no único usuário com plano vigente:
+  - plano vigente: cutting, alvo de 13,5% de gordura, sem ritmo explícito (usa o default da estratégia);
+  - partida: 89,52 kg de tendência contra 90,0 kg da última pesagem (a partida desce 0,48 kg);
+  - ritmo da janela do adaptativo: -0,64 kg/semana em 28 dias (é o ritmo da curva `observed`).
+- **Não medidos**: `weeks` e `eta_date` antes e depois, o ritmo do recorte da tela e o disparo dos avisos. Serão conferidos no DEV, com dados de produção, depois do merge, e o resultado vai para a descrição do PR de promoção.
+- **Ritmo real da curva e dos avisos**: no código, a origem passa a ser a janela do adaptativo (não o recorte da tela) quando ela existe. O efeito em produção não foi medido, além do ritmo citado acima.
+- Curvas, avisos, `average_target` e `start_weight_*` são campos novos e aditivos.
+- Sem migração e sem escrita nova no banco. Sem alteração de `ENGINE_VERSION` (o retrato de energia não entra no hash das metas, como já descrito em "Impacto em produção").
+- Dias sem `trend_weight_kg` (suspensão, histórico curto) caem na última pesagem e aparecem com a origem `last_weighing`.
+
+### Testes
+
+Rodada 2 (16/12/2026), informada pelo Tech Lead: `test_nutrition_*`, **3663 passed**; guarda `api/tests/unit/test_guarda_fontes_da_verdade.py`, **530 passed**. Números do Tech Lead, não medidos nesta rodada de documentação, que não executou testes.

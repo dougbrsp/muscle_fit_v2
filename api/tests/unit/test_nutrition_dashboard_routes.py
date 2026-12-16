@@ -302,15 +302,70 @@ def test_tdee_observado_olha_sempre_a_janela_preferida_mesmo_com_periodo_curto(d
     assert curto["adaptive_tdee"]["observed"]["logged_days"] == atdee.PREFERRED_WINDOW_DAYS - 1
 
 
+
+@pytest.fixture
+def partida_ultima_pesagem(monkeypatch):
+    """Estes testes cobrem o ponto de partida do CAMINHO e a paridade com a prévia do plano (que parte da última pesagem):
+    fixa a partida da projeção na última pesagem. A partida pela tendência (#542) tem seus testes abaixo."""
+    monkeypatch.setattr(dash_mod, "select_start_weight", lambda tendencia, ultima: (ultima, "last_weighing"))
+
+
+def test_projecao_parte_do_peso_de_tendencia_e_expoe_a_origem_e_a_meta_media(db):
+    _publicar(db, strategy="cutting", goal_weight_kg=Decimal("75"))
+    db.add_body(ALUNO, HOJE - timedelta(days=3), weight=80.0)
+    db.add_body(ALUNO, HOJE - timedelta(days=1), weight=82.0)
+    corpo = _client().get("/nutrition/dashboard").json()
+    projecao, tendencia = corpo["projection"], corpo["adaptive_energy"]["state"]["trend_weight_kg"]
+    assert projecao["start_weight_source"] == "trend" and projecao["start_weight_kg"] == tendencia != 82.0
+    plano = projecao["curves"]["plan"]
+    assert plano["points"][0]["weight_kg"] == pytest.approx(tendencia, abs=0.01)
+    assert plano["weeks"] == projecao["weeks"] and plano["weekly_rate_kg"] < 0
+    assert plano["source_label"].startswith("ritmo do plano:")
+    assert projecao["curves"]["observed"]["source"]["kind"] == "screen_period"  # duas pesagens: sem inclinação do adaptativo
+    meta_media = corpo["average_target"]
+    assert 0 <= meta_media["days_with_target"] <= meta_media["window_days"]  # o fake só grava a meta de hoje
+    assert meta_media["window_days"] == dash.AVERAGE_TARGET_DAYS
+    assert isinstance(projecao["curves"]["observed"]["warning_items"], list)
+
+
+def test_ritmo_real_da_curva_e_o_da_janela_do_adaptativo(db):
+    _publicar(db, strategy="cutting", goal_weight_kg=Decimal("70"))
+    for indice in range(1, 29):
+        dia = HOJE - timedelta(days=indice)
+        db.add_body(ALUNO, dia, weight=round(80.0 - 0.02 * (28 - indice), 2))
+        _refeicao(_client(), dia, db.arroz, 1500)
+    corpo = _client().get("/nutrition/dashboard").json()
+    estado = corpo["adaptive_energy"]["state"]
+    observada = corpo["projection"]["curves"]["observed"]
+    assert observada["source"] == {"kind": "past_window", "window_days": estado["window_days"]}
+    inclinacao = (estado.get("observed_terms") or {}).get("slope_kg_per_week", estado["weight_slope_kg_per_week"])
+    assert observada["weekly_rate_kg"] == inclinacao
+    assert str(estado["window_days"]) in observada["source_label"]
+
+
 def test_alvo_de_gordura_traz_a_premissa_de_estimativa_minima(db):
     _publicar(db, strategy="cutting", goal_body_fat_percent=Decimal("12"))
     db.add_body(ALUNO, HOJE - timedelta(days=2), weight=80.0, body_fat=20.0, muscle=36.0)
     projecao = _client().get("/nutrition/dashboard").json()["projection"]
     assert projecao["goal_kind"] == "body_fat" and projecao["status"] == "projected"
     assert projecao["is_minimum_estimate"] is True
+    assert projecao["start_weight_source"] == "trend"  # %G também parte da tendência (#542)
     assert "projection_lean_mass_constant" in _codigos(projecao["reason_items"])
 
 
+def test_alvo_de_gordura_parte_da_tendencia_com_alvo_em_kg_da_ultima_pesagem(db):
+    _publicar(db, strategy="cutting", goal_body_fat_percent=Decimal("12"))
+    db.add_body(ALUNO, HOJE - timedelta(days=3), weight=80.0, body_fat=20.0, muscle=36.0)
+    db.add_body(ALUNO, HOJE - timedelta(days=1), weight=82.0, body_fat=20.0, muscle=36.0)
+    corpo = _client().get("/nutrition/dashboard").json()
+    projecao, tendencia = corpo["projection"], corpo["adaptive_energy"]["state"]["trend_weight_kg"]
+    assert projecao["start_weight_source"] == "trend" and projecao["start_weight_kg"] == tendencia != 82.0
+    assert projecao["target_weight_kg"] == pytest.approx(82.0 * (1 - 0.20) / (1 - 0.12), abs=0.01)
+    plano = projecao["curves"]["plan"]
+    assert plano["weeks"] == projecao["weeks"] and plano["eta_date"] == projecao["eta_date"]
+
+
+@pytest.mark.usefixtures("partida_ultima_pesagem")
 def test_alvo_ja_atingido_na_rota(db):
     _publicar(db, strategy="cutting", goal_weight_kg=Decimal("85"))
     db.add_body(ALUNO, INICIO_DO_PLANO + timedelta(days=4), weight=90.0)
@@ -341,6 +396,7 @@ def _com_historico(banco):
     banco.add_session(ALUNO, HOJE - timedelta(days=2), 400)
 
 
+@pytest.mark.usefixtures("partida_ultima_pesagem")
 def test_projecao_do_painel_e_a_mesma_do_plano_com_gramas_manuais(db):
     """Sem caminho paralelo: com gramas manuais e `training_mode`, o prazo do painel sai de `plan.project_plan_goal`
     com o TDEE estável do plano, igual ao da prévia do plano (N2)."""
@@ -367,6 +423,7 @@ def test_projecao_do_painel_e_a_mesma_do_plano_com_gramas_manuais(db):
         ("bulking", Decimal("85"), {"surplus_share": Decimal("0.10")}),
     ],
 )
+@pytest.mark.usefixtures("partida_ultima_pesagem")
 def test_painel_e_previa_projetam_o_mesmo_prazo_e_sem_a_premissa_de_treino(db, estrategia, alvo, extra):
     _publicar(db, strategy=estrategia, goal_weight_kg=alvo, **extra)
     rascunho = db.add_plan(ALUNO, status="draft", strategy=estrategia, goal_weight_kg=alvo, **extra)
@@ -379,6 +436,7 @@ def test_painel_e_previa_projetam_o_mesmo_prazo_e_sem_a_premissa_de_treino(db, e
     assert "projection_tdee_without_training" not in painel["reasons"] + previa["reasons"]
 
 
+@pytest.mark.usefixtures("partida_ultima_pesagem")
 def test_janela_ampliada_das_entradas_nao_encurta_o_ponto_de_partida_do_caminho(db):
     """A rota lê as séries até hoje (`load_user_inputs` com a janela do treino da projeção): a primeira pesagem do
     plano, bem mais antiga que essa janela, continua sendo a partida do caminho."""
@@ -399,6 +457,7 @@ def test_gramas_manuais_contra_a_estrategia_nao_viram_prazo_no_painel(db):
     assert projecao["status"] == "incoherent_with_strategy" and projecao["weeks"] is None
 
 
+@pytest.mark.usefixtures("partida_ultima_pesagem")
 def test_prioridade_de_macros_e_gramas_entre_versoes_nao_reiniciam_o_caminho(db):
     # Mesma estratégia e mesmo alvo; muda só a prioridade de macros e as gramas: o caminho segue do início da primeira.
     _publicar(db, strategy="cutting", inicio=date(2026, 9, 1), goal_weight_kg=Decimal("75"))
@@ -409,6 +468,7 @@ def test_prioridade_de_macros_e_gramas_entre_versoes_nao_reiniciam_o_caminho(db)
     assert projecao["progress_percent"] == pytest.approx(100 * (82 - 79) / (82 - 75))
 
 
+@pytest.mark.usefixtures("partida_ultima_pesagem")
 def test_sequencia_de_versoes_mantem_o_inicio_do_caminho(db):
     # Duas versões do MESMO plano (estratégia e alvo iguais): o caminho parte da mais antiga.
     _publicar(db, strategy="cutting", inicio=date(2026, 9, 1), goal_weight_kg=Decimal("75"))
@@ -420,6 +480,7 @@ def test_sequencia_de_versoes_mantem_o_inicio_do_caminho(db):
     assert projecao["progress_percent"] == pytest.approx(100 * (82 - 79) / (82 - 75))
 
 
+@pytest.mark.usefixtures("partida_ultima_pesagem")
 def test_mudar_o_alvo_recomeca_o_caminho(db):
     _publicar(db, strategy="cutting", inicio=date(2026, 9, 1), goal_weight_kg=Decimal("78"))
     _publicar(db, strategy="cutting", inicio=date(2026, 10, 1), goal_weight_kg=Decimal("75"))

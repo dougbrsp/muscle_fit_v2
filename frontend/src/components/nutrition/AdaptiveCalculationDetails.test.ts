@@ -115,3 +115,18 @@ describe('AdaptiveCalculationDetails', () => {
     expect(sel('calculo-passo-suspensao')).toBeNull();
   });
 });
+
+describe('AdaptiveCalculationDetails: meta média (#542)', () => {
+  it('mostra a meta média e a janela vindas do backend; sem ela, omite o passo', async () => {
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(MantineProvider, { env: 'test' }, createElement(AdaptiveCalculationDetails, { energy: ENERGIA, averageTarget: { kcal: 2400, days_with_target: 25, window_days: 28 } })));
+    });
+    expect(texto('calculo-meta-media')).toContain('28 dias');
+    expect(texto('calculo-meta-media')).toContain('25 dia(s) com meta');
+    await act(async () => {
+      root!.render(createElement(MantineProvider, { env: 'test' }, createElement(AdaptiveCalculationDetails, { energy: ENERGIA })));
+    });
+    expect(sel('calculo-passo-meta-media')).toBeNull();
+  });
+});

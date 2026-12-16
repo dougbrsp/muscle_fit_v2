@@ -1028,13 +1028,16 @@ def project_plan_goal(
     premises: Sequence[str] = (),
     start_weight_kg: Any = None,
     start_body_fat_percent: Any = None,
+    trend_weight_kg: Any = None,
 ) -> GoalProjection:
     """Projeção do alvo do plano (`phases.project_goal`) para o sujeito de hoje: peso-alvo OU %G
     alvo do plano (os dois ou nenhum voltam como dados insuficientes, com o motivo). Com gramas
     manuais o ritmo vem das kcal manuais contra o TDEE (cutting: o déficit; bulking: o superávit,
     que `strategy.weekly_rate_share_for` converte em ritmo); gramas que vão contra a estratégia
     devolvem `incoherent_with_strategy` e sem TDEE, dados insuficientes, sempre com o motivo."""
-    projecao = _project_plan_goal(settings, subject, tdee_kcal, as_of, start_weight_kg, start_body_fat_percent)
+    projecao = _project_plan_goal(
+        settings, subject, tdee_kcal, as_of, start_weight_kg, start_body_fat_percent, trend_weight_kg
+    )
     # A premissa do TDEE só aparece quando ele entrou no ritmo projetado (bulking ou gramas manuais fora da manutenção).
     bulking_deriva = (
         settings.strategy == Strategy.BULKING
@@ -1066,6 +1069,7 @@ def _project_plan_goal(
     as_of: Optional[date],
     start_weight_kg: Any = None,
     start_body_fat_percent: Any = None,
+    trend_weight_kg: Any = None,
 ) -> GoalProjection:
     def _projetar(params: StrategyParams) -> GoalProjection:
         return project_goal(
@@ -1079,6 +1083,7 @@ def _project_plan_goal(
             as_of=as_of,
             tdee_kcal=tdee_kcal,
             fat_mass_kg=resolved_fat_mass_kg(subject),
+            trend_weight_kg=trend_weight_kg,
         )
 
     params = settings.strategy_params()
