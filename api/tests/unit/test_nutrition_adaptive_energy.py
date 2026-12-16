@@ -585,6 +585,7 @@ def test_to_dict_contrato_e_serializavel():
         "weight_slope_se_kg_per_day", "max_weighin_gap_days", "observed_uncertainty_kcal", "composition_sensitivity",
         "estimate_age_days", "mix_weight", "plan_events", "event_steps_kg",
         "phase_excluded_days",  # v5 (#385 L93c1)
+        "observed_terms",  # #538
     }
     assert novos <= set(d) and len(d) == 20 + len(novos)
     publico = estado.to_public_dict()

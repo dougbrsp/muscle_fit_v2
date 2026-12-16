@@ -619,3 +619,114 @@ def project_goal(
         weekly_rate_share=ritmo,
         reasons=tuple(motivos),
     )
+
+
+# ---------------------------------------------------------------------------
+# Curvas da projeção (#538): peso semana a semana até o alvo, pelo ritmo do plano e pelo ritmo observado
+# ---------------------------------------------------------------------------
+
+CURVE_WEIGHT_DECIMALS: Final[int] = 2
+CURVE_WEEK_DECIMALS: Final[int] = 2
+CURVE_WEEK_EPSILON: Final[float] = 1e-9
+CURVE_STATUS_PROJECTED: Final[str] = "projected"
+CURVE_STATUS_GOAL_REACHED: Final[str] = "goal_reached"
+CURVE_STATUS_UNAVAILABLE: Final[str] = "unavailable"
+REASON_CURVE_OBSERVED_RATE_MISSING = "projection_observed_rate_missing"
+REASON_CURVE_OBSERVED_RATE_ZERO = "projection_observed_rate_zero"
+REASON_CURVE_OBSERVED_RATE_AWAY = "projection_observed_rate_away_from_target"
+REASON_CURVE_PLAN_UNAVAILABLE = "projection_plan_curve_unavailable"
+
+
+def _curve_point(week: float, as_of: Optional[date], weight_kg: float, exact: bool = False) -> dict[str, Any]:
+    """Ponto da curva. A data segue a regra do `eta_date` (`ceil(semanas × 7)` dias), então o último ponto bate com ele."""
+    return {
+        "week": week if exact else round(week, CURVE_WEEK_DECIMALS),
+        "date": None if as_of is None else (as_of + timedelta(days=math.ceil(week * DAYS_PER_WEEK))).isoformat(),
+        "weight_kg": weight_kg if exact else round(weight_kg, CURVE_WEIGHT_DECIMALS),
+    }
+
+
+def _curve(status: str, points: Sequence[dict[str, Any]] = (), weeks: Optional[float] = None,
+           eta: Optional[date] = None, reason: Optional[str] = None, weekly_rate_kg: Optional[float] = None) -> dict[str, Any]:
+    return {
+        "status": status,
+        "reason": reason,
+        "weeks": weeks,
+        "eta_date": eta.isoformat() if eta else None,
+        "weekly_rate_kg": weekly_rate_kg,
+        "points": list(points),
+    }
+
+
+def _curve_weeks(weeks: float) -> list[float]:
+    """Semanas inteiras de 0 até `weeks`, mais o próprio `weeks` quando fracionário."""
+    ks = [float(k) for k in range(int(math.floor(weeks + CURVE_WEEK_EPSILON)) + 1)]
+    if weeks - ks[-1] > CURVE_WEEK_EPSILON:
+        ks.append(weeks)
+    return ks
+
+
+def _curve_points(weeks: float, as_of: Optional[date], target_kg: float, weight_at: Any) -> list[dict[str, Any]]:
+    pontos = [_curve_point(k, as_of, weight_at(k)) for k in _curve_weeks(weeks)[:-1]]
+    return [*pontos, _curve_point(weeks, as_of, target_kg, exact=True)]  # o último é o alvo, não o arredondamento
+
+
+def project_curves(
+    projection: GoalProjection, current_weight_kg: Any, observed_weekly_change_kg: Any = None, as_of: Optional[date] = None,
+) -> dict[str, Any]:
+    """Curvas de peso até o alvo de `projection` (dono do ritmo do plano: `project_goal`). `plan`: o ritmo composto do
+    plano (a mesma forma fechada; o último ponto é o alvo e a data é a do `eta_date`). `observed`: linear no ritmo real
+    em kg por semana (`observed_weekly_change_kg`, a inclinação do `adaptive_tdee.weight_trend`). Alvo de %G entra pelo
+    `target_weight_kg`. Sem convergência ou além de `PROJECTION_MAX_WEEKS`: pontos vazios, `weeks`/`eta_date` None e motivo."""
+    peso = positive_number(current_weight_kg)
+    if projection.status == ProjectionStatus.GOAL_REACHED and peso is not None:
+        atingida = _curve(CURVE_STATUS_GOAL_REACHED, [_curve_point(0.0, as_of, peso)], 0.0, as_of)
+        return {"plan": atingida, "observed": dict(atingida)}
+    motivo_alvo = projection.reasons[0] if projection.reasons else REASON_CURVE_PLAN_UNAVAILABLE
+    if peso is None:
+        sem_peso = _curve(CURVE_STATUS_UNAVAILABLE, reason=REASON_MISSING_WEIGHT)
+        return {"plan": sem_peso, "observed": dict(sem_peso)}
+    alvo = projection.target_weight_kg
+
+    ritmo_plano = projection.weekly_rate_share
+    if projection.status == ProjectionStatus.PROJECTED and projection.weeks is not None and alvo is not None and ritmo_plano:
+        fator = (1.0 - ritmo_plano) if alvo < peso else (1.0 + ritmo_plano)
+        plano = _curve(
+            CURVE_STATUS_PROJECTED,
+            _curve_points(projection.weeks, as_of, alvo, lambda k: peso * fator**k),
+            projection.weeks,
+            projection.eta_date,
+        )
+    else:
+        plano = _curve(CURVE_STATUS_UNAVAILABLE, reason=motivo_alvo)
+
+    if alvo is None:
+        return {"plan": plano, "observed": _curve(CURVE_STATUS_UNAVAILABLE, reason=motivo_alvo)}
+    ritmo = (
+        float(observed_weekly_change_kg)
+        if isinstance(observed_weekly_change_kg, (int, float))
+        and not isinstance(observed_weekly_change_kg, bool)
+        and math.isfinite(observed_weekly_change_kg)
+        else None
+    )
+    if ritmo is None:
+        return {"plan": plano, "observed": _curve(CURVE_STATUS_UNAVAILABLE, reason=REASON_CURVE_OBSERVED_RATE_MISSING)}
+    falta = alvo - peso
+    if ritmo == 0.0:
+        motivo = REASON_CURVE_OBSERVED_RATE_ZERO
+    elif ritmo * falta <= 0.0:
+        motivo = REASON_CURVE_OBSERVED_RATE_AWAY
+    elif abs(falta / ritmo) > PROJECTION_MAX_WEEKS:
+        motivo = REASON_BEYOND_HORIZON
+    else:
+        semanas = abs(falta / ritmo)
+        eta = as_of + timedelta(days=math.ceil(semanas * DAYS_PER_WEEK)) if as_of is not None else None
+        observada = _curve(
+            CURVE_STATUS_PROJECTED,
+            _curve_points(semanas, as_of, alvo, lambda k: peso + ritmo * k),
+            semanas,
+            eta,
+            weekly_rate_kg=ritmo,
+        )
+        return {"plan": plano, "observed": observada}
+    return {"plan": plano, "observed": _curve(CURVE_STATUS_UNAVAILABLE, reason=motivo, weekly_rate_kg=ritmo)}
