@@ -154,3 +154,33 @@ def test_meta_media_da_semana():
     r = average_target_kcal(dias, HOJE, [None, alvo(2000.0), alvo(3000.0), None, alvo(9000.0)])
     assert r["kcal"] == 2500.0 and r["days_with_target"] == 2
     assert average_target_kcal(dias[:1], HOJE, [None])["kcal"] is None
+
+
+def _cruzou(strategy, atual, alvo, trend, ritmo):
+    return ph.project_goal(
+        StrategyParams.defaults_for(strategy), 90.0, goal_body_fat_percent=alvo, current_body_fat_percent=atual,
+        as_of=HOJE, weekly_rate_share=ritmo, trend_weight_kg=trend, start_body_fat_percent=atual + (2.0 if alvo < atual else -2.0),
+    )
+
+
+@pytest.mark.parametrize(
+    "strategy,atual,alvo,ritmo,sinal",
+    [(Strategy.CUTTING, 20.0, 12.0, RITMO, -1), (Strategy.BULKING, 12.0, 20.0, 0.0025, 1)],
+)
+def test_tendencia_alem_do_peso_alvo_zera_prazo_e_mantem_sinal_da_estrategia(strategy, atual, alvo, ritmo, sinal):
+    base = _cruzou(strategy, atual, alvo, None, ritmo)
+    trend = base.target_weight_kg + sinal * 0.5  # além do peso-alvo no sentido da estratégia
+    proj = _cruzou(strategy, atual, alvo, trend, ritmo)
+    assert proj.status == ph.ProjectionStatus.PROJECTED and proj.weeks == 0.0 and proj.eta_date == HOJE
+    assert proj.current == atual and proj.target == alvo and proj.progress_percent < 100
+    assert ph.REASON_TREND_PAST_TARGET_WEIGHT in proj.reasons
+    curvas = ph.project_curves(proj, trend, -sinal * 0.3, HOJE)
+    plano, obs = curvas["plan"], curvas["observed"]
+    assert plano["status"] == ph.CURVE_STATUS_PROJECTED and plano["weekly_rate_kg"] * sinal > 0
+    assert [p["weight_kg"] for p in plano["points"]] == pytest.approx([trend, base.target_weight_kg], abs=0.01)
+    assert obs["status"] == ph.CURVE_STATUS_UNAVAILABLE and obs["reason"] == ph.REASON_TREND_PAST_TARGET_WEIGHT
+
+
+def test_tendencia_no_lado_de_ca_do_alvo_nao_marca_cruzou():
+    proj = _cruzou(Strategy.CUTTING, 20.0, 12.0, 89.5, RITMO)
+    assert proj.weeks > 0 and ph.REASON_TREND_PAST_TARGET_WEIGHT not in proj.reasons
