@@ -40,6 +40,7 @@ from .domain.nutrition import dashboard as dash
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition.body_composition import resolved_fat_mass_kg
 from .domain.nutrition.plan import PROJECTION_TRAINING_WINDOW_DAYS, plan_in_force, project_plan_goal, projection_tdee
+from .domain.nutrition.phases import project_curves
 from .domain.nutrition.subject import resolve_subject
 from .domain.nutrition.weekly_budget import day_balance, target_macros
 from .intelligence.dashboard.body_service import moving_average_points
@@ -299,6 +300,12 @@ def get_dashboard(
             )
             projecao = resultado.to_dict()
             projecao["reason_items"] = nutrition_labels.limitation_items(resultado.reasons)
+            curvas = project_curves(
+                resultado, comp_hoje.subject.subject.weight_kg, tendencia_peso.get("weekly_change_kg"), hoje
+            )
+            for curva in curvas.values():
+                curva["reason_items"] = nutrition_labels.limitation_items([curva["reason"]] if curva["reason"] else [])
+            projecao["curves"] = curvas
 
     # --- TDEE adaptativo: só sugere (o bloco devolve `applied: false`) -------------------------------
     adaptativo = dash.adaptive_block(
