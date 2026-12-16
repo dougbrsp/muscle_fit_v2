@@ -94,8 +94,9 @@ from .weekly_budget import MIN_LOGGED_DAYS_FOR_WEEK, week_days, weekly_adherence
 WEIGHT_WINDOW_DAYS: Final[int] = 14  # a semana fechada e a anterior: a inclinação precisa cobrir `MIN_WEIGHT_SPAN_DAYS`
 BODY_WINDOW_DAYS: Final[int] = PREFERRED_WINDOW_DAYS  # peso, %G, massa muscular e TDEE observado: 28 dias até o domingo
 MIN_COMPLETE_DAYS: Final[int] = MIN_LOGGED_DAYS_FOR_WEEK  # a "semana válida" do `weekly_budget`
-# Só os dias da semana avaliada sob o plano VIGENTE julgam o ritmo desse plano: se o plano mudou no meio da semana (ou foi
-# republicado antes de o app abrir), a semana é inconclusiva com motivo próprio. Default de desenho.
+# LEGADO (#541): antes só os dias sob o plano vigente julgavam o ritmo e a troca de plano na semana era inconclusiva.
+# Agora todos os dias da semana com meta contam, cada um contra a meta/gasto do plano daquele dia; a constante só rotula
+# linhas já gravadas.
 MIN_DAYS_UNDER_CURRENT_PLAN: Final[int] = MIN_COMPLETE_DAYS
 MIN_WEIGHT_READINGS_FOR_TREND: Final[int] = 3  # default de desenho: nunca uma pesagem isolada
 MIN_WEIGHT_READINGS_IN_WEEK: Final[int] = 1
@@ -155,7 +156,8 @@ MISSING_NO_WEIGHING_IN_WEEK = "checkin_no_weighing_in_week"
 MISSING_WEIGHT_SPAN_SHORT = "checkin_weight_span_short"
 MISSING_FAT_MASS = "checkin_missing_fat_mass"
 MISSING_SUBJECT = "checkin_missing_subject"
-MISSING_PLAN_CHANGED_IN_WEEK = "checkin_plan_changed_in_week"
+MISSING_PLAN_CHANGED_IN_WEEK = "checkin_plan_changed_in_week"  # LEGADO (#541): não é mais gerado; linhas gravadas o citam
+REASON_STRATEGY_CHANGED_IN_WEEK = "checkin_strategy_changed_in_week"  # #541: veredito sai, mas a proposta fica de fora
 REASON_ADHERENCE_OFF = "checkin_adherence_off"
 REASON_ADJUSTMENT_BELOW_MIN = "checkin_adjustment_below_minimum"
 REASON_AT_STRATEGY_LIMIT = "checkin_at_strategy_limit"
@@ -217,6 +219,7 @@ class CheckinDay:
     body_fat_percent: Optional[float] = None
     muscle_mass_kg: Optional[float] = None
     plan_id: Optional[int] = None  # plano da meta gravada nesse dia
+    strategy: Optional[Strategy] = None  # estratégia desse plano (#541: detecta troca de estratégia na semana)
 
 
 @dataclass(frozen=True)
@@ -279,11 +282,12 @@ class CheckinInputs:
     previous: Optional[PreviousCheckin] = None  # o check-in da semana anterior (None = não há)
 
     @property
-    def plan_days(self) -> tuple[CheckinDay, ...]:
-        """Os dias da semana sob o plano vigente: só eles julgam o ritmo do plano."""
-        if self.plan_id is None:
-            return self.week_days
-        return tuple(dia for dia in self.week_days if dia.plan_id == self.plan_id)
+    def strategy_changed_in_week(self) -> bool:
+        """Algum dia da semana com meta foi de plano com estratégia diferente da do plano vigente (#541)."""
+        return any(
+            dia.target is not None and dia.strategy is not None and dia.strategy != self.settings.strategy
+            for dia in self.week_days
+        )
 
     @property
     def week_days(self) -> tuple[CheckinDay, ...]:
@@ -823,7 +827,7 @@ def _summary(
     fat_mass: Optional[float],
 ) -> tuple[WeekSummary, int, list[str]]:
     semana = inputs.week_days
-    sob_plano = inputs.plan_days  # só estes julgam o ritmo do plano vigente
+    sob_plano = semana  # #541: todos os dias, cada um contra a meta e o gasto gravados do plano daquele dia
     metas = [dia.target for dia in sob_plano]
     ingestoes = [dia.intake for dia in sob_plano]
     aderencia = weekly_adherence(metas, ingestoes)
@@ -874,12 +878,7 @@ def _summary(
 
 def _missing(inputs: CheckinInputs, resumo: WeekSummary, weight: BodyTrend, fat_mass: Optional[float]) -> tuple[str, ...]:
     faltas: list[str] = []
-    outro_plano = inputs.plan_id is not None and any(
-        dia.target is not None and dia.plan_id is not None and dia.plan_id != inputs.plan_id for dia in inputs.week_days
-    )
-    if outro_plano and resumo.days_with_target < MIN_DAYS_UNDER_CURRENT_PLAN:
-        faltas.append(MISSING_PLAN_CHANGED_IN_WEEK)  # motivo próprio: o plano mudou na semana avaliada
-    elif resumo.days_with_target == 0:
+    if resumo.days_with_target == 0:
         faltas.append(MISSING_NO_TARGETS)
     elif resumo.complete_days < MIN_COMPLETE_DAYS:
         faltas.append(MISSING_FEW_COMPLETE_DAYS)
@@ -928,7 +927,12 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
 
     motivos: list[str] = []
     corrige = False
-    if estrategia == Strategy.MAINTENANCE:
+    # #541: troca de estratégia na semana. O veredito compara o observado com o esperado da MISTURA dos dias (direção pelo
+    # sinal do esperado se o vigente é manutenção); a proposta, que só ajusta o parâmetro da estratégia vigente, fica de fora.
+    mista = inputs.strategy_changed_in_week
+    if mista:
+        motivos.append(REASON_STRATEGY_CHANGED_IN_WEEK)
+    if estrategia == Strategy.MAINTENANCE and not mista:
         # Manutenção: a banda de peso decide; fora dela o ajuste (`maintenance_kcal_adjust`) traz o peso de volta ao centro
         # (variação zero), com os mesmos passo máximo, pisos e tetos. Dentro da banda o motor mantém.
         banda = max(float(resumo.maintenance_band_kg or 0.0), ruido)
@@ -941,7 +945,10 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
         correcao = daily_kcal_for_weekly_rate(real, massa_gorda)
         ajuste = 0.0 if veredito == CheckinVerdict.ON_TRACK or correcao is None else -CORRECTION_FRACTION * correcao
     else:
-        direcao = -1.0 if estrategia == Strategy.CUTTING else 1.0
+        if estrategia == Strategy.MAINTENANCE:
+            direcao = -1.0 if esperado < 0 else 1.0
+        else:
+            direcao = -1.0 if estrategia == Strategy.CUTTING else 1.0
         diferenca = direcao * (real - esperado)  # > 0: andou além do esperado; < 0: ficou aquém
         if diferenca < -folga:
             veredito = CheckinVerdict.SLOW
@@ -952,6 +959,8 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
         # Quanto comer a mais (+) ou a menos (-) por dia para corrigir a diferença, na densidade da massa gorda atual.
         correcao = daily_kcal_for_weekly_rate(real - esperado, massa_gorda)
         ajuste = 0.0 if veredito == CheckinVerdict.ON_TRACK or correcao is None else -CORRECTION_FRACTION * correcao
+        if mista:
+            return CheckinResult(veredito, resumo, reasons=tuple(motivos))
 
         bia = _bia_reason(estrategia, magra, gorda, peso_longo)
         if bia is not None:

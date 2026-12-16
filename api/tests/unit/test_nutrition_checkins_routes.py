@@ -469,12 +469,12 @@ def test_republicar_o_plano_antes_de_abrir_nao_diz_primeiro_check_in(db):
     corpo = _client().get("/nutrition/checkin").json()
     ck = corpo["checkin"]
     assert ck is not None and corpo["none_items"] == []  # não é a mensagem de "o primeiro check-in vem na próxima semana"
-    assert ck["verdict"] == "inconclusive" and ck["proposal"] is None and ck["source_plan_id"] == novo
-    assert [m["code"] for m in ck["missing_items"]][0] == wc.MISSING_PLAN_CHANGED_IN_WEEK
-    assert ck["summary"]["days_with_target"] == 0  # nenhum dia da semana avaliada foi sob o plano vigente
+    assert ck["source_plan_id"] == novo
+    assert wc.MISSING_PLAN_CHANGED_IN_WEEK not in [m["code"] for m in ck["missing_items"]]  # #541
+    assert ck["summary"]["days_with_target"] == 7  # todos os dias contam, cada um com a meta do plano daquele dia
 
 
-def test_plano_mudou_no_meio_da_semana_e_inconclusivo_com_motivo_proprio(db):
+def test_plano_mudou_no_meio_da_semana_conta_os_dois_planos(db):
     antigo = _publicar(db)
     _semana_completa(db)
     novo = db.add_plan(ALUNO, status="published", strategy="cutting", effective_from=SEMANA + timedelta(days=3),
@@ -483,8 +483,8 @@ def test_plano_mudou_no_meio_da_semana_e_inconclusivo_com_motivo_proprio(db):
     for dia in wc.window_dates(SEMANA)[-4:]:  # quinta a domingo sob o plano novo (4 dias < mínimo)
         db.targets[(ALUNO, dia)]["plan_id"] = novo
     ck = _client().get("/nutrition/checkin").json()["checkin"]
-    assert ck["verdict"] == "inconclusive" and ck["summary"]["days_with_target"] == 4
-    assert wc.MISSING_PLAN_CHANGED_IN_WEEK in [m["code"] for m in ck["missing_items"]]
+    assert ck["summary"]["days_with_target"] == 7
+    assert wc.MISSING_PLAN_CHANGED_IN_WEEK not in [m["code"] for m in ck["missing_items"]]
 
 
 def test_insert_absorvido_sob_snapshot_antigo_le_a_linha_com_leitura_corrente(db):

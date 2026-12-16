@@ -1366,6 +1366,10 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     wc_mod.REASON_ADAPTIVE_PLAN_EVENT_WEEK: (
         "O ritmo saiu da faixa numa semana em que o plano mudou: espere uma semana inteira no plano novo antes de ajustar."
     ),
+    wc_mod.REASON_STRATEGY_CHANGED_IN_WEEK: (
+        "A estratégia do plano mudou durante a semana avaliada: o veredito compara o peso com o esperado dos dois planos, "
+        "mas não há ajuste automático; o próximo check-in avalia a semana inteira no plano atual."
+    ),
     wc_mod.REASON_ADAPTIVE_AWAITING_CONFIRMATION: (
         "O ritmo saiu da faixa nesta semana: se continuar assim na próxima, o check-in propõe um pequeno ajuste."
     ),
