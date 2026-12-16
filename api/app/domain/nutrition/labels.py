@@ -974,6 +974,10 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     phases_mod.REASON_MISSING_RATE: "Sem ritmo semanal válido (dentro da faixa da estratégia) para projetar.",
     phases_mod.REASON_MISSING_TARGET_WEIGHT: "Não foi possível calcular o peso em que o alvo de gordura se cumpre.",
     phases_mod.REASON_BEYOND_HORIZON: "Nesse ritmo o alvo fica além do horizonte da projeção.",
+    phases_mod.REASON_CURVE_OBSERVED_RATE_MISSING: "Sem ritmo observado do peso (faltam pesagens) para traçar a curva real.",
+    phases_mod.REASON_CURVE_OBSERVED_RATE_ZERO: "O peso está estável: no ritmo observado não chega ao alvo.",
+    phases_mod.REASON_CURVE_OBSERVED_RATE_AWAY: "O peso está indo no sentido contrário ao alvo: no ritmo observado não chega lá.",
+    phases_mod.REASON_CURVE_PLAN_UNAVAILABLE: "Sem projeção pelo ritmo do plano.",
     phases_mod.REASON_START_WRONG_SIDE: "O ponto de partida está do lado errado do alvo: o percentual do caminho não se aplica.",
     phases_mod.REASON_RATE_OUTSIDE_RANGE: (
         "O ritmo que o plano implica está fora da faixa recomendada da estratégia; a projeção usa o ritmo do plano."

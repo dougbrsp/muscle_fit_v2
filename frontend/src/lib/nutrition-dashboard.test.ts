@@ -5,6 +5,7 @@ vi.mock('./api', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from './api';
 import {
   bodyRows,
+  curveRows,
   fetchNutritionDashboard,
   fetchNutritionToday,
   hasSeries,
@@ -178,5 +179,33 @@ describe('chamadas', () => {
     await fetchNutritionToday();
     expect(vi.mocked(apiFetch).mock.calls.map((c) => c[0])).toEqual(['/nutrition/today']);
     expect(todayKeys.one().slice(0, diaryKeys.all.length)).toEqual([...diaryKeys.all]);
+  });
+});
+
+describe('curveRows', () => {
+  const vazia = { status: 'unavailable' as const, reason: null, weeks: null, eta_date: null, weekly_rate_kg: null, points: [], reason_items: [] };
+  it('junta pesagens e curvas por data, em ordem, sem calcular nada', () => {
+    const curves = {
+      plan: { ...vazia, status: 'projected' as const, points: [{ week: 0, date: '2026-12-16', weight_kg: 80 }, { week: 1, date: '2026-12-23', weight_kg: 79.5 }] },
+      observed: { ...vazia, status: 'projected' as const, points: [{ week: 0, date: '2026-12-16', weight_kg: 80 }] },
+    };
+    const pontos = [
+      { local_date: '2026-12-10', weight_kg: 80.4, weight_trend_kg: null, body_fat_percent: null, muscle_mass_kg: null },
+      { local_date: '2026-12-12', weight_kg: null, weight_trend_kg: null, body_fat_percent: 15, muscle_mass_kg: null },
+    ];
+    const rows = curveRows(curves, pontos, shortDateLabel);
+    expect(rows.map((r) => r.date)).toEqual(['2026-12-10', '2026-12-16', '2026-12-23']);
+    expect(rows[0]).toMatchObject({ peso: 80.4, plano: null, ritmo: null });
+    expect(rows[1]).toMatchObject({ plano: 80, ritmo: 80, label: '16/12' });
+    expect(rows[2]).toMatchObject({ plano: 79.5, ritmo: null });
+  });
+  it('intervalo que cruza o ano usa dd/mm/aa', () => {
+    const curves = { plan: { ...vazia, status: 'projected' as const, points: [{ week: 1, date: '2027-01-06', weight_kg: 79 }] }, observed: vazia };
+    const rows = curveRows(curves, [{ local_date: '2026-12-30', weight_kg: 80, weight_trend_kg: null, body_fat_percent: null, muscle_mass_kg: null }], shortDateLabel);
+    expect(rows.map((r) => r.label)).toEqual(['30/12/26', '06/01/27']);
+  });
+  it('curvas indisponíveis: só as pesagens', () => {
+    const rows = curveRows({ plan: vazia, observed: vazia }, [{ local_date: '2026-12-10', weight_kg: 80, weight_trend_kg: null, body_fat_percent: null, muscle_mass_kg: null }], shortDateLabel);
+    expect(rows).toHaveLength(1);
   });
 });

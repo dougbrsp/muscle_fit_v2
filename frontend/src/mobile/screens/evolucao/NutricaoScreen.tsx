@@ -3,8 +3,10 @@
 import { Badge, Progress } from '@mantine/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
+import { AdaptiveCalculationDetails } from '@/components/nutrition/AdaptiveCalculationDetails';
 import { AdaptiveEnergyCard } from '@/components/nutrition/AdaptiveEnergyCard';
 import { NutritionLimitations } from '@/components/nutrition/NutritionLimitations';
+import { ProjectionCurvesChart } from '@/components/nutrition/ProjectionCurvesChart';
 import {
   ShareBars,
   SingleSeriesChart,
@@ -139,6 +141,12 @@ function Painel({ data }: { data: NutritionDashboard }) {
       <Corpo data={data} />
       <Projecao data={data} />
       <Adaptativo data={data} />
+      <CurvasProjecao data={data} />
+      <ListGroup title="Como o seu gasto adaptativo é calculado">
+        <ListBlock>
+          <AdaptiveCalculationDetails energy={data.adaptive_energy} bare />
+        </ListBlock>
+      </ListGroup>
       <div className={styles.gap}>
         <AdaptiveEnergyCard energy={data.adaptive_energy} />
       </div>
@@ -338,6 +346,21 @@ function Projecao({ data }: { data: NutritionDashboard }) {
         <NutritionLimitations items={p.reason_items} title="Sobre a projeção" tone="info" />
       </div>
     </>
+  );
+}
+
+function CurvasProjecao({ data }: { data: NutritionDashboard }) {
+  const curvas = data.projection?.curves;
+  return (
+    <ListGroup title="Caminho até o alvo: plano × ritmo real" footer="O plano segue o ritmo definido; o ritmo real segue o que o seu peso vem fazendo. A linha tracejada é o peso-alvo.">
+      <ListBlock>
+        {curvas ? (
+          <ProjectionCurvesChart curves={curvas} points={data.body.points} goal={data.projection?.target_weight_kg ?? null} />
+        ) : (
+          <p className={styles.body}>Defina o peso-alvo no plano e registre pesagens para ver o caminho até o alvo.</p>
+        )}
+      </ListBlock>
+    </ListGroup>
   );
 }
 

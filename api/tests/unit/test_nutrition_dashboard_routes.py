@@ -278,6 +278,10 @@ def test_corpo_media_movel_projecao_e_tdee_so_sugere(db):
     projecao = corpo["projection"]
     assert projecao["goal_kind"] == "weight" and projecao["status"] == "projected" and projecao["is_minimum_estimate"] is False
     assert projecao["weeks"] > 0 and projecao["progress_percent"] is not None
+    plano_curva = projecao["curves"]["plan"]  # #538: o último ponto é o prazo do próprio `project_goal`
+    assert plano_curva["weeks"] == projecao["weeks"] and plano_curva["eta_date"] == projecao["eta_date"]
+    assert plano_curva["points"][-1]["weight_kg"] == projecao["target_weight_kg"]
+    assert projecao["curves"]["observed"]["status"] in {"projected", "unavailable"}
     observado = corpo["adaptive_tdee"]["observed"]
     assert corpo["adaptive_tdee"]["applied"] is False
     assert observado["window_days"] == atdee.PREFERRED_WINDOW_DAYS

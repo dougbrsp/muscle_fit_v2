@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ChartPlaceholder } from '@/components/charts/ChartPlaceholder';
 import { DashboardCardSkeleton, EmptyState, ErrorState } from '@/components/dashboard/states';
+import { AdaptiveCalculationDetails } from '@/components/nutrition/AdaptiveCalculationDetails';
 import { AdaptiveEnergyCard } from '@/components/nutrition/AdaptiveEnergyCard';
 import { CheckinHistory } from '@/components/nutrition/CheckinHistory';
 import { NutritionLimitations } from '@/components/nutrition/NutritionLimitations';
@@ -49,6 +50,11 @@ const WeightChart = dynamic(() => import('@/components/nutrition/NutritionCharts
 const SingleSeriesChart = dynamic(() => import('@/components/nutrition/NutritionCharts').then((m) => m.SingleSeriesChart), {
   ssr: false,
   loading: () => <ChartPlaceholder height={200} />,
+});
+
+const ProjectionCurvesChart = dynamic(() => import('@/components/nutrition/ProjectionCurvesChart').then((m) => m.ProjectionCurvesChart), {
+  ssr: false,
+  loading: () => <ChartPlaceholder height={260} />,
 });
 
 async function fetchCurrentUser(): Promise<SessionUser> {
@@ -344,6 +350,19 @@ function ProjectionSection({ data }: { data: NutritionDashboard }) {
   );
 }
 
+function ProjectionCurvesSection({ data }: { data: NutritionDashboard }) {
+  const curvas = data.projection?.curves;
+  return (
+    <Section title="Caminho até o alvo: plano × ritmo real" hint="O plano segue o ritmo definido; o ritmo real segue o que o seu peso vem fazendo. A linha pontilhada é o peso-alvo.">
+      {curvas ? (
+        <ProjectionCurvesChart curves={curvas} points={data.body.points} goal={data.projection?.target_weight_kg ?? null} />
+      ) : (
+        <EmptyState title="Sem curvas de projeção" description="Defina o peso-alvo no plano e registre pesagens para ver o caminho até o alvo." actionHref="/nutricao/plano" actionLabel="Abrir o plano" />
+      )}
+    </Section>
+  );
+}
+
 function AdaptiveSection({ data }: { data: NutritionDashboard }) {
   const { observed, suggestion } = data.adaptive_tdee;
   return (
@@ -445,8 +464,10 @@ export function DashboardNutricaoClient() {
           <MacrosSection data={data} />
           <BodySection data={data} />
           <ProjectionSection data={data} />
+          <ProjectionCurvesSection data={data} />
           <AdaptiveSection data={data} />
           <AdaptiveEnergyCard energy={data.adaptive_energy} />
+          <AdaptiveCalculationDetails energy={data.adaptive_energy} />
           <CheckinHistory />
         </Stack>
       )}
