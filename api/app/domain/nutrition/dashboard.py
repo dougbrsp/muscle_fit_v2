@@ -51,6 +51,7 @@ from .weekly_budget import (
     week_report,
     week_start,
     weekly_adherence,
+    weekly_budget,
 )
 
 # Janela do dashboard em dias corridos (terminando hoje). Defaults de desenho:
@@ -438,6 +439,22 @@ def adaptive_intake_kcal(
         ingestao = intake_macros(total) if dia < today else None
         saida.append(None if ingestao is None else ingestao.kcal)
     return saida
+
+
+# Default de desenho, A CONFIRMAR com o usuário (#542): um ciclo inteiro (o do carboidrato é semanal).
+AVERAGE_TARGET_DAYS: Final[int] = DAYS_PER_WEEK
+
+
+def average_target_kcal(
+    days: Sequence[date], today: date, day_targets: Sequence[Optional[MacroTargets]]
+) -> dict[str, Any]:
+    """Meta calórica média dos `AVERAGE_TARGET_DAYS` dias corridos que terminam em `today` (#542; dia futuro fora):
+    soma do `weekly_budget` ÷ dias com meta. `days` e `day_targets` alinhados."""
+    inicio = today - timedelta(days=AVERAGE_TARGET_DAYS - 1)
+    metas = [meta for dia, meta in zip(days, day_targets) if inicio <= dia <= today]
+    orcamento = weekly_budget(metas)
+    media = None if not orcamento.days_with_target or orcamento.kcal is None else orcamento.kcal / orcamento.days_with_target
+    return {"kcal": media, "days_with_target": orcamento.days_with_target, "window_days": AVERAGE_TARGET_DAYS}
 
 
 def adaptive_block(

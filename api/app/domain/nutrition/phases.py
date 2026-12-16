@@ -482,6 +482,11 @@ class GoalProjection:
         }
 
 
+def goal_kind_of(goal_weight_kg: Any, goal_body_fat_percent: Any) -> GoalKind:
+    """Tipo do alvo: peso quando há `goal_weight_kg`, senão %G (a validação de alvo único fica em `project_goal`)."""
+    return GoalKind.WEIGHT if goal_weight_kg is not None else GoalKind.BODY_FAT
+
+
 def _insufficient(kind: Optional[GoalKind], *reasons: str) -> GoalProjection:
     return GoalProjection(status=ProjectionStatus.INSUFFICIENT_DATA, goal_kind=kind, reasons=tuple(reasons))
 
@@ -518,6 +523,7 @@ def project_goal(
     as_of: Optional[date] = None,
     tdee_kcal: Any = None,
     fat_mass_kg: Any = None,
+    trend_weight_kg: Any = None,
 ) -> GoalProjection:
     """Quanto falta, em quanto tempo e quanto do caminho já foi feito.
 
@@ -527,14 +533,18 @@ def project_goal(
     bulking: o do superávit do plano quando há `tdee_kcal`, peso e `fat_mass_kg`, senão
     `BULK_WEEKLY_RATE_SHARE_PROJECTION_DEFAULT`, o literal próprio de 0,25%/semana). Manutenção não move o peso: só "atingido" (dentro da tolerância) ou
     incoerente. Alvo do lado errado da estratégia é incoerente, salvo se o ponto de partida mostra
-    que o alvo já foi ultrapassado no sentido certo. Passa de `PROJECTION_MAX_WEEKS`: sem prazo."""
+    que o alvo já foi ultrapassado no sentido certo. Passa de `PROJECTION_MAX_WEEKS`: sem prazo.
+
+    #542, meta de %G: `trend_weight_kg` é só a partida do prazo e do ritmo. O peso-alvo continua derivado de
+    `current_weight_kg` (última pesagem) com o % atual, pois a massa magra pareada não muda; `current`, `target` e
+    `progress_percent` seguem em %. Na meta de peso o chamador já passa a tendência como `current_weight_kg`."""
     strategy = params.strategy
     tem_peso, tem_gordura = goal_weight_kg is not None, goal_body_fat_percent is not None
     if tem_peso and tem_gordura:
         return _insufficient(None, REASON_TWO_TARGETS)
     if not tem_peso and not tem_gordura:
         return _insufficient(None, REASON_MISSING_TARGET)
-    kind = GoalKind.WEIGHT if tem_peso else GoalKind.BODY_FAT
+    kind = goal_kind_of(goal_weight_kg, goal_body_fat_percent)
     peso = positive_number(current_weight_kg)
     if peso is None:
         return _insufficient(kind, REASON_MISSING_WEIGHT)
@@ -557,6 +567,7 @@ def project_goal(
         partida = float(start_body_fat_percent) if body_fat_is_valid(start_body_fat_percent) else None
         tolerancia = PROJECTION_BODY_FAT_TOLERANCE_PERCENT
         peso_alvo = target_weight_for_body_fat(ffm_kg(peso, atual), alvo)
+        peso = positive_number(trend_weight_kg) or peso
 
     def _result(status: ProjectionStatus, **extra: Any) -> GoalProjection:
         return GoalProjection(
@@ -596,7 +607,7 @@ def project_goal(
         return _result(ProjectionStatus.INSUFFICIENT_DATA, reasons=(REASON_MISSING_TARGET_WEIGHT,))
     fator = (1.0 - ritmo) if quer_perder else (1.0 + ritmo)
     passo = math.log(fator)  # 0 quando o ritmo derivado é menor que a resolução do float
-    semanas = math.log(peso_alvo / peso) / passo if passo != 0.0 else math.inf
+    semanas = max(math.log(peso_alvo / peso) / passo, 0.0) if passo != 0.0 else math.inf
     if not math.isfinite(semanas) or semanas > PROJECTION_MAX_WEEKS:
         return _result(ProjectionStatus.INSUFFICIENT_DATA, reasons=(REASON_BEYOND_HORIZON,))
     eta = as_of + timedelta(days=math.ceil(semanas * DAYS_PER_WEEK)) if as_of is not None else None
@@ -636,6 +647,98 @@ REASON_CURVE_OBSERVED_RATE_ZERO = "projection_observed_rate_zero"
 REASON_CURVE_OBSERVED_RATE_AWAY = "projection_observed_rate_away_from_target"
 REASON_CURVE_PLAN_UNAVAILABLE = "projection_plan_curve_unavailable"
 
+# #542: partida pelo peso de tendência (dono do valor: `adaptive_energy` -> `trend_weight_kg`, o mesmo do cartão do gasto adaptativo).
+START_SOURCE_TREND: Final[str] = "trend"
+START_SOURCE_LAST_WEIGHING: Final[str] = "last_weighing"
+CURVE_SOURCE_PLAN_RATE: Final[str] = "plan_rate"
+CURVE_SOURCE_PAST_WINDOW: Final[str] = "past_window"
+WARN_PLAN_CHANGED_IN_WINDOW: Final[str] = "plan_changed_in_window"
+WARN_EXECUTION_DIVERGES: Final[str] = "execution_diverges"
+CURVE_SOURCE_SCREEN_PERIOD: Final[str] = "screen_period"
+# Defaults de desenho, A CONFIRMAR com o usuário (#542): "recentes" = os últimos `RECENT_INTAKE_DAYS` dias corridos
+# fechados (hoje não entra), com no mínimo `MIN_RECENT_INTAKE_DAYS` deles com ingestão completa.
+RECENT_INTAKE_DAYS: Final[int] = 7
+MIN_RECENT_INTAKE_DAYS: Final[int] = 4
+# Default de desenho, A CONFIRMAR com o usuário (#542): a ingestão média dos últimos `RECENT_INTAKE_DAYS` dias completos
+# diverge da média da janela quando a diferença absoluta passa de 5% do gasto (~150 kcal em 3.000 kcal).
+EXECUTION_DIVERGENCE_SHARE: Final[float] = 0.05
+
+
+def select_start_weight(
+    trend_kg: Any, last_weighing_kg: Any,
+) -> tuple[Optional[float], Optional[str]]:
+    """Peso de partida da projeção do dashboard: o de tendência do motor adaptativo; sem ele, a última pesagem. Vale
+    para os dois tipos de meta (#542); na de %G o peso-alvo sai da última pesagem (ver `project_goal`)."""
+    tendencia = positive_number(trend_kg)
+    if tendencia is not None:
+        return tendencia, START_SOURCE_TREND
+    ultima = positive_number(last_weighing_kg)
+    return ultima, None if ultima is None else START_SOURCE_LAST_WEIGHING
+
+
+def _adaptive_state(block: Any) -> Optional[Mapping[str, Any]]:
+    """O `state` do bloco `adaptive_energy` só quando o bloco está `available`; senão `None`."""
+    if not isinstance(block, Mapping) or block.get("available") is not True:
+        return None
+    estado = block.get("state")
+    return estado if isinstance(estado, Mapping) else None
+
+
+def _adaptive_window_days(state: Optional[Mapping[str, Any]]) -> Optional[int]:
+    dias = None if state is None else state.get("window_days")
+    return dias if isinstance(dias, int) and not isinstance(dias, bool) and dias > 0 else None
+
+
+def select_observed_rate(
+    adaptive_energy: Any, screen_weekly_change_kg: Any, screen_window_days: Optional[int],
+) -> tuple[Optional[float], Optional[int], str]:
+    """Ritmo real da curva `observed` -> (kg por semana, janela em dias, origem). Dono único: a janela do adaptativo
+    (`observed_terms.slope_kg_per_week`, senão `weight_slope_kg_per_week` do mesmo estado), com a MESMA janela
+    (`window_days`) no rótulo e nos avisos. Sem bloco `available`, janela ou inclinação: o ritmo do período da tela
+    (`screen_period`, janela = dias do recorte)."""
+    estado = _adaptive_state(adaptive_energy)
+    janela = _adaptive_window_days(estado)
+    if estado is not None and janela is not None:
+        termos = estado.get("observed_terms")
+        for inclinacao in (termos.get("slope_kg_per_week") if isinstance(termos, Mapping) else None,
+                           estado.get("weight_slope_kg_per_week")):
+            if isinstance(inclinacao, (int, float)) and not isinstance(inclinacao, bool) and math.isfinite(inclinacao):
+                return float(inclinacao), janela, CURVE_SOURCE_PAST_WINDOW
+    return screen_weekly_change_kg, screen_window_days, CURVE_SOURCE_SCREEN_PERIOD
+
+
+def execution_warnings(
+    adaptive_energy: Any, today: date, days: Sequence[date], intakes_kcal: Sequence[Optional[float]],
+) -> list[str]:
+    """Avisos da curva do ritmo real, sobre a janela do adaptativo (`window_days`, a mesma da inclinação): o plano
+    vigente mudou dentro dela (evento em `today - (window_days - 1)` ou depois) e a ingestão dos últimos
+    `RECENT_INTAKE_DAYS` dias corridos fechados (com ao menos `MIN_RECENT_INTAKE_DAYS` com dado; `days` alinhado a
+    `intakes_kcal`) se afastou da média da janela em mais de `EXECUTION_DIVERGENCE_SHARE` do gasto (`observed_tdee`,
+    senão `base_tdee`). Sem bloco `available` ou sem janela, não há janela a comparar: devolve `[]` (o ritmo vem então
+    do período da tela, sem aviso)."""
+    estado = _adaptive_state(adaptive_energy)
+    janela = _adaptive_window_days(estado)
+    if estado is None or janela is None:
+        return []
+    avisos: list[str] = []
+    inicio = today - timedelta(days=janela - 1)
+    for evento in estado.get("plan_events") or ():
+        try:
+            if date.fromisoformat(evento["date"]) >= inicio:
+                avisos.append(WARN_PLAN_CHANGED_IN_WINDOW)
+                break
+        except (KeyError, TypeError, ValueError):
+            continue
+    termos = estado.get("observed_terms")
+    media_janela = positive_number(termos.get("intake_mean_kcal") if isinstance(termos, Mapping) else None)
+    gasto = positive_number(estado.get("observed_tdee")) or positive_number(estado.get("base_tdee"))
+    primeiro = today - timedelta(days=RECENT_INTAKE_DAYS)
+    recentes = [kcal for dia, kcal in zip(days, intakes_kcal) if kcal is not None and primeiro <= dia < today]
+    if media_janela is not None and gasto is not None and len(recentes) >= MIN_RECENT_INTAKE_DAYS:
+        if abs(sum(recentes) / len(recentes) - media_janela) > EXECUTION_DIVERGENCE_SHARE * gasto:
+            avisos.append(WARN_EXECUTION_DIVERGES)
+    return avisos
+
 
 def _curve_point(week: float, as_of: Optional[date], weight_kg: float, exact: bool = False) -> dict[str, Any]:
     """Ponto da curva. A data segue a regra do `eta_date` (`ceil(semanas × 7)` dias), então o último ponto bate com ele."""
@@ -647,8 +750,12 @@ def _curve_point(week: float, as_of: Optional[date], weight_kg: float, exact: bo
 
 
 def _curve(status: str, points: Sequence[dict[str, Any]] = (), weeks: Optional[float] = None,
-           eta: Optional[date] = None, reason: Optional[str] = None, weekly_rate_kg: Optional[float] = None) -> dict[str, Any]:
+           eta: Optional[date] = None, reason: Optional[str] = None, weekly_rate_kg: Optional[float] = None,
+           source: Optional[dict[str, Any]] = None, weekly_rate_share: Optional[float] = None) -> dict[str, Any]:
     return {
+        "source": source,
+        "weekly_rate_share": weekly_rate_share,
+        "warnings": [],
         "status": status,
         "reason": reason,
         "weeks": weeks,
@@ -673,11 +780,25 @@ def _curve_points(weeks: float, as_of: Optional[date], target_kg: float, weight_
 
 def project_curves(
     projection: GoalProjection, current_weight_kg: Any, observed_weekly_change_kg: Any = None, as_of: Optional[date] = None,
+    observed_window_days: Optional[int] = None, observed_warnings: Sequence[str] = (),
+    observed_source_kind: str = CURVE_SOURCE_PAST_WINDOW,
+) -> dict[str, Any]:
+    curvas = _project_curves(projection, current_weight_kg, observed_weekly_change_kg, as_of)
+    observada = curvas["observed"]
+    observada["source"] = {"kind": observed_source_kind, "window_days": observed_window_days}
+    observada["warnings"] = list(observed_warnings)
+    return curvas
+
+
+def _project_curves(
+    projection: GoalProjection, current_weight_kg: Any, observed_weekly_change_kg: Any, as_of: Optional[date],
 ) -> dict[str, Any]:
     """Curvas de peso até o alvo de `projection` (dono do ritmo do plano: `project_goal`). `plan`: o ritmo composto do
     plano (a mesma forma fechada; o último ponto é o alvo e a data é a do `eta_date`). `observed`: linear no ritmo real
     em kg por semana (`observed_weekly_change_kg`, a inclinação do `adaptive_tdee.weight_trend`). Alvo de %G entra pelo
-    `target_weight_kg`. Sem convergência ou além de `PROJECTION_MAX_WEEKS`: pontos vazios, `weeks`/`eta_date` None e motivo."""
+    `target_weight_kg`. `weekly_rate_kg` do plano = a variação da primeira semana (assinada) e `weekly_rate_share` o ritmo
+    do `project_goal`; `observed` traz a origem (janela passada de `observed_window_days`) e os `warnings` (#542).
+    Sem convergência ou além de `PROJECTION_MAX_WEEKS`: pontos vazios, `weeks`/`eta_date` None e motivo."""
     peso = positive_number(current_weight_kg)
     if projection.status == ProjectionStatus.GOAL_REACHED and peso is not None:
         atingida = _curve(CURVE_STATUS_GOAL_REACHED, [_curve_point(0.0, as_of, peso)], 0.0, as_of)
@@ -696,6 +817,9 @@ def project_curves(
             _curve_points(projection.weeks, as_of, alvo, lambda k: peso * fator**k),
             projection.weeks,
             projection.eta_date,
+            weekly_rate_kg=peso * (fator - 1.0),
+            source={"kind": CURVE_SOURCE_PLAN_RATE},
+            weekly_rate_share=ritmo_plano,
         )
     else:
         plano = _curve(CURVE_STATUS_UNAVAILABLE, reason=motivo_alvo)

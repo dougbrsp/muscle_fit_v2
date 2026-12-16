@@ -355,7 +355,7 @@ function ProjectionCurvesSection({ data }: { data: NutritionDashboard }) {
   return (
     <Section title="Caminho até o alvo: plano × ritmo real" hint="O plano segue o ritmo definido; o ritmo real segue o que o seu peso vem fazendo. A linha pontilhada é o peso-alvo.">
       {curvas ? (
-        <ProjectionCurvesChart curves={curvas} points={data.body.points} goal={data.projection?.target_weight_kg ?? null} />
+        <ProjectionCurvesChart curves={curvas} points={data.body.points} goal={data.projection?.target_weight_kg ?? null} startWeightKg={data.projection?.start_weight_kg} startWeightSource={data.projection?.start_weight_source} />
       ) : (
         <EmptyState title="Sem curvas de projeção" description="Defina o peso-alvo no plano e registre pesagens para ver o caminho até o alvo." actionHref="/nutricao/plano" actionLabel="Abrir o plano" />
       )}
@@ -467,7 +467,7 @@ export function DashboardNutricaoClient() {
           <ProjectionCurvesSection data={data} />
           <AdaptiveSection data={data} />
           <AdaptiveEnergyCard energy={data.adaptive_energy} />
-          <AdaptiveCalculationDetails energy={data.adaptive_energy} />
+          <AdaptiveCalculationDetails energy={data.adaptive_energy} averageTarget={data.average_target} />
           <CheckinHistory />
         </Stack>
       )}

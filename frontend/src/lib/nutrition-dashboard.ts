@@ -91,6 +91,21 @@ export type ProjectionCurve = {
   weekly_rate_kg: number | null;
   points: { week: number; date: string | null; weight_kg: number }[];
   reason_items: NutritionLimitation[];
+  /** Ritmo em kg/semana com sinal e a fração do peso (só no plano); ausentes em backend antigo (#542). */
+  weekly_rate_share?: number | null;
+  /** Origem do ritmo: `plan_rate` (plano), `past_window` (janela do adaptativo, `window_days`) ou `screen_period` (período da tela). */
+  source?: { kind: 'plan_rate' | 'past_window' | 'screen_period';window_days?: number | null } | null;
+  source_label?: string | null;
+  warnings?: string[];
+  warning_items?: { code: string; label: string }[];
+};
+
+/** Origem do peso de partida da projeção (dono: `phases.select_start_weight`). */
+export type StartWeightSource = 'trend' | 'last_weighing';
+
+export const START_WEIGHT_SOURCE_LABEL: Record<StartWeightSource, string> = {
+  trend: 'peso de tendência',
+  last_weighing: 'última pesagem',
 };
 
 /** `plan`: ritmo composto do plano; `observed`: ritmo real do peso. */
@@ -110,6 +125,8 @@ export type ObservedTerms = {
 export type GoalProjection = {
   /** Curvas plano × ritmo real (#538); ausente em backend antigo. */
   curves?: ProjectionCurves | null;
+  start_weight_kg?: number | null;
+  start_weight_source?: StartWeightSource | null;
   status: 'projected' | 'goal_reached' | 'incoherent_with_strategy' | 'insufficient_data';
   goal_kind: 'weight' | 'body_fat' | null;
   current: number | null;
@@ -267,6 +284,8 @@ export type AdaptiveEnergy = {
   days?: AdaptiveEnergyDay[] | null;
 };
 
+export type AverageTarget = { kcal: number | null; days_with_target: number | null; window_days: number | null };
+
 export type NutritionDashboard = {
   user: { id: number; username: string; full_name: string | null };
   today: string;
@@ -282,6 +301,8 @@ export type NutritionDashboard = {
   weeks: DashboardWeek[];
   body: { points: BodyPoint[]; weight_trend: WeightTrendSummary };
   projection: GoalProjection | null;
+  /** Meta média dos dias com meta na janela (#542); ausente em backend antigo. */
+  average_target?: AverageTarget | null;
   /** Sempre `applied: false`: o dashboard só sugere, nunca altera o plano. */
   adaptive_tdee: { observed: ObservedTdee; suggestion: TdeeSuggestion; applied: false };
   /** Gasto adaptativo em sombra; ausente em backend antigo. */

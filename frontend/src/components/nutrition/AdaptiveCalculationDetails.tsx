@@ -2,7 +2,7 @@
 
 import { Card, Stack, Text, Title } from '@mantine/core';
 import { fmtDecimal, fmtInt } from '@/lib/dashboard-format';
-import { adaptiveLabel, type AdaptiveEnergy, type AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
+import { adaptiveLabel, type AdaptiveEnergy, type AdaptiveEnergyState, type AverageTarget } from '@/lib/nutrition-dashboard';
 import { formatKcal, formatShareAsPercent } from '@/lib/nutrition-format';
 import { BRAND } from '@/theme';
 
@@ -30,7 +30,7 @@ const Linha = ({ children, testId }: { children: React.ReactNode; testId?: strin
  * Passos do cálculo do gasto adaptativo com os números reais do usuário. Só formata valores prontos do motor
  * (`AdaptiveEnergyState`); nenhuma conta aqui, a equação é montada com os termos que o backend mandou.
  */
-export function AdaptiveCalculationSteps({ state: s }: { state: AdaptiveEnergyState }) {
+export function AdaptiveCalculationSteps({ state: s, averageTarget }: { state: AdaptiveEnergyState; averageTarget?: AverageTarget | null }) {
   const t = s.observed_terms ?? null;
   const componentes = Object.entries(s.quality_components ?? {}).filter(([, v]) => v != null);
   // Dia antigo: gasto observado existe, mas sem os termos (gravados só a partir de agora).
@@ -73,6 +73,15 @@ export function AdaptiveCalculationSteps({ state: s }: { state: AdaptiveEnergySt
             : SEM_DADO}
         </Linha>
       </Passo>
+      {averageTarget?.kcal != null && (
+        <Passo titulo="Meta média no período" testId="calculo-passo-meta-media">
+          <Linha testId="calculo-meta-media">
+            {`${formatKcal(averageTarget.kcal)} por dia${averageTarget.window_days != null ? `, média dos últimos ${fmtInt(averageTarget.window_days)} dias` : ''}${
+              averageTarget.days_with_target != null ? ` (${fmtInt(averageTarget.days_with_target)} dia(s) com meta)` : ''
+            }.`}
+          </Linha>
+        </Passo>
+      )}
       <Passo titulo="Qualidade e confiança" testId="calculo-passo-qualidade">
         <Linha testId="calculo-confianca">
           {s.confidence != null || s.confidence_level != null
@@ -107,10 +116,10 @@ export function AdaptiveCalculationSteps({ state: s }: { state: AdaptiveEnergySt
 }
 
 /** Seção "Como o seu gasto adaptativo é calculado". Sem estado (sem dados), mostra o estado vazio. */
-export function AdaptiveCalculationDetails({ energy, bare = false }: { energy: AdaptiveEnergy | null | undefined; bare?: boolean }) {
+export function AdaptiveCalculationDetails({ energy, bare = false, averageTarget }: { energy: AdaptiveEnergy | null | undefined; bare?: boolean; averageTarget?: AverageTarget | null }) {
   const s = energy?.available ? energy.state : null;
   const corpo = s ? (
-    <AdaptiveCalculationSteps state={s} />
+    <AdaptiveCalculationSteps state={s} averageTarget={averageTarget} />
   ) : (
     <Text size="sm" c="dimmed" data-testid="calculo-vazio">
       Ainda não há dados suficientes para detalhar o cálculo do gasto adaptativo.
