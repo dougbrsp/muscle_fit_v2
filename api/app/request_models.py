@@ -141,6 +141,7 @@ class GymEquipmentManufacturerIn(_StrictIn):
 class BodyCompositionUpdateIn(_StrictIn):
     local_date: Optional[str] = Field(default=None, max_length=32)
     measured_at: Optional[str] = Field(default=None, max_length=40)
+    weigh_context: Optional[str] = Field(default=None, max_length=32)
     weight_kg: Optional[Number] = None
     bmi: Optional[Number] = None
     body_fat_percent: Optional[Number] = None
