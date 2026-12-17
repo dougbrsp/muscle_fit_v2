@@ -63,4 +63,6 @@ def test_soma_e_contagem_identicas_nas_duas_consultas_da_adesao():
 def test_exposicoes_ja_leem_so_series_de_trabalho():
     # O RPE medio/alto da exposicao (`_summarize_sets`) nasce de series
     # `working`: a aplicacao de tecnica nao chega a lista `rpes`.
-    assert sql_is_working("es.set_type") in ex._exposures_sql_template("", 0)
+    for hypertrophy_progression in (True, False):
+        template = ex._exposures_sql_template("", 0, hypertrophy_progression=hypertrophy_progression)
+        assert sql_is_working("es.set_type") in template
