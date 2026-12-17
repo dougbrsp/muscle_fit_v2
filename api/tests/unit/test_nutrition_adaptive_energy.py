@@ -322,7 +322,7 @@ def test_ampla_com_inclinacao_implausivel_nao_troca_a_principal_valida(monkeypat
     assert estado.suspension_reasons == () and estado.last_update_day == estado.day
 
 
-def test_suspensao_repete_incerteza_e_composicao_do_ultimo_observado_valido():
+def test_suspensao_repete_composicao_e_alarga_incerteza_do_ultimo_observado_valido():
     ruido = lambda i: 1.2 if (i % 2) == ((i // 2) % 2) else -1.2  # noqa: E731
     entradas = _entradas(60, peso=lambda i: 90.0 - 0.03 * i + ruido(i))
     # Depois, 10 dias com 20.000 kcal: o observado fica implausível e a atualização é suspensa.
@@ -335,7 +335,9 @@ def test_suspensao_repete_incerteza_e_composicao_do_ultimo_observado_valido():
         elif valido is not None and valido.composition is not None:
             suspensos += 1
             assert e.observed_kcal == valido.observed_kcal
-            assert e.observed_uncertainty_kcal == valido.observed_uncertainty_kcal
+            # v5.1 (#547): a incerteza não se repete mais; parte da última válida e cresce com a idade do adaptativo.
+            assert e.observed_uncertainty_base_kcal == valido.observed_uncertainty_kcal
+            assert e.observed_uncertainty_kcal > valido.observed_uncertainty_kcal
             assert e.composition == valido.composition
     assert suspensos > 0
     for e in estados:
@@ -591,7 +593,7 @@ def test_to_dict_contrato_e_serializavel():
     publico = estado.to_public_dict()
     json.dumps(publico, allow_nan=False)
     assert novos <= set(publico)
-    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5"
+    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5.1"
     assert d["date"] == (D0 + timedelta(days=39)).isoformat()
     assert isinstance(d["data_quality_flags"], list)
 
@@ -750,15 +752,16 @@ def test_ampla_com_consumo_nas_duas_metades_compara():
     assert _entradas_dict(_final(_entradas(20)))["window_comparator_valid"] is None
 
 
-def test_queda_brusca_da_qualidade_move_a_base_no_maximo_um_passo_por_dia():
-    # 70 dias bons e depois 10 sem pesagem: a qualidade despenca (lacuna de pesagem), a base desce a passo limitado.
+def test_queda_brusca_da_qualidade_nao_faz_a_mistura_recuar():
+    # 70 dias bons e depois 10 sem pesagem: a qualidade despenca (lacuna de pesagem). Até a v5 a base voltava à fórmula
+    # a passo limitado; na v5.1 (#547) a mistura nunca recua e só sobe um passo por dia.
     estados = ae.replay(_entradas(80, peso=lambda i: 80.0 if i < 70 else None))
     quedas = [a.confidence - b.confidence for a, b in zip(estados, estados[1:])]
     assert max(quedas) > ae.MIX_WEIGHT_MAX_DAILY_STEP  # a qualidade cai mais que um passo num dia
     dia_da_maior_queda = quedas.index(max(quedas)) + 1
     conferidos = set()
     for k, (a, b) in enumerate(zip(estados, estados[1:]), start=1):
-        assert abs(b.mix_weight - a.mix_weight) <= ae.MIX_WEIGHT_MAX_DAILY_STEP + 1e-9
+        assert 0.0 <= b.mix_weight - a.mix_weight <= ae.MIX_WEIGHT_MAX_DAILY_STEP + 1e-9
         if b.adaptive_kcal is not None and b.bootstrap_mean_kcal is not None:
             esperado = b.bootstrap_mean_kcal + (b.adaptive_kcal - b.bootstrap_mean_kcal) * b.mix_weight
             assert b.base_kcal == pytest.approx(esperado)
@@ -769,14 +772,15 @@ def test_queda_brusca_da_qualidade_move_a_base_no_maximo_um_passo_por_dia():
     assert dia_da_maior_queda in conferidos
 
 
-def test_peso_da_mistura_converge_para_a_qualidade_com_dados_bons():
+def test_peso_da_mistura_converge_para_1_com_dados_bons():
     estados = ae.replay(_entradas(90))
     # Primeiro dia parte de 0; nunca sobe mais que um passo por dia.
     assert estados[0].mix_weight <= ae.MIX_WEIGHT_MAX_DAILY_STEP
     assert all(e.mix_weight <= (i + 1) * ae.MIX_WEIGHT_MAX_DAILY_STEP + 1e-9 for i, e in enumerate(estados))
     final = estados[-1]
     assert final.confidence > 0
-    assert final.mix_weight == pytest.approx(final.confidence)
+    # v5.1 (#547): depois da evidência o alvo da mistura é 1, não a qualidade (até a v5, `mix_weight` == confiança).
+    assert final.mix_weight == 1.0
     assert final.to_public_dict()["mix_weight"] == round(final.mix_weight, ae.CONFIDENCE_PUBLIC_DECIMALS)
 
 
@@ -1035,7 +1039,7 @@ def test_dia_de_fase_e_washout_ficam_fora():
     assert ae.FLAG_PHASE_DAYS_EXCLUDED in estados[-1].flags
     publico = estados[-1].to_public_dict()
     assert publico["phase_excluded_days"] == [d.isoformat() for d in excluidos]
-    assert publico["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5"
+    assert publico["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5.1"
 
 
 def test_sem_fase_estado_identico_e_sem_campos_novos_preenchidos():

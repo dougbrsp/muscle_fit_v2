@@ -48,11 +48,18 @@ Regras (todas as constantes abaixo são nomeadas; nada é escrito na conta):
   (`worst_half_share`) não entram no `min` (ficam em `quality_inputs`; a distribuição só elege a ampliada): o
   gasto observado não usa a atividade, e a distribuição no `min` desfaria a rampa equivalente à da v2. A rampa da v2 (7 a 21 dias completos) continua, agora como
   componente `QUALITY_INTAKE_COVERAGE` (`QUALITY_INTAKE_COMPLETE_DAYS_RAMP`, em dias completos do período alinhado). Sem adaptativo ainda, a confiança é 0 e a base é o bootstrap médio.
-  base = lerp(bootstrap médio da janela principal, adaptativo, `mix_weight`); `mix_weight` persegue a confiança
-  (já com o teto da suspensão) com passo máximo `MIX_WEIGHT_MAX_DAILY_STEP` por dia, partindo de 0 (#385 L92).
+  base = lerp(bootstrap médio da janela principal, adaptativo, `mix_weight`).
+- adaptive-v5.1 (#547): a fórmula vale só como PARTIDA. `mix_weight` fica em 0 até a primeira EVIDÊNCIA SUFICIENTE
+  (`MIX_EVIDENCE_MIN_CONFIDENCE`: dia com atualização válida e confiança média); daí sobe até 1 com passo máximo
+  `MIX_WEIGHT_MAX_DAILY_STEP` por dia (o salto que o passo evita continua evitado) e NUNCA recua. Em suspensão o peso
+  fica parado. Confiança baixa ou suspensão não move a base em direção à fórmula: alarga a incerteza exibida
+  (`observed_uncertainty_kcal`): a diferença 28 × 42 dias entra em quadratura e, em suspensão, a incerteza guardada
+  cresce como passeio aleatório (`UNCERTAINTY_DRIFT_KCAL_PER_SQRT_DAY` × raiz de `estimate_age_days`). Até a v5 o
+  peso perseguia a confiança e, quando ela caía, a base deslizava de volta para a fórmula (#547: a base ficava ancorada no
+  bootstrap com `mix_weight` de cerca de 1/3 e confiança média).
 - Incerteza (v3, aproximação de 1 EP): EP da inclinação × densidade e EP da média do consumo, em quadratura.
   Sensibilidade da composição: observado com a densidade do dono para a massa gorda × `COMPOSITION_FAT_MASS_FACTOR_RANGE`.
-  Em suspensão, incerteza e composição repetem os últimos válidos (coerentes com o observado guardado).
+  Em suspensão, a composição repete a última válida (coerente com o observado guardado); a incerteza, v5.1 acima.
   Dados insuficientes: o último adaptativo válido segue em uso; `estimate_age_days` diz há quantos dias.
 - Bootstrap do dia (spec §7): TMB × fator sedentário (dono:
   `anthropometrics.NON_EXERCISE_ACTIVITY_FACTORS`) + kcal ativas do dia. Dia sem
@@ -115,7 +122,7 @@ from .weight_trend import (
     trend_step,
 )
 
-ALGORITHM_VERSION: Final[str] = "adaptive-v5"
+ALGORITHM_VERSION: Final[str] = "adaptive-v5.1"
 
 # Spec §10–§13. Janela principal: a do peso (`weight_trend.TREND_WINDOW_DAYS`, 28 dias desde a v3, #385).
 WINDOW_DAYS: Final[int] = TREND_WINDOW_DAYS
@@ -200,10 +207,15 @@ COMPLETE_MIN_INTAKE_BMR_SHARE: Final[float] = 0.70
 MAX_PLAUSIBLE_WEEKLY_CHANGE_KG: Final[float] = 1.5
 OBSERVED_BMR_SHARE_RANGE: Final[tuple[float, float]] = (0.9, 3.0)
 SUSPENDED_CONFIDENCE_CAP: Final[float] = 0.5
-# Peso da mistura adaptativo × inicial na base (#385 L92; default de desenho a confirmar, não calibrado): persegue a
-# qualidade com no máximo 0,05 por dia, para a base não pular 100–300 kcal num dia quando um componente da qualidade
-# despenca (o passo de `EXPENDITURE_MAX_STEP_KCAL` só protege o adaptativo, não a mistura).
+# Peso da mistura adaptativo × inicial na base (#385 L92; v5.1; default de desenho a confirmar, não calibrado): fica
+# em 0 até haver evidência, depois só sobe, no máximo 0,05 por dia até 1, e não recua; assim a base não pula 100–300
+# kcal num dia quando um componente da qualidade despenca (o passo de `EXPENDITURE_MAX_STEP_KCAL` só protege o
+# adaptativo, não a mistura).
 MIX_WEIGHT_MAX_DAILY_STEP: Final[float] = 0.05
+# Incerteza em suspensão (#547; default de desenho a confirmar, não calibrado): o gasto real anda como passeio
+# aleatório enquanto o adaptativo fica parado; 25 kcal por raiz de dia somam ~95 kcal em 14 dias, a ordem de 1 EP
+# típico da janela válida, sem chegar ao passo máximo diário do adaptativo.
+UNCERTAINTY_DRIFT_KCAL_PER_SQRT_DAY: Final[float] = 25.0
 
 # Forma pública (API/tela, que não arredondam nem classificam). kcal seguem o padrão do pacote
 # (`activity_energy.ROUNDING_DIGITS_PUBLIC`). Limiares do nível de confiança: default de desenho a confirmar
@@ -213,6 +225,10 @@ WEIGHT_KG_PUBLIC_DECIMALS: Final[int] = 2
 SLOPE_KG_PER_DAY_PUBLIC_DECIMALS: Final[int] = 4
 CONFIDENCE_MEDIUM_FROM: Final[float] = 0.40
 CONFIDENCE_HIGH_FROM: Final[float] = 0.80
+# Evidência suficiente para a mistura sair da fórmula (#547, decisão do usuário): o primeiro dia com atualização válida
+# e confiança MÉDIA. Reusa o limiar público do nível médio para "evidência" e "confiança média"
+# não divergirem; abaixo dele a tela já diz confiança baixa, e mover a base com isso seria seguir ruído.
+MIX_EVIDENCE_MIN_CONFIDENCE: Final[float] = CONFIDENCE_MEDIUM_FROM
 # Horizonte de histórico que a sombra reprocessa a cada leitura (default de desenho a confirmar): ~4 meias-vidas
 # da EMA do peso (28 d) + a janela de 21 d da v2 já passavam de 49 d; 90 d deixam o erro de aquecimento abaixo de 1% e dão
 # ~40 atualizações suavizadas para o adaptativo convergir sem o limite de passo. v3: comporta a janela ampliada de
@@ -463,8 +479,9 @@ class AdaptiveEnergyState:
     v3: `window` é o buffer dos últimos `EXTENDED_WINDOW_DAYS` dias; `window_days` é o tamanho da janela ESCOLHIDA
     (`window_selection_reason`) e `valid_days` os dias completos do período alinhado que entraram na média.
     `confidence` É a qualidade 0–1 (o menor de `quality_components`; teto `SUSPENDED_CONFIDENCE_CAP` com a janela
-    inválida). Não é probabilidade de acerto. O peso da mistura com a estimativa inicial é `mix_weight`, que persegue
-    a qualidade com passo máximo `MIX_WEIGHT_MAX_DAILY_STEP` por dia (base = inicial + (adaptativo − inicial) × peso)."""
+    inválida). Não é probabilidade de acerto. O peso da mistura com a estimativa inicial é `mix_weight`: 0 até a
+    primeira evidência suficiente (`MIX_EVIDENCE_MIN_CONFIDENCE`), depois sobe até 1 com passo máximo
+    `MIX_WEIGHT_MAX_DAILY_STEP` por dia e nunca recua (v5.1, #547; base = inicial + (adaptativo − inicial) × peso)."""
 
     day: date
     window: tuple[WindowDay, ...]
@@ -493,6 +510,8 @@ class AdaptiveEnergyState:
     quality_components: tuple[tuple[str, float], ...] = ()
     quality_inputs: tuple[tuple[str, Optional[float]], ...] = ()
     observed_uncertainty_kcal: Optional[float] = None
+    # Incerteza da última atualização válida, sem o alargamento da suspensão (v5.1; interno, fora do payload).
+    observed_uncertainty_base_kcal: Optional[float] = None
     composition: Optional[CompositionSensitivity] = None
     mix_weight: float = 0.0
     # v4: eventos do plano (dia, `EVENT_KIND_*`) detectados em `plan_lookback + window`; `plan_lookback` = os
@@ -1042,17 +1061,24 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
         ("window_comparator_valid", None if len(buffer) <= WINDOW_DAYS else float(ampla is not None)),
         ("activity_coverage_share", cobertura_atividade),
     )
-    # Incerteza e composição descrevem o observado GUARDADO: em suspensão repetem os últimos válidos do `prev`.
-    incerteza = prev.observed_uncertainty_kcal if prev else None
+    # Incerteza e composição descrevem o observado GUARDADO: em suspensão a composição repete a do `prev` e a incerteza
+    # guardada (`incerteza_base`) cresce com a idade do adaptativo (v5.1, #547).
+    atualizou = not motivos and observado is not None
+    incerteza_base = prev.observed_uncertainty_base_kcal if prev else None
     composicao = prev.composition if prev else None
     if not motivos and observado is not None:
-        incerteza = None
+        incerteza_base = None
         if se_kcal is not None:
             # Aproximação de 1 erro-padrão (não é intervalo de confiança): EP da inclinação × densidade e EP da média do
-            # consumo, somados em quadratura como se independentes. Não capta o erro sistemático de registro nem o da
-            # densidade (este vai em `composition_sensitivity`).
-            incerteza = (se_kcal**2 + (escolhida.intake_se or 0.0) ** 2) ** 0.5
+            # consumo, somados em quadratura como se independentes; v5.1: mais a diferença 28 × 42 dias (o limitante
+            # da estabilidade), para confiança baixa alargar a incerteza em vez de mover a base. Não capta o erro
+            # sistemático de registro nem o da densidade (este vai em `composition_sensitivity`).
+            incerteza_base = (se_kcal**2 + (escolhida.intake_se or 0.0) ** 2 + (diferenca or 0.0) ** 2) ** 0.5
         composicao = _composition_sensitivity(escolhida, massa_gorda)
+    incerteza = incerteza_base
+    if incerteza_base is not None and not atualizou and ultima_atualizacao is not None:
+        idade = (entry.day - ultima_atualizacao).days
+        incerteza = (incerteza_base**2 + idade * UNCERTAINTY_DRIFT_KCAL_PER_SQRT_DAY**2) ** 0.5
     termos = prev.observed_terms if prev else None
     if not motivos and observado is not None:
         termos = ObservedTerms(
@@ -1069,9 +1095,12 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
         confianca = min(v for _, v in componentes)
         if motivos:
             confianca = min(confianca, SUSPENDED_CONFIDENCE_CAP, prev.confidence if prev else confianca)
-    # O peso da mistura persegue a qualidade (já com o teto da suspensão) a passo limitado; o primeiro dia parte de 0.
+    # v5.1 (#547): o peso sai de 0 só com evidência suficiente; depois sobe a passo limitado até 1 em todo dia com
+    # atualização válida e nunca recua (em suspensão, parado). `peso_anterior > 0` é a trava da evidência já vista.
     peso_anterior = prev.mix_weight if prev else 0.0
-    peso_mistura = _clamp(confianca, peso_anterior - MIX_WEIGHT_MAX_DAILY_STEP, peso_anterior + MIX_WEIGHT_MAX_DAILY_STEP)
+    peso_mistura = peso_anterior
+    if atualizou and (peso_anterior > 0.0 or confianca >= MIX_EVIDENCE_MIN_CONFIDENCE):
+        peso_mistura = min(1.0, peso_anterior + MIX_WEIGHT_MAX_DAILY_STEP)
     # v4 (P3): logo depois de um degrau de patamar, a precisão da inclinação ainda não é medível (poucas pesagens no
     # segmento novo); a qualidade cai a 0 por falta de dado, não por evidência ruim, então o peso da mistura fica parado.
     pesagens_segmento = sum(1 for w in janela[peso.segment_start:] if w.weight.used and not w.phase_excluded)
@@ -1123,6 +1152,7 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
         quality_components=tuple(componentes),
         quality_inputs=entradas_qualidade,
         observed_uncertainty_kcal=incerteza,
+        observed_uncertainty_base_kcal=incerteza_base,
         composition=composicao,
         mix_weight=peso_mistura,
         plan_events=eventos_plano,

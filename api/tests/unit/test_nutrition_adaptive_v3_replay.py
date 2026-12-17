@@ -251,7 +251,7 @@ def test_observado_v3_perto_do_gasto_real(resultados):
 def test_v3_registra_janela_e_motivo(resultados):
     for n, (_, _, estados) in resultados.items():
         ult = estados[-1]
-        assert ult.algorithm_version == "adaptive-v5", n
+        assert ult.algorithm_version == "adaptive-v5.1", n
         assert ult.window_days > 0, n
         assert ult.window_selection_reason, n
         assert ult.to_dict()["window_selection_reason"] == ult.window_selection_reason, n
@@ -264,19 +264,20 @@ def test_outlier_isolado_nao_explode_o_observado(resultados):
 
 
 # v3 documentada (mapa/ADR 0042): (observado, base, qualidade, janela). Tolerancias declaradas: 2% nos kcal,
-# 0,03 na qualidade, janela exata. Se mudar, atualizar a tabela do ADR junto.
+# 0,03 na qualidade, janela exata. Se mudar, atualizar a tabela do ADR junto. v5.1 (#547): a base passou a seguir o
+# adaptativo depois da evidência (a mistura não recua com a qualidade): 4, 5, 6b, 8, 6b com evento e 9 mudaram de base.
 _V3_DOC = {
     "1 perda estavel": (2506, 2507, 1.00, 28),
     "2 manutencao ruido": (2567, 2568, 1.00, 28),
     "3 ganho": (2616, 2617, 1.00, 28),
-    "4 perda 8d sem peso": (2511, 2471, 0.85, 28),
-    "5 perda 40% parcial": (2506, 2411, 0.71, 28),
+    "4 perda 8d sem peso": (2511, 2510, 0.85, 28),
+    "5 perda 40% parcial": (2506, 2507, 0.71, 28),
     "6a outlier +4kg": (2502, 2504, 1.00, 28),
-    "6b degrau persistente": (2152, 2289, 0.66, 28),
+    "6b degrau persistente": (2152, 2268, 0.66, 28),
     "7 perda 3 pesagens/sem": (2512, 2505, 1.00, 28),
-    "8 lacuna + consumo recente": (2554, 2207, 0.21, 28),
-    "6b com evento": (2513, 2500, 0.98, 28),
-    "9 cutting->manutencao": (2518, 2496, 0.83, 28),
+    "8 lacuna + consumo recente": (2554, 2560, 0.21, 28),
+    "6b com evento": (2513, 2508, 0.98, 28),
+    "9 cutting->manutencao": (2518, 2528, 0.83, 28),
 }
 TOL_KCAL_REL, TOL_QUALIDADE = 0.02, 0.03
 
