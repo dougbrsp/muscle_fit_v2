@@ -20,7 +20,8 @@ limitação.
 
 Dias escolhidos (N1, decisão D5): o usuário marca cada dia da semana como alto,
 normal ou baixo (`validate_cycle_days`; 0 = segunda … 6 = domingo, como em
-`phases.refeed_dates`); o botão "puxar do Modelo" usa `propose_day_kinds`. A semana
+`phases.refeed_dates`); o botão "puxar do Modelo" usa `day_kinds_from_planned_load`
+(tempo planejado de cada dia contra a média da semana, #552). A semana
 pode ter só dias altos e normais, ou só baixos e normais: os multiplicadores nominais
 (1,25 / 1,0 / 0,75) são reescalados por um fator comum para somar 7, e o dia normal
 pode sair diferente de 1,0 (ex.: 0,933). `week_multipliers` devolve o multiplicador real
@@ -65,6 +66,9 @@ NORMAL_CARB_MULTIPLIER: Final[float] = 1.0
 MIN_LOW_CARB_G_PER_KG: Final[float] = MIN_CARB_G_PER_KG
 
 LIMIT_WEEK_NOT_SEVEN_DAYS = "week_must_have_seven_days"
+# "Puxar do Modelo" (#552): o dia da semana cuja carga planejada (tempo do Modelo) passa da média da semana por mais
+# que esta fração é alto; abaixo dela por mais que esta fração, baixo; dentro, normal.
+TEMPLATE_CYCLE_TOLERANCE_SHARE: Final[float] = 0.10
 LIMIT_CARB_FLOOR_PREVENTS_CYCLE = "carb_floor_prevents_cycle"
 LIMIT_TARGET_NOT_COMPUTABLE = "target_not_computable"
 LIMIT_FAT_COMPENSATION_INFEASIBLE = "fat_compensation_infeasible"
@@ -162,6 +166,29 @@ def day_kinds_for_week(training_days: Sequence[bool]) -> tuple[DayKind, ...]:
     if all(flags) or not any(flags):
         return tuple(DayKind.NORMAL for _ in flags)
     return tuple(DayKind.HIGH if treino else DayKind.LOW for treino in flags)
+
+
+def day_kinds_from_planned_load(load_by_day: Sequence[float]) -> tuple[DayKind, ...]:
+    """Tipo de cada dia da semana (7 cargas planejadas ≥ 0, segunda primeiro) pelo desvio da média da semana:
+    acima de +`TEMPLATE_CYCLE_TOLERANCE_SHARE` -> alto, abaixo de −tolerância -> baixo, dentro -> normal (a borda
+    exata é normal). Semana toda zero ou toda dentro da tolerância -> todos normais (sem ciclo). Com dias de treino
+    iguais e descanso zero, dá o mesmo que `day_kinds_for_week`."""
+    if len(load_by_day) != DAYS_PER_WEEK:
+        raise ValueError(LIMIT_WEEK_NOT_SEVEN_DAYS)
+    cargas = [float(c) for c in load_by_day]
+    media = sum(cargas) / DAYS_PER_WEEK
+    if not media > 0:
+        return _flat_week()
+    # Folga de ponto flutuante: 110/100 − 1 dá 0,1000…09, e a borda exata tem de ficar normal.
+    limite = TEMPLATE_CYCLE_TOLERANCE_SHARE + SWING_SCALE_TOLERANCE
+
+    def tipo(carga: float) -> DayKind:
+        desvio = carga / media - 1.0
+        if desvio > limite:
+            return DayKind.HIGH
+        return DayKind.LOW if desvio < -limite else DayKind.NORMAL
+
+    return tuple(tipo(c) for c in cargas)
 
 
 @dataclass(frozen=True)

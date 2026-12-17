@@ -13,6 +13,18 @@ from .services import upsert_body_composition
 
 logger = logging.getLogger(__name__)
 
+# Contexto da pesagem (fonte unica; o estimador de peso consome). post_workout = apos treino/cardio.
+WEIGH_CONTEXTS = ("post_workout",)
+
+
+def _check_weigh_context(value) -> None:
+    if value is not None and value not in WEIGH_CONTEXTS:
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "weigh_context_invalido", "message": f"weigh_context deve ser um de {list(WEIGH_CONTEXTS)}."},
+        )
+
+
 router = APIRouter(prefix="/body-composition", tags=["body-composition"])
 
 
@@ -34,7 +46,12 @@ def create_or_update_body_composition(
 ):
     """Upsert por (user_id, local_date) - contrato legado usado pelo
     MCP/OpenClaw, unificado aqui junto com o CRUD GET/PUT/DELETE."""
-    return upsert_body_composition(payload.model_dump(), user_id=identity.user_id)
+    _check_weigh_context(payload.weigh_context)
+    return upsert_body_composition(
+        payload.model_dump(),
+        user_id=identity.user_id,
+        weigh_context_sent="weigh_context" in payload.model_fields_set,
+    )
 
 
 @router.get("")
@@ -47,7 +64,7 @@ def list_body_composition(
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, local_date, measured_at,
+                SELECT id, local_date, measured_at, weigh_context,
                        weight_kg, bmi, body_fat_percent, fat_mass_kg, fat_free_mass_kg,
                        muscle_mass_kg, skeletal_muscle_percent, body_water_percent,
                        visceral_fat_rating, bone_mass_kg, bmr_kcal,
@@ -91,8 +108,9 @@ def update_body_composition(
 ):
     # `exclude_unset`: campo enviado como null grava NULL; campo ausente nao muda.
     payload = body.model_dump(exclude_unset=True)
+    _check_weigh_context(payload.get("weigh_context"))
     allowed = {
-        "local_date", "measured_at", "weight_kg", "bmi",
+        "local_date", "measured_at", "weigh_context", "weight_kg", "bmi",
         "body_fat_percent", "fat_mass_kg", "fat_free_mass_kg",
         "muscle_mass_kg", "skeletal_muscle_percent", "body_water_percent",
         "visceral_fat_rating", "bone_mass_kg", "bmr_kcal",

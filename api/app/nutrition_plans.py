@@ -57,6 +57,7 @@ from .domain.nutrition import ENGINE_VERSION
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition.energy_expenditure import tdee_breakdown
 from .domain.nutrition.daily_target import (
+    SECONDS_PER_MINUTE,
     TARGET_RECOMPUTE_MAX_DAYS,
     missing_subject_data,
     publication_window,
@@ -97,6 +98,7 @@ from .domain.nutrition.plan import (
 )
 from .intelligence.dashboard.time_windows import user_today_for
 from .intelligence.methodology_volume import is_training_slot_type
+from .periodization.time_estimate import estimate_slot_time
 from .access import require_permission
 from .access.deps import permissions_for_request
 from .nutrition_access import fetch_target_user, resolve_plan_owner, resolve_target_user
@@ -126,6 +128,7 @@ from .request_models import (
 )
 from .security import Identity
 from .template_assignments import db_now, resolve_active_template_id
+from .workout_plan_templates_engine import get_template_if_assigned
 
 router = APIRouter(prefix="/nutrition", tags=["nutrition"])
 logger = logging.getLogger(__name__)
@@ -1088,30 +1091,36 @@ def cycle_days_from_template(
     user_id: Optional[int] = Query(default=None),
     identity: Identity = Depends(require_permission("nutricao.plano", "ver")),
 ):
-    """Botão "puxar do Modelo" (D5): os dias da semana com treino no Modelo atribuído viram dia
-    alto e os demais baixo (`carb_cycling.propose_day_kinds`). É só uma PROPOSTA: o usuário ajusta
-    antes de salvar. Sem Modelo, ou com Modelo sem dia da semana nos slots, não propõe nada e
-    explica em `notes`."""
+    """Botão "puxar do Modelo" (D5, #552): soma o tempo planejado dos slots de treino do Modelo atribuído por dia
+    da semana (`periodization.time_estimate.estimate_slot_time`, com o cardio; descanso = 0) e o motor
+    (`carb_cycling.day_kinds_from_planned_load`) marca alto o dia acima da média da semana, baixo o abaixo e normal o
+    dentro da tolerância. É só uma PROPOSTA: o usuário ajusta antes de salvar. Sem Modelo, ou com Modelo sem dia da
+    semana nos slots, não propõe nada e explica em `notes`. O Modelo vem do mesmo carregador do treino previsto
+    (`get_template_if_assigned`)."""
     aluno = resolve_target_user(identity, permissions_for_request(request, identity), "nutricao.plano", "ver", user_id)
     modelo_id = resolve_active_template_id(aluno)
     notas: list[str] = []
     modelo: Optional[dict[str, Any]] = None
     proposta = None
     dias_treino: Optional[tuple[int, ...]] = None
-    if modelo_id is None:
-        notas.append(NOTE_TEMPLATE_NOT_ASSIGNED)
-    else:
+    carregado = None
+    if modelo_id is not None:
         with _connect() as conn:
             with conn.cursor() as cur:
                 _require_plan_tables(cur)
-                cur.execute(_TEMPLATE_NAME_SQL, (int(modelo_id),))
-                nome = cur.fetchone() or {}
-                cur.execute(_TEMPLATE_SLOTS_SQL, (int(modelo_id),))
-                slots = [
-                    (int(linha["weekday"]) if linha.get("weekday") is not None else None, is_training_slot_type(linha.get("slot_type")))
-                    for linha in (cur.fetchall() or [])
-                ]
-        modelo = {"id": int(modelo_id), "name": nome.get("name")}
+        carregado = get_template_if_assigned(int(modelo_id), aluno)
+    if carregado is None:
+        notas.append(NOTE_TEMPLATE_NOT_ASSIGNED)
+    else:
+        slots = [
+            (
+                int(slot["weekday"]) if slot.get("weekday") is not None else None,
+                is_training_slot_type(slot.get("slot_type")),
+                estimate_slot_time(slot.get("items") or [])["total_seconds"] / SECONDS_PER_MINUTE,
+            )
+            for slot in (carregado.get("slots") or [])
+        ]
+        modelo = {"id": int(modelo_id), "name": carregado.get("name")}
         proposta = propose_cycle_from_template(slots)
         dias_treino = training_weekdays_from_template(slots)
         if proposta is None:

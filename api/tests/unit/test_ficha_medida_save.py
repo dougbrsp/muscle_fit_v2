@@ -43,7 +43,7 @@ def test_insert_sem_medida_grava_reps_e_alvos_nulos():
     services._replace_plan_exercises(cur, 1, [{"sequence": 1, "exercise_name": "Supino", "mapping_id": 5}])
     sql, params = _escrita(cur)
     assert "measure, duration_seconds_target, time_window_seconds" in sql
-    assert params[-4:] == (SetMeasure.REPS.value, None, None, DEFAULT_GOAL.value)
+    assert params[-5:] == (SetMeasure.REPS.value, None, None, DEFAULT_GOAL.value, None)
     assert sql.count("%s") == len(params)
 
 
@@ -55,7 +55,7 @@ def test_insert_grava_a_medida_canonica_do_modelo():
         [{"sequence": 1, "exercise_name": "Prancha", "mapping_id": 5, "measure": " DURATION ", "duration_seconds_target": 60}],
     )
     _sql, params = _escrita(cur)
-    assert params[-4:-1] == (SetMeasure.DURATION.value, 60, None)
+    assert params[-5:-2] == (SetMeasure.DURATION.value, 60, None)
 
 
 def test_update_do_cliente_antigo_preserva_a_medida_gravada():
@@ -72,7 +72,7 @@ def test_update_do_cliente_antigo_preserva_a_medida_gravada():
     sql, params = _escrita(cur)
     assert sql.startswith("UPDATE workout_plan_exercises")
     assert "measure = %s, duration_seconds_target = %s, time_window_seconds = %s" in sql
-    assert params[-5:] == (SetMeasure.DURATION.value, 60, None, DEFAULT_GOAL.value, 77)
+    assert params[-6:] == (SetMeasure.DURATION.value, 60, None, DEFAULT_GOAL.value, None, 77)
     assert sql.count("%s") == len(params)
 
 

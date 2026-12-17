@@ -581,12 +581,20 @@ def _gerar(monkeypatch, template):
     return pgc._dispatch_plan_generation(WorkoutPlanGenerateIn(template_id=5), user_id=1)
 
 
-def test_gerar_ficha_de_modelo_de_forca_e_422_com_a_mensagem(monkeypatch):
-    for volume_mode in ("equipment_series", "percent_budget"):
+def test_gerar_ficha_de_modelo_de_forca_fora_do_modo_b_e_422_com_a_mensagem(monkeypatch):
+    for volume_mode in ("percent_budget", None):
         with pytest.raises(HTTPException) as exc:
             _gerar(monkeypatch, {"id": 5, "volume_mode": volume_mode, "training_engine": ENGINE_STRENGTH_V1})
         assert exc.value.status_code == 422
-        assert exc.value.detail == pgc.STRENGTH_ENGINE_NOT_READY_MESSAGE
+        assert exc.value.detail == pgc.STRENGTH_ENGINE_NEEDS_EQUIPMENT_SERIES_MESSAGE
+
+
+def test_gerar_ficha_de_modelo_de_forca_no_modo_b_segue_para_o_modo_b(monkeypatch):
+    from app.generation import mode_b
+
+    monkeypatch.setattr(mode_b, "generate_plan_draft_from_equipment_template", lambda **kw: {"draft": True})
+    out = _gerar(monkeypatch, {"id": 5, "volume_mode": "equipment_series", "training_engine": ENGINE_STRENGTH_V1})
+    assert out == {"draft": True}
 
 
 @pytest.mark.parametrize("engine", [ENGINE_STANDARD, None, "lixo", b"standard"])

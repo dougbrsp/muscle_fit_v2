@@ -1031,7 +1031,8 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "O Modelo não define os dias da semana dos treinos: marque os dias à mão."
     ),
     plan_mod.NOTE_TEMPLATE_NO_CYCLE: (
-        "O Modelo treina todos os dias (ou nenhum): não há dia de mais ou menos gasto para marcar."
+        "As sessões do Modelo têm tempo e gasto planejados parecidos (até "
+        f"{cc_mod.TEMPLATE_CYCLE_TOLERANCE_SHARE:.0%} da média da semana): não há dia de mais ou menos gasto para marcar."
     ),
     dt_mod.LIMIT_MANUAL_TARGETS_IGNORE_PHASE: (
         "Pausa ou refeed: as gramas manuais continuam as mesmas (a fase não as altera)."
@@ -1721,3 +1722,41 @@ def field_sources_public(raw: Any) -> list[dict[str, Any]]:
         }
         for origem in catalog_mod.parse_field_sources(raw)
     ]
+
+
+def target_balance_range_public(faixa: "dt_mod.BalanceRange | None") -> dict[str, Any] | None:
+    """Faixa do balanço real da meta do dia (#547; dono `daily_target.target_balance_range`) com rótulo e detalhe
+    pt-BR prontos; números interpolados da faixa, nenhum escrito à mão. `None` sem faixa (nada a exibir)."""
+    if faixa is None:
+        return None
+    corpo = faixa.to_dict()
+    baixo, alto, folga = corpo["low_kcal"], corpo["high_kcal"], corpo["tolerance_kcal"]
+    incerteza = (alto - baixo) / 2.0
+    margem = f"Com a incerteza do gasto (±{incerteza:.0f} kcal)"
+    sentido, status = faixa.direction, faixa.status
+    if sentido == strategy_mod.Strategy.CUTTING:
+        label = f"Déficit real entre {baixo:.0f} e {alto:.0f} kcal" if baixo >= 0 else (
+            f"Balanço real entre superávit de {-baixo:.0f} e déficit de {alto:.0f} kcal"
+        )
+        detail = {
+            dt_mod.BALANCE_RANGE_OK: f"{margem}, a meta do dia mantém o déficit com folga.",
+            dt_mod.BALANCE_RANGE_NEAR_MAINTENANCE: (
+                f"{margem}, o déficit pode cair a {baixo:.0f} kcal, perto da manutenção (menos de {folga:.0f} kcal)."
+            ),
+            dt_mod.BALANCE_RANGE_CROSSES: f"{margem}, a meta do dia pode virar superávit: o déficit não está garantido.",
+        }[status]
+    elif sentido == strategy_mod.Strategy.BULKING:
+        label = f"Superávit real entre {-alto:.0f} e {-baixo:.0f} kcal" if alto <= 0 else (
+            f"Balanço real entre déficit de {alto:.0f} e superávit de {-baixo:.0f} kcal"
+        )
+        detail = {
+            dt_mod.BALANCE_RANGE_OK: f"{margem}, a meta do dia mantém o superávit com folga.",
+            dt_mod.BALANCE_RANGE_NEAR_MAINTENANCE: (
+                f"{margem}, o superávit pode cair a {-alto:.0f} kcal, perto da manutenção (menos de {folga:.0f} kcal)."
+            ),
+            dt_mod.BALANCE_RANGE_CROSSES: f"{margem}, a meta do dia pode virar déficit: o superávit não está garantido.",
+        }[status]
+    else:
+        label = f"Balanço real entre {baixo:.0f} e {alto:.0f} kcal (positivo = déficit)"
+        detail = f"{margem}, o balanço real da meta de manutenção varia nessa faixa."
+    return {**corpo, "label": label, "detail": detail}

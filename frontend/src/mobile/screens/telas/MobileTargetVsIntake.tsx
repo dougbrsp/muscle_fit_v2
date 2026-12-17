@@ -8,6 +8,7 @@ import { macroRows, ringParts } from '@/lib/nutrition-dashboard';
 import { nutrientField, nutritionNotice } from '@/lib/nutrition-constants';
 import { formatKcal, formatSignedKcal, formatTotal, formatWithUnit, shareToPercent } from '@/lib/nutrition-format';
 import { macroAdjustment } from '@/components/nutrition/TargetVsIntakeCard';
+import { TargetBalanceRange } from '@/components/nutrition/TargetBalanceRange';
 import type { BalanceRow, MacroTargetAdjustment, NutritionDay } from '@/lib/nutrition-types';
 import { ListBlock, ListGroup, ListRow } from '../../ui';
 
@@ -134,6 +135,7 @@ export function MobileTargetVsIntake({ day }: { day: NutritionDay }) {
         </Text>
       ) : null}
       <NutritionLimitations items={day.target_notices} title="Meta do dia" tone="info" />
+      <TargetBalanceRange range={day.target_balance_range} />
       <NutritionLimitations items={day.balance.limitations} title="Sobre o balanço" tone="info" />
       {meta ? <NutritionLimitations items={meta.limitations} title="Sobre a meta" tone="info" /> : null}
     </>

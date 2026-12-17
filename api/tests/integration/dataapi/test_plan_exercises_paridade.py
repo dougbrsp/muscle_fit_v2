@@ -220,3 +220,39 @@ def test_snapshot_gravado_e_o_mesmo_que_volta_na_releitura(prescricao_nos_dois_b
     assert result["relido"][0]["clamps"] == [
         {"field": "rpe_target", "from": 10, "to": 9, "reason": "EQUIPMENT_SAFETY"}
     ]
+
+
+# --- set_plan (#508): plano por serie da ficha de forca -------------------------------------
+
+SET_PLAN = [
+    {"type": "top_set", "load_pct": 100, "load_basis": "e1rm", "reps_min": 3, "reps_max": 3, "rpe": 9},
+    {"type": "back_off", "load_pct": 90, "load_basis": "anchor", "reps_min": 5, "reps_max": 5, "rpe": 9},
+]
+
+
+def _set_plan_roundtrip(raw, user_id):
+    with raw.cursor() as cur:
+        cur.execute("INSERT INTO workout_plans (user_id, name) VALUES (%s, 'Ficha forca')", (user_id,))
+        plan_id = cur.lastrowid
+
+    def save(**fields):
+        with appdb.transaction() as conn:
+            with conn.cursor() as cur:
+                services._replace_plan_exercises(
+                    cur, plan_id, [_ex(sequence=1, exercise_name="Supino reto", mapping_id=1001, sets_count=2, **fields)], None
+                )
+        with appdb.transaction() as conn:
+            with conn.cursor() as cur:
+                return services.get_workout_plan(plan_id, user_id=user_id)["exercises"][0]["set_plan"]
+
+    gravado = save(set_plan=SET_PLAN)
+    preservado = save()  # reenvio sem a chave preserva
+    limpo = save(set_plan=None)  # null limpa
+    return gravado, preservado, limpo
+
+
+def test_set_plan_round_trip_preserva_sem_a_chave_e_null_limpa(plan_catalog, raw):
+    gravado, preservado, limpo = _set_plan_roundtrip(raw, plan_catalog)
+    assert [s["type"] for s in gravado] == ["top_set", "back_off"]
+    assert preservado == gravado
+    assert limpo is None

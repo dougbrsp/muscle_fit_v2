@@ -81,6 +81,19 @@ import { calibrationLabel, suggestedProgressionTargets, suggestionCalibrationLab
 import { useEquipmentLoadCeiling } from './useEquipmentLoadCeiling';
 import { resolveNextSetPreview } from '@/lib/workout-mode-next-set';
 import {
+  hasStrengthSeries,
+  strengthIndexFromServer,
+  strengthPlanApplies,
+  strengthPrefill,
+  strengthSavedPlanIndex,
+  strengthServerLoad,
+  strengthSkipsAfterSave,
+  strengthSetLabel,
+  strengthSetPayload,
+} from '@/lib/workout-mode-strength';
+import { StrengthPlanSets } from './StrengthPlanSets';
+import { WARMUP_TYPE_CODE } from '@/lib/strength-set-plan';
+import {
   measureLoggerDefaults,
   optionalLoadDefault,
   measureSetLabel,
@@ -704,6 +717,29 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       ),
     enabled: Boolean(session.workout_plan_id),
   });
+
+  // Motor de força (#508): ao abrir/retomar, a posição no plano vem de `strength_current_index` do
+  // GET da sessão (o Modo Treino lê as séries por /activities, que não a traz). Chave sob
+  // `activityQueryKey`: toda invalidação após salvar a série refaz esta consulta também.
+  const planHasStrength = Boolean((planQuery.data?.exercises as WorkoutModePlanExercise[] | undefined)?.some((ex) => hasStrengthSeries(ex.series)));
+  const strengthSessionQuery = useQuery({
+    queryKey: [...activityQueryKey, 'strength-position'],
+    networkMode: 'always',
+    queryFn: () =>
+      apiFetch<{
+        exercises: Array<{
+          id: number;
+          strength_current_index?: number | null;
+          strength_next_load?: number | null;
+          strength_plan_active?: boolean;
+        }>;
+      }>(
+        `/workout-sessions/${session.session_id}`,
+      ),
+    enabled: planHasStrength,
+  });
+  // Aquecimentos pulados na tela (não gravados): por exercício da ficha, só até a próxima série salva.
+  const [strengthSkips, setStrengthSkips] = useState<Record<string, number>>({});
 
   const gymEquipmentQuery = useQuery({
     queryKey: ['workout-mode-plan-gym-equipment', session.gym_id],
@@ -1807,6 +1843,10 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           set_number: physicalSetNumber,
           client_key: mainClientKey,
           ...(values.set_type ? { set_type: values.set_type } : {}),
+          // Motor de força (#508): tipo registrado e carga prevista vêm prontos do servidor.
+          ...(strength && values.technique_code == null
+            ? strengthSetPayload(strength.item, strength.serverLoadKg)
+            : {}),
           reps: values.reps,
           weight_kg: values.weight_kg,
           rpe: values.rpe,
@@ -1897,6 +1937,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       // "SÉRIE SALVA": erro nunca chega a este ponto. Série só na fila offline
       // NÃO é "salva": o descanso mostra "salva no aparelho" até o 2xx.
       setLastSavedSet({ forKey: evalKey, saved: saved ?? {} });
+      if (evalKey != null) setStrengthSkips((prev) => strengthSkipsAfterSave(prev, evalKey, values.set_type));
       if (opensApplication) {
         // Etapas (#366): sem o descanso do item; no rest-pause a pausa antes da
         // 1ª etapa (PAUSA_INICIAL) é do estado das etapas e conta deste toque.
@@ -2782,6 +2823,36 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   const loggedSetsSoFar = (current.loggedRow?.sets || []).filter((set) => !isPreparatorySetType(set.set_type));
   const lastSet = findAnchorWorkingSet(loggedSetsSoFar) ?? loggedSetsSoFar[loggedSetsSoFar.length - 1];
 
+  // Motor de força (#508): exercício com `series` do servidor segue o plano por série. A carga
+  // da série atual é a `next_set_load` devolvida ao salvar a anterior, senão a prevista da série.
+  const sessionStrength = strengthSessionQuery.data?.exercises?.find((ex) => ex.id === current.loggedRow?.id);
+  // Deload/sem plano (`strength_plan_active === false`): segue o caminho sem `series`.
+  const strengthSeries =
+    hasStrengthSeries(current.planExercise.series) && strengthPlanApplies(sessionStrength?.strength_plan_active)
+      ? current.planExercise.series
+      : null;
+  const savedPlanIndex =
+    lastSavedSet && lastSavedSet.forKey === currentKey ? strengthSavedPlanIndex(lastSavedSet.saved) : undefined;
+  const sessionPlanIndex = sessionStrength?.strength_current_index;
+  const strengthIndex = strengthSeries
+    ? strengthIndexFromServer(
+        strengthSeries.length,
+        savedPlanIndex !== undefined ? { planIndex: savedPlanIndex } : { currentIndex: sessionPlanIndex },
+        (currentKey != null ? strengthSkips[currentKey] : undefined) ?? 0,
+      )
+    : 0;
+  const strengthItem = strengthSeries && !advancedStage ? (strengthSeries[strengthIndex] ?? null) : null;
+  const canSkipStrengthWarmup =
+    strengthItem != null && strengthItem.type === WARMUP_TYPE_CODE && strengthIndex < (strengthSeries?.length ?? 0) - 1;
+  const strengthServerLoadKg = strengthServerLoad(
+    lastSavedSet && lastSavedSet.forKey === currentKey ? lastSavedSet.saved.next_set_load?.load_kg : null,
+    sessionStrength?.strength_next_load,
+  );
+  const strength =
+    strengthItem != null
+      ? { item: strengthItem, serverLoadKg: strengthServerLoadKg, prefill: strengthPrefill(strengthItem, strengthServerLoadKg) }
+      : null;
+
   const suggestion = evaluation.result && evaluation.forKey === currentKey ? evaluation.result : null;
   // Campos e valores iniciais pela medida (núcleo, Lote T5). Em reps: IA >
   // última série > alvo da ficha > fallback do backend, como sempre.
@@ -2793,7 +2864,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     lastSet: lastSet ?? null,
     suggestedReps: suggestion?.suggested_next_reps ?? null,
   });
-  const defaultReps = measureDefaults.reps;
+  const defaultReps = strength ? strength.prefill.reps : measureDefaults.reps;
   // Carga da próxima série: sugestão da IA (cuja carga final já é a da regra
   // do motor quando ela se aplica) > carga da próxima série devolvida pelo
   // MOTOR no salvamento da série (`next_set_load`, regra de 2026-10-12, vale
@@ -2818,14 +2889,21 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     lastSetWeightKg: lastSet?.weight_kg != null ? Number(lastSet.weight_kg) : null,
     loadWithinCeiling: pairChanged ? null : (current.planExercise.load_within_ceiling ?? null),
   });
-  const defaultWeight = measureDefaults.loadOptional ? measuredDefaultWeight : repsDefaultWeight;
+  // Força (#508): carga prevista do servidor; `null` = sem previsão, o usuário digita (sem número inventado).
+  const defaultWeight = strength
+    ? strength.prefill.weightKg
+    : measureDefaults.loadOptional
+      ? measuredDefaultWeight
+      : repsDefaultWeight;
   // Sugestão da IA (já clampada no servidor) > RPE da última série desta
   // sessão > alvo da prescrição. `clampRpeSuggestion` garante que nem o RPE
   // repetido da última série ofereça um valor acima do teto de hoje (§5.7: o
   // que foi registrado não é reescrito, mas a tela nunca OFERECE 10 onde a
   // falha não é permitida).
   // RPE esperado da série de trabalho (posição ordinal), já cortado pelo teto.
-  const workingExpectedRpe = prescription?.charged_rpe_targets_by_set?.[workingSetNumber - 1] ?? null;
+  const workingExpectedRpe = strength
+    ? strength.prefill.rpe
+    : (prescription?.charged_rpe_targets_by_set?.[workingSetNumber - 1] ?? null);
   const defaultRpe = clampRpeSuggestion(
     suggestion?.suggested_next_rpe != null
       ? suggestion.suggested_next_rpe
@@ -3715,6 +3793,23 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
               {overrideCalibrationLabel}
             </Badge>
           )}
+          {strengthSeries && (
+            <StrengthPlanSets
+              onSkipWarmup={
+                canSkipStrengthWarmup && currentKey != null
+                  ? () =>
+                      setStrengthSkips((prev) => ({
+                        ...prev,
+                        [currentKey]: (prev[currentKey] ?? 0) + 1,
+                      }))
+                  : undefined
+              }
+              series={strengthSeries}
+              currentIndex={strengthIndex}
+              currentLoadKg={strengthServerLoadKg}
+              weightUnit={weightUnit}
+            />
+          )}
           <SetLoggerCard
             exerciseName={effectiveExerciseName}
             goalBadge={currentGoalBadge}
@@ -3728,7 +3823,12 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
             equipmentPhotoUrl={currentEquipmentPhotoUrl}
             muscleGroup={current.planExercise.muscle_primary}
             muscleSecondaryGroup={current.planExercise.muscle_secondary}
-            setLabel={measureSetLabel(`Série ${workingSetNumber} de ${current.targetCount}`, measureSpec)}
+            setLabel={
+              strength && strengthSeries
+                ? strengthSetLabel(strengthSeries, strengthIndex)
+                : measureSetLabel(`Série ${workingSetNumber} de ${current.targetCount}`, measureSpec)
+            }
+            setType={strength?.item.logged_set_type}
             repsTarget={effectiveRepsTarget}
             loadTarget={effectiveLoadTarget}
             // Fix M97: faixa de força por %1RM congelada (pronta do backend).

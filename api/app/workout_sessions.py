@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field, model_validator
 from .advanced_techniques import ensure_valid_codes
 from .db import is_duplicate_key_error, transaction
 from .domain import effective_intensity
+from .domain.strength import live as strength_live
 from .domain.intensity_status_labels import intensity_status_label, reps_position_label, safety_event_label
 from .domain.progression_engine import SAFETY_ALERT_EVENTS
 from .domain.calories_source import source_on_manual_write
@@ -79,6 +80,7 @@ from .engine_decision_context import (
     load_deload_prescription,
     load_pair_step_context,
     read_pair_load_ceiling,
+    read_pair_load_convention,
     next_set_load_for,
     safe_read,
 )
@@ -719,13 +721,15 @@ _SESSION_READ_SQL = (
     f"a.name, a.{DELOAD_SOURCE_COLUMN} AS deload_source FROM activities a WHERE a.user_id = %s"
 )
 _SESSION_EXERCISES_READ_SQL = (
-    "SELECT id, client_key, original_name, mapping_id, equipment_id, sequence "
-    "FROM exercises WHERE activity_id = %s ORDER BY sequence, id"
+    "SELECT e.id, e.client_key, e.original_name, e.mapping_id, e.equipment_id, e.sequence, wpe.set_plan_json, "
+    "wpe.prescription_json, COALESCE(e.mapping_id, wpe.mapping_id) AS plan_mapping_id "
+    "FROM exercises e LEFT JOIN workout_plan_exercises wpe ON wpe.id = e.workout_plan_exercise_id "
+    "WHERE e.activity_id = %s ORDER BY e.sequence, e.id"
 )
 _SESSION_SETS_READ_SQL = (
     "SELECT s.exercise_id, s.set_number, s.set_type, s.reps, s.weight_kg, s.rpe, "
     f"{', '.join('s.' + f for f in SIDE_FIELDS)}, s.measure, s.duration_seconds, s.client_key, "
-    "s.technique_code, s.anchor_set_number "
+    "s.technique_code, s.anchor_set_number, s.reps_pending, s.muscle_pain, s.joint_pain "
     "FROM exercise_sets s JOIN exercises e ON e.id = s.exercise_id WHERE e.activity_id = %s "
     "ORDER BY s.exercise_id, s.set_number"
 )
@@ -784,6 +788,9 @@ def get_session_detail(
                     "equipment_id": ex.get("equipment_id"),
                     "sequence": ex.get("sequence"),
                     "sets": [],
+                    "_pending": set(),
+                    "_raw_sets": [],
+                    "_plan_row": ex,
                 }
                 for ex in (cur.fetchall() or [])
             ]
@@ -811,6 +818,41 @@ def get_session_detail(
                         "anchor_set_number": st.get("anchor_set_number"),
                     }
                 )
+                target["_raw_sets"].append(st)
+                if st.get("reps_pending"):
+                    target["_pending"].add(st["set_number"])
+            # #508: sessao de deload nao usa o plano de forca (o POST desvia para o dono do deload).
+            deload = is_deload_session(row.get("deload_source"))
+            planned = []
+            for ex in exercises:
+                plan_row = ex.pop("_plan_row")
+                pending, raw_sets = ex.pop("_pending"), ex.pop("_raw_sets")
+                plan, frozen = strength_live.read_plan(plan_row.get("set_plan_json"), plan_row.get("prescription_json"))
+                ex["strength_plan_active"] = bool(plan) and not deload
+                ex["strength_current_index"], ex["strength_next_load"] = None, None
+                if ex["strength_plan_active"]:
+                    planned.append((ex, plan_row, plan, frozen, [s for s in raw_sets if s["set_number"] not in pending]))
+            # Posicao e carga da proxima serie prontas (dono `strength.live`), sobre as series CONFIRMADAS,
+            # pelo mesmo caminho do POST; passo e teto em leitura unica (nao por exercicio).
+            inputs = (
+                safe_read(_strength_pair_inputs_bulk, conn, identity.user_id, [p[1] for p in planned],
+                          default={}, event="strength.pair_inputs_failed")
+                if planned else {}
+            )
+            for ex, plan_row, plan, frozen, confirmed in planned:
+                step, ceiling = inputs.get(plan_row["id"], (None, None))
+                ex["strength_current_index"] = strength_live.plan_position(confirmed, plan)
+                last = confirmed[-1] if confirmed else {}
+                # Convencao de carga so importa para a dor (1 leitura apenas quando ha dor na ultima serie).
+                convention = (
+                    safe_read(read_pair_load_convention, conn, plan_row.get("plan_mapping_id"), plan_row.get("equipment_id"),
+                              event="strength.pair_convention_failed")
+                    if last.get("muscle_pain") or last.get("joint_pain") else None
+                )
+                nxt = strength_live.next_load_after_confirmed(
+                    plan, confirmed, frozen_loads=frozen, step_kg=step, max_load_kg=ceiling, load_convention=convention
+                )
+                ex["strength_next_load"] = None if nxt is None else nxt.load_kg
             return {**session, "exercises": exercises}
 
 
@@ -1169,6 +1211,61 @@ def _engine_target_kg(exercise_row: dict[str, Any]) -> Optional[float]:
     return decision.load_kg if decision is not None else None
 
 
+def _strength_recorded_sets(cur, exercise_id: int, set_number: int) -> list[dict[str, Any]]:
+    """Series do exercicio na sessao, exceto a de `set_number` (ordem do registro)."""
+    cur.execute(
+        "SELECT set_number, weight_kg, set_type FROM exercise_sets "
+        f"WHERE exercise_id = %s AND set_number <> %s AND {sql_set_confirmed('reps_pending')} ORDER BY set_number",
+        (exercise_id, set_number),
+    )
+    return list(cur.fetchall() or [])
+
+
+def _strength_pair_inputs_bulk(conn, user_id: Any, rows: list[dict[str, Any]]) -> dict[Any, tuple[Any, Any]]:
+    """GET: `exercises.id` -> (passo, teto) do par, o MESMO do POST (`equipment.load_increment_kg` e
+    `user_equipment_load_ceilings`), em leitura unica: 2 SELECTs pequenos + o memo de passos e de
+    tetos (1 cada) por requisicao, qualquer que seja o numero de exercicios."""
+    from .equipment_load_ceiling import ceilings_for_pairs, resolve_pairs
+    from .progression_state import load_equipment_steps
+
+    pairs = [(r["plan_mapping_id"], r["equipment_id"]) for r in rows if r.get("plan_mapping_id") and r.get("equipment_id")]
+    resolved = resolve_pairs(conn, pairs)
+    steps = load_equipment_steps(conn, sorted({p.equipment_id for p in resolved.values()}))
+    by_pair = ceilings_for_pairs(conn, int(user_id), pairs, resolved=resolved)
+    out: dict[Any, tuple[Any, Any]] = {}
+    for r in rows:
+        key = (int(r["plan_mapping_id"]), int(r["equipment_id"])) if r.get("plan_mapping_id") and r.get("equipment_id") else None
+        eq = resolved[key].equipment_id if key in resolved else None
+        ceiling = by_pair[key].ceiling if key in by_pair else None
+        out[r["id"]] = (equipment_step_kg(steps.get(eq) if eq is not None else None), ceiling)
+    return out
+
+
+def _strength_plan_index(cur, exercise_id: int, exercise_row: dict[str, Any], set_number: int, set_type: Any, weight_kg: Any, next_set, reps_pending: bool) -> Optional[int]:
+    """Plano CONCLUIDO (sem `next_set_load` a carregar o `plan_index`): o tamanho do plano, em
+    `strength_plan_index`. `None` com proxima serie, serie pendente ou fora do motor de forca."""
+    if next_set is not None or reps_pending or is_deload_session(exercise_row.get("deload_source")):
+        return None
+    plan, _ = strength_live.read_plan(exercise_row.get("set_plan_json"))
+    if not plan:
+        return None
+    recorded = strength_live.recorded_through(
+        _strength_recorded_sets(cur, exercise_id, set_number),
+        {"set_number": set_number, "weight_kg": weight_kg, "set_type": set_type},
+    )
+    return len(plan) if strength_live.plan_position(recorded, plan) >= len(plan) else None
+
+
+def _strength_planned_rpe(cur, exercise_id: int, exercise_row: dict[str, Any], set_number: int, intensity) -> Any:
+    """Motor de forca: RPE do plano para a serie `set_number` (posicao entre as registradas, cortado
+    pelo teto efetivo; dono `strength.live`). `None` sem `set_plan` ou sem RPE na serie: segue o caminho atual."""
+    plan, _ = strength_live.read_plan(exercise_row.get("set_plan_json"))
+    if not plan:
+        return None
+    rows = _strength_recorded_sets(cur, exercise_id, set_number)
+    return strength_live.planned_rpe_for_set(plan, rows, set_number, ceiling=intensity.ceiling)
+
+
 def _evaluate_set(
     conn,
     cur,
@@ -1326,6 +1423,27 @@ def _evaluate_set(
                 conn, user_id, exercise_row.get("mapping_id"), exercise_row.get("gym_equipment_id")
             ),
         )
+    plan, frozen = strength_live.read_plan(exercise_row.get("set_plan_json"), exercise_row.get("prescription_json"))
+    if plan and not deload:
+        # Motor de forca: a proxima serie vem do plano (dono `strength.live`), nao das regras de carga.
+        recorded = strength_live.recorded_through(
+            _strength_recorded_sets(cur, exercise_id, set_number),
+            {"set_number": set_number, "weight_kg": weight_kg, "set_type": set_type},
+        )
+        return reading, strength_live.next_set_load_from_plan(
+            plan,
+            recorded,
+            executed_kg=weight_kg,
+            step_kg=pair.step_kg if pair is not None else None,
+            frozen_loads=frozen,
+            max_load_kg=pair.max_load_kg if pair is not None else None,
+            rpe_ceiling=intensity.ceiling,
+            set_type=set_type,
+            reps=reps,
+            joint_pain=joint_pain,
+            muscle_pain=muscle_pain,
+            load_convention=pair.load_convention if pair is not None else None,
+        )
     if deload:
         # M97 D: a carga da proxima serie vem do dono do deload (60% da trilha).
         # Falha ao ler o par -> passo default (como a regra normal).
@@ -1381,6 +1499,8 @@ def _resync_planned_rpe_after_late_set(cur: Any, exercise_id: int, set_number: i
     do POST). So regrava as seguintes confirmadas, de repeticoes, sem protocolo,
     SEM `technique_code` (serie de tecnica fica fora, ADR 0026/PR #287) e com
     esperado ja gravado; so quando o valor muda. Nao toca `rpe_target_effective`."""
+    if exercise_row.get("set_plan_json"):  # motor de forca: o RPE vem do plano, nao da rampa
+        return
     plan_rpe = effective_intensity.plan_rpe_target(exercise_row.get("prescription_json"), exercise_row.get("plan_rpe_target"))
     if not effective_intensity.has_planned_rpe_ramp(plan_rpe):
         return
@@ -1424,6 +1544,7 @@ def _set_response(
     next_set,
     client_key: Optional[str],
     duplicate: bool,
+    strength_plan_index: Optional[int] = None,
     intensive: Optional[dict[str, Any]] = None,
     form_practice: bool = False,
     form_practice_locked: bool = False,
@@ -1461,6 +1582,8 @@ def _set_response(
         # o Modo Treino mostra e pre-preenche com ela, com ou sem IA. `None`
         # fora da regra (serie nao-working, sem carga, assistido/peso corporal).
         "next_set_load": next_set.to_dict() if next_set is not None else None,
+        # #508: com o plano de forca CONCLUIDO (sem proxima serie), o tamanho do plano; senao None.
+        "strength_plan_index": strength_plan_index,
         "client_key": client_key,
         # True = esta chamada repetiu uma `client_key` já gravada: nada foi
         # gravado de novo (série, agregados, eventos de segurança).
@@ -1559,6 +1682,7 @@ def _duplicate_set_response(
         reps_pending=is_pending_set(stored),
         protocol_target=_stored_protocol_target(stored),
     )
+    strength_plan_index = _strength_plan_index(cur, exercise_id, exercise_row, stored['set_number'], stored['set_type'], stored['weight_kg'], next_set, is_pending_set(stored))
     return _set_response(
         session_id,
         exercise_id,
@@ -1571,6 +1695,7 @@ def _duplicate_set_response(
         intensity=intensity,
         reading=reading,
         next_set=next_set,
+        strength_plan_index=strength_plan_index,
         client_key=client_key,
         duplicate=True,
         intensive=stored,
@@ -1592,7 +1717,7 @@ def _session_exercise_row(cur, session_id: int, exercise_id: int) -> dict[str, A
         """
         SELECT e.id, wpe.advanced_technique AS plan_technique,
                wpe.reps_target AS plan_reps_target, wpe.prescription_json,
-               wpe.rpe_target AS plan_rpe_target,
+               wpe.rpe_target AS plan_rpe_target, wpe.set_plan_json,
                wpe.mapping_id AS plan_mapping_id, wpe.preferred_equipment_id AS plan_gym_equipment_id,
                wpe.training_goal AS plan_training_goal,
                COALESCE(e.mapping_id, wpe.mapping_id) AS mapping_id,
@@ -1758,6 +1883,7 @@ def add_session_set(
                 reps_pending=payload.reps_pending,
                 protocol_target=protocol_target,
             )
+            strength_plan_index = _strength_plan_index(cur, exercise_id, exercise_row, set_number, set_type, payload.weight_kg, next_set, payload.reps_pending)
             safety_event = reading.safety_event
             # Lote T3: medida ausente = `reps` (já validada pelo modelo).
             measure, duration_seconds = set_measure_columns(payload.model_dump())
@@ -1776,6 +1902,9 @@ def add_session_set(
             # para comparar com o realizado depois. Gravado no envio; corrigido so
             # por chegada fora de ordem na mesma sessao (#241, ADR 0026, decisao de 21/11/2026).
             rpe_target_planned = effective_intensity.planned_set_rpe_target(set_type, reading.target)
+            plan_rpe = _strength_planned_rpe(cur, exercise_id, exercise_row, set_number, intensity)
+            if plan_rpe is not None:
+                rpe_target_planned = effective_intensity.planned_set_rpe_target(set_type, plan_rpe)
             completed_at = None
             if payload.completed_at is not None:
                 completed_at = _to_user_wall_clock(payload.completed_at, user_timezone(conn, identity.user_id))
@@ -1914,6 +2043,7 @@ def add_session_set(
         intensity=intensity,
         reading=reading,
         next_set=next_set,
+        strength_plan_index=strength_plan_index,
         client_key=client_key,
         duplicate=False,
         intensive=intensive,
@@ -1989,6 +2119,7 @@ def update_session_set(
                 reps_pending=bool(merged["reps_pending"]),
                 protocol_target=_stored_protocol_target(stored),
             )
+            strength_plan_index = _strength_plan_index(cur, exercise_id, exercise_row, set_number, set_type, merged.get('weight_kg'), next_set, bool(merged['reps_pending']))
             safety_event = reading.safety_event
             # #241: serie que chegou pendente e so agora e confirmada (e a de trabalho, de
             # repeticoes, sem protocolo, com esperado ja gravado) ganha o esperado do degrau da
@@ -2008,6 +2139,9 @@ def update_session_set(
             planned_now = (
                 effective_intensity.planned_set_rpe_target(set_type, reading.target) if replan else None
             )
+            plan_rpe = _strength_planned_rpe(cur, exercise_id, exercise_row, set_number, intensity) if replan else None
+            if plan_rpe is not None:
+                planned_now = effective_intensity.planned_set_rpe_target(set_type, plan_rpe)
             cur.execute(
                 "UPDATE exercise_sets SET reps = %s, weight_kg = %s, rpe = %s, reps_pending = %s, safety_event = %s, "
                 "reps_left = %s, reps_right = %s, rpe_left = %s, rpe_right = %s "
@@ -2058,6 +2192,7 @@ def update_session_set(
         intensity=intensity,
         reading=reading,
         next_set=next_set,
+        strength_plan_index=strength_plan_index,
         client_key=stored.get("client_key"),
         duplicate=False,
         intensive=merged,

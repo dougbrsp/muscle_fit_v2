@@ -75,8 +75,8 @@ def test_modelo_forca_com_override_hipertrofia_chega_a_linha_e_ao_snapshot():
         cur, 1, [{"sequence": 1, "exercise_name": "Agachamento", "mapping_id": 5, "training_goal": linha_herda}]
     )
     sql, params = _escrita(cur)
-    assert sql.startswith("INSERT INTO workout_plan_exercises") and "time_window_seconds, training_goal )" in sql
-    assert params[-1] == STRENGTH and sql.count("%s") == len(params)
+    assert sql.startswith("INSERT INTO workout_plan_exercises") and "time_window_seconds, training_goal, set_plan_json )" in sql
+    assert params[-2] == STRENGTH and sql.count("%s") == len(params)
 
     snapshot = prescription.build_prescription({"sets_count": 3, "training_goal": linha_herda})
     assert snapshot["training_goal"] == STRENGTH
@@ -88,7 +88,7 @@ def test_linha_nova_sem_objetivo_grava_o_default():
     cur = _Cursor()
     services._replace_plan_exercises(cur, 1, [{"sequence": 1, "exercise_name": "Supino", "mapping_id": 5}])
     _sql, params = _escrita(cur)
-    assert params[-1] == DEFAULT_GOAL.value
+    assert params[-2] == DEFAULT_GOAL.value
 
 
 def test_update_do_cliente_que_nao_manda_o_objetivo_preserva_o_gravado():
@@ -102,8 +102,8 @@ def test_update_do_cliente_que_nao_manda_o_objetivo_preserva_o_gravado():
     cur = _Cursor(existing=[existente])
     services._replace_plan_exercises(cur, 1, [{"sequence": 1, "exercise_name": "Agachamento", "mapping_id": 5}])
     sql, params = _escrita(cur)
-    assert sql.startswith("UPDATE workout_plan_exercises") and "training_goal = %s WHERE id = %s" in sql
-    assert params[-2:] == (STRENGTH, 77)
+    assert sql.startswith("UPDATE workout_plan_exercises") and "training_goal = %s, set_plan_json = %s WHERE id = %s" in sql
+    assert params[-3:] == (STRENGTH, None, 77)
 
 
 def test_get_da_ficha_devolve_o_objetivo():

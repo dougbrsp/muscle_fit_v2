@@ -572,6 +572,7 @@ _WRITE_NOTE = (
 
 def _build_write_tools() -> tuple[Tool, ...]:
     # Vocabularios e faixas vem dos donos (sem numero escrito a mao).
+    from .body_composition import WEIGH_CONTEXTS
     from .body_measurements import MEASUREMENT_SITES
     from .daily_checkins_schema import INFO_SCORE_FIELDS, SCORE_FIELDS, SCORE_MAX, SCORE_MIN
 
@@ -632,6 +633,11 @@ def _build_write_tools() -> tuple[Tool, ...]:
         *(body(name, "number", f"Opcional. {text}") for name, text in comp_fields),
         body("metabolic_age", "int", "Opcional. Idade metabólica em anos, como a balança informa."),
         body("measured_at", "str", "Opcional. Instante da medição, data e hora ISO (AAAA-MM-DDTHH:MM:SS).", max_length=40),
+        body(
+            "weigh_context", "enum",
+            "Opcional. Contexto da pesagem: 'post_workout' = pesou logo após treino/cardio. Sem o campo, nada muda.",
+            enum=WEIGH_CONTEXTS,
+        ),
     )
     sleep_body = (
         body("duration_hours", "number", "Opcional. Duração do sono em horas."),
@@ -1540,7 +1546,7 @@ def _version(row: Any) -> str:
 # que a listagem da mesma rota ja expoe, sem source (origem tecnica).
 _PODA_DETALHE = {
     "/body-composition": (
-        "id", "local_date", "measured_at", "weight_kg", "bmi", "body_fat_percent", "fat_mass_kg", "fat_free_mass_kg",
+        "id", "local_date", "measured_at", "weigh_context", "weight_kg", "bmi", "body_fat_percent", "fat_mass_kg", "fat_free_mass_kg",
         "muscle_mass_kg", "skeletal_muscle_percent", "body_water_percent", "visceral_fat_rating", "bone_mass_kg",
         "bmr_kcal", "subcutaneous_fat_percent", "protein_percent", "metabolic_age", "notes", "created_at",
     ),

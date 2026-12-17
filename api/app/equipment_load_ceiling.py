@@ -23,13 +23,14 @@ from __future__ import annotations
 
 import logging
 from decimal import Decimal, InvalidOperation
-from typing import Any, Optional
+from typing import Any, Iterable, NamedTuple, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import request_memo
 from .db import transaction
+from .domain.equipment_pair import canonical_exercise_ids
 from .load_conventions import equipment_exercises_join_sql
 from .access import require_permission
 from .security import Identity
@@ -147,6 +148,63 @@ def _read_user_ceilings(conn: Any, user_id: int) -> dict[tuple[int, int], Decima
         if value is not None:
             result[(int(row["exercise_id"]), int(row["equipment_id"]))] = value
     return result
+
+
+class ResolvedPair(NamedTuple):
+    """Par canonico de uma linha: `exercise_id` ja canonicalizado por `exercise_legacy_id_map`,
+    `equipment_id` do catalogo (por tras do `gym_equipment.id`) e o teto do usuario (ou None)."""
+
+    exercise_id: int
+    equipment_id: int
+    ceiling: Optional[Decimal] = None
+
+
+def equipment_ids_by_gym_equipment(conn: Any, gym_equipment_ids: Iterable[Any]) -> dict[int, int]:
+    """`gym_equipment.id` -> `equipment_id` canonico. 1 SELECT (0 sem ids)."""
+    ids = sorted({int(i) for i in gym_equipment_ids if i})
+    if not ids:
+        return {}
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT id, equipment_id FROM gym_equipment WHERE id IN ({', '.join(['%s'] * len(ids))})", tuple(ids))
+        return {int(r["id"]): int(r["equipment_id"]) for r in cur.fetchall() or [] if r.get("equipment_id")}
+
+
+def resolve_pairs(conn: Any, pairs: Iterable[tuple[Any, Any]]) -> dict[tuple[int, int], ResolvedPair]:
+    """(mapping_id, gym_equipment_id) -> par canonico, em 2 SELECTs quaisquer que sejam os pares.
+    Par sem mapping ou sem equipamento resolvido fica de fora."""
+    pairs = [(int(m), int(g)) for m, g in pairs if m and g]
+    equipment = equipment_ids_by_gym_equipment(conn, (g for _, g in pairs))
+    with conn.cursor() as cur:
+        canonical = canonical_exercise_ids(cur, (m for m, _ in pairs))
+    return {
+        (m, g): ResolvedPair(canonical.get(m, m), equipment[g])
+        for m, g in pairs
+        if g in equipment
+    }
+
+
+def ceilings_for_pairs(
+    conn: Any,
+    user_id: int,
+    pairs: Iterable[tuple[Any, Any]],
+    *,
+    resolved: Optional[dict[tuple[int, int], ResolvedPair]] = None,
+) -> dict[tuple[int, int], ResolvedPair]:
+    """(mapping_id, gym_equipment_id) -> `ResolvedPair` com o teto do usuario, so dos pares COM teto.
+    Mesma chave canonica de `load_user_ceilings` (memo por requisicao). Sem teto marcado, nenhuma
+    consulta extra. `resolved` reaproveita um `resolve_pairs` ja feito (sem repetir os SELECTs)."""
+    pairs = list(pairs)
+    ceilings = load_user_ceilings(conn, int(user_id))
+    if not ceilings or not pairs:
+        return {}
+    if resolved is None:
+        resolved = resolve_pairs(conn, pairs)
+    out: dict[tuple[int, int], ResolvedPair] = {}
+    for m, g in pairs:
+        pair = resolved.get((int(m), int(g)))
+        if pair is not None and (pair.exercise_id, pair.equipment_id) in ceilings:
+            out[(int(m), int(g))] = pair._replace(ceiling=ceilings[(pair.exercise_id, pair.equipment_id)])
+    return out
 
 
 def _item(max_load_kg: Optional[Decimal]) -> dict[str, Any]:

@@ -50,7 +50,7 @@ from .intelligence.dashboard.body_service import moving_average_points
 from .intelligence.dashboard.metrics_registry import threshold
 from .intelligence.dashboard.time_windows import user_timezone, user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
-from .nutrition_days import balance_public, target_of
+from .nutrition_days import balance_public, target_balance_range_block, target_of
 from .nutrition_energy_service import UNAVAILABLE_ERROR, energy_key, shadow_block, unavailable_block
 from .domain.nutrition.plan import DEFAULT_WATCH_CALORIE_MODE
 from .nutrition_meals import MEALS, NUTRIENTS, day_totals, totals_public
@@ -164,7 +164,9 @@ def get_today(
         with conn.cursor() as cur:
             cur.execute(MEAL_TOTALS_SQL, (aluno, hoje, hoje))
             linhas = list(cur.fetchall() or [])
-    meta = metas.rows.get(hoje)
+            meta = metas.rows.get(hoje)
+            # Plano só com retrato adaptativo na meta (único caso em que há faixa): sem leitura extra nos demais.
+            faixa = target_balance_range_block(meta, load_published_plans(cur, aluno)) if meta and meta.get("energy") else None
     totais = day_totals(linhas)
     balanco = day_balance(target_of(meta), totais, meta.get("tdee_kcal") if meta else None)
     return {
@@ -175,6 +177,7 @@ def get_today(
         "target_action": metas.actions[hoje].value,
         "totals": totals_public(totais),
         "balance": balance_public(balanco),
+        "target_balance_range": faixa,
     }
 
 
@@ -361,6 +364,7 @@ def get_dashboard(
         "average_target": dash.average_target_kcal(dias_lidos, hoje, alvos_lidos),
         "adaptive_tdee": adaptativo,
         "adaptive_energy": energia_adaptativa,
+        "target_balance_range": target_balance_range_block(metas_por_dia[-1], planos),
     }
 
 
