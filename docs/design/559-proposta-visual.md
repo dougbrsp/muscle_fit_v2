@@ -64,7 +64,7 @@ Cor efetiva calculada (pior caso, vidro sobre a mancha laranja `#F7DEB9`): `glas
 | Token | Valor | Regra |
 |---|---|---|
 | `grad-brand` | `linear-gradient(135deg, #FF9500 0%, #E8451C 100%)` | Marca, anel de progresso, indicador ativo, áreas de gráfico. Nunca atrás de texto. |
-| `grad-action` | `linear-gradient(135deg, #C84A0B 0%, #C2360F 100%)` | Botão primário com rótulo branco (4,73 e 5,49) |
+| `grad-action` | `linear-gradient(135deg, #C84A0B 0%, #C2360F 100%)` | Botão primário com rótulo #FFFFFF (4,73 e 5,49). O `white` do tema (#F5F5F5) dá 4,33:1 em #C84A0B e não serve. |
 | `orange-50` | `#FFF4E6` | Fundo de seleção e de chip de marca |
 | `orange-100` | `#FFE6C7` | Hover de seleção |
 | `orange-200` | `#FFD09A` | |
@@ -104,7 +104,7 @@ Cada estado tem cor de texto, tinta de fundo e ícone próprio. A cor nunca vem 
 
 ### 2.9 Tipografia
 
-Família: `system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif` (sem fonte externa; a fase 2 pode manter Inter se já estiver carregada, mas o mockup não depende dela). Números com `font-variant-numeric: tabular-nums`.
+Família: Inter, a mesma do app hoje (decisão de 17/12), com a pilha de sistema de fallback. Os mockups usam a fonte de sistema só para não depender de rede. Números com `font-variant-numeric: tabular-nums`.
 
 | Token | Tamanho / altura / peso | Uso |
 |---|---|---|
@@ -186,17 +186,33 @@ Versão instalada: `@mantine/core` 7.17, `ColorSchemeScript defaultColorScheme="
 **`theme.ts`**
 - Não alterar `BRAND` nem `WORKOUT_MODE_TOKENS`: o teste `test_cores_sao_os_tokens_reais_do_theme_ts` lê `BRAND` para o prompt dos cards ilustrados. Os tokens claros entram num export novo (`LIGHT_TOKENS`).
 - Nova tupla `brandLight` com a escala 2.5 (`orange-50` a `orange-900`) e cor virtual `mf = virtualColor({ name: 'mf', light: 'brandLight', dark: 'brand' })`; `primaryColor: 'mf'`. Assim o tema escuro continua com a tupla de hoje.
-- `primaryShade: { light: 7, dark: 8 }` (8 é o efetivo de hoje no escuro, padrão do Mantine; `#C2410C` no claro dá 5,18 com rótulo branco).
-- `defaultRadius: 'md'` com `radius: { xs: '6px', sm: '10px', md: '14px', lg: '20px', xl: '28px' }`; `spacing` e `fontSizes` da 2.9 e 2.10; `shadows` da 2.4; `other.motion` com durações e easings.
-- `cssVariablesResolver` publica `--mf-*` com valores diferentes em `light` e `dark`. No escuro, cada variável aponta para o valor que o componente já usa hoje (`--mf-bg` = `#0A0A0A`, `--mf-surface` = `#1C1C1C`…). Isso permite migrar um componente de `BRAND.x` para `var(--mf-x)` sem mudar nada no escuro.
-- `components`: `Button` (variante `filled` com `grad-action` no claro), `Card`/`Paper` (`radius lg`, `hairline`), `TextInput`/`NumberInput`/`Select` (altura 44, `border-input`), `SegmentedControl`, `Tabs`, `Modal`/`Drawer` (`glass-strong`, `overlayProps`), `Badge`, `Tooltip` e `Notification` com as cores de estado.
-- `globals.css`: trocar `#0a0a0a`/`#f5f5f5` fixos por `var(--mf-bg)`/`var(--mf-ink)`; `.brand-gradient-text` continua, mas no claro só em título grande (o gradiente sobre claro dá 1,97 a 3,55: só decorativo, com texto real acessível).
+- `primaryShade: { light: 7, dark: 8 }` (8 é o efetivo de hoje no escuro, padrão do Mantine; `#C2410C` no claro dá 5,18 com rótulo #FFFFFF).
+- Raios e sombras **não** entram no `createTheme` (implementado na fase 2.0): `theme.radius` e `theme.shadows` valem para os dois esquemas e mudariam o escuro. O tema mantém o padrão do Mantine e o bloco `light` do `cssVariablesResolver` sobrescreve `--mantine-radius-xs..xl` (6/10/14/20/28 px) e `--mantine-shadow-xs..xl` (2.4). `spacing` e `fontSizes` ficam como estão; a escala 2.9/2.10 entra tela a tela na migração. `other.motion` tem as durações e easings da 2.11, publicadas como `--mf-dur-*` e `--mf-ease*`.
+- `cssVariablesResolver` publica `--mf-*` com valores diferentes em `light` e `dark` (as mesmas chaves nos dois; o teste confere). No escuro, cada variável aponta para o valor que o componente já usa hoje (`--mf-bg` = `#0A0A0A`, `--mf-surface` = `#1C1C1C`…). Isso permite migrar um componente de `BRAND.x` para `var(--mf-x)` sem mudar nada no escuro. No claro ele também sobrescreve `--mantine-color-body` (`bg`), `--mantine-color-text` (`ink`), `--mantine-color-white` (#FFFFFF, rótulo de componente `filled`), `dimmed`/`placeholder` (`ink-3`), `anchor` (`orange-700`), `error` e `default*` (`surface` + `border-input`).
+- `components`: cada um ganha só uma classe `mf-*` (`Button` ganha `mf-button-primary` quando é `filled` na cor primária, `mf` ou `brand` explícito). As regras dessas classes ficam em `globals.css`, escopadas em `[data-mantine-color-scheme='light']`; o escuro não tem regra e fica idêntico por construção. Button primário: `grad-action` + rótulo #FFFFFF + `shadow-glow` (o hover do Mantine usa `background-color`, então no claro o hover troca o gradiente por `mf-8` sólido); Card: raio `lg`, `hairline`, `shadow-sm` via `--paper-radius`/`--paper-shadow` (as props `radius`/`shadow` continuam vencendo); inputs: altura 44, fundo `surface`; SegmentedControl: trilho `surface-sunken` e pílula `surface` com sombra; Tabs: aba ativa com peso 600; Modal/Drawer: `glass-strong` sobre `overlay`, sem blur com `prefers-reduced-transparency` ou sem suporte; Badge, Tooltip (`ink`) e Notification (`surface`, `hairline`, `shadow-lg`).
+- `globals.css`: `var(--mf-bg)`/`var(--mf-ink)` no lugar de `#0a0a0a`/`#f5f5f5` (com fallback igual ao de hoje); no claro, as manchas `blob-a`/`blob-b` num `body::before` fixo com `pointer-events: none` (o fundo passa para o `html` e o `body` fica transparente). `.brand-gradient-text` continua, mas no claro só em título grande (o gradiente sobre claro dá 1,97 a 3,55: só decorativo, com texto real acessível).
+- Mobile: `mobile/css-vars.ts` passa a emitir `--m-x: var(--mf-m-x, <valor escuro de MOBILE_TOKENS>)`. O resolver publica `--mf-m-*` só no claro. O shell e os portais continuam aplicando `MOBILE_CSS_VARS` inline, sem mudança, e o escuro cai no fallback de hoje. `MOBILE_TOKENS` continua literal (há consumidores em JS que concatenam hex).
 
 **Chave de tema: valido a sua proposta, com dois ajustes.**
 - Chave = `colorScheme` do Mantine (`light`/`dark`) mais a preferência do usuário salva no aparelho (o `localStorageColorSchemeManager` que o Mantine já usa), com `dark` como padrão até a paridade. O `ColorSchemeScript` já existe no `layout.tsx` e evita piscar no export estático.
 - Ajuste 1: o seletor "Tema claro (prévia)" fica atrás de uma flag (como `useMobileUi`), visível só para quem testa, até todas as telas da fase em curso estarem migradas. Motivo: 243 arquivos usam `BRAND.`/`WORKOUT_MODE_TOKENS` e 25 arquivos têm 132 hex soltos; uma tela não migrada ficaria escura dentro do tema claro.
 - Ajuste 2: a preferência é por aparelho na fase 2 (sem backend). Levar para o perfil do usuário só depois da paridade, se o usuário quiser, porque exigiria coluna nova e migração.
-- `themeColor` do `layout.tsx` vira par com `media: (prefers-color-scheme)` mais atualização pelo script de tema; `manifest` do PWA segue escuro até a virada do padrão.
+- `themeColor`: implementado diferente do previsto. Um par com `media: (prefers-color-scheme)` seguiria o sistema, não o esquema do app (sistema claro daria barra clara sobre o app escuro). O `layout.tsx` mantém o valor escuro estático e o manager de esquema troca o `<meta name="theme-color">` no cliente (`THEME_COLOR` no `theme.ts`). O `manifest` do PWA segue escuro até a virada do padrão.
+- Flag: `lib/theme/light-theme-flag.ts`, no padrão de `lib/mobile/flags.ts`. Precedência: query `?tema-claro=1|0` (persistida), `localStorage['musclefit.flag.light-theme']` (`on`/`off`), `NEXT_PUBLIC_LIGHT_THEME`. Com a flag desligada o app fica escuro mesmo com preferência `light` salva: um script inline logo depois do `ColorSchemeScript` força `dark` antes da primeira pintura, e o `colorSchemeManager` do `MantineProvider` (sobre o `localStorageColorSchemeManager`) devolve `dark`. A preferência salva é preservada.
+
+### 5.1 Decisões do usuário (17/12, registradas na #559)
+
+- A fonte Inter continua.
+- As cores seguem o guia da marca (#FF9500 → #E8451C), não os stops do `logo.svg`.
+- O logo ganha uma variante clara com o "FIT" escuro: `frontend/public/logo-light.svg` (prata do original virou tinta `#1A1714` com o mesmo relevo; os gradientes foram reinterpolados entre #FF9500 e #E8451C).
+
+### 5.2 Como ligar a prévia no DEV
+
+1. Abra qualquer tela com `?tema-claro=1` (ex.: `http://localhost:3000/perfil?tema-claro=1`). A flag fica salva no aparelho.
+2. No Perfil aparece o seletor "Tema claro (prévia)"; ligue-o. A preferência fica no `localStorage` do Mantine.
+3. Para desligar a prévia, abra uma tela com `?tema-claro=0` (o app volta ao escuro e o seletor some). Para ligar para todo mundo de um build, use `NEXT_PUBLIC_LIGHT_THEME=1` (não usar em produção antes da fase 2.8).
+
+Na fase 2.0 nenhuma tela foi migrada: com o claro ligado, componentes do Mantine e o shell mobile ficam claros, mas telas que usam `BRAND.*` ou hex solto continuam escuras.
 
 ## 6. Regra de desempenho do blur
 
@@ -246,8 +262,8 @@ Cada mockup termina com a lista de cobertura dos itens da seção correspondente
 
 ## 9. Pendências para a fase 2 (não resolvidas aqui)
 
-- O `logo.svg` tem partes prata (rgb 222 a 242) e preto; sobre o fundo claro o "FIT" some. É preciso uma variante do logo para fundo claro. Os mockups usam um selo simplificado em SVG.
-- Os stops do `logo.svg` (rgb(233,159,60) a rgb(191,49,33)) diferem do `#FF9500 → #E8451C` do brand guide. A proposta segue o brand guide; confirmar com o usuário.
+- Resolvido em 17/12: variante clara `frontend/public/logo-light.svg` com o "FIT" escuro. Ela ainda não é usada; entra no shell na fase 2.1.
+- Resolvido em 17/12: as cores seguem o brand guide (`#FF9500 → #E8451C`).
 - `docs/brand/brand-guide.md` diz "tema escuro é o padrão": atualizar só na fase 2.8.
 - Os cards ilustrados de exercício foram gerados com fundo escuro (`exercise_card_prompt.py`); no claro, ficam dentro de um quadro escuro arredondado até decisão.
 - `WorkoutModeShell` usa `backdropFilter: 'blur(10px)'`; o shell mobile usa blur 18 px: manter no escuro, revisar no claro pela regra 6.

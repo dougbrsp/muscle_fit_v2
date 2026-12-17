@@ -14,7 +14,7 @@ import { ItemDirectSetsLine } from './ItemDirectSetsLine';
  */
 
 function render(props: Parameters<typeof ItemDirectSetsLine>[0]): string {
-  return renderToStaticMarkup(createElement(MantineProvider, { theme }, createElement(ItemDirectSetsLine, props)));
+  return renderToStaticMarkup(createElement(MantineProvider, { theme, withCssVariables: false }, createElement(ItemDirectSetsLine, props)));
 }
 
 // Lote 3: a fatia do card vem do payload (`item_shares`); aqui 3 séries por bloco.

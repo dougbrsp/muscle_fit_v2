@@ -4,6 +4,8 @@ import './globals.css';
 
 import type { Metadata, Viewport } from 'next';
 import { ColorSchemeScript, mantineHtmlProps } from '@mantine/core';
+import { lightThemeBootScript } from '@/lib/theme/light-theme-flag';
+import { THEME_COLOR } from '@/theme';
 import { Providers } from './providers';
 
 export const metadata: Metadata = {
@@ -28,7 +30,9 @@ export const viewport: Viewport = {
   // Safe areas (notch, barra de status do PWA): so valem com `cover`; o desktop
   // nao muda (env() = 0). Header/navbar do AppShell e o shell mobile usam env().
   viewportFit: 'cover',
-  themeColor: '#0a0a0a',
+  // Estático no escuro (padrão); no claro o manager de esquema troca a meta no
+  // cliente. Par com `media` seguiria o sistema, não o esquema do app (#559).
+  themeColor: THEME_COLOR.dark,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -36,6 +40,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="pt-BR" {...mantineHtmlProps}>
       <head>
         <ColorSchemeScript defaultColorScheme="dark" />
+        {/* Logo depois do ColorSchemeScript: flag `light-theme` desligada força
+            `dark` antes da primeira pintura (#559). */}
+        <script dangerouslySetInnerHTML={{ __html: lightThemeBootScript() }} />
       </head>
       <body>
         <Providers>{children}</Providers>

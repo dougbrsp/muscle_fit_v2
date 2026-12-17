@@ -7,7 +7,7 @@ import { theme } from '@/theme';
 import { MobileTargetVsIntake } from './MobileTargetVsIntake';
 
 function html(el: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(createElement(MantineProvider, { theme }, el));
+  return renderToStaticMarkup(createElement(MantineProvider, { theme, withCssVariables: false }, el));
 }
 
 function linha(field: string, extra: Partial<BalanceRow> = {}): BalanceRow {
