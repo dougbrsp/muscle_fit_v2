@@ -5,7 +5,7 @@ ficha a partir do item do Modelo. Python puro; so CONSOME `set_plan`, `prescript
 (cargas por serie), `set_types` (vocabulario do registro) e `progression_engine`
 (passo do equipamento). Rotas e servicos so chamam `build_strength_item`.
 
-Carga: ancora e demais series pelo e1RM do historico (`e1rm_kg`); sem e1RM a carga
+Carga: ancora (RPE x reps dela, entrega 5a) e demais series pelo e1RM do historico (`e1rm_kg`); sem e1RM a carga
 prevista de cada serie fica `None` e o usuario digita. O back-off ao vivo (carga sobre o
 que foi feito na ancora) e da entrega da sessao: aqui o congelado e a carga PREVISTA.
 """
@@ -31,7 +31,8 @@ from .set_plan import (
 )
 
 # Versao gravada em `workout_plan_exercises.engine_version` do snapshot de forca.
-ENGINE_VERSION = f"{ENGINE_STRENGTH_V1}.1"
+# .2 (entrega 5a): a ancora em % de si mesma passa a ter carga (RPE x reps sobre o e1RM).
+ENGINE_VERSION = f"{ENGINE_STRENGTH_V1}.2"
 
 # Tipo da serie do plano -> `exercise_sets.set_type` da serie registrada.
 LOGGED_SET_TYPES = {

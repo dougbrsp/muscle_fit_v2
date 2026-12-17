@@ -139,8 +139,9 @@ class _Cursor(_Ctx):
         return self.rows
 
 
-def _avaliar(monkeypatch, linha, rows, *, set_number=1, weight=Decimal(110), teto=None):
+def _avaliar(monkeypatch, linha, rows, *, set_number=1, weight=Decimal(110), teto=None, e1rm=None):
     chamadas = []
+    monkeypatch.setattr(workout_sessions, "_strength_current_e1rm", lambda c, u, pairs, *a: e1rm or {})
     monkeypatch.setattr(workout_sessions, "next_set_load_for", lambda *a, **k: chamadas.append(1) or "regra-antiga")
     monkeypatch.setattr(workout_sessions, "load_pair_step_context", lambda c, m, g: PairEngineContext(step_kg=2.5))
     monkeypatch.setattr(workout_sessions, "read_pair_load_ceiling", lambda *a: teto)
@@ -268,8 +269,15 @@ def test_filtro_de_tipos_do_plano():
     assert live.next_planned_set(plano, rows) is None
 
 
-def _get_sessao(monkeypatch, sets, *, deload_source=None, plan=None, convention=None, teto=Decimal(90)):
+def _get_sessao(monkeypatch, sets, *, deload_source=None, plan=None, convention=None, teto=Decimal(90), e1rm=None, prescription=None, intensidade=None):
     import json
+
+    from app.domain import effective_intensity
+
+    def _intensidade(conn, exercise_id):
+        if intensidade is None:
+            raise RuntimeError("sem leitura")  # GET cai na carga congelada (sem e1RM)
+        return intensidade
 
     plano = TOP_BACKOFF if plan is None else plan
 
@@ -285,7 +293,7 @@ def _get_sessao(monkeypatch, sets, *, deload_source=None, plan=None, convention=
             self.etapa += 1
             if self.etapa == 1:
                 return [
-                    {"id": 7, "sequence": 1, "set_plan_json": json.dumps(plano), "prescription_json": None, "equipment_id": 3, "plan_mapping_id": 5},
+                    {"id": 7, "sequence": 1, "set_plan_json": json.dumps(plano), "prescription_json": prescription and json.dumps(prescription), "equipment_id": 3, "plan_mapping_id": 5},
                     {"id": 8, "sequence": 2},
                 ]
             return sets
@@ -299,6 +307,8 @@ def _get_sessao(monkeypatch, sets, *, deload_source=None, plan=None, convention=
     monkeypatch.setattr(workout_sessions, "_session_read_summary", lambda *a: {"id": 1})
     monkeypatch.setattr(workout_sessions, "_strength_pair_inputs_bulk", lambda *a: {7: (Decimal("2.5"), teto)})
     monkeypatch.setattr(workout_sessions, "read_pair_load_convention", lambda *a: convention)
+    monkeypatch.setattr(workout_sessions, "_strength_current_e1rm", lambda c, u, pairs, *a: e1rm or {})
+    monkeypatch.setattr(effective_intensity, "resolve_for_logged_exercise", _intensidade)
     return workout_sessions.get_session_detail(1, type("I", (), {"user_id": 1})())
 
 
@@ -406,3 +416,117 @@ def test_tipo_avulso_nao_conta_e_backoff_precoce_consome_sem_ancora():
     rows = [{"set_number": 1, "weight_kg": 80, "set_type": BACKOFF}]
     assert live.plan_position(rows, TOP_BACKOFF) == 1
     assert live.next_planned_set(TOP_BACKOFF, rows)["anchor_executed_kg"] is None
+
+
+# ---------------------------------------------------------------------------
+# Rodada de correcao 1 (E5a): teto de RPE do GET = do POST; janela do e1RM no dono
+# ---------------------------------------------------------------------------
+
+PLANO_ANCORA_RPE = [
+    {"type": "warmup", "load_pct": 50, "load_basis": BASIS_E1RM, "reps_min": 8, "reps_max": 8},
+    {"type": TYPE_TOP_SET, "load_pct": 100, "load_basis": BASIS_ANCHOR, "reps_min": 3, "reps_max": 3, "rpe": 9},
+]
+
+
+def test_get_e_post_com_overlay_que_baixa_o_teto_dao_a_mesma_carga(monkeypatch):
+    import json
+
+    from app.domain import effective_intensity
+    from app.domain.training_safety import TrainingSafety
+
+    ficha = {"effective_rpe_target": 9, "effective_rpe_ceiling": 10, "failure_allowed": True}
+    overlay = TrainingSafety(
+        exercise_id=5, equipment_id=9, equipment_exercise_id=None, max_safe_rpe=7, failure_allowed=False, safety_source="user"
+    )
+    intensidade = effective_intensity.from_prescription(ficha, overlay)
+    assert intensidade.ceiling == 7  # o overlay de hoje baixa o teto da ficha (10)
+    aquec = {"exercise_id": 7, "set_number": 1, "set_type": "warmup", "weight_kg": Decimal(50), "reps": 8}
+    e1rm = {(5, 3): 100.0}
+
+    get = _get_sessao(
+        monkeypatch, [aquec], plan=PLANO_ANCORA_RPE, teto=None, e1rm=e1rm, prescription=ficha, intensidade=intensidade
+    )["exercises"][0]["strength_next_load"]
+    linha = {"mapping_id": 5, "gym_equipment_id": 3, "set_plan_json": json.dumps(PLANO_ANCORA_RPE), "prescription_json": json.dumps(ficha)}
+    monkeypatch.setattr(workout_sessions, "_strength_current_e1rm", lambda c, u, pairs, *a: e1rm)
+    monkeypatch.setattr(workout_sessions, "load_pair_step_context", lambda c, m, g: PairEngineContext(step_kg=Decimal("2.5")))
+    monkeypatch.setattr(workout_sessions, "read_pair_load_ceiling", lambda *a: None)
+    monkeypatch.setattr(workout_sessions, "load_published_ruleset", lambda c: workout_sessions.DEFAULT_RULESET)
+    _, post = workout_sessions._evaluate_set(
+        object(), _Cursor([]), 7, linha, intensidade,
+        user_id=1, session_id=1, set_type="warmup", set_number=1, reps=8, weight_kg=Decimal(50), rpe=None,
+        joint_pain=None, muscle_pain=None,
+    )
+    so_ficha = _get_sessao(
+        monkeypatch, [aquec], plan=PLANO_ANCORA_RPE, teto=None, e1rm=e1rm, prescription=ficha
+    )["exercises"][0]["strength_next_load"]
+    assert get == post.load_kg == 82.5
+    # leitura de intensidade falha -> sem e1RM: carga congelada (aqui nenhuma), nunca carga sem teto
+    assert so_ficha is None
+    congelado = _get_sessao(monkeypatch, [aquec], plan=PLANO_ANCORA_RPE, teto=None, e1rm=None, prescription=ficha)
+    assert so_ficha == congelado["exercises"][0]["strength_next_load"]
+
+
+def test_get_com_leitura_de_intensidade_falha_cai_no_congelado(monkeypatch):
+    aquec = {"exercise_id": 7, "set_number": 1, "set_type": "warmup", "weight_kg": Decimal(50), "reps": 8}
+    presc = {"effective_rpe_ceiling": 10, "set_plan_loads": None}
+    frozen = live.read_plan(__import__("json").dumps(PLANO_ANCORA_RPE), None)[1]
+    esperado = live.next_planned_set(PLANO_ANCORA_RPE, [{"weight_kg": 50, "set_type": "warmup", "set_number": 1}], frozen_loads=frozen)
+    esperado = None if esperado is None else esperado["load_kg"]
+    get = _get_sessao(monkeypatch, [aquec], plan=PLANO_ANCORA_RPE, teto=None, e1rm={(5, 3): 100.0}, prescription=presc)
+    assert get["exercises"][0]["strength_next_load"] == esperado
+
+
+def test_get_com_leitura_de_intensidade_falha_devolve_a_carga_congelada_nao_nula(monkeypatch):
+    aquec = {"exercise_id": 7, "set_number": 1, "set_type": "warmup", "weight_kg": Decimal(50), "reps": 8}
+    presc = {"effective_rpe_ceiling": 10, "series": [{"load_kg": 40.0}, {"load_kg": 77.5}]}
+    get = _get_sessao(monkeypatch, [aquec], plan=PLANO_ANCORA_RPE, teto=None, e1rm={(5, 3): 100.0}, prescription=presc)
+    # congelado (77,5), nao o recalculado pelo e1RM 100 (82,5)
+    assert get["exercises"][0]["strength_next_load"] == 77.5
+
+
+def test_get_com_leitura_do_e1rm_falha_cai_no_congelado(monkeypatch):
+    aquec = {"exercise_id": 7, "set_number": 1, "set_type": "warmup", "weight_kg": Decimal(50), "reps": 8}
+    com = _get_sessao(monkeypatch, [aquec], plan=PLANO_ANCORA_RPE, teto=None, e1rm={(5, 3): 100.0}, intensidade=INTENSIDADE)
+    sem = _get_sessao(monkeypatch, [aquec], plan=PLANO_ANCORA_RPE, teto=None, e1rm={}, intensidade=INTENSIDADE)
+    assert com["exercises"][0]["strength_next_load"] is not None
+    assert sem["exercises"][0]["strength_next_load"] is None  # sem e1RM e sem congelado
+
+
+def test_janela_do_e1rm_termina_na_vespera_do_dia_da_sessao():
+    from datetime import date, datetime
+
+    assert live.e1rm_window_end(date(2026, 12, 17), None) == date(2026, 12, 16)
+    assert live.e1rm_window_end(None, datetime(2026, 12, 17, 23, 30)) == date(2026, 12, 16)
+    assert live.e1rm_window_end(None, "2026-12-17T08:00:00") == date(2026, 12, 16)
+    assert live.e1rm_window_end("2026-12-17", None) == date(2026, 12, 16)
+    assert live.e1rm_window_end(date(2026, 12, 17), datetime(2026, 12, 18, 1, 0)) == date(2026, 12, 16)  # local_date vence
+    assert live.e1rm_window_end(None, None) is None and live.e1rm_window_end("lixo", None) is None
+
+
+def test_leitura_do_e1rm_usa_a_janela_do_dono_e_cai_no_congelado_sem_data(monkeypatch):
+    from datetime import date
+
+    from app import equipment_load_ceiling
+    from app.intelligence.dashboard import exposure_service
+
+    par = type("P", (), {"exercise_id": 50, "equipment_id": 9})()
+    monkeypatch.setattr(equipment_load_ceiling, "resolve_pairs", lambda c, keys: {(5, 3): par})
+    vistos = []
+    monkeypatch.setattr(
+        exposure_service, "current_e1rm_by_pair", lambda c, u, pairs, today: vistos.append(today) or {(50, 9): 100.0}
+    )
+
+    def conn(dia):
+        class Cur(_Cursor):
+            def fetchone(self):
+                return dia
+
+        class Conn:
+            def cursor(self):
+                return Cur([])
+
+        return Conn()
+
+    out = workout_sessions._strength_current_e1rm(conn({"local_date": None, "started_at": "2026-12-17 08:00:00"}), 1, [(5, 3)], 1)
+    assert out == {(5, 3): 100.0} and vistos == [date(2026, 12, 16)]
+    assert workout_sessions._strength_current_e1rm(conn({}), 1, [(5, 3)], 1) == {}

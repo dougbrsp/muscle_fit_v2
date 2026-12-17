@@ -178,7 +178,13 @@ def test_template_de_todos_os_objetivos_tira_so_o_predicado_do_objetivo():
     from app.domain.deload import sql_not_deload
 
     assert sql_not_deload("a2") in com and sql_not_deload("a2") in sem
-    assert com.replace(f"\n    AND {tg.sql_goal_is('e2')}", "") == sem
+    # #508 E5: a progressao tambem deixa o historico do motor de forca de fora.
+    from app.domain.strength.history import sql_counts_for_hypertrophy_progression
+
+    forca = sql_counts_for_hypertrophy_progression("e2")
+    assert forca in com and forca not in sem
+    sem_filtros = com.replace(f"\n    AND {tg.sql_goal_is('e2')}", "").replace(f"AND {forca}", "")
+    assert " ".join(sem_filtros.split()) == " ".join(sem.split())
 
 
 def test_recorde_vem_de_todos_os_objetivos_e_a_progressao_so_do_pedido():

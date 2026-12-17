@@ -461,10 +461,16 @@ EXERCISE_PROGRESS_MAX_EXERCISES = 12
 def _exercise_progress_match_sql(with_goal: bool) -> str:
     from .domain.deload import sql_not_deload
     from .domain.form_practice import sql_counts_for_progression
+    from .domain.strength.history import sql_counts_for_hypertrophy_progression
     from .domain.training_goal import sql_goal_is
     from .set_types import sql_is_working, sql_set_confirmed
 
-    goal_filter = f"\n  AND {sql_goal_is('e')}" if with_goal else ""
+    # Curva por objetivo sai de EXPOSURES_SQL_TEMPLATE, que exclui a ficha de forca.
+    goal_filter = (
+        f"\n  AND {sql_goal_is('e')}\n  AND {sql_counts_for_hypertrophy_progression('e')}"
+        if with_goal
+        else ""
+    )
     return f"""
 SELECT CAST(COALESCE(elm.canonical_exercise_id, e.mapping_id) AS SIGNED) AS exercise_id,
        MAX(a.local_date) AS last_date,

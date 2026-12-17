@@ -2,8 +2,9 @@
 
 Dono da regra "back-off ao vivo": a serie ancora do plano (`anchor_index`) vale pela carga
 EXECUTADA (nao pela prevista) e as series `load_basis=anchor` partem dela, arredondadas ao
-passo do equipamento (mesmo `LoadIncrement` da geracao). Sem ancora executada vale a carga
-prevista (congelada na ficha). Python puro; so CONSOME `prescription`, `generation` e
+passo do equipamento (mesmo `LoadIncrement` da geracao). Progressao (entrega 5a): a carga
+prevista e recalculada a cada requisicao com o e1RM ATUAL do par (`e1rm_kg`, lido pela rota);
+sem e1RM (ou leitura falha) vale a carga congelada na ficha. Python puro; so CONSOME `prescription`, `generation` e
 `set_plan`. `workout_sessions.py` so chama `next_planned_set` / `next_set_load_from_plan`.
 
 A i-esima serie registrada (tipos do vocabulario do registro que o PLANO usa,
@@ -14,14 +15,16 @@ A i-esima serie registrada (tipos do vocabulario do registro que o PLANO usa,
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 from decimal import Decimal
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
+from ...date_helpers import to_date
 from ...set_types import WARMUP, WORKING
 from ..next_set_load import REASON_RULE_MATCHED, NextSetLoad, SetFacts, derived_direction, pain_next_set_load
 from ..progression_engine import HOLD, cap_load_to_ceiling
-from .generation import cap_rpe, increment_for_step, logged_set_type, reps_prefill
+from .generation import cap_rpe, cap_set_plan_rpe, increment_for_step, logged_set_type, reps_prefill
 from .prescription import anchor_index, resolve_set_loads
 from .set_plan import SET_TYPE_LABELS, normalize_set_plan
 
@@ -34,6 +37,15 @@ class PlannedNextSetLoad(NextSetLoad):
 
     def to_dict(self) -> dict[str, Any]:
         return {**super().to_dict(), "plan_index": self.plan_index}
+
+
+def e1rm_window_end(local_date: Any, started_at: Any) -> Optional[date]:
+    """Ultimo dia da janela do e1RM ATUAL da sessao: a vespera do dia da sessao (`local_date`, fuso
+    do usuario; sem ele, a data de `started_at`). A carga recalcula no INICIO da sessao, entao as
+    series da propria sessao nao mexem no e1RM. Aceita `date`, `datetime` ou string ISO; sem data
+    legivel -> `None` (a rota cai na carga congelada). Limite: duas sessoes no mesmo dia nao se enxergam."""
+    day = to_date(local_date) or to_date(started_at)
+    return None if day is None else day - timedelta(days=1)
 
 
 def _decimal(value: Any) -> Optional[Decimal]:
@@ -75,13 +87,15 @@ def next_planned_set(
     e1rm_kg: Any = None,
     step_kg: Any = None,
     max_load_kg: Any = None,
+    rpe_ceiling: Any = None,
 ) -> Optional[dict[str, Any]]:
     """Proxima serie do plano. `recorded` = series ja registradas do exercicio na sessao, em
     ordem (`weight_kg`, `set_type`). Devolve `index`, `type`, `logged_set_type`, `reps_min`,
     `reps_max`, `rpe`, `rest_seconds`, `load_kg` (float ou `None` sem referencia),
     `anchor_executed_kg` (carga real da ancora, ou `None`); `None` com o plano concluido.
-    A carga nunca passa de `max_load_kg` (teto do par)."""
-    plan = list(set_plan)
+    A carga nunca passa de `max_load_kg` (teto do par); o RPE do plano e cortado pelo teto de
+    RPE (`rpe_ceiling`) ANTES da carga, como na geracao (a ancora pelo RPE x reps usa o RPE cortado)."""
+    plan = cap_set_plan_rpe(set_plan, rpe_ceiling)[0]
     idx, matched = _align(recorded, plan)
     if not plan or idx >= len(plan):
         return None
@@ -149,7 +163,8 @@ def next_set_load_from_plan(
     recem-registrada). Dor na serie de trabalho recem-registrada: a mesma regra do motor padrao
     (dono `next_set_load`: reduzir um passo), antes do plano."""
     nxt = next_planned_set(
-        set_plan, recorded, frozen_loads=frozen_loads, e1rm_kg=e1rm_kg, step_kg=step_kg, max_load_kg=max_load_kg
+        set_plan, recorded, frozen_loads=frozen_loads, e1rm_kg=e1rm_kg, step_kg=step_kg, max_load_kg=max_load_kg,
+        rpe_ceiling=rpe_ceiling,
     )
     if nxt is None:
         return None
@@ -201,8 +216,10 @@ def next_load_after_confirmed(
     confirmed: Sequence[Mapping[str, Any]],
     *,
     frozen_loads: Sequence[Any] = (),
+    e1rm_kg: Any = None,
     step_kg: Any = None,
     max_load_kg: Any = None,
+    rpe_ceiling: Any = None,
     load_convention: Any = None,
 ) -> Optional[PlannedNextSetLoad]:
     """Releitura da sessao (GET): a mesma proxima serie do POST (`next_set_load_from_plan`), tendo
@@ -215,7 +232,9 @@ def next_load_after_confirmed(
         executed_kg=last.get("weight_kg"),
         step_kg=step_kg,
         frozen_loads=frozen_loads,
+        e1rm_kg=e1rm_kg,
         max_load_kg=max_load_kg,
+        rpe_ceiling=rpe_ceiling,
         set_type=last.get("set_type"),
         reps=last.get("reps"),
         joint_pain=last.get("joint_pain"),

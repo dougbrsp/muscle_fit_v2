@@ -833,14 +833,30 @@ def get_session_detail(
                 if ex["strength_plan_active"]:
                     planned.append((ex, plan_row, plan, frozen, [s for s in raw_sets if s["set_number"] not in pending]))
             # Posicao e carga da proxima serie prontas (dono `strength.live`), sobre as series CONFIRMADAS,
-            # pelo mesmo caminho do POST; passo e teto em leitura unica (nao por exercicio).
+            # pelo mesmo caminho do POST; passo e teto de carga em leitura unica (nao por exercicio).
             inputs = (
                 safe_read(_strength_pair_inputs_bulk, conn, identity.user_id, [p[1] for p in planned],
                           default={}, event="strength.pair_inputs_failed")
                 if planned else {}
             )
+            pairs = [(p[1].get("plan_mapping_id"), p[1].get("equipment_id")) for p in planned]
+            e1rm_by_pair = (
+                safe_read(_strength_current_e1rm, conn, identity.user_id, pairs, session_id,
+                          default={}, event="strength.current_e1rm_failed")
+                if planned else {}
+            )
             for ex, plan_row, plan, frozen, confirmed in planned:
                 step, ceiling = inputs.get(plan_row["id"], (None, None))
+                e1rm = e1rm_by_pair.get(_pair_key(plan_row.get("plan_mapping_id"), plan_row.get("equipment_id")))
+                # Teto de RPE pelo MESMO dono e overlay de seguranca de hoje do POST (uma leitura por
+                # exercicio de forca). Leitura falha -> sem e1RM: vale a carga congelada, nunca carga sem teto.
+                intensity = safe_read(
+                    effective_intensity.resolve_for_logged_exercise, conn, plan_row["id"],
+                    event="strength.intensity_failed",
+                )
+                rpe_ceiling = None if intensity is None else intensity.ceiling
+                if intensity is None:
+                    e1rm = None
                 ex["strength_current_index"] = strength_live.plan_position(confirmed, plan)
                 last = confirmed[-1] if confirmed else {}
                 # Convencao de carga so importa para a dor (1 leitura apenas quando ha dor na ultima serie).
@@ -850,7 +866,8 @@ def get_session_detail(
                     if last.get("muscle_pain") or last.get("joint_pain") else None
                 )
                 nxt = strength_live.next_load_after_confirmed(
-                    plan, confirmed, frozen_loads=frozen, step_kg=step, max_load_kg=ceiling, load_convention=convention
+                    plan, confirmed, frozen_loads=frozen, e1rm_kg=e1rm, step_kg=step, max_load_kg=ceiling,
+                    rpe_ceiling=rpe_ceiling, load_convention=convention,
                 )
                 ex["strength_next_load"] = None if nxt is None else nxt.load_kg
             return {**session, "exercises": exercises}
@@ -1241,6 +1258,41 @@ def _strength_pair_inputs_bulk(conn, user_id: Any, rows: list[dict[str, Any]]) -
     return out
 
 
+def _pair_key(mapping_id: Any, gym_equipment_id: Any) -> Optional[tuple[int, int]]:
+    return (int(mapping_id), int(gym_equipment_id)) if mapping_id and gym_equipment_id else None
+
+
+def _strength_current_e1rm(
+    conn, user_id: Any, pairs: list[tuple[Any, Any]], session_id: Any
+) -> dict[tuple[int, int], float]:
+    """(mapping_id, gym_equipment_id) -> e1RM ATUAL do par (#508 E5a), em leitura unica por requisicao.
+    Dono da leitura: `exposure_service.current_e1rm_by_pair` (par canonico, todos os objetivos, no
+    "hoje" do usuario), como `generation.mode_b.strength_load_inputs`. Par sem e1RM fica fora: a
+    sessao cai na carga congelada da ficha. Fim da janela: `strength_live.e1rm_window_end`."""
+    from .equipment_load_ceiling import resolve_pairs
+    from .intelligence.dashboard.exposure_service import current_e1rm_by_pair
+
+    keys = [k for k in (_pair_key(m, g) for m, g in pairs) if k is not None]
+    resolved = resolve_pairs(conn, keys) if keys else {}
+    if not resolved:
+        return {}
+    with conn.cursor() as cur:
+        cur.execute("SELECT local_date, started_at FROM activities WHERE id = %s AND user_id = %s", (session_id, user_id))
+        day_row = cur.fetchone() or {}
+    window_end = strength_live.e1rm_window_end(day_row.get("local_date"), day_row.get("started_at"))
+    if window_end is None:
+        return {}
+    by_pair = current_e1rm_by_pair(
+        conn, user_id, sorted({(p.exercise_id, p.equipment_id) for p in resolved.values()}),
+        today=window_end,
+    )
+    return {
+        key: by_pair[(p.exercise_id, p.equipment_id)]
+        for key, p in resolved.items()
+        if (p.exercise_id, p.equipment_id) in by_pair
+    }
+
+
 def _strength_plan_index(cur, exercise_id: int, exercise_row: dict[str, Any], set_number: int, set_type: Any, weight_kg: Any, next_set, reps_pending: bool) -> Optional[int]:
     """Plano CONCLUIDO (sem `next_set_load` a carregar o `plan_index`): o tamanho do plano, em
     `strength_plan_index`. `None` com proxima serie, serie pendente ou fora do motor de forca."""
@@ -1430,12 +1482,18 @@ def _evaluate_set(
             _strength_recorded_sets(cur, exercise_id, set_number),
             {"set_number": set_number, "weight_kg": weight_kg, "set_type": set_type},
         )
+        e1rm = safe_read(
+            _strength_current_e1rm, conn, user_id,
+            [(exercise_row.get("mapping_id"), exercise_row.get("gym_equipment_id"))], session_id,
+            default={}, event="strength.current_e1rm_failed",
+        ).get(_pair_key(exercise_row.get("mapping_id"), exercise_row.get("gym_equipment_id")))
         return reading, strength_live.next_set_load_from_plan(
             plan,
             recorded,
             executed_kg=weight_kg,
             step_kg=pair.step_kg if pair is not None else None,
             frozen_loads=frozen,
+            e1rm_kg=e1rm,
             max_load_kg=pair.max_load_kg if pair is not None else None,
             rpe_ceiling=intensity.ceiling,
             set_type=set_type,

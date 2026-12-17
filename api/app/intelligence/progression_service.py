@@ -5,6 +5,7 @@ from datetime import timedelta
 from typing import Any, Mapping, Sequence
 
 from ..domain.form_practice import sql_counts_for_progression
+from ..domain.strength.history import sql_counts_for_hypertrophy_progression
 from ..domain.progression_status_labels import SCOPE_EXERCISE_LAST_VS_PREVIOUS, progression_scope
 from ..set_types import sql_avg_rpe, sql_is_working, sql_set_confirmed
 from .base import IntelligenceServiceBase
@@ -270,6 +271,7 @@ class ProgressionService(IntelligenceServiceBase):
                 OR LOWER(a.activity_type) LIKE '%%strength%%'
               )
               AND {sql_counts_for_progression('e')}
+              AND {sql_counts_for_hypertrophy_progression('e')}
               {user_filter}
             GROUP BY a.id, a.local_date, a.activity_type, e.id,
                      COALESCE(zm.name, e.original_name), pg.name, sg.name
