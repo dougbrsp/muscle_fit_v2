@@ -6,6 +6,7 @@ import {
   ActionIcon,
   Alert,
   Button,
+  Checkbox,
   Grid,
   Group,
   Loader,
@@ -32,6 +33,17 @@ import {
   formatDateBR,
   formatNumberOrDash,
 } from '@/lib/physical-indicators-types';
+import {
+  buildMeasuredAt,
+  defaultWeighTime,
+  timeOfMeasuredAt,
+  WEIGH_CONTEXT_OPTIONS,
+  WEIGH_CONTEXT_POST_WORKOUT,
+  weighContextLabel,
+  weighTimeOnDateChange,
+  type WeighContext,
+  type WeighedBodyCompositionEntry,
+} from '@/lib/body-composition';
 import { usePresentationSlot } from '@/lib/presentation-slots';
 import { BRAND } from '@/theme';
 
@@ -49,12 +61,19 @@ function BioimpedanciaForm({
   initial,
   onSubmit,
   loading,
+  isNew,
 }: {
-  initial: BodyCompositionFormState;
-  onSubmit: (data: BodyCompositionFormState) => void;
+  isNew: boolean;
+  initial: BodyCompositionFormState & { weigh_context?: WeighContext | null };
+  onSubmit: (data: BodyCompositionFormState & { weigh_context: WeighContext | null }) => void;
   loading: boolean;
 }) {
-  const [form, setForm] = useState<BodyCompositionFormState>(initial);
+  const [form, setForm] = useState(initial);
+  // Edição mostra o valor gravado; pesagem nova de hoje já vem com a hora atual.
+  const [time, setTime] = useState(
+    initial.measured_at ? timeOfMeasuredAt(initial.measured_at) : defaultWeighTime(initial.local_date),
+  );
+  const [timeEdited, setTimeEdited] = useState(false);
 
   function num(field: keyof BodyCompositionFormState) {
     const value = form[field] as number | string | null | undefined;
@@ -75,6 +94,26 @@ function BioimpedanciaForm({
         onChange={(event) => {
           const dateVal = event.currentTarget.value;
           setForm((prev) => ({ ...prev, local_date: dateVal }));
+          if (isNew) setTime((t) => weighTimeOnDateChange(dateVal, t, timeEdited));
+        }}
+      />
+
+      <TextInput
+        label="Horário"
+        type="time"
+        value={time}
+        onChange={(event) => {
+          setTimeEdited(true);
+          setTime(event.currentTarget.value);
+        }}
+      />
+
+      <Checkbox
+        label={WEIGH_CONTEXT_OPTIONS[0].label}
+        checked={form.weigh_context === WEIGH_CONTEXT_POST_WORKOUT}
+        onChange={(event) => {
+          const checked = event.currentTarget.checked;
+          setForm((prev) => ({ ...prev, weigh_context: checked ? WEIGH_CONTEXT_POST_WORKOUT : null }));
         }}
       />
 
@@ -132,7 +171,13 @@ function BioimpedanciaForm({
         }}
       />
 
-      <Button mt="sm" color="brand" loading={loading} onClick={() => onSubmit(form)}>
+      <Button mt="sm" color="brand" loading={loading} onClick={() =>
+          onSubmit({
+            ...form,
+            measured_at: buildMeasuredAt(form.local_date, time),
+            weigh_context: form.weigh_context ?? null,
+          })
+        }>
         Salvar
       </Button>
     </Stack>
@@ -144,13 +189,14 @@ export function BioimpedanciaSection() {
   const RecordList = usePresentationSlot('recordList');
   const isMobile = useMediaQuery('(max-width: 48em)');
   const [modalOpened, { open: openModal, close: closeModal }] = useDisclosure(false);
-  const [editing, setEditing] = useState<BodyCompositionEntry | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<BodyCompositionEntry | null>(null);
+  const [editing, setEditing] = useState<WeighedBodyCompositionEntry | null>(null);
+  const ctxLabel = (e: WeighedBodyCompositionEntry) => weighContextLabel(e.weigh_context);
+  const [deleteTarget, setDeleteTarget] = useState<WeighedBodyCompositionEntry | null>(null);
   const [deleteOpened, { open: openDelete, close: closeDelete }] = useDisclosure(false);
 
   const listQuery = useQuery({
     queryKey: ['body-composition'],
-    queryFn: () => apiFetch<ApiListResponse<BodyCompositionEntry>>('/body-composition'),
+    queryFn: () => apiFetch<ApiListResponse<WeighedBodyCompositionEntry>>('/body-composition'),
   });
 
   const saveMutation = useMutation({
@@ -178,7 +224,7 @@ export function BioimpedanciaSection() {
     openModal();
   }
 
-  function handleOpenEdit(entry: BodyCompositionEntry) {
+  function handleOpenEdit(entry: WeighedBodyCompositionEntry) {
     setEditing(entry);
     openModal();
   }
@@ -188,7 +234,7 @@ export function BioimpedanciaSection() {
     openDelete();
   }
 
-  function handleSave(form: BodyCompositionFormState) {
+  function handleSave(form: BodyCompositionFormState & { weigh_context: WeighContext | null }) {
     saveMutation.mutate({ id: editing?.id, form });
   }
 
@@ -281,7 +327,7 @@ export function BioimpedanciaSection() {
               rows={items.map((entry) => ({
                 key: entry.id,
                 title: formatDateBR(entry.local_date),
-                subtitle: `Gordura ${formatNumberOrDash(entry.body_fat_percent)}%`,
+                subtitle: `Gordura ${formatNumberOrDash(entry.body_fat_percent)}%${ctxLabel(entry) ? ' · após treino/cardio' : ''}`,
                 value: `${formatNumberOrDash(entry.weight_kg)} kg`,
                 details: [
                   ['Peso', `${formatNumberOrDash(entry.weight_kg)} kg`],
@@ -329,7 +375,17 @@ export function BioimpedanciaSection() {
               <Table.Tbody>
                 {items.map((entry) => (
                   <Table.Tr key={entry.id}>
-                    <Table.Td style={{ whiteSpace: 'nowrap' }}>{formatDateBR(entry.local_date)}</Table.Td>
+                    <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                      {formatDateBR(entry.local_date)}
+                      {timeOfMeasuredAt(entry.measured_at) && ` ${timeOfMeasuredAt(entry.measured_at)}`}
+                      {ctxLabel(entry) && (
+                        <Tooltip label={ctxLabel(entry)}>
+                          <Text component="span" size="xs" c={BRAND.textMuted} ml={6} aria-label={ctxLabel(entry) ?? undefined}>
+                            (pós-treino)
+                          </Text>
+                        </Tooltip>
+                      )}
+                    </Table.Td>
                     <Table.Td>{formatNumberOrDash(entry.weight_kg)} kg</Table.Td>
                     <Table.Td>{formatNumberOrDash(entry.bmi)}</Table.Td>
                     <Table.Td>{formatNumberOrDash(entry.body_fat_percent)}%</Table.Td>
@@ -386,11 +442,13 @@ export function BioimpedanciaSection() {
       >
         <BioimpedanciaForm
           key={editing?.id ?? 'new'}
+          isNew={!editing}
           initial={
             editing
               ? {
                   local_date: editing.local_date,
                   measured_at: editing.measured_at,
+                  weigh_context: (editing.weigh_context as WeighContext | null) ?? null,
                   weight_kg: editing.weight_kg ?? null,
                   bmi: editing.bmi ?? null,
                   body_fat_percent: editing.body_fat_percent ?? null,

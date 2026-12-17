@@ -284,6 +284,18 @@ export type AdaptiveEnergy = {
   days?: AdaptiveEnergyDay[] | null;
 };
 
+/** Faixa do balanço real da meta (#547); dono: `daily_target.target_balance_range`. `null` fora do plano adaptativo. */
+export type TargetBalanceRangeStatus = 'ok' | 'near_maintenance' | 'crosses';
+export type TargetBalanceRangeData = {
+  low_kcal: number;
+  high_kcal: number;
+  status: TargetBalanceRangeStatus;
+  direction: string;
+  tolerance_kcal: number;
+  label: string;
+  detail: string;
+};
+
 export type AverageTarget = { kcal: number | null; days_with_target: number | null; window_days: number | null };
 
 export type NutritionDashboard = {
@@ -303,6 +315,7 @@ export type NutritionDashboard = {
   projection: GoalProjection | null;
   /** Meta média dos dias com meta na janela (#542); ausente em backend antigo. */
   average_target?: AverageTarget | null;
+  target_balance_range?: TargetBalanceRangeData | null;
   /** Sempre `applied: false`: o dashboard só sugere, nunca altera o plano. */
   adaptive_tdee: { observed: ObservedTdee; suggestion: TdeeSuggestion; applied: false };
   /** Gasto adaptativo em sombra; ausente em backend antigo. */
@@ -346,6 +359,7 @@ export type NutritionToday = {
   today: string;
   target: NutritionDayTarget | null;
   target_action: DayTargetAction;
+  target_balance_range?: TargetBalanceRangeData | null;
   totals: NutritionTotals | null;
   balance: DayBalance;
 };

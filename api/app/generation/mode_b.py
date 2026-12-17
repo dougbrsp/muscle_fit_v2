@@ -41,6 +41,8 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional
 
 from ..domain import cardio_prescription
+from ..domain.strength import ENGINE_STRENGTH_V1, engine_value
+from ..domain.strength import generation as strength_generation
 from .. import equipment_recommender
 from ..db import transaction
 from ..domain.equipment_pair import is_pair_coherent
@@ -108,6 +110,38 @@ REJECT_BELOW_ITEM_TARGET = "MAX_SAFE_RPE_BELOW_ITEM_TARGET"
 # ---------------------------------------------------------------------------
 # Leituras de catalogo (sem regra de negocio)
 # ---------------------------------------------------------------------------
+
+
+def strength_load_inputs(
+    conn: Any, user_id: Optional[int], pairs: Iterable[tuple[int, int]]
+) -> tuple[dict[tuple[int, int], float], dict[int, Any]]:
+    """Insumos de carga do motor de forca (#508): e1RM do historico por
+    `(exercicio, equipment.id)` (dono da leitura: `exposure_service.current_e1rm_by_pair`,
+    todos os objetivos) e `equipment.load_increment_kg` por `equipment.id`. Falha de leitura
+    nao derruba a geracao: sem e1RM, a carga prevista fica `None` (o usuario digita)."""
+    wanted = sorted({(int(e), int(q)) for e, q in pairs})
+    if not wanted:
+        return {}, {}
+    e1rm: dict[tuple[int, int], float] = {}
+    if user_id is not None:
+        try:
+            from ..intelligence.dashboard.exposure_service import current_e1rm_by_pair
+            from ..intelligence.dashboard.time_windows import user_now, user_timezone
+
+            today = user_now(user_timezone(conn, user_id)).date()
+            e1rm = dict(current_e1rm_by_pair(conn, user_id, wanted, today=today))
+        except Exception:  # noqa: BLE001 - e1RM e refinamento, nunca derruba a geracao
+            logger.exception("Falha ao ler o e1RM do historico para o motor de forca")
+    steps: dict[int, Any] = {}
+    try:
+        equipment_ids = sorted({q for _, q in wanted})
+        from ..engine_decision_context import equipment_step_kg
+        from ..progression_state import load_equipment_steps
+
+        steps = {eid: equipment_step_kg(raw) for eid, raw in load_equipment_steps(conn, equipment_ids).items()}
+    except Exception:  # noqa: BLE001 - sem passo, vale o default do motor
+        logger.exception("Falha ao ler o passo de carga dos equipamentos para o motor de forca")
+    return e1rm, steps
 
 
 def sets_for_recovery(model_sets: Any, prescription: Any, recovery_status: Optional[str]) -> Any:
@@ -769,7 +803,9 @@ def generate_plan_draft_from_equipment_template(
     """
     from . import deterministic_enabled
 
-    if not deterministic_enabled():
+    # #508: Modelo de forca nao tem caminho legado; o rascunho sai do motor de forca.
+    is_strength = engine_value(template.get("training_engine")) == ENGINE_STRENGTH_V1
+    if not is_strength and not deterministic_enabled():
         from .mode_b_legacy import generate_plan_draft_from_equipment_template as legacy
 
         return legacy(
@@ -937,6 +973,22 @@ def generate_plan_draft_from_equipment_template(
             # session_order: os itens SAO o slot, na ordem; o contexto de fadiga de
             # cada item vem da posicao planejada (PR 2 da fadiga previa).
             prescriptions = prescribe_pairs(conn, user_id, requests, readiness=readiness, session_order=True)
+            strength_e1rm: dict[tuple[int, int], float] = {}
+            strength_steps: dict[int, Any] = {}
+            strength_ceilings: dict[int, Any] = {}  # sequence -> teto de carga do par
+            if is_strength:
+                from ..engine_decision_context import read_pair_load_ceiling
+
+                strength_ceilings = {
+                    index: read_pair_load_ceiling(conn, user_id, r.mapping_id, r.preferred_equipment_id)
+                    for index, r in enumerate(resolved, start=1)
+                    if r.mapping_id and r.preferred_equipment_id
+                }
+                strength_e1rm, strength_steps = strength_load_inputs(
+                    conn,
+                    user_id,
+                    [(int(r.mapping_id), r.equipment_id) for r in resolved if r.mapping_id and r.equipment_id],
+                )
             # M100: o par laboral fica fora da prescricao; o rascunho mostra o
             # padrao do catalogo (o mesmo que o congelamento grava).
             laboral_defaults = load_laboral_defaults(conn, (r.mapping_id for r in resolved if r.mapping_id))
@@ -1023,7 +1075,30 @@ def generate_plan_draft_from_equipment_template(
                     safety_clamps.append({"sequence": index, "exercise_id": mapping_id, **dict(clamp)})
 
             model_sets = item.get("sets_count")
-            sets_count = sets_for_recovery(model_sets, prescription, recovery_status_by_group.get(group_id, "READY"))
+            strength_item = None
+            if is_strength and item.get("set_plan"):
+                # #508: o numero de series permitido e o do Modo B (`sets_for_recovery`) sobre as de trabalho.
+                work_sets = strength_generation.work_sets_count(item["set_plan"])
+                model_sets = work_sets
+                strength_item = strength_generation.build_strength_item(
+                    item["set_plan"],
+                    allowed_work_sets=sets_for_recovery(
+                        work_sets, prescription, recovery_status_by_group.get(group_id, "READY")
+                    ),
+                    e1rm_kg=strength_e1rm.get((int(mapping_id), equipment.equipment_id)) if mapping_id and equipment.equipment_id else None,
+                    step_kg=strength_steps.get(equipment.equipment_id),
+                    max_load_kg=strength_ceilings.get(index),
+                    rpe_ceiling=prescription.decision.effective_rpe_ceiling if prescription else None,
+                )
+                if strength_item:
+                    safety_clamps.extend(
+                        {"sequence": index, "exercise_id": mapping_id, **clamp} for clamp in strength_item["safety_clamps"]
+                    )
+            sets_count = (
+                strength_item["sets_count"]
+                if strength_item
+                else sets_for_recovery(model_sets, prescription, recovery_status_by_group.get(group_id, "READY"))
+            )
             if model_sets and sets_count != model_sets:
                 reduced_dose_items.append(
                     {
@@ -1094,6 +1169,23 @@ def generate_plan_draft_from_equipment_template(
                     "recovery_status": recovery_status_by_group.get(group_id, "READY"),
                 }
             )
+            if strength_item:
+                # #508: plano por serie do dono; a tecnica e a progressao do motor padrao nao se aplicam.
+                final_exercises[-1].update(
+                    {
+                        "set_plan": strength_item["set_plan"],
+                        "reps_target": strength_item["reps_target"],
+                        "rpe_target": strength_item["rpe_target"],
+                        "rest_seconds": strength_item["rest_seconds"] or final_exercises[-1]["rest_seconds"],
+                        "load_target": normalize_load_target(strength_item["load_target_kg"]),
+                        "suggested_load_kg": strength_item["load_target_kg"],
+                        "series": strength_item["series"],
+                        "advanced_technique": None,
+                        "advanced_technique_applications": None,
+                        "advanced_technique_duration_seconds": None,
+                        "progression_note": None,
+                    }
+                )
             if mapping_id and int(mapping_id) in laboral_defaults:
                 final_exercises[-1].update(
                     laboral_row_fields(laboral_defaults[int(mapping_id)], final_exercises[-1], normalize_load_target)

@@ -51,6 +51,8 @@ export function toWorkoutPlanExerciseInput(ex: WorkoutPlanExercise, sequence: nu
     // carimba o do Modelo no congelamento (`plan_goal_stamp`), mas o cliente
     // não perde o campo do rascunho nem da ficha gravada.
     training_goal: ex.training_goal,
+    // #508: plano por série do motor de força; sem repassar, a ficha gerada salvava `set_plan_json` NULL.
+    set_plan: ex.set_plan,
     // #178: carimbo só existe em linha vinda da geração; `undefined` some do JSON.
     generated_mapping_id: (ex as { generated_mapping_id?: number | null }).generated_mapping_id ?? undefined,
   };

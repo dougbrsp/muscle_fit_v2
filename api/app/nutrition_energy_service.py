@@ -63,7 +63,7 @@ from .domain.nutrition.plan import (
     history_bmr_formula,
     plan_in_force,
 )
-from .domain.nutrition.subject import SubjectSeries, resolve_subject
+from .domain.nutrition.subject import Reading, SubjectSeries, resolve_subject
 from .domain.nutrition.weekly_budget import complete_energy_kcal, intake_macros
 from .domain.session_status import SESSION_STATUS_DONE
 from .intelligence.dashboard.time_windows import user_now
@@ -342,9 +342,32 @@ def horizon_days(today: date) -> list[date]:
     return [today - timedelta(days=n - 1 - i) for i in range(n)]
 
 
-def _weights_by_day(series: SubjectSeries, days: Sequence[date]) -> dict[date, tuple[float, ...]]:
-    grupos = dash.group_by_day(days, ((r.local_date, r.number) for r in series.weight if r.local_date and r.number))
-    return {dia: tuple(valores) for dia, valores in zip(days, grupos)}
+@dataclass(frozen=True)
+class WeightReading(Reading):
+    """Pesagem de `body_composition` com `measured_at` e `weigh_context` (#547 E2; NULL = sem contexto)."""
+
+    measured_at: Any = None
+    weigh_context: Optional[str] = None
+
+    @property
+    def context(self) -> tuple[Optional[int], Optional[str]]:
+        """(minuto do dia local de `measured_at`, `weigh_context`) que o dono `weight_trend` usa na regressão."""
+        instante = _as_datetime(self.measured_at)
+        return (None if instante is None else instante.hour * 60 + instante.minute, self.weigh_context)
+
+
+def _weights_by_day(
+    series: SubjectSeries, days: Sequence[date]
+) -> dict[date, tuple[tuple[float, ...], tuple[tuple[Optional[int], Optional[str]], ...]]]:
+    """Por dia: (pesagens, contexto de cada uma na mesma ordem). Leitura sem contexto (`Reading` simples) = (None, None)."""
+    grupos = dash.group_by_day(days, ((r.local_date, r) for r in series.weight if r.local_date and r.number))
+    return {
+        dia: (
+            tuple(r.number for r in leituras),
+            tuple(r.context if isinstance(r, WeightReading) else (None, None) for r in leituras),
+        )
+        for dia, leituras in zip(days, grupos)
+    }
 
 
 def energy_key(settings: PlanSettings) -> tuple[str, str]:
@@ -409,7 +432,7 @@ def compute_history(
         for grupo in dash.group_by_day(dias, ((_as_date(r["local_date"]), r) for r in rows.meals))
     ]
     pesos = _weights_by_day(series, dias)
-    sem_dado = not any(t is not None for t in totais) and not any(pesos.values())
+    sem_dado = not any(t is not None for t in totais) and not any(kg for kg, _ in pesos.values())
 
     sync_local = user_now(timezone_name, rows.last_sync_at) if rows.last_sync_at is not None else None
     sujeitos = {dia: resolve_subject(series.readings_on(dia), dia) for dia in dias}
@@ -444,7 +467,8 @@ def compute_history(
                 ),
                 intake_kcal=complete_energy_kcal(total),
                 bmr_kcal=tmb_do_dia[dia],
-                weights_kg=pesos[dia],
+                weights_kg=pesos[dia][0],
+                weigh_contexts=pesos[dia][1],
                 fat_mass_kg=resolved_fat_mass_kg(sujeitos[dia].subject),
                 active_kcal=resumo.active_kcal,
                 activity_confirmed=resumo.confirmed,

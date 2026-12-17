@@ -7,6 +7,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
@@ -53,6 +54,7 @@ from .domain.set_measures import (
     sql_is_rep_based,
     validate_set_measure,
 )
+from .timezones import normalize_timezone
 from .set_measure_input import SetMeasureInputError, set_measure_columns
 from .domain import laboral as laboral_domain
 from .set_types import (
@@ -2411,23 +2413,39 @@ def suggested_set_count_for_substitution(
     }
 
 
-def upsert_body_composition(payload: dict[str, Any], user_id: int | None = None) -> dict[str, Any]:
+def _agora_local(tz_name: str | None) -> datetime:
+    return datetime.now(ZoneInfo(normalize_timezone(tz_name)))
+
+
+def upsert_body_composition(
+    payload: dict[str, Any], user_id: int | None = None, weigh_context_sent: bool = False
+) -> dict[str, Any]:
     """`user_id` (Multiusuario Parte 4): dono do registro, sempre resolvido a
     partir de `identity.user_id` no router - nunca aceito do payload."""
     with transaction() as conn:
         with conn.cursor() as cur:
+            sent_measured_at = payload.get("measured_at")
+            measured_at = sent_measured_at
+            if measured_at is None:
+                # Pesagem de hoje sem horario: o instante atual (fuso do usuario) so entra no INSERT;
+                # no UPDATE vale o horario enviado ou o existente. Dia passado fica NULL.
+                cur.execute("SELECT timezone FROM users WHERE id = %s", (user_id,))
+                now_local = _agora_local((cur.fetchone() or {}).get("timezone"))
+                if str(payload["local_date"])[:10] == now_local.date().isoformat():
+                    measured_at = now_local.replace(tzinfo=None, microsecond=0)
             cur.execute(
                 """
                 INSERT INTO body_composition (
-                  user_id, local_date, measured_at, weight_kg, bmi, body_fat_percent, fat_mass_kg,
+                  user_id, local_date, measured_at, weigh_context, weight_kg, bmi, body_fat_percent, fat_mass_kg,
                   fat_free_mass_kg, muscle_mass_kg, skeletal_muscle_percent, body_water_percent,
                   visceral_fat_rating, bone_mass_kg, bmr_kcal,
                   subcutaneous_fat_percent, protein_percent, metabolic_age,
                   source, notes, raw_payload
                 )
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,CAST(%s AS JSON))
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,CAST(%s AS JSON))
                 ON DUPLICATE KEY UPDATE
-                  measured_at=VALUES(measured_at),
+                  measured_at=COALESCE(%s, measured_at),
+                  weigh_context=IF(%s, VALUES(weigh_context), weigh_context),
                   weight_kg=VALUES(weight_kg),
                   bmi=VALUES(bmi),
                   body_fat_percent=VALUES(body_fat_percent),
@@ -2448,7 +2466,8 @@ def upsert_body_composition(payload: dict[str, Any], user_id: int | None = None)
                 (
                     user_id,
                     payload["local_date"],
-                    payload.get("measured_at"),
+                    measured_at,
+                    payload.get("weigh_context"),
                     payload.get("weight_kg"),
                     payload.get("bmi"),
                     payload.get("body_fat_percent"),
@@ -2466,6 +2485,8 @@ def upsert_body_composition(payload: dict[str, Any], user_id: int | None = None)
                     payload.get("source", "manual"),
                     payload.get("notes"),
                     to_json(payload.get("raw_payload") or payload),
+                    sent_measured_at,
+                    bool(weigh_context_sent),
                 ),
             )
             return {"status": "ok", "id": cur.lastrowid}
@@ -2782,7 +2803,7 @@ def get_workout_plan(plan_id: int, user_id: int | None = None) -> dict[str, Any]
                        wpe.warmup_rest_seconds, wpe.feeler_set_sets_count, wpe.feeler_set_reps,
                        wpe.feeler_set_rest_seconds, wpe.peak_contraction_seconds,
                        wpe.measure, wpe.duration_seconds_target, wpe.time_window_seconds,
-                       wpe.training_goal,
+                       wpe.training_goal, wpe.set_plan_json,
                        wpe.prescription_json, wpe.progression_decision_id, wpe.engine_version,
                        wpe.requires_user_choice,
                        ec.description AS exercise_description,
@@ -2800,6 +2821,8 @@ def get_workout_plan(plan_id: int, user_id: int | None = None) -> dict[str, Any]
             exercises = cur.fetchall()
             for ex in exercises:
                 ex["substitution_options"] = from_json_list(ex.get("substitution_options"))
+                # #508: plano por serie da ficha de forca (forma canonica) ou None.
+                ex["set_plan"] = from_json_list(ex.pop("set_plan_json", None)) or None
                 # M100: exercicio laboral (catalogo) - o Modo Treino mostra o
                 # card so leitura (Concluir/Pular), sem progressao.
                 ex["is_laboral"] = laboral_domain.is_laboral_flag(ex.get("is_laboral"))
@@ -2911,11 +2934,9 @@ def _safety_by_exercise_row(conn, exercises: list[dict[str, Any]]) -> dict[int, 
     }
     if not wanted:
         return {}
-    ids = sorted(wanted)
-    placeholders = ", ".join(["%s"] * len(ids))
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT id, equipment_id FROM gym_equipment WHERE id IN ({placeholders})", tuple(ids))
-        equipment_by_gym_equipment = {int(row["id"]): int(row["equipment_id"]) for row in cur.fetchall() or []}
+    from .equipment_load_ceiling import equipment_ids_by_gym_equipment
+
+    equipment_by_gym_equipment = equipment_ids_by_gym_equipment(conn, wanted)
 
     pairs = {}
     for ex in exercises:
@@ -2937,30 +2958,19 @@ def _ceilings_by_row(conn, user_id: int | None, exercises: list[dict[str, Any]])
     `exercise_legacy_id_map` antes de olhar o teto (as chaves sao canonicas).
     Sem teto marcado, nenhuma query extra."""
     from . import progression_state as ps
-    from .equipment_load_ceiling import load_user_ceilings
+    from .equipment_load_ceiling import ceilings_for_pairs
 
     if user_id is None:
         return {}
-    ceilings = load_user_ceilings(conn, int(user_id))
     wanted = sorted({int(ex["preferred_equipment_id"]) for ex in exercises if ex.get("preferred_equipment_id")})
-    if not ceilings or not wanted:
+    # a resolucao do par e o teto sao do dono (`equipment_load_ceiling`); aqui so a carga atual da trilha
+    by_pair = ceilings_for_pairs(
+        conn,
+        int(user_id),
+        [(ex["mapping_id"], ex["preferred_equipment_id"]) for ex in exercises if ex.get("mapping_id") and ex.get("preferred_equipment_id")],
+    )
+    if not by_pair or not wanted:
         return {}
-    placeholders = ", ".join(["%s"] * len(wanted))
-    with conn.cursor() as cur:
-        cur.execute(f"SELECT id, equipment_id FROM gym_equipment WHERE id IN ({placeholders})", tuple(wanted))
-        equipment_by_gym_equipment = {int(row["id"]): int(row["equipment_id"]) for row in cur.fetchall() or []}
-        mappings = sorted({int(ex["mapping_id"]) for ex in exercises if ex.get("mapping_id")})
-        canonical_by_old: dict[int, int] = {}
-        if mappings:
-            marks = ", ".join(["%s"] * len(mappings))
-            cur.execute(
-                "SELECT old_exercise_id, canonical_exercise_id FROM exercise_legacy_id_map "
-                f"WHERE old_exercise_id IN ({marks})",
-                tuple(mappings),
-            )
-            canonical_by_old = {
-                int(row["old_exercise_id"]): int(row["canonical_exercise_id"]) for row in cur.fetchall() or []
-            }
     from .domain.progression_engine import current_track_for_pair
     from .generation.deterministic_prescription import gym_contexts_by_gym_equipment
 
@@ -2969,17 +2979,16 @@ def _ceilings_by_row(conn, user_id: int | None, exercises: list[dict[str, Any]])
     gym_contexts = gym_contexts_by_gym_equipment(conn, wanted)
     result: dict[int, tuple[Any, Any]] = {}
     for ex in exercises:
-        equipment_id = equipment_by_gym_equipment.get(int(ex["preferred_equipment_id"] or 0))
-        if not (ex.get("mapping_id") and equipment_id):
+        if not (ex.get("mapping_id") and ex.get("preferred_equipment_id")):
             continue
-        exercise_id = canonical_by_old.get(int(ex["mapping_id"]), int(ex["mapping_id"]))
-        if (exercise_id, equipment_id) not in ceilings:
+        pair = by_pair.get((int(ex["mapping_id"]), int(ex["preferred_equipment_id"])))
+        if pair is None:
             continue
         track = current_track_for_pair(
-            tracks, exercise_id, equipment_id, gym_contexts.get(int(ex["preferred_equipment_id"]))
+            tracks, pair.exercise_id, pair.equipment_id, gym_contexts.get(int(ex["preferred_equipment_id"]))
         )
         current = track.working_load_kg if track is not None else None
-        result[int(ex["workout_plan_exercise_id"])] = (ceilings[(exercise_id, equipment_id)], current)
+        result[int(ex["workout_plan_exercise_id"])] = (pair.ceiling, current)
     return result
 
 
@@ -3101,6 +3110,14 @@ def _expose_frozen_prescriptions(conn, exercises: list[dict[str, Any]], *, user_
         )
         ex["load_within_ceiling"] = float(capped) if capped is not None else None
         ex["prescription"] = shown
+        # #508: series previstas da ficha de forca (cargas congeladas); None fora do motor de forca.
+        # Teto vigente do par (dono `cap_load_to_ceiling`): a carga congelada nunca passa dele na exibicao.
+        ex["series"] = [
+            {**s, "load_kg": None if s.get("load_kg") is None else float(cap_load_to_ceiling(Decimal(str(s["load_kg"])), ceiling))}
+            if isinstance(s, dict) and s.get("load_kg") is not None
+            else s
+            for s in (shown or {}).get("series") or []
+        ] or (shown or {}).get("series")
         ex["prescription_status"] = (
             prescription_domain.STATUS_FROZEN if frozen else prescription_domain.STATUS_LEGACY
         )
@@ -3501,7 +3518,7 @@ def _replace_plan_exercises(
     # quando existing_row existe E o exercise_name mudou, pois nesse caso o
     # id antigo pode não corresponder mais ao novo nome digitado.
     cur.execute(
-        "SELECT id, sequence, exercise_name, mapping_id, preferred_equipment_id, muscle_primary, "
+        "SELECT id, sequence, exercise_name, mapping_id, preferred_equipment_id, muscle_primary, set_plan_json, "
         f"{', '.join(ADVANCED_EXERCISE_FIELDS + PRESCRIPTION_EXERCISE_FIELDS)} "
         "FROM workout_plan_exercises WHERE plan_id = %s",
         (plan_id,),
@@ -3627,6 +3644,14 @@ def _replace_plan_exercises(
             # Objetivo de treino (M97 F0, 093): o resolvido na geracao e ecoado
             # pelo cliente; ausente/desconhecido = default, pela leitura do dono.
             goal_value(ex.get("training_goal")),
+            # #508: plano por serie do motor de forca (forma canonica, validada no modelo). Ausente
+            # do dict (cliente nao enviou) preserva o gravado na `sequence`; null limpa.
+            to_json(ex["set_plan"] or None)
+            if "set_plan" in ex
+            # O plano gravado so vale para o MESMO exercicio da `sequence`; outro mapping_id = sem plano.
+            else (existing_row or {}).get("set_plan_json")
+            if existing_row is not None and existing_row.get("mapping_id") == mapping_id
+            else None,
         )
 
         if existing_row is not None:
@@ -3651,7 +3676,7 @@ def _replace_plan_exercises(
                     warmup_rest_seconds = %s, feeler_set_sets_count = %s, feeler_set_reps = %s,
                     feeler_set_rest_seconds = %s, peak_contraction_seconds = %s,
                     measure = %s, duration_seconds_target = %s, time_window_seconds = %s,
-                    training_goal = %s
+                    training_goal = %s, set_plan_json = %s
                 WHERE id = %s
                 """,
                 (*values, existing_row["id"]),
@@ -3667,9 +3692,9 @@ def _replace_plan_exercises(
                     warmup_sets_count, warmup_reps, warmup_rest_seconds,
                     feeler_set_sets_count, feeler_set_reps, feeler_set_rest_seconds,
                     peak_contraction_seconds, measure, duration_seconds_target, time_window_seconds,
-                    training_goal
+                    training_goal, set_plan_json
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (plan_id, ex["sequence"], *values),
             )
@@ -3684,7 +3709,7 @@ _FREEZE_COLUMNS = (
     "id AS workout_plan_exercise_id, sequence, exercise_name, mapping_id, equipment_name, "
     "preferred_equipment_id, sets_count, reps_target, load_target, rpe_target, advanced_technique, "
     "advanced_technique_applications, advanced_technique_duration_seconds, "
-    "measure, duration_seconds_target, time_window_seconds, training_goal"
+    "measure, duration_seconds_target, time_window_seconds, training_goal, set_plan_json"
 )
 
 
@@ -3781,6 +3806,15 @@ def _freeze_plan_prescriptions(
         logger.exception("Falha ao congelar o padrao laboral do plano id=%s", plan_id)
         laboral = {}
 
+    # #508: linha com plano por serie (motor de forca): series previstas pelo dono.
+    try:
+        strength = _strength_rows_snapshots(
+            conn, rows, user_id=user_id, safety_by_row=safety_by_row, source=source, frozen_at=frozen_at
+        )
+    except Exception:
+        logger.exception("Falha ao congelar as series do motor de forca do plano id=%s", plan_id)
+        strength = {}
+
     # Linhas que os Modos A/B nao cobriram (acrescentadas a mao, ficha sem
     # Modelo): motor v2 por par + contrato de recuperacao projetado (M76 Lote
     # 1a, C1 e B1). Nunca o motor legado, nunca `READY` fixo.
@@ -3789,6 +3823,7 @@ def _freeze_plan_prescriptions(
         for row in rows
         if int(row["workout_plan_exercise_id"]) not in (deterministic or {})
         and int(row["workout_plan_exercise_id"]) not in laboral
+        and int(row["workout_plan_exercise_id"]) not in strength
     ]
     manual = _manual_rows_snapshots(
         conn, plan_id, manual_rows, user_id=user_id, safety_by_row=safety_by_row, source=source, frozen_at=frozen_at
@@ -3797,7 +3832,7 @@ def _freeze_plan_prescriptions(
     with conn.cursor() as cur:
         for row in rows:
             row_id = int(row["workout_plan_exercise_id"])
-            snapshot = laboral.get(row_id) or (deterministic or {}).get(row_id) or manual[row_id]
+            snapshot = strength.get(row_id) or laboral.get(row_id) or (deterministic or {}).get(row_id) or manual[row_id]
             if substitution_by_row and row_id in substitution_by_row:
                 snapshot = prescription_domain.with_substitution(snapshot, substitution_by_row[row_id])
             # #259: tecnica retirada pelo motor num dia sem trabalho direto (o
@@ -3811,6 +3846,70 @@ def _freeze_plan_prescriptions(
                 (to_json(snapshot), snapshot["engine_version"], int(snapshot["requires_user_choice"]), row_id),
             )
     return len(rows)
+
+
+def _strength_rows_snapshots(
+    conn,
+    rows: list[dict[str, Any]],
+    *,
+    user_id: int | None,
+    safety_by_row: dict[int, Any],
+    source: str,
+    frozen_at: datetime,
+) -> dict[int, dict[str, Any]]:
+    """#508: `workout_plan_exercise_id` -> snapshot das linhas com plano por serie (motor
+    de forca). As series previstas (`series`: carga por serie, tipo registrado, reps, RPE,
+    descanso) vem do dono (`domain/strength/generation.build_strength_item`) a partir do
+    `set_plan` da linha e do e1RM do historico; sem e1RM a carga prevista fica `None`."""
+    from .domain.strength import generation as strength_generation
+    from .engine_decision_context import read_pair_load_ceiling
+    from .equipment_load_ceiling import equipment_ids_by_gym_equipment
+    from .generation.mode_b import strength_load_inputs
+
+    plans = {
+        int(row["workout_plan_exercise_id"]): from_json_list(row.get("set_plan_json"))
+        for row in rows
+        if from_json_list(row.get("set_plan_json"))
+    }
+    if not plans:
+        return {}
+    equipment_by_gym = equipment_ids_by_gym_equipment(conn, (r.get("preferred_equipment_id") for r in rows))
+    equipment_of = {
+        row_id: equipment_by_gym.get(int(row["preferred_equipment_id"])) if row.get("preferred_equipment_id") else None
+        for row in rows
+        for row_id in [int(row["workout_plan_exercise_id"])]
+    }
+    pairs = [
+        (int(row["mapping_id"]), equipment_of[int(row["workout_plan_exercise_id"])])
+        for row in rows
+        if int(row["workout_plan_exercise_id"]) in plans and row.get("mapping_id") and equipment_of[int(row["workout_plan_exercise_id"])]
+    ]
+    e1rm_by_pair, step_by_equipment = strength_load_inputs(conn, user_id, pairs)
+    snapshots: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        row_id = int(row["workout_plan_exercise_id"])
+        if row_id not in plans:
+            continue
+        equipment_id = equipment_of[row_id]
+        snapshot = prescription_domain.build_prescription(
+            row,
+            safety=safety_by_row.get(row_id),
+            source=source,
+            engine_version=strength_generation.ENGINE_VERSION,
+            frozen_at=frozen_at,
+        )
+        item = strength_generation.build_strength_item(
+            plans[row_id],
+            e1rm_kg=e1rm_by_pair.get((int(row["mapping_id"]), equipment_id)) if row.get("mapping_id") and equipment_id else None,
+            step_kg=step_by_equipment.get(equipment_id),
+            max_load_kg=read_pair_load_ceiling(conn, user_id, row.get("mapping_id"), row.get("preferred_equipment_id")),
+            rpe_ceiling=snapshot.get("effective_rpe_ceiling"),
+        )
+        if item is None:
+            continue
+        snapshot["series"] = item["series"]
+        snapshots[row_id] = snapshot
+    return snapshots
 
 
 def _laboral_rows_snapshots(

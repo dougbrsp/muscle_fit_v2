@@ -150,3 +150,12 @@ describe('MobileTargetVsIntake: meta ajustada (#472)', () => {
     expect(markup.match(/ajustada/g)?.length).toBe(1);
   });
 });
+
+describe('MobileTargetVsIntake: faixa do balanço (#547)', () => {
+  it('mostra a faixa do dia e some sem ela', () => {
+    const range = { low_kcal: 50, high_kcal: 550, status: 'crosses', direction: 'cutting', tolerance_kcal: 140, label: 'Faixa do motor', detail: 'Detalhe do motor' };
+    const com = { ...dia([linha('energy_kcal')]), target_balance_range: range } as unknown as NutritionDay;
+    expect(html(createElement(MobileTargetVsIntake, { day: com }))).toContain('Faixa do motor');
+    expect(html(createElement(MobileTargetVsIntake, { day: dia([linha('energy_kcal')]) }))).not.toContain('Faixa do motor');
+  });
+});

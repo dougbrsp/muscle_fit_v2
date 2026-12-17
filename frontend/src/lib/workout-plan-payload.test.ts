@@ -101,3 +101,11 @@ describe('cardio do rascunho no raw_payload', () => {
     expect(raw.cardio_prescriptions).toEqual([]);
   });
 });
+
+describe('plano por série da força (#508)', () => {
+  const set_plan = [{ type: 'top_set', reps_min: 3, reps_max: 5 }] as unknown as NonNullable<WorkoutPlanExercise['set_plan']>;
+  it('repassa set_plan no save; ausente some do JSON', () => {
+    expect(toWorkoutPlanExerciseInput({ ...saved, set_plan }, 1).set_plan).toBe(set_plan);
+    expect(JSON.parse(JSON.stringify(toWorkoutPlanExerciseInput(saved, 1)))).not.toHaveProperty('set_plan');
+  });
+});

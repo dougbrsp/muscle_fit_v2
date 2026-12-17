@@ -182,3 +182,12 @@ describe('TargetVsIntakeCard: meta ajustada (#472)', () => {
     expect(markup).toMatch(/Meta: <b>[^<]*12[78]/);
   });
 });
+
+describe('TargetVsIntakeCard: faixa do balanço (#547)', () => {
+  it('mostra a faixa do dia e some sem ela', () => {
+    const range = { low_kcal: 50, high_kcal: 550, status: 'crosses', direction: 'cutting', tolerance_kcal: 140, label: 'Faixa do motor', detail: 'Detalhe do motor' };
+    const base = dia([]);
+    expect(html(createElement(TargetVsIntakeCard, { day: { ...base, target_balance_range: range } as unknown as NutritionDay }))).toContain('Faixa do motor');
+    expect(html(createElement(TargetVsIntakeCard, { day: base }))).not.toContain('Faixa do motor');
+  });
+});

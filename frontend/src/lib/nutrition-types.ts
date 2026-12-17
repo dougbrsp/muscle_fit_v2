@@ -7,7 +7,7 @@
 // calculável ou não informado — nunca 0.
 
 import type { NutritionCode } from './nutrition-constants';
-import type { AdaptiveEnergyDay, AdaptiveEnergyState } from './nutrition-dashboard';
+import type { AdaptiveEnergyDay, AdaptiveEnergyState, TargetBalanceRangeData } from './nutrition-dashboard';
 
 /** Código + texto pt-BR de uma limitação/erro do motor (a API já rotula). */
 export type NutritionLimitation = { code: string; label: string };
@@ -1025,6 +1025,8 @@ export type NutritionTargetAdjustment = {
 export type NutritionDay = {
   /** Null sem meta; ausente em backend antigo. A meta ajustada já vem em `balance.rows[].target`. */
   target_adjustment?: NutritionTargetAdjustment | null;
+  /** Faixa do balanço real da meta (#547); null fora do plano adaptativo ou sem meta; ausente em backend antigo. */
+  target_balance_range?: TargetBalanceRangeData | null;
   user: NutritionPlanUser;
   local_date: string;
   today: string;
