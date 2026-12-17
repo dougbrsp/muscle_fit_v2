@@ -7,6 +7,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
@@ -53,6 +54,7 @@ from .domain.set_measures import (
     sql_is_rep_based,
     validate_set_measure,
 )
+from .timezones import normalize_timezone
 from .set_measure_input import SetMeasureInputError, set_measure_columns
 from .domain import laboral as laboral_domain
 from .set_types import (
@@ -2411,23 +2413,39 @@ def suggested_set_count_for_substitution(
     }
 
 
-def upsert_body_composition(payload: dict[str, Any], user_id: int | None = None) -> dict[str, Any]:
+def _agora_local(tz_name: str | None) -> datetime:
+    return datetime.now(ZoneInfo(normalize_timezone(tz_name)))
+
+
+def upsert_body_composition(
+    payload: dict[str, Any], user_id: int | None = None, weigh_context_sent: bool = False
+) -> dict[str, Any]:
     """`user_id` (Multiusuario Parte 4): dono do registro, sempre resolvido a
     partir de `identity.user_id` no router - nunca aceito do payload."""
     with transaction() as conn:
         with conn.cursor() as cur:
+            sent_measured_at = payload.get("measured_at")
+            measured_at = sent_measured_at
+            if measured_at is None:
+                # Pesagem de hoje sem horario: o instante atual (fuso do usuario) so entra no INSERT;
+                # no UPDATE vale o horario enviado ou o existente. Dia passado fica NULL.
+                cur.execute("SELECT timezone FROM users WHERE id = %s", (user_id,))
+                now_local = _agora_local((cur.fetchone() or {}).get("timezone"))
+                if str(payload["local_date"])[:10] == now_local.date().isoformat():
+                    measured_at = now_local.replace(tzinfo=None, microsecond=0)
             cur.execute(
                 """
                 INSERT INTO body_composition (
-                  user_id, local_date, measured_at, weight_kg, bmi, body_fat_percent, fat_mass_kg,
+                  user_id, local_date, measured_at, weigh_context, weight_kg, bmi, body_fat_percent, fat_mass_kg,
                   fat_free_mass_kg, muscle_mass_kg, skeletal_muscle_percent, body_water_percent,
                   visceral_fat_rating, bone_mass_kg, bmr_kcal,
                   subcutaneous_fat_percent, protein_percent, metabolic_age,
                   source, notes, raw_payload
                 )
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,CAST(%s AS JSON))
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,CAST(%s AS JSON))
                 ON DUPLICATE KEY UPDATE
-                  measured_at=VALUES(measured_at),
+                  measured_at=COALESCE(%s, measured_at),
+                  weigh_context=IF(%s, VALUES(weigh_context), weigh_context),
                   weight_kg=VALUES(weight_kg),
                   bmi=VALUES(bmi),
                   body_fat_percent=VALUES(body_fat_percent),
@@ -2448,7 +2466,8 @@ def upsert_body_composition(payload: dict[str, Any], user_id: int | None = None)
                 (
                     user_id,
                     payload["local_date"],
-                    payload.get("measured_at"),
+                    measured_at,
+                    payload.get("weigh_context"),
                     payload.get("weight_kg"),
                     payload.get("bmi"),
                     payload.get("body_fat_percent"),
@@ -2466,6 +2485,8 @@ def upsert_body_composition(payload: dict[str, Any], user_id: int | None = None)
                     payload.get("source", "manual"),
                     payload.get("notes"),
                     to_json(payload.get("raw_payload") or payload),
+                    sent_measured_at,
+                    bool(weigh_context_sent),
                 ),
             )
             return {"status": "ok", "id": cur.lastrowid}

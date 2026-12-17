@@ -213,6 +213,7 @@ class ExerciseLogCreateIn(ExerciseLogUpdateIn):
 class BodyCompositionIn(BaseModel):
     local_date: date
     measured_at: Optional[datetime] = None
+    weigh_context: Optional[str] = None  # valores: body_composition.WEIGH_CONTEXTS (validado na rota)
     weight_kg: Optional[Decimal] = None
     bmi: Optional[Decimal] = None
     body_fat_percent: Optional[Decimal] = None
