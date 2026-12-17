@@ -44,6 +44,7 @@ from .domain.nutrition.daily_target import (
     is_target_frozen,
     late_activity_kcal,
     late_adaptive_activity_kcal,
+    target_balance_range,
 )
 from .domain.nutrition.energy_expenditure import (
     NO_EXTRA_ACTIVITY_KCAL,
@@ -312,6 +313,21 @@ def energy_detail(
     return detalhe
 
 
+def target_balance_range_block(meta: Optional[dict[str, Any]], planos: Any) -> Optional[dict[str, Any]]:
+    """Faixa do balanço real da meta do dia (#547): meta, gasto e incerteza GRAVADOS na mesma linha da meta (o retrato
+    adaptativo em `energy`), sentido pelo plano da linha. Cálculo no dono `daily_target`, rótulos em `labels`.
+    Vive aqui (e não no dashboard, que importa este módulo) para `/today`, `/dashboard` e `/days/{date}` a dividirem."""
+    energia = (meta or {}).get("energy") or {}
+    configuracao = planos.settings.get(meta.get("plan_id")) if meta and energia else None
+    if configuracao is None:
+        return None
+    faixa = target_balance_range(
+        meta.get("kcal"), meta.get("tdee_kcal"), energia.get("observed_uncertainty_kcal"),
+        configuracao.strategy, meta.get("phase_kind"),
+    )
+    return nutrition_labels.target_balance_range_public(faixa)
+
+
 def balance_public(balanco) -> dict[str, Any]:
     corpo = balanco.to_dict()
     corpo["limitations"] = nutrition_labels.limitation_items(balanco.limitations)
@@ -364,6 +380,8 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
         )
         tardia = _late_activity(cur, aluno, local_date, hoje, meta) if desconta else None
         fechamento = adjustments.read_closure(cur, aluno, local_date)
+        # Plano só com retrato adaptativo na meta (único caso com faixa): sem leitura extra nos demais.
+        faixa = target_balance_range_block(meta, load_published_plans(cur, aluno)) if meta and meta.get("energy") else None
     origem = detalhe_gasto.pop(COMPLETENESS_KEY, None)
     # Um só caminho, pelo modo da meta gravada: explícito → `late_activity_kcal`; adaptativo → `late_adaptive_activity_kcal`.
     tardia_adaptativa = detalhe_gasto.pop(LATE_ACTIVITY_KEY, None)
@@ -380,6 +398,7 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
         "local_date": local_date.isoformat(),
         "today": hoje.isoformat(),
         "target": meta,
+        "target_balance_range": faixa,
         "target_action": acao.value,
         "target_notices": nutrition_labels.limitation_items(diary_target_notice(acao)),
         "target_adjustment": ajuste.to_dict() if ajuste else None,

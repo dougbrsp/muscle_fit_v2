@@ -981,3 +981,68 @@ def backfill_marker(today: date) -> dict[str, Any]:
 
 def was_backfilled(limitations: Any) -> bool:
     return LIMIT_TARGET_BACKFILLED in tuple(limitations or ())
+
+
+# --- Faixa do balanço planejado com a incerteza do gasto (#547, adaptive-v5.2) --------------------------------------
+# Balanço = gasto do dia − meta (POSITIVO = déficit; o oposto de `DailyTarget.kcal_delta`). Com o gasto ± a incerteza
+# do gasto observado (`observed_uncertainty_kcal`, aproximação de 1 EP), a faixa diz se o sentido do plano se sustenta.
+# Folga X = `strategy.MAINT_TOLERANCE_SHARE` × gasto do dia: a MESMA banda de manutenção do dono `strategy`
+# (`maintenance_band`), sem constante nova. Sentido do dia: o da estratégia, exceto em `MAINTENANCE_KCAL_PHASES`
+# (refeed/diet break), em que a meta do dia é de manutenção. Manutenção (plano ou fase): o status é sempre `ok`
+# (nunca `crosses` nem `near_maintenance`); a faixa segue devolvida para exibição.
+BALANCE_RANGE_OK: Final[str] = "ok"
+BALANCE_RANGE_NEAR_MAINTENANCE: Final[str] = "near_maintenance"
+BALANCE_RANGE_CROSSES: Final[str] = "crosses"
+
+
+@dataclass(frozen=True)
+class BalanceRange:
+    """Faixa de (gasto − meta) com o gasto ± incerteza; `direction` = sentido efetivo do dia."""
+
+    low_kcal: float
+    high_kcal: float
+    status: str
+    direction: strategy_mod.Strategy
+    tolerance_kcal: float
+
+    def to_dict(self) -> dict[str, Any]:
+        digitos = adaptive_energy.ROUNDING_DIGITS_PUBLIC
+        return {
+            "low_kcal": round(self.low_kcal, digitos),
+            "high_kcal": round(self.high_kcal, digitos),
+            "status": self.status,
+            "direction": self.direction.value,
+            "tolerance_kcal": round(self.tolerance_kcal, digitos),
+        }
+
+
+def target_balance_range(
+    kcal_target: Any, tdee_kcal: Any, uncertainty_kcal: Any, strategy: Any, phase_kind: Any = None
+) -> Optional[BalanceRange]:
+    """Faixa do balanço planejado do dia. `None` sem meta, sem gasto ou sem incerteza (plano não adaptativo)."""
+    meta, gasto = positive_number(kcal_target), positive_number(tdee_kcal)
+    try:
+        incerteza = None if uncertainty_kcal is None else float(uncertainty_kcal)
+        sentido = strategy_mod.Strategy(strategy)
+        fase = None if phase_kind is None else PhaseKind(phase_kind)
+    except (TypeError, ValueError):
+        return None
+    if meta is None or gasto is None or incerteza is None or not incerteza >= 0.0:
+        return None
+    if fase in MAINTENANCE_KCAL_PHASES:
+        sentido = strategy_mod.Strategy.MAINTENANCE
+    baixo, alto = gasto - incerteza - meta, gasto + incerteza - meta
+    folga = strategy_mod.MAINT_TOLERANCE_SHARE * gasto
+    if sentido == strategy_mod.Strategy.CUTTING:
+        desfavoravel = baixo  # déficit: a ponta de menor déficit é a que pode virar superávit
+    elif sentido == strategy_mod.Strategy.BULKING:
+        desfavoravel = -alto  # superávit: o balanço é negativo; a ponta de menor superávit pode virar déficit
+    else:  # manutenção: a faixa é só exibida; nunca avisa (decisão do usuário: aviso dispararia na maioria dos dias)
+        return BalanceRange(baixo, alto, BALANCE_RANGE_OK, sentido, folga)
+    if desfavoravel < 0.0:
+        status = BALANCE_RANGE_CROSSES
+    elif desfavoravel < folga:
+        status = BALANCE_RANGE_NEAR_MAINTENANCE
+    else:
+        status = BALANCE_RANGE_OK
+    return BalanceRange(baixo, alto, status, sentido, folga)

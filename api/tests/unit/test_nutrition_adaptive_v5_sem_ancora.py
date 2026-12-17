@@ -62,9 +62,13 @@ def test_suspensao_mantem_a_base_e_alarga_a_incerteza():
             assert b.base_kcal == a.base_kcal
         idade = b.estimate_age_days
         assert idade > 0
-        esperado = (b.observed_uncertainty_base_kcal**2 + idade * ae.UNCERTAINTY_DRIFT_KCAL_PER_SQRT_DAY**2) ** 0.5
+        esperado2 = b.observed_uncertainty_base_kcal**2 + idade * ae.UNCERTAINTY_DRIFT_KCAL_PER_SQRT_DAY**2
+        # v5.2: mais o excesso do salto de kcal/kg em 7 dias (a.kcal_per_kg_recent[0] = 7 dias antes de b).
+        excesso = abs(b.base_kcal / b.trend.trend_kg - a.kcal_per_kg_recent[0]) - ae.KCAL_PER_KG_JUMP_THRESHOLD
+        esperado = (esperado2 + (max(excesso, 0.0) * b.trend.trend_kg) ** 2) ** 0.5
         assert b.observed_uncertainty_kcal == pytest.approx(esperado)
-        assert b.observed_uncertainty_kcal > a.observed_uncertainty_kcal
+        # O salto de kcal/kg só alarga; a exibida pode recuar quando ele passa (v5.2), nunca abaixo da parte da idade.
+        assert b.observed_uncertainty_kcal >= esperado2**0.5
     assert suspensos > 0
 
 
@@ -77,7 +81,7 @@ def test_replay_deterministico_e_igual_ao_passo_a_passo():
         estado = ae.step(estado, entrada)
         assert estado.to_dict() == esperado.to_dict()
         assert estado.mix_weight == esperado.mix_weight
-    assert a[-1].algorithm_version == ae.ALGORITHM_VERSION == "adaptive-v5.1"
+    assert a[-1].algorithm_version == ae.ALGORITHM_VERSION == "adaptive-v5.2"
 
 
 def test_diferenca_entre_janelas_alarga_a_incerteza():

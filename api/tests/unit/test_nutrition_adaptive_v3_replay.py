@@ -251,7 +251,7 @@ def test_observado_v3_perto_do_gasto_real(resultados):
 def test_v3_registra_janela_e_motivo(resultados):
     for n, (_, _, estados) in resultados.items():
         ult = estados[-1]
-        assert ult.algorithm_version == "adaptive-v5.1", n
+        assert ult.algorithm_version == "adaptive-v5.2", n
         assert ult.window_days > 0, n
         assert ult.window_selection_reason, n
         assert ult.to_dict()["window_selection_reason"] == ult.window_selection_reason, n

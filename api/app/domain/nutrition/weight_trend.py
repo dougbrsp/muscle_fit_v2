@@ -35,6 +35,14 @@ Regras:
   evento (`adaptive_energy.detect_plan_events`), a regressão vira `y ~ a + b·t + Σδ_k·1[t ≥ e_k]` e as pesagens dos
   `transition_days` dias a partir de cada evento saem; o erro-padrão é o do coeficiente `b` (SSR/(n − p)·inv(X'X)).
   Sem eventos, o caminho da `adaptive-v3` sem nenhuma mudança.
+- Contexto da pesagem (`adaptive-v5.2`, #547): a inclinação vira mínimos quadrados PONDERADOS (WLS) com peso a priori
+  1 / fator de variância de cada dia. Pesagem a mais de `OFF_HOUR_MINUTES` (distância CIRCULAR no relógio de 24 h, hora
+  local sem fuso) do horário de referência da janela entra com variância × `OFF_HOUR_VARIANCE_FACTOR`; pós-treino
+  (`WEIGH_CONTEXT_POST_WORKOUT`), × `POST_WORKOUT_VARIANCE_FACTOR`. Referência = a pesagem cuja soma das distâncias
+  circulares às demais é mínima (com pelo menos `CONTEXT_MIN_TIMED_READINGS` horários); dia com várias pesagens: média
+  dos fatores. Com todos os pesos 1 (sem contexto ou contexto neutro) o caminho é LITERALMENTE o OLS da `adaptive-v5.1`.
+  O erro-padrão é o do OLS com os resíduos NÃO ponderados em torno da reta WLS (nunca abaixo do OLS, que minimiza esse
+  SSR). Huber/IRLS foi medido e descartado no replay #547 (base +40 kcal sobre a v5.1).
 - A EMA continua para EXIBIÇÃO (peso de tendência) e para a regra do outlier. Atraso: numa rampa, a EMA fica
   (1 − α)/α dias atrás do peso real (≈ 9,6 dias com meia-vida de 7), por isso a inclinação não sai dela.
 - Suficiência: histórico mínimo `MIN_HISTORY_DAYS`, ideal
@@ -92,6 +100,14 @@ FLAG_WEIGHINS_BELOW_RECOMMENDED = "weighins_below_recommended"
 # Degrau de peso por EVENTO conhecido do plano (#385 L93; os eventos vêm de `adaptive_energy.detect_plan_events`).
 FLAG_WEIGHT_EVENT_STEP = "weight_event_step"
 FLAG_WEIGHT_EVENT_STEP_UNESTIMABLE = "weight_event_step_unestimable"
+# Contexto da pesagem (adaptive-v5.2, #547): defaults de desenho a confirmar nos sintéticos #547 (fator 4 = desvio-padrão
+# dobrado; 3 h da mediana separa manhã de tarde/noite).
+OFF_HOUR_MINUTES: Final[float] = 180.0
+OFF_HOUR_VARIANCE_FACTOR: Final[float] = 4.0
+POST_WORKOUT_VARIANCE_FACTOR: Final[float] = 4.0
+CONTEXT_MIN_TIMED_READINGS: Final[int] = 5
+WEIGH_CONTEXT_POST_WORKOUT = "post_workout"
+MINUTES_PER_DAY: Final[int] = 24 * 60
 # Pivô mínimo da eliminação de Gauss-Jordan (abaixo disso o sistema é tratado como singular).
 _PIVOT_TOLERANCE: Final[float] = 1e-9
 
@@ -124,6 +140,8 @@ class TrendPoint:
     outlier: bool = False
     level_shift: bool = False
     invalid_readings: int = 0
+    # (minuto do dia local, `weigh_context`) de cada pesagem VÁLIDA do dia; vazio = sem contexto (adaptive-v5.2).
+    contexts: tuple[tuple[Optional[int], Optional[str]], ...] = ()
 
     @property
     def used(self) -> bool:
@@ -151,10 +169,17 @@ def _valid_weight(value: Any) -> Optional[float]:
     return peso
 
 
-def trend_step(state: TrendState, day: date, readings_kg: Iterable[Any] = ()) -> tuple[TrendState, TrendPoint]:
-    """Avança a EMA um dia. `readings_kg` são as pesagens do dia local (0..n)."""
+def trend_step(
+    state: TrendState, day: date, readings_kg: Iterable[Any] = (),
+    contexts: Sequence[tuple[Optional[int], Optional[str]]] = (),
+) -> tuple[TrendState, TrendPoint]:
+    """Avança a EMA um dia. `readings_kg` são as pesagens do dia local (0..n); `contexts` (opcional, mesma ordem) =
+    (minuto do dia local, `weigh_context`) de cada uma. O contexto não move a EMA: só pesa na regressão."""
     brutas = list(readings_kg)
-    validas = [p for p in (_valid_weight(v) for v in brutas) if p is not None]
+    ctx = list(contexts) if len(contexts) == len(brutas) else [(None, None)] * len(brutas)
+    pares = [(p, c) for p, c in ((_valid_weight(v), c) for v, c in zip(brutas, ctx)) if p is not None]
+    validas = [p for p, _ in pares]
+    contextos = tuple(c for _, c in pares) if any(m is not None or k is not None for _, (m, k) in pares) else ()
     invalidas = len(brutas) - len(validas)
     if not validas:
         return replace(state, last_day=day), TrendPoint(day, None, state.trend_kg, invalid_readings=invalidas)
@@ -162,17 +187,17 @@ def trend_step(state: TrendState, day: date, readings_kg: Iterable[Any] = ()) ->
     primeiro = state.first_day or day
     if state.trend_kg is None:
         novo = TrendState(medida, primeiro, day, 0)
-        return novo, TrendPoint(day, medida, medida, invalid_readings=invalidas)
+        return novo, TrendPoint(day, medida, medida, invalid_readings=invalidas, contexts=contextos)
     if abs(medida - state.trend_kg) > OUTLIER_DEVIATION_KG:
         sequencia = state.outlier_streak + 1
         if sequencia < OUTLIER_ACCEPT_STREAK:
             novo = replace(state, first_day=primeiro, last_day=day, outlier_streak=sequencia)
-            return novo, TrendPoint(day, medida, state.trend_kg, outlier=True, invalid_readings=invalidas)
+            return novo, TrendPoint(day, medida, state.trend_kg, outlier=True, invalid_readings=invalidas, contexts=contextos)
         novo = replace(state, trend_kg=medida, first_day=primeiro, last_day=day, outlier_streak=0)
-        return novo, TrendPoint(day, medida, medida, level_shift=True, invalid_readings=invalidas)
+        return novo, TrendPoint(day, medida, medida, level_shift=True, invalid_readings=invalidas, contexts=contextos)
     tendencia = WEIGHT_ALPHA * medida + (1.0 - WEIGHT_ALPHA) * state.trend_kg
     novo = replace(state, trend_kg=tendencia, first_day=primeiro, last_day=day, outlier_streak=0)
-    return novo, TrendPoint(day, medida, tendencia, invalid_readings=invalidas)
+    return novo, TrendPoint(day, medida, tendencia, invalid_readings=invalidas, contexts=contextos)
 
 
 @dataclass(frozen=True)
@@ -242,14 +267,20 @@ def _max_gap_days(points: Sequence[TrendPoint]) -> int:
     return maior
 
 
-def _ols_fit(segmento: Sequence[Optional[float]]) -> tuple[WeightTrend, Optional[float]]:
-    """Caminho sem degrau por evento (o da `adaptive-v3`, intocado): OLS das pesagens + erro-padrão fechado."""
+def _ols_fit(
+    segmento: Sequence[Optional[float]], priors: Optional[Sequence[float]] = None
+) -> tuple[WeightTrend, Optional[float]]:
+    """Caminho sem degrau por evento: OLS das pesagens (o da `adaptive-v3`, intocado com pesos 1) ou WLS com o peso a
+    priori do contexto (`priors`, alinhado a `segmento`; `adaptive-v5.2`), e erro-padrão do OLS em torno da reta."""
     inclinacao = weight_trend(segmento)
-    erro_padrao: Optional[float] = None
-    if inclinacao.slope_kg_per_day is not None:
-        pontos = [(float(i), kg) for i, kg in enumerate(segmento) if kg is not None]
-        erro_padrao = _slope_standard_error(pontos, inclinacao.slope_kg_per_day)
-    return inclinacao, erro_padrao
+    if inclinacao.slope_kg_per_day is None:
+        return inclinacao, None
+    pontos = [(float(i), kg) for i, kg in enumerate(segmento) if kg is not None]
+    b = inclinacao.slope_kg_per_day
+    if _weighted(priors):
+        beta = _wls_beta([[1.0, t] for t, _ in pontos], [kg for _, kg in pontos], [priors[int(t)] for t, _ in pontos])
+        b = b if beta is None else beta[1]
+    return replace(inclinacao, slope_kg_per_day=b), _slope_standard_error(pontos, b)
 
 
 def _solve_least_squares(
@@ -274,9 +305,49 @@ def _solve_least_squares(
     return [aum[i][-1] for i in range(p)], [aum[i][p:2 * p] for i in range(p)]
 
 
+def _weighted(priors: Optional[Sequence[float]]) -> bool:
+    """Algum peso a priori diferente de 1? Sem isso o caminho é o OLS da `adaptive-v5.1`, bit a bit."""
+    return priors is not None and any(w != 1.0 for w in priors)
+
+
+def _wls_beta(
+    linhas: Sequence[Sequence[float]], ys: Sequence[float], priors: Sequence[float]
+) -> Optional[list[float]]:
+    """Mínimos quadrados ponderados: cada linha e y × raiz do peso a priori (`adaptive-v5.2`, #547)."""
+    raiz = [w**0.5 for w in priors]
+    solucao = _solve_least_squares([[r * v for v in linha] for r, linha in zip(raiz, linhas)], [r * y for r, y in zip(raiz, ys)])
+    return None if solucao is None else solucao[0]
+
+
+def _clock_distance(a: float, b: float) -> float:
+    """Distância circular em minutos no relógio de 24 h (23:50 e 00:10 ficam a 20 min)."""
+    d = abs(a - b) % MINUTES_PER_DAY
+    return min(d, MINUTES_PER_DAY - d)
+
+
+def _context_priors(points: Sequence[TrendPoint]) -> list[float]:
+    """Peso a priori (1 / fator de variância) de cada ponto pelo contexto das pesagens (`adaptive-v5.2`, #547). Horário
+    fora do padrão = a mais de `OFF_HOUR_MINUTES` (circular) da pesagem de referência das usadas da janela."""
+    minutos = [m for p in points if p.used for m, _ in p.contexts if m is not None]
+    referencia = (
+        min(minutos, key=lambda c: sum(_clock_distance(c, m) for m in minutos))
+        if len(minutos) >= CONTEXT_MIN_TIMED_READINGS else None
+    )
+
+    def fator(minuto: Optional[int], contexto: Optional[str]) -> float:
+        f = 1.0
+        if referencia is not None and minuto is not None and _clock_distance(minuto, referencia) > OFF_HOUR_MINUTES:
+            f *= OFF_HOUR_VARIANCE_FACTOR
+        if contexto == WEIGH_CONTEXT_POST_WORKOUT:
+            f *= POST_WORKOUT_VARIANCE_FACTOR
+        return f
+
+    return [len(p.contexts) / sum(fator(m, k) for m, k in p.contexts) if p.contexts else 1.0 for p in points]
+
+
 def _event_fit(
     points: Sequence[TrendPoint], inicio: int, segmento: Sequence[Optional[float]], events: Iterable[date],
-    transition_days: int,
+    transition_days: int, priors: Optional[Sequence[float]] = None,
 ) -> tuple[WeightTrend, Optional[float], tuple[date, ...], tuple[Optional[float], ...], tuple[str, ...]]:
     """OLS `y ~ a + b·t + Σδ_k·1[t ≥ e_k]` com as pesagens dos `transition_days` dias a partir de cada evento fora.
     Evento antes da primeira pesagem do segmento só exclui a transição; evento com menos de
@@ -287,7 +358,7 @@ def _event_fit(
     primeiro, ultimo = points[0].day, points[-1].day
     relevantes = tuple(sorted({e for e in events if e <= ultimo and e + timedelta(days=transition_days) > primeiro}))
     if not relevantes:
-        return (*_ols_fit(segmento), (), (), ())
+        return (*_ols_fit(segmento, priors), (), (), ())
     dia0 = points[inicio].day
     indices = [(e - dia0).days for e in relevantes]
     filtrado = [
@@ -329,17 +400,23 @@ def _event_fit(
     if base.slope_kg_per_day is None:
         return base, None, relevantes, tuple(degraus), tuple(flags)
     if not colunas:
+        if _weighted(priors):
+            return (*_ols_fit(filtrado, priors), relevantes, tuple(degraus), tuple(flags))
         return base, _slope_standard_error(pontos, base.slope_kg_per_day), relevantes, tuple(degraus), tuple(flags)
     linhas = [[1.0, t, *(c[j] for _, c in colunas)] for j, (t, _) in enumerate(pontos)]
     ys = [kg for _, kg in pontos]
     n, p = len(linhas), 2 + len(colunas)
     solucao = _solve_least_squares(linhas, ys) if n >= p else None
+    ponderado = (
+        _wls_beta(linhas, ys, [priors[int(t)] for t, _ in pontos]) if solucao is not None and _weighted(priors) else None
+    )
     if solucao is None:
         return (
             WeightTrend(None, base.readings, base.span_days, (LIMIT_TOO_FEW_WEIGHTS,)), None, relevantes,
             tuple(degraus), tuple(flags),
         )
-    beta, inversa = solucao
+    # β do WLS quando há contexto (senão o do OLS, v5.1); inv(X'X) e SSR NÃO ponderados (EP nunca abaixo do OLS).
+    beta, inversa = ponderado or solucao[0], solucao[1]
     for (k, _), delta in zip(colunas, beta[2:]):
         degraus[k] = delta
     erro_padrao: Optional[float] = None
@@ -366,12 +443,13 @@ def assess_window(
     degraus: tuple[Optional[float], ...] = ()
     flags_evento: tuple[str, ...] = ()
     eventos_lista = tuple(events)
+    priors = _context_priors(points)[inicio:]
     if eventos_lista and points:
         inclinacao, erro_padrao, eventos, degraus, flags_evento = _event_fit(
-            points, inicio, segmento, eventos_lista, transition_days
+            points, inicio, segmento, eventos_lista, transition_days, priors
         )
     else:
-        inclinacao, erro_padrao = _ols_fit(segmento)
+        inclinacao, erro_padrao = _ols_fit(segmento, priors)
     dias_pesados = sum(1 for p in points if p.used)
     por_semana = dias_pesados / (len(points) / DAYS_PER_WEEK) if points else 0.0
     flags: list[str] = []

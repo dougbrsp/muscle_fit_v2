@@ -336,8 +336,10 @@ def test_suspensao_repete_composicao_e_alarga_incerteza_do_ultimo_observado_vali
             suspensos += 1
             assert e.observed_kcal == valido.observed_kcal
             # v5.1 (#547): a incerteza não se repete mais; parte da última válida e cresce com a idade do adaptativo.
-            assert e.observed_uncertainty_base_kcal == valido.observed_uncertainty_kcal
-            assert e.observed_uncertainty_kcal > valido.observed_uncertainty_kcal
+            # v5.2: a base guardada não leva o termo do salto de kcal/kg (só a exibida o soma, dia a dia).
+            assert e.observed_uncertainty_base_kcal == valido.observed_uncertainty_base_kcal
+            assert e.observed_uncertainty_base_kcal <= valido.observed_uncertainty_kcal
+            assert e.observed_uncertainty_kcal > e.observed_uncertainty_base_kcal
             assert e.composition == valido.composition
     assert suspensos > 0
     for e in estados:
@@ -593,7 +595,7 @@ def test_to_dict_contrato_e_serializavel():
     publico = estado.to_public_dict()
     json.dumps(publico, allow_nan=False)
     assert novos <= set(publico)
-    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5.1"
+    assert d["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5.2"
     assert d["date"] == (D0 + timedelta(days=39)).isoformat()
     assert isinstance(d["data_quality_flags"], list)
 
@@ -1039,7 +1041,7 @@ def test_dia_de_fase_e_washout_ficam_fora():
     assert ae.FLAG_PHASE_DAYS_EXCLUDED in estados[-1].flags
     publico = estados[-1].to_public_dict()
     assert publico["phase_excluded_days"] == [d.isoformat() for d in excluidos]
-    assert publico["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5.1"
+    assert publico["algorithm_version"] == ae.ALGORITHM_VERSION == "adaptive-v5.2"
 
 
 def test_sem_fase_estado_identico_e_sem_campos_novos_preenchidos():

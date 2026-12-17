@@ -720,3 +720,18 @@ def test_refeed_de_periodo_com_data_trava_a_revisao_adaptativa_pelo_servico_do_c
                              "created_at": None, "cancelled_at": None})
     depois = chk._adaptive_week(db.conn().cursor(), ALUNO, settings, inicio, HOJE)
     assert depois is not None and depois.phase_in_week is True
+
+
+def test_pesagem_com_contexto_chega_ao_motor_e_nula_fica_sem_contexto():
+    """#547 v5.2: `measured_at` (hora local) e `weigh_context` viram (minuto do dia, contexto); colunas NULL = (None, None)."""
+    from app.domain.nutrition.subject import Reading, SubjectSeries
+
+    dia = date(2026, 12, 10)
+    serie = SubjectSeries(weight=(
+        svc_energy.WeightReading(88.4, dia, datetime(2026, 12, 10, 19, 30), "post_workout"),
+        svc_energy.WeightReading(87.9, dia, None, None),
+        Reading(88.0, dia + timedelta(days=1)),
+    ))
+    por_dia = svc_energy._weights_by_day(serie, [dia, dia + timedelta(days=1)])
+    assert por_dia[dia] == ((88.4, 87.9), ((19 * 60 + 30, "post_workout"), (None, None)))
+    assert por_dia[dia + timedelta(days=1)] == ((88.0,), ((None, None),))

@@ -93,6 +93,7 @@ from .nutrition_adjustments import load_corrections
 from .nutrition_energy_service import (
     APP_SESSIONS_SQL,
     EnergyHistory,
+    WeightReading,
     _as_datetime,
     corrections_of,
     energy_key,
@@ -197,7 +198,7 @@ _PROFILE_SQL = "SELECT sex, birth_date, height_cm, activity_level FROM users WHE
 # VÁLIDA mais recente de cada uma) é do motor e pode precisar de uma bioimpedância
 # antiga quando as pesagens recentes só têm peso. Uma linha por dia e por local.
 _COMPOSITION_SQL = (
-    "SELECT local_date, weight_kg, body_fat_percent, fat_free_mass_kg, bmr_kcal FROM body_composition "
+    "SELECT local_date, measured_at, weigh_context, weight_kg, body_fat_percent, fat_free_mass_kg, bmr_kcal FROM body_composition "
     "WHERE user_id = %s AND local_date <= %s "
     "AND (weight_kg IS NOT NULL OR body_fat_percent IS NOT NULL OR fat_free_mass_kg IS NOT NULL OR bmr_kcal IS NOT NULL) "
     "ORDER BY local_date, id"
@@ -463,7 +464,11 @@ def load_user_inputs(
         birth_date=_as_date(perfil.get("birth_date")),
         height_cm=perfil.get("height_cm"),
         activity_level=perfil.get("activity_level"),
-        weight=_series(composicao, "weight_kg"),
+        weight=tuple(
+            WeightReading(_float(r.get("weight_kg")), _as_date(r.get("local_date")), r.get("measured_at"), r.get("weigh_context"))
+            for r in composicao
+            if r.get("weight_kg") is not None
+        ),
         bioimpedance_body_fat=_series(composicao, "body_fat_percent"),
         bioimpedance_ffm=_series(composicao, "fat_free_mass_kg"),
         scale_bmr=_series(composicao, "bmr_kcal"),
