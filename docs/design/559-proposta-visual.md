@@ -1,0 +1,253 @@
+# 559 - Proposta visual: tema claro "Porcelana e Brasa" (fase 1)
+
+Issue: #559. Fase 1 entrega proposta, tokens e mockups. O app não muda nesta fase.
+Mockups: `docs/design/559-mockups/index.html` (abrir no navegador; HTML e CSS autocontidos, sem rede).
+Inventário de paridade: `docs/design/559-inventario-telas.md`.
+
+## 1. Direção
+
+- Base clara e quente ("porcelana"), não branco puro: reduz o brilho e deixa o vidro aparecer.
+- A identidade vem do gradiente do logo (#FF9500 para #E8451C). Ele aparece em pouca área: marca, anel de progresso, indicador de item ativo e realces de gráfico. A ação primária usa a variante escura "brasa", que passa AA com rótulo branco.
+- Vidro (liquid glass) só em camadas de navegação e em cartões de destaque, sobre um fundo com duas manchas de cor suaves. O conteúdo denso (listas, tabelas, Modo Treino) usa superfície opaca.
+- Números são o herói: dígitos tabulares, peso 700 e tinta quase preta. O laranja não colore números de carga, série ou macro.
+- Os cantos e o itálico condensado do wordmark aparecem só no nome "MuscleFit" e nos títulos de tela grandes (itálico 800), como assinatura esportiva sem poluir o resto.
+
+## 2. Tokens
+
+Prefixo `--mf-`. Os mesmos valores estão no `:root` de cada mockup.
+
+### 2.1 Fundo e camadas
+
+| Token | Valor | Uso |
+|---|---|---|
+| `bg` | `#F5F2ED` | Fundo da aplicação (porcelana) |
+| `bg-blob-a` | `radial-gradient(… rgba(255,149,0,0.22) …)` | Mancha laranja atrás do topo (fixa, não rola) |
+| `bg-blob-b` | `radial-gradient(… rgba(232,69,28,0.14) …)` | Mancha vermelha no canto oposto |
+| `surface` | `#FFFFFF` | Camada 1 opaca: cartões de lista, tabelas, Modo Treino |
+| `surface-hover` | `#FAF8F5` | Hover de item e linha esmaecida |
+| `surface-muted` | `#F7F4F0` | Fundo de controle -/+ e bloco neutro |
+| `surface-sunken` | `#EDE8E1` | Poços: trilho de barra, campo desabilitado, fundo de segmentado |
+| `surface-raised` | `#FFFFFF` + `shadow-md` | Camada 2: cartão em evidência, menu |
+| `overlay` | `rgba(26,23,20,0.32)` | Véu atrás de modal e folha |
+
+### 2.2 Vidro
+
+| Token | Valor | Blur | Uso |
+|---|---|---|---|
+| `glass` | `rgba(255,255,255,0.64)` | `blur(20px) saturate(150%)` | Cartões de destaque estáticos (poucos por tela) |
+| `glass-strong` | `rgba(255,255,255,0.80)` | `blur(24px) saturate(160%)` | Cabeçalho, sidebar, barra inferior, modal, folha |
+| `glass-solid` | `#FBF8F3` | nenhum | Substituto opaco do vidro (Modo Treino, listas longas, `prefers-reduced-transparency`, sem suporte a `backdrop-filter`) |
+
+Cor efetiva calculada (pior caso, vidro sobre a mancha laranja `#F7DEB9`): `glass` = `#FCF3E6`, `glass-strong` = `#FDF8F1`. A tabela de contraste usa esses valores.
+
+### 2.3 Bordas luminosas
+
+| Token | Valor |
+|---|---|
+| `border-glass` | `1px solid rgba(255,255,255,0.72)` |
+| `highlight-top` | `inset 0 1px 0 rgba(255,255,255,0.95)` (brilho na aresta superior) |
+| `hairline` | `rgba(26,23,20,0.08)` (separador e contorno de cartão opaco) |
+| `border-input` | `#8F867D` (3,20:1 sobre `bg`; componente de UI pede 3:1) |
+| `ring-focus` | `0 0 0 2px #FFFFFF, 0 0 0 4px #C2410C` |
+
+### 2.4 Sombras em camadas
+
+| Token | Valor |
+|---|---|
+| `shadow-sm` | `0 1px 2px rgba(26,23,20,0.06)` |
+| `shadow-md` | `0 1px 2px rgba(26,23,20,0.05), 0 8px 24px -8px rgba(26,23,20,0.14)` |
+| `shadow-lg` | `0 2px 4px rgba(26,23,20,0.05), 0 24px 48px -16px rgba(26,23,20,0.22)` |
+| `shadow-glow` | `0 8px 20px -6px rgba(232,69,28,0.45)` (só no botão primário) |
+
+### 2.5 Marca e escala de laranja
+
+| Token | Valor | Regra |
+|---|---|---|
+| `grad-brand` | `linear-gradient(135deg, #FF9500 0%, #E8451C 100%)` | Marca, anel de progresso, indicador ativo, áreas de gráfico. Nunca atrás de texto. |
+| `grad-action` | `linear-gradient(135deg, #C84A0B 0%, #C2360F 100%)` | Botão primário com rótulo branco (4,73 e 5,49) |
+| `orange-50` | `#FFF4E6` | Fundo de seleção e de chip de marca |
+| `orange-100` | `#FFE6C7` | Hover de seleção |
+| `orange-200` | `#FFD09A` | |
+| `orange-300` | `#FFB55E` | |
+| `orange-400` | `#FF9F2E` | |
+| `orange-500` | `#FF9500` | Cor do logo. Só superfície e ícone grande, nunca texto (2,20 sobre branco) |
+| `orange-600` | `#EE7A0A` | Traço de gráfico com marcador |
+| `orange-700` | `#C2410C` | Texto e link laranja (5,18 branco; 4,64 `bg`); `primaryShade` claro |
+| `orange-800` | `#9A3412` | Texto laranja sobre tinta laranja ou `surface-sunken` |
+| `orange-900` | `#6E260C` | Texto de chip de marca forte |
+
+O `#FF9500` puro não é texto. Texto laranja usa `orange-700`, ou `orange-800` sobre `orange-50/100` e `surface-sunken`.
+
+### 2.6 Tinta (texto)
+
+| Token | Valor | Uso |
+|---|---|---|
+| `ink` | `#1A1714` | Texto principal e números |
+| `ink-2` | `#5B5550` | Texto secundário |
+| `ink-3` | `#6B645D` | Legenda e rótulo de eixo (mínimo permitido) |
+
+### 2.7 Estados
+
+Cada estado tem cor de texto, tinta de fundo e ícone próprio. A cor nunca vem sozinha.
+
+| Estado | Texto | Fundo | Ícone | Forma |
+|---|---|---|---|---|
+| Sucesso | `#167A45` | `#E6F4EC` | círculo com check | rótulo "Concluída", "Salvo" |
+| Erro | `#B42318` | `#FDECEA` | triângulo com ! | rótulo + ação "Tentar de novo" |
+| Alerta | `#8A5A00` | `#FFF3D1` | losango com ! | rótulo "Atenção" |
+| Informação | `#1D5FBF` | `#E8F0FC` | círculo com i | rótulo |
+| Marca/seleção | `#9A3412` | `#FFF4E6` | check ou ponto | contorno 1,5 px `orange-700` |
+
+### 2.8 Raios
+
+`xs 6px`, `sm 10px` (chip, campo), `md 14px` (botão, item de lista), `lg 20px` (cartão), `xl 28px` (folha, modal, painel de vidro), `pill 999px` (segmentado, selo).
+
+### 2.9 Tipografia
+
+Família: `system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif` (sem fonte externa; a fase 2 pode manter Inter se já estiver carregada, mas o mockup não depende dela). Números com `font-variant-numeric: tabular-nums`.
+
+| Token | Tamanho / altura / peso | Uso |
+|---|---|---|
+| `display` | 34 / 40 / 800 itálico, `letter-spacing -0.02em` | Título de tela no desktop |
+| `title-m` | 28 / 34 / 800 itálico | Título de tela no mobile |
+| `h1` | 26 / 32 / 750 | Título de tela |
+| `h2` | 18 / 24 / 700 | Título de cartão |
+| `h3` | 15 / 22 / 650 | Subtítulo |
+| `body` | 15 / 22 / 400 | Texto (16 nos campos em `pointer: coarse`, regra M26 mantida) |
+| `small` | 13 / 18 / 500 | Rótulo, legenda |
+| `micro` | 12 / 16 / 600, `uppercase`, `letter-spacing 0.06em` | Sobrelinha |
+| `num-xl` | 44 / 44 / 750 tabular | Carga e reps no Modo Treino |
+| `num-lg` | 28 / 32 / 700 tabular | Métrica de cartão |
+| `num-md` | 18 / 24 / 650 tabular | Número em lista |
+
+### 2.10 Espaçamento
+
+Base 4: `1 4px`, `2 8px`, `3 12px`, `4 16px`, `5 20px`, `6 24px`, `8 32px`, `10 40px`, `14 56px`. Padding de cartão 20 (desktop) e 16 (mobile); gap entre cartões 16; margem de tela 32 (desktop) e 16 (mobile). Alvo de toque mínimo 44 px no mobile (botão pequeno, ícone e segmentado sobem para 44), 48 px no Modo Treino. No desktop, botão pequeno 36 e ícone 40 (ponteiro fino).
+
+### 2.11 Movimento
+
+| Token | Valor | Uso |
+|---|---|---|
+| `dur-fast` | 120 ms | Hover, pressionar, foco |
+| `dur-base` | 200 ms | Troca de aba, abrir menu, expandir |
+| `dur-slow` | 320 ms | Modal, folha, troca de tela |
+| `ease-standard` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | Padrão |
+| `ease-emphasized` | `cubic-bezier(0.3, 1.25, 0.5, 1)` | Entrada de folha e confirmação de série (leve sobressalto) |
+
+Microinterações: botão desce 1 px e perde parte da sombra ao pressionar; chip de estado entra com fade de 120 ms; anel de progresso anima o traço em 320 ms. Deslocamento só por `transform`; transições de cor, sombra e opacidade usam as durações acima; o skeleton anima `background-position` apenas enquanto carrega. Com `prefers-reduced-motion: reduce`, todas as durações viram 0,01 ms e não há deslocamento; o estado final aparece direto.
+
+## 3. Contraste (WCAG 2.x, calculado)
+
+Razões calculadas pela fórmula de luminância relativa do WCAG com script local. Vidro calculado sobre a cor efetiva da composição no pior caso (mancha laranja de 22% sob o vidro).
+
+| Texto | Superfície | Razão | AA texto normal (4,5) |
+|---|---|---|---|
+| `ink` #1A1714 | branco | 17,85 | passa |
+| `ink` | `bg` #F5F2ED | 15,98 | passa |
+| `ink` (números) | `glass` efetivo #FCF3E6 | 16,24 | passa |
+| `ink` (números) | vidro sobre mancha vermelha #FBF2EE | 16,18 | passa |
+| `ink-2` #5B5550 | `glass` efetivo | 6,68 | passa |
+| `ink-2` | `surface-sunken` #EDE8E1 | 6,02 | passa |
+| `ink-3` #6B645D | branco / `bg` / `glass` | 5,82 / 5,22 / 5,30 | passa |
+| `ink-3` | `surface-sunken` | 4,78 | passa |
+| `orange-700` #C2410C | branco / `bg` / `glass` | 5,18 / 4,64 / 4,71 | passa |
+| `orange-700` | `surface-sunken` | 4,25 | FALHA: usar `orange-800` (6,00) |
+| `orange-700` | `orange-100` | 4,29 | FALHA: usar `orange-800` |
+| `orange-800` #9A3412 | `orange-50` | 6,73 | passa |
+| branco | `grad-action` (#C84A0B / #C2360F) | 4,73 / 5,49 | passa nos dois extremos |
+| branco | `grad-brand` (#FF9500 / #E8451C) | 2,20 / 3,96 | FALHA: gradiente do logo nunca leva texto |
+| `ink` | #FF9500 | 8,12 | passa (chip de marca com texto escuro, se preciso) |
+| sucesso #167A45 | branco / tinta #E6F4EC / `glass` | 5,38 / 4,74 / 4,89 | passa |
+| sucesso | `surface-sunken` | 4,41 | FALHA: não usar |
+| erro #B42318 | branco / tinta #FDECEA / `glass` | 6,57 / 5,75 / 5,98 | passa |
+| alerta #8A5A00 | branco / tinta #FFF3D1 / `glass` | 5,93 / 5,36 / 5,39 | passa |
+| informação #1D5FBF | branco / tinta #E8F0FC / `glass` | 6,10 / 5,32 / 5,55 | passa |
+
+Não texto (3:1): `border-input` #8F867D sobre `bg` 3,20; anel de foco `orange-700` sobre `bg` 4,64; traço de gráfico `#E8451C` sobre `bg` 3,55. O `#FF9500` como traço fino (1,97) só entra com marcador e rótulo direto, nunca como única distinção. Os estados antigos do Modo Treino (`#FFCA28`, `#32D483`) foram feitos para fundo escuro e não servem no claro.
+
+## 4. Componentes base
+
+Todos aparecem em `index.html` e nas telas.
+
+- **Cartão**: `surface` opaco, `radius-lg`, `hairline` + `shadow-sm`. Variante `glass` (destaque, no máximo 2 por viewport) com `border-glass`, `highlight-top` e `shadow-md`. Cabeçalho com sobrelinha `micro` + `h2` e ação à direita.
+- **Botão primário**: `grad-action`, branco 15/600, altura 44 (48 no Modo Treino), `radius-md`, `shadow-glow`. Pressionado: `translateY(1px)`, sombra menor. Desabilitado: `surface-sunken` + `ink-3` + cursor padrão (nunca só opacidade).
+- **Botão secundário**: `surface` + borda 1 px `border-input`, texto `ink`. **Fantasma**: sem fundo, texto `orange-700`, fundo `orange-50` no hover. **Destrutivo**: texto branco sobre `#B42318` (6,57), sempre com confirmação como hoje.
+- **Campo**: altura 44, `surface`, borda `border-input`, `radius-sm`; rótulo `small` acima, ajuda `ink-3`, erro com ícone + texto `#B42318` abaixo e borda vermelha 2 px. Foco: `ring-focus`. Campo numérico do Modo Treino: número `num-xl`, botões -/+ de 48 px.
+- **Aba / segmentado**: trilho `surface-sunken` `radius-pill`; aba ativa é uma pílula `surface` com `shadow-sm` e texto `ink` 600 (forma + peso, não só cor). Abas de página: sublinhado 2 px `grad-brand` + peso 600.
+- **Modal / folha**: `glass-strong` sobre `overlay`, `radius-xl`, `shadow-lg`; folha mobile com alça. Entra com `dur-slow` `ease-emphasized`. No Modo Treino, o modal usa `glass-solid`.
+- **Gráfico**: SVG, grade `hairline`, eixo `ink-3` 12 px. Série principal: traço `#E8451C` 2,5 px + área `grad-brand` a 14%. Séries extras distinguidas por tracejado, marcador e rótulo direto no fim da linha. Meta como faixa `orange-50` com rótulo.
+- **Chip de estado**: `radius-pill`, altura 24, ícone 12 + texto 12/600, cores da 2.7.
+- **Navegação**: sidebar desktop em `glass-strong` com item ativo = pílula `orange-50`, barra 3 px `grad-brand` à esquerda e texto `orange-800` 600; barra inferior mobile em `glass-strong` com ícone de traço mais forte + rótulo + ponto `grad-brand`.
+
+## 5. Mapeamento para o Mantine (fase 2)
+
+Versão instalada: `@mantine/core` 7.17, `ColorSchemeScript defaultColorScheme="dark"` em `app/layout.tsx`, `defaultColorScheme="dark"` em `providers.tsx`.
+
+**`theme.ts`**
+- Não alterar `BRAND` nem `WORKOUT_MODE_TOKENS`: o teste `test_cores_sao_os_tokens_reais_do_theme_ts` lê `BRAND` para o prompt dos cards ilustrados. Os tokens claros entram num export novo (`LIGHT_TOKENS`).
+- Nova tupla `brandLight` com a escala 2.5 (`orange-50` a `orange-900`) e cor virtual `mf = virtualColor({ name: 'mf', light: 'brandLight', dark: 'brand' })`; `primaryColor: 'mf'`. Assim o tema escuro continua com a tupla de hoje.
+- `primaryShade: { light: 7, dark: 8 }` (8 é o efetivo de hoje no escuro, padrão do Mantine; `#C2410C` no claro dá 5,18 com rótulo branco).
+- `defaultRadius: 'md'` com `radius: { xs: '6px', sm: '10px', md: '14px', lg: '20px', xl: '28px' }`; `spacing` e `fontSizes` da 2.9 e 2.10; `shadows` da 2.4; `other.motion` com durações e easings.
+- `cssVariablesResolver` publica `--mf-*` com valores diferentes em `light` e `dark`. No escuro, cada variável aponta para o valor que o componente já usa hoje (`--mf-bg` = `#0A0A0A`, `--mf-surface` = `#1C1C1C`…). Isso permite migrar um componente de `BRAND.x` para `var(--mf-x)` sem mudar nada no escuro.
+- `components`: `Button` (variante `filled` com `grad-action` no claro), `Card`/`Paper` (`radius lg`, `hairline`), `TextInput`/`NumberInput`/`Select` (altura 44, `border-input`), `SegmentedControl`, `Tabs`, `Modal`/`Drawer` (`glass-strong`, `overlayProps`), `Badge`, `Tooltip` e `Notification` com as cores de estado.
+- `globals.css`: trocar `#0a0a0a`/`#f5f5f5` fixos por `var(--mf-bg)`/`var(--mf-ink)`; `.brand-gradient-text` continua, mas no claro só em título grande (o gradiente sobre claro dá 1,97 a 3,55: só decorativo, com texto real acessível).
+
+**Chave de tema: valido a sua proposta, com dois ajustes.**
+- Chave = `colorScheme` do Mantine (`light`/`dark`) mais a preferência do usuário salva no aparelho (o `localStorageColorSchemeManager` que o Mantine já usa), com `dark` como padrão até a paridade. O `ColorSchemeScript` já existe no `layout.tsx` e evita piscar no export estático.
+- Ajuste 1: o seletor "Tema claro (prévia)" fica atrás de uma flag (como `useMobileUi`), visível só para quem testa, até todas as telas da fase em curso estarem migradas. Motivo: 243 arquivos usam `BRAND.`/`WORKOUT_MODE_TOKENS` e 25 arquivos têm 132 hex soltos; uma tela não migrada ficaria escura dentro do tema claro.
+- Ajuste 2: a preferência é por aparelho na fase 2 (sem backend). Levar para o perfil do usuário só depois da paridade, se o usuário quiser, porque exigiria coluna nova e migração.
+- `themeColor` do `layout.tsx` vira par com `media: (prefers-color-scheme)` mais atualização pelo script de tema; `manifest` do PWA segue escuro até a virada do padrão.
+
+## 6. Regra de desempenho do blur
+
+Permitido (`backdrop-filter`):
+- cabeçalho e sidebar desktop, barra inferior e cabeçalho mobile (o shell mobile já usa `saturate(160%) blur(18px)` hoje);
+- modal e folha fora do Modo Treino (ficam paradas sobre o conteúdo);
+- até 2 cartões de destaque estáticos por viewport (Início: treino de hoje; Nutrição: meta do dia).
+
+Proibido (usa `glass-solid` ou `surface`):
+- todo o Modo Treino, incluindo cabeçalho, modais e temporizadores (hoje `WorkoutModeShell` usa `blur(10px)`: sai no claro);
+- itens de lista, linhas de tabela e qualquer elemento repetido (refeições, sessões, exercícios do plano, histórico);
+- elementos animados ou dentro de área que rola por conta própria;
+- `@media (prefers-reduced-transparency: reduce)` e navegador sem `@supports (backdrop-filter: blur(1px))`.
+
+As manchas do fundo ficam em `position: fixed` com `pointer-events: none` e não são animadas. Orçamento: no máximo 3 superfícies com blur visíveis ao mesmo tempo, raio de blur de no máximo 24 px.
+
+## 7. Plano de migração por tela
+
+Cada fase termina com a conferência do inventário (checklist da seção indicada, item por item, no tema claro e no escuro, mobile e desktop) e só segue com o anterior conferido.
+
+| Fase | Escopo | Inventário |
+|---|---|---|
+| 2.0 | Fundação: `LIGHT_TOKENS`, `virtualColor`, `cssVariablesResolver`, componentes do Mantine, `globals.css`, flag e seletor de tema. Sem tela migrada. | Escuro idêntico (comparação de capturas) |
+| 2.1 | Shell desktop e mobile, login e telas públicas, `states.tsx`, `RecoverableError`, PWA | 0, 1, 8 |
+| 2.2 | Início (`MobileHome`, Visão geral) e componentes de Dashboard (`MetricValue`, `MinTargetMaxBar`, `InsightCard`, badges) | 0.5 Início, 2.1, 2.16 |
+| 2.3 | Treino fora do Modo Treino: registro, planos, detalhe do plano, exercícios, volume, preferências, academias, agente de cardio, insights | 3.1, 3.2, 3.4 a 3.11 |
+| 2.4 | Modo Treino, sem blur, com teste em aparelho real | 3.3 inteiro (inclui adendo) |
+| 2.5 | Nutrição | 5 inteiro |
+| 2.6 | Evolução: sub-telas do Dashboard, corpo, Intervals, gráficos | 2.2 a 2.15, 4 |
+| 2.7 | Perfil, conectar e administração; editor de modelos (desktop) | 6, 7 |
+| 2.8 | Virada do padrão para claro (decisão do usuário), `brand-guide`, `themeColor`, manifest | tudo de novo |
+
+Ordem de migração dentro de cada fase: trocar `BRAND.*` e hex soltos por `var(--mf-*)`, conferir o escuro (sem mudança), depois conferir o claro.
+
+## 8. Correspondência dos mockups com o inventário
+
+| Mockup | Desktop | Mobile |
+|---|---|---|
+| `inicio.html` | 0.2 shell + 2.1 Visão geral | 0.4 shell + 0.5 Início (`MobileHome`) |
+| `treino-do-dia.html` | 3.5 Detalhe do plano (ficha de hoje) | `PlanoDetalheScreen` |
+| `modo-treino.html` | 3.3 execução em tela larga | 3.3 execução, registro de série, descanso |
+| `nutricao.html` | 5.1 Diário | `NutricaoDiarioScreen` |
+| `evolucao.html` | 2.15 Progresso de exercício | 0.5 Hub Evolução + `ExercicioScreen` |
+| `editor-modelos.html` | 7.6 Editor de modelo | `DesktopOnlyScreen` ("Disponível no computador") |
+
+Cada mockup termina com a lista de cobertura dos itens da seção correspondente (mostrado, representado ou fora, com motivo).
+
+## 9. Pendências para a fase 2 (não resolvidas aqui)
+
+- O `logo.svg` tem partes prata (rgb 222 a 242) e preto; sobre o fundo claro o "FIT" some. É preciso uma variante do logo para fundo claro. Os mockups usam um selo simplificado em SVG.
+- Os stops do `logo.svg` (rgb(233,159,60) a rgb(191,49,33)) diferem do `#FF9500 → #E8451C` do brand guide. A proposta segue o brand guide; confirmar com o usuário.
+- `docs/brand/brand-guide.md` diz "tema escuro é o padrão": atualizar só na fase 2.8.
+- Os cards ilustrados de exercício foram gerados com fundo escuro (`exercise_card_prompt.py`); no claro, ficam dentro de um quadro escuro arredondado até decisão.
+- `WorkoutModeShell` usa `backdropFilter: 'blur(10px)'`; o shell mobile usa blur 18 px: manter no escuro, revisar no claro pela regra 6.

@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>559 · Evolução · MuscleFit tema claro</title>
+<style>
+/* ===== Tokens 559 "Porcelana e Brasa" (iguais a 559-proposta-visual.md) ===== */
+:root{
+  --mf-bg:#F5F2ED; --mf-surface:#FFFFFF; --mf-surface-sunken:#EDE8E1; --mf-surface-hover:#FAF8F5; --mf-surface-muted:#F7F4F0; --mf-overlay:rgba(26,23,20,.32);
+  --mf-glass:rgba(255,255,255,.64); --mf-glass-strong:rgba(255,255,255,.80); --mf-glass-solid:#FBF8F3;
+  --mf-blur:blur(20px) saturate(150%); --mf-blur-strong:blur(24px) saturate(160%);
+  --mf-border-glass:rgba(255,255,255,.72); --mf-highlight-top:inset 0 1px 0 rgba(255,255,255,.95);
+  --mf-hairline:rgba(26,23,20,.08); --mf-border-input:#8F867D;
+  --mf-ring-focus:0 0 0 2px #FFFFFF,0 0 0 4px #C2410C;
+  --mf-shadow-sm:0 1px 2px rgba(26,23,20,.06);
+  --mf-shadow-md:0 1px 2px rgba(26,23,20,.05),0 8px 24px -8px rgba(26,23,20,.14);
+  --mf-shadow-lg:0 2px 4px rgba(26,23,20,.05),0 24px 48px -16px rgba(26,23,20,.22);
+  --mf-shadow-glow:0 8px 20px -6px rgba(232,69,28,.45);
+  --mf-grad-brand:linear-gradient(135deg,#FF9500 0%,#E8451C 100%);
+  --mf-grad-action:linear-gradient(135deg,#C84A0B 0%,#C2360F 100%);
+  --mf-orange-50:#FFF4E6; --mf-orange-100:#FFE6C7; --mf-orange-200:#FFD09A; --mf-orange-300:#FFB55E; --mf-orange-400:#FF9F2E;
+  --mf-orange-500:#FF9500; --mf-orange-600:#EE7A0A; --mf-orange-700:#C2410C; --mf-orange-800:#9A3412; --mf-orange-900:#6E260C;
+  --mf-red-brand:#E8451C;
+  --mf-ink:#1A1714; --mf-ink-2:#5B5550; --mf-ink-3:#6B645D;
+  --mf-success:#167A45; --mf-success-bg:#E6F4EC; --mf-error:#B42318; --mf-error-bg:#FDECEA;
+  --mf-warning:#8A5A00; --mf-warning-bg:#FFF3D1; --mf-info:#1D5FBF; --mf-info-bg:#E8F0FC;
+  --mf-r-xs:6px; --mf-r-sm:10px; --mf-r-md:14px; --mf-r-lg:20px; --mf-r-xl:28px; --mf-r-pill:999px;
+  --mf-font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --mf-s1:4px; --mf-s2:8px; --mf-s3:12px; --mf-s4:16px; --mf-s5:20px; --mf-s6:24px; --mf-s8:32px; --mf-s10:40px; --mf-s14:56px;
+  --mf-dur-fast:120ms; --mf-dur-base:200ms; --mf-dur-slow:320ms;
+  --mf-ease:cubic-bezier(.2,.8,.2,1); --mf-ease-emph:cubic-bezier(.3,1.25,.5,1);
+}
+@media (prefers-reduced-motion:reduce){:root{--mf-dur-fast:.01ms;--mf-dur-base:.01ms;--mf-dur-slow:.01ms}*{animation:none!important;transition-duration:.01ms!important}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font:400 15px/22px var(--mf-font);color:var(--mf-ink);background:#E4DFD8;-webkit-font-smoothing:antialiased}
+a{color:var(--mf-orange-700);text-decoration-thickness:1px;text-underline-offset:3px}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:none;box-shadow:var(--mf-ring-focus)!important;border-radius:var(--mf-r-sm)}
+.num{font-variant-numeric:tabular-nums}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+svg.i.sm{width:14px;height:14px} svg.i.lg{width:22px;height:22px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ===== Moldura do documento de mockup (não é parte do app) ===== */
+.doc-head{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 24px;background:rgba(245,242,237,.92);border-bottom:1px solid var(--mf-hairline)}
+.doc-head h1{font-size:16px;line-height:22px;margin:0;font-weight:700}
+.doc-head .sp{flex:1}
+.doc-head nav{display:flex;gap:6px;flex-wrap:wrap}
+.doc-head nav a{font-size:13px;font-weight:600;padding:6px 10px;border-radius:var(--mf-r-pill);text-decoration:none;color:var(--mf-ink-2)}
+.doc-head nav a[aria-current]{background:var(--mf-surface);color:var(--mf-orange-800);box-shadow:var(--mf-shadow-sm)}
+.stage{display:flex;gap:40px;align-items:flex-start;justify-content:center;flex-wrap:wrap;padding:32px 24px 56px}
+.stage[data-view=desktop] .frame-phone,.stage[data-view=mobile] .frame-desk{display:none}
+.frame-label{font:600 12px/16px var(--mf-font);text-transform:uppercase;letter-spacing:.06em;color:var(--mf-ink-2);margin:0 0 10px 4px}
+.frame-desk .viewport{width:1240px;border-radius:16px;overflow:hidden;box-shadow:0 30px 80px -30px rgba(26,23,20,.45),0 0 0 1px rgba(26,23,20,.1)}
+.frame-phone .viewport{width:390px;height:844px;border-radius:44px;overflow:hidden;box-shadow:0 30px 80px -30px rgba(26,23,20,.45),0 0 0 10px #1A1714,0 0 0 11px #3a3531;position:relative}
+.phones{display:flex;gap:40px;flex-wrap:wrap}
+
+/* ===== Fundo do app: porcelana + manchas fixas (não animadas) ===== */
+.app{position:relative;background:var(--mf-bg);isolation:isolate}
+.app::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(60% 45% at 12% -5%,rgba(255,149,0,.22),transparent 70%),radial-gradient(50% 40% at 100% 100%,rgba(232,69,28,.14),transparent 70%)}
+.frame-desk .app{min-height:820px;display:grid;grid-template-columns:248px 1fr;grid-template-rows:64px 1fr}
+.frame-phone .app{height:844px;display:flex;flex-direction:column}
+
+/* ===== Vidro ===== */
+.glass{background:var(--mf-glass);backdrop-filter:var(--mf-blur);-webkit-backdrop-filter:var(--mf-blur);border:1px solid var(--mf-border-glass);box-shadow:var(--mf-highlight-top),var(--mf-shadow-md)}
+.glass-strong{background:var(--mf-glass-strong);backdrop-filter:var(--mf-blur-strong);-webkit-backdrop-filter:var(--mf-blur-strong);border:1px solid var(--mf-border-glass);box-shadow:var(--mf-highlight-top),var(--mf-shadow-sm)}
+.solid{background:var(--mf-glass-solid);border:1px solid var(--mf-hairline);box-shadow:var(--mf-highlight-top),var(--mf-shadow-sm)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass,.glass-strong{background:var(--mf-glass-solid)}}
+@media (prefers-reduced-transparency:reduce){.glass,.glass-strong{background:var(--mf-glass-solid);backdrop-filter:none;-webkit-backdrop-filter:none}}
+
+/* ===== Shell desktop ===== */
+.topbar{grid-column:1/3;display:flex;align-items:center;gap:16px;padding:0 24px;border-width:0 0 1px;border-radius:0;position:relative;z-index:2}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--mf-ink)}
+.brand b{font:800 italic 19px/1 var(--mf-font);letter-spacing:-.01em;text-transform:uppercase}
+.topbar .sp{flex:1}
+.search{display:flex;align-items:center;gap:8px;height:40px;width:300px;padding:0 12px;border-radius:var(--mf-r-pill);background:var(--mf-surface);border:1px solid var(--mf-hairline);color:var(--mf-ink-3);font-size:14px}
+.avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;background:var(--mf-grad-action);font-size:14px;flex:none}
+.usermenu{display:flex;align-items:center;gap:10px;font-weight:600;font-size:14px;padding:4px 12px 4px 4px;border-radius:var(--mf-r-pill);border:1px solid var(--mf-hairline);background:var(--mf-surface)}
+.side{border-width:0 1px 0 0;border-radius:0;padding:12px 12px 16px;display:flex;flex-direction:column;gap:1px}
+.side .sec{font:600 12px/16px var(--mf-font);text-transform:uppercase;letter-spacing:.06em;color:var(--mf-ink-3);padding:12px 12px 6px}
+.nav-i{position:relative;display:flex;align-items:center;gap:10px;min-height:36px;padding:0 12px;border-radius:12px;color:var(--mf-ink-2);text-decoration:none;font-size:14px;font-weight:500;transition:background var(--mf-dur-fast) var(--mf-ease)}
+.nav-i:hover{background:rgba(26,23,20,.04)}
+.nav-i[aria-current]{background:var(--mf-orange-50);color:var(--mf-orange-800);font-weight:650}
+.nav-i[aria-current]::before{content:"";position:absolute;left:-12px;top:7px;bottom:7px;width:3px;border-radius:3px;background:var(--mf-grad-brand)}
+.nav-i .tag{margin-left:auto;font-size:11px;font-weight:600;color:var(--mf-ink-3)}
+.nav-sub{padding-left:26px;display:flex;flex-direction:column;gap:1px}
+.nav-sub .nav-i{min-height:30px;font-size:13px}
+.side .collapse{margin-top:12px;color:var(--mf-ink-3)}
+.main{padding:28px 32px 40px;min-width:0}
+
+/* ===== Tipografia ===== */
+.over{font:600 12px/16px var(--mf-font);text-transform:uppercase;letter-spacing:.06em;color:var(--mf-ink-3);margin:0}
+.display{font:800 italic 34px/40px var(--mf-font);letter-spacing:-.02em;margin:2px 0 0}
+.h1{font:750 26px/32px var(--mf-font);letter-spacing:-.01em;margin:0}
+.h2{font:700 18px/24px var(--mf-font);margin:0}
+.h3{font:650 15px/22px var(--mf-font);margin:0}
+.muted{color:var(--mf-ink-2)} .faint{color:var(--mf-ink-3);font-size:13px;line-height:18px}
+.num-xl{font:750 44px/44px var(--mf-font);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.num-lg{font:700 28px/32px var(--mf-font);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.num-md{font:650 18px/24px var(--mf-font);font-variant-numeric:tabular-nums}
+.unit{font-size:13px;font-weight:600;color:var(--mf-ink-2);margin-left:3px;letter-spacing:0}
+
+/* ===== Layout utilitário ===== */
+.row{display:flex;align-items:center;gap:12px} .row.top{align-items:flex-start} .row.wrap{flex-wrap:wrap} .row.tight{gap:6px}
+.col{display:flex;flex-direction:column;gap:16px} .col.tight{gap:8px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))} .g3{grid-template-columns:repeat(3,minmax(0,1fr))} .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.sp{flex:1}
+.page-head{display:flex;align-items:flex-end;gap:16px;margin-bottom:24px;flex-wrap:wrap}
+
+/* ===== Cartão ===== */
+.card{background:var(--mf-surface);border:1px solid var(--mf-hairline);border-radius:var(--mf-r-lg);box-shadow:var(--mf-shadow-sm);padding:20px;min-width:0}
+.card.glass{background:var(--mf-glass);border-color:var(--mf-border-glass)}
+.card-h{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}
+.card-h .sp{flex:1}
+.link-row{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--mf-orange-700);text-decoration:none;margin-top:14px;min-height:24px}
+.divider{height:1px;background:var(--mf-hairline);margin:14px 0}
+
+/* ===== Botões ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 18px;border-radius:var(--mf-r-md);border:1px solid transparent;font-weight:600;font-size:15px;cursor:pointer;white-space:nowrap;text-decoration:none;transition:transform var(--mf-dur-fast) var(--mf-ease),box-shadow var(--mf-dur-fast) var(--mf-ease),background var(--mf-dur-fast) var(--mf-ease)}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--mf-grad-action);color:#fff;box-shadow:var(--mf-highlight-top),var(--mf-shadow-glow)}
+.btn-primary:hover{box-shadow:var(--mf-highlight-top),0 10px 24px -6px rgba(232,69,28,.55)}
+.btn-primary:active{box-shadow:var(--mf-highlight-top),0 4px 10px -4px rgba(232,69,28,.45)}
+.btn-secondary{background:var(--mf-surface);color:var(--mf-ink);border-color:var(--mf-border-input)}
+.btn-secondary:hover{background:#FAF8F5}
+.btn-ghost{background:transparent;color:var(--mf-orange-700)}
+.btn-ghost:hover{background:var(--mf-orange-50);color:var(--mf-orange-800)}
+.btn-danger{background:var(--mf-error);color:#fff}
+.btn[disabled],.btn.is-disabled{background:var(--mf-surface-sunken);color:var(--mf-ink-3);box-shadow:none;border-color:transparent;cursor:default}
+.btn.sm{height:36px;padding:0 12px;font-size:14px;border-radius:12px}
+.btn.lg{height:52px;padding:0 22px;font-size:16px}
+.btn.block{width:100%}
+.icon-btn{width:40px;height:40px;display:inline-grid;place-items:center;border-radius:12px;border:1px solid var(--mf-hairline);background:var(--mf-surface);color:var(--mf-ink-2);cursor:pointer;flex:none}
+.icon-btn.lg{width:48px;height:48px;border-radius:14px}
+
+/* ===== Chips de estado (ícone + texto, nunca só cor) ===== */
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px 0 7px;border-radius:var(--mf-r-pill);font:600 12px/1 var(--mf-font);white-space:nowrap}
+.chip svg{width:13px;height:13px;stroke-width:2.2}
+.chip.ok{background:var(--mf-success-bg);color:var(--mf-success)}
+.chip.err{background:var(--mf-error-bg);color:var(--mf-error)}
+.chip.warn{background:var(--mf-warning-bg);color:var(--mf-warning)}
+.chip.info{background:var(--mf-info-bg);color:var(--mf-info)}
+.chip.brand{background:var(--mf-orange-50);color:var(--mf-orange-800)}
+.chip.neutral{background:var(--mf-surface-sunken);color:var(--mf-ink-2)}
+.chip.outline{background:transparent;border:1px solid var(--mf-hairline);color:var(--mf-ink-2)}
+
+/* ===== Alertas ===== */
+.alert{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:var(--mf-r-md);font-size:14px;line-height:20px}
+.alert{flex-wrap:wrap}.alert>div{flex:1;min-width:150px}
+.alert b{display:block}
+.alert>svg{margin-top:1px}
+.alert.ok{background:var(--mf-success-bg);color:var(--mf-success)}
+.alert.err{background:var(--mf-error-bg);color:var(--mf-error)}
+.alert.warn{background:var(--mf-warning-bg);color:var(--mf-warning)}
+.alert.info{background:var(--mf-info-bg);color:var(--mf-info)}
+.alert .btn{margin-left:auto;align-self:center}
+
+/* ===== Campos ===== */
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label,.field .lab{font:600 13px/18px var(--mf-font);color:var(--mf-ink-2)}
+.input{height:44px;border-radius:var(--mf-r-sm);border:1px solid var(--mf-border-input);background:var(--mf-surface);padding:0 12px;display:flex;align-items:center;gap:8px;font-size:15px;color:var(--mf-ink);min-width:0}
+.input.ph{color:var(--mf-ink-3)}
+.input.is-error{border:2px solid var(--mf-error)}
+.input.is-focus{box-shadow:var(--mf-ring-focus)}
+.input .sp{flex:1}
+.help{font-size:13px;color:var(--mf-ink-3)} .help.err{color:var(--mf-error);display:flex;gap:6px;align-items:center}
+
+/* ===== Segmentado e abas ===== */
+.seg{display:inline-flex;padding:3px;gap:2px;border-radius:var(--mf-r-pill);background:var(--mf-surface-sunken)}
+.seg button{height:32px;padding:0 14px;border:0;border-radius:var(--mf-r-pill);background:transparent;font-size:13px;font-weight:500;color:var(--mf-ink-2);cursor:pointer}
+.seg button[aria-pressed=true],.seg button[aria-selected=true]{background:var(--mf-surface);color:var(--mf-ink);font-weight:650;box-shadow:var(--mf-shadow-sm)}
+.tabs{display:flex;gap:22px;border-bottom:1px solid var(--mf-hairline);flex-wrap:wrap}
+.tabs a{position:relative;padding:10px 0 12px;font-size:14px;font-weight:500;color:var(--mf-ink-2);text-decoration:none}
+.tabs a[aria-current]{color:var(--mf-ink);font-weight:650}
+.tabs a[aria-current]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--mf-grad-brand)}
+
+/* ===== Barras e medidores ===== */
+.bar{position:relative;height:8px;border-radius:8px;background:var(--mf-surface-sunken);overflow:hidden}
+.bar>i{position:absolute;left:0;top:0;bottom:0;border-radius:8px;background:var(--mf-grad-brand)}
+.bar.ink>i{background:var(--mf-ink)}
+.mtm{position:relative;height:10px;border-radius:10px;background:var(--mf-surface-sunken)}
+.mtm .zone{position:absolute;top:0;bottom:0;background:var(--mf-orange-100);border:1px dashed var(--mf-orange-700);border-radius:10px}
+.mtm .tick{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--mf-ink-2);border-radius:2px}
+.mtm .val{position:absolute;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--mf-surface);border:3px solid var(--mf-ink)}
+
+/* ===== Lista opaca (listas longas: sem blur) ===== */
+.list{background:var(--mf-surface);border:1px solid var(--mf-hairline);border-radius:var(--mf-r-lg);overflow:hidden}
+.li{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:56px;border-top:1px solid var(--mf-hairline);text-decoration:none;color:inherit}
+.li:first-child{border-top:0}
+.li .t{font-weight:600;font-size:15px} .li .s{font-size:13px;line-height:18px;color:var(--mf-ink-2)}
+.li .chev{color:var(--mf-ink-3)}
+.li .ico{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:var(--mf-orange-50);color:var(--mf-orange-800);flex:none}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{font:600 12px/16px var(--mf-font);text-transform:uppercase;letter-spacing:.05em;color:var(--mf-ink-3);text-align:left;padding:10px 12px;border-bottom:1px solid var(--mf-hairline)}
+.tbl td{padding:11px 12px;border-bottom:1px solid var(--mf-hairline);font-variant-numeric:tabular-nums}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td.r,.tbl th.r{text-align:right}
+.tbl tr.dim td{color:var(--mf-ink-3)}
+
+/* ===== Gráficos ===== */
+.chart{display:block;width:100%;height:auto}
+.chart text{font:500 11px var(--mf-font);fill:var(--mf-ink-3)}
+.chart text.lbl{font:650 12px var(--mf-font);fill:var(--mf-ink)}
+.chart .grid line{stroke:rgba(26,23,20,.08)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--mf-ink-2);margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+
+/* ===== Mobile shell ===== */
+.m-head{display:flex;align-items:center;gap:10px;padding:48px 16px 10px;border-width:0 0 1px;border-radius:0;position:relative;z-index:3;min-height:100px}
+.m-head .sp{flex:1}
+.m-body{flex:1;overflow:auto;padding:16px 16px 170px;display:flex;flex-direction:column;gap:14px;scrollbar-width:none}
+.m-body::-webkit-scrollbar{display:none}
+.m-body>*{flex-shrink:0}
+.tabbar{position:absolute;left:10px;right:10px;bottom:14px;height:68px;border-radius:24px;display:grid;grid-template-columns:repeat(5,1fr);padding:6px;z-index:5;box-shadow:var(--mf-highlight-top),var(--mf-shadow-lg)}
+.tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;font-weight:600;color:var(--mf-ink-2);text-decoration:none;border-radius:18px;position:relative;min-height:48px}
+.tab svg{width:22px;height:22px}
+.tab[aria-current]{color:var(--mf-orange-800);background:var(--mf-orange-50)}
+.tab[aria-current] svg{stroke-width:2.4}
+.tab .ring{width:38px;height:30px;border-radius:12px;display:grid;place-items:center;background:var(--mf-grad-action);color:#fff;box-shadow:var(--mf-shadow-glow)}
+.tab .ring svg{width:20px;height:20px;stroke-width:2.4}
+.sticky-cta{position:absolute;left:16px;right:16px;bottom:94px;z-index:4}
+.m-back{display:inline-flex;align-items:center;gap:2px;font-weight:600;font-size:15px;color:var(--mf-orange-700);text-decoration:none;min-height:44px}
+.m-title{font:800 italic 28px/34px var(--mf-font);letter-spacing:-.02em;margin:0}
+.m-sub{margin:2px 0 0;color:var(--mf-ink-2);font-size:14px;line-height:20px}
+
+/* ===== Estados ===== */
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.state-box{background:var(--mf-surface);border:1px dashed rgba(26,23,20,.22);border-radius:var(--mf-r-lg);padding:16px;min-width:0}
+.state-box>.over{margin-bottom:10px}
+.skel{border-radius:8px;background:linear-gradient(90deg,#EDE8E1 0%,#F7F4F0 50%,#EDE8E1 100%);background-size:200% 100%;animation:sh 1.4s linear infinite;height:12px}
+@keyframes sh{to{background-position:-200% 0}}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:16px 8px;color:var(--mf-ink-2);font-size:14px}
+.empty .ico{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--mf-surface-sunken);color:var(--mf-ink-2)}
+
+/* ===== Modal / folha ===== */
+.scrim{position:relative;background:var(--mf-overlay);border-radius:var(--mf-r-lg);padding:24px;display:grid;place-items:center;overflow:hidden}
+.modal{width:100%;max-width:440px;border-radius:var(--mf-r-xl);padding:22px;box-shadow:var(--mf-highlight-top),var(--mf-shadow-lg)}
+.sheet{border-radius:var(--mf-r-xl) var(--mf-r-xl) 0 0;padding:10px 18px 22px;box-shadow:var(--mf-highlight-top),var(--mf-shadow-lg)}
+.modal .row{flex-wrap:wrap}
+.frame-phone .btn.sm{height:44px}.frame-phone .icon-btn{width:44px;height:44px}.frame-phone .seg button{height:44px}
+.grab{width:40px;height:5px;border-radius:5px;background:rgba(26,23,20,.22);margin:0 auto 12px}
+
+/* ===== Cobertura do inventário ===== */
+.coverage{max-width:1240px;margin:0 auto 64px;padding:0 24px}
+.coverage>.card{padding:24px}
+.cov{width:100%;border-collapse:collapse;font-size:13px;line-height:18px}
+.cov th{text-align:left;font:600 12px/16px var(--mf-font);text-transform:uppercase;letter-spacing:.05em;color:var(--mf-ink-3);padding:8px;border-bottom:1px solid var(--mf-hairline)}
+.cov td{padding:8px;border-bottom:1px solid var(--mf-hairline);vertical-align:top}
+.cov td:nth-child(2){white-space:nowrap}
+.section-title{display:flex;align-items:center;gap:10px;margin:0 0 16px;font:700 18px/24px var(--mf-font)}
+.section-title::before{content:"";width:4px;height:22px;border-radius:4px;background:var(--mf-grad-brand)}
+.below{max-width:1240px;margin:0 auto 32px;padding:0 24px}
+.skip{position:absolute;left:-9999px;top:8px;z-index:9;background:var(--mf-surface);padding:6px 10px;border-radius:var(--mf-r-sm)}.skip:focus{left:12px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs><linearGradient id="g-brand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF9500"/><stop offset="1" stop-color="#E8451C"/></linearGradient>
+<linearGradient id="g-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF9500" stop-opacity=".22"/><stop offset="1" stop-color="#E8451C" stop-opacity="0"/></linearGradient>
+<pattern id="p-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#EDE8E1"/><line x1="0" y1="0" x2="0" y2="6" stroke="#6B645D" stroke-width="2"/></pattern></defs>
+<symbol id="logo" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="url(#g-brand)"/><path d="M8 29c3-1 5-4 6-8 1-5 3-9 7-11 3-1 6 0 7 3 1 2 0 5-2 6 3 0 5 2 6 5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20" cy="20" r="16.5" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.5" stroke-dasharray="80 24"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-dumbbell" viewBox="0 0 24 24"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16M6 16l4-5 3 3 5-7"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol>
+<symbol id="i-err" viewBox="0 0 24 24"><path d="M12 3.5l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5h.01"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 2.5l9.5 9.5-9.5 9.5L2.5 12z"/><path d="M12 8v5M12 16h.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-5 8-5s6.5 1 8 5"/></symbol>
+<symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3c1 4 5.5 5.5 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2.2 1-3.8 2.2-4.8.3 2 1.4 3 2.6 3.1C11.5 9 10.5 6.5 12 3z"/></symbol>
+<symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v3.5l2.5 2M9.5 2.5h5"/></symbol>
+<symbol id="i-sync" viewBox="0 0 24 24"><path d="M4.5 11a7.5 7.5 0 0 1 13.4-3.8L20 9.5M20 4.5v5h-5M19.5 13a7.5 7.5 0 0 1-13.4 3.8L4 14.5M4 19.5v-5h5"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13"/></symbol>
+<symbol id="i-swap" viewBox="0 0 24 24"><path d="M5 8h14l-3.5-3.5M19 16H5l3.5 3.5"/></symbol>
+<symbol id="i-drag" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+<symbol id="i-barcode" viewBox="0 0 24 24"><path d="M4 6v12M7 6v12M10.5 6v12M13 6v12M16.5 6v12M20 6v12"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+<symbol id="i-offline" viewBox="0 0 24 24"><path d="M3 3l18 18M8.5 16.2a5 5 0 0 1 6.2-.6M5 12.6a10 10 0 0 1 4.3-2.4M19 12.6a10 10 0 0 0-2.6-1.8M2 9a15 15 0 0 1 4.4-2.6M12 20h.01"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="2.5"/><path d="M8 20.5h8M12 16.5v4"/></symbol>
+<symbol id="i-scale" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4.5"/><path d="M8.5 10a5 5 0 0 1 7 0L12 13"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5l9 4.5-9 4.5-9-4.5zM3 12.5l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 16l-4-4 4-4M6 12h10"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5a3 3 0 0 0 3.5 4M16 6h3.5a3 3 0 0 1-3.5 4M12 13v4M8.5 20.5h7M10 17h4"/></symbol>
+<symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15M15.5 10l-2 2 2 2"/></symbol>
+</svg>
+<header class="doc-head">
+  <h1>Mockup 559 · Evolução</h1>
+  <nav aria-label="Telas do mockup"><a href="index.html">Índice</a><a href="inicio.html">Início</a><a href="treino-do-dia.html">Treino do dia</a><a href="modo-treino.html">Modo Treino</a><a href="nutricao.html">Nutrição</a><a href="evolucao.html" aria-current="page">Evolução</a><a href="editor-modelos.html">Editor de modelos</a></nav>
+  <span class="sp"></span>
+  <div class="seg" role="group" aria-label="Visão do mockup"><button type="button" data-v="both" aria-pressed="true">Lado a lado</button><button type="button" data-v="desktop" aria-pressed="false">Desktop</button><button type="button" data-v="mobile" aria-pressed="false">Mobile</button></div>
+</header>
+
+<main class="stage" id="stage" data-view="both">
+<section class="frame-desk" aria-label="Desktop">
+<p class="frame-label">Desktop · 1240 px · /dashboard/exercicios/[id] (progresso de exercício)</p>
+<div class="viewport"><div class="app">
+  <header class="topbar glass-strong"><button class="icon-btn" aria-label="Recolher menu"><svg class="i"><use href="#i-sidebar"/></svg></button><a class="brand" href="#"><svg width="34" height="34"><use href="#logo"/></svg><b>MuscleFit</b></a><span class="sp"></span><div class="usermenu"><span class="avatar">R</span>Rafael Lima<svg class="i sm"><use href="#i-down"/></svg></div></header>
+  <nav class="side glass-strong" aria-label="Menu principal">
+    <div class="sec">Menu principal</div>
+    <a class="nav-i" href="#" style="color:var(--mf-ink);font-weight:650"><svg class="i"><use href="#i-chart"/></svg>Dashboard<svg class="i sm" style="margin-left:auto"><use href="#i-up"/></svg></a>
+    <div class="nav-sub"><a class="nav-i" href="#">Visão geral</a><a class="nav-i" href="#">Treinos</a><a class="nav-i" aria-current="page" href="#">Progressão</a><a class="nav-i" href="#">Recuperação</a><a class="nav-i" href="#">Grupos musculares</a><a class="nav-i" href="#">Corpo</a><a class="nav-i" href="#">Cardio</a></div>
+    <p class="faint" style="padding:8px 12px">Menu completo: ver Início.</p>
+  </nav>
+  <div class="main">
+    <a class="m-back" href="#" style="min-height:32px;font-size:14px"><svg class="i sm"><use href="#i-back"/></svg>Voltar para Progressão</a>
+    <div class="page-head" style="margin-top:4px">
+      <div><p class="over">Progresso de exercício</p><h1 class="display">Supino reto</h1>
+        <div class="row tight" style="margin-top:8px"><span class="chip outline"><svg class="i"><use href="#i-dumbbell"/></svg>Barra livre</span><span class="chip outline" title="Convenção de carga">Carga total</span><span class="chip warn"><svg class="i"><use href="#i-warn"/></svg>Reiniciado em 02/09</span></div></div>
+      <span class="sp"></span>
+      <div class="seg" role="group" aria-label="Objetivo da progressão"><button aria-pressed="true">Hipertrofia</button><button aria-pressed="false">Força</button></div>
+      <div class="seg" role="group" aria-label="Período"><button aria-pressed="false">28 d</button><button aria-pressed="true">90 d</button><button aria-pressed="false">180 d</button></div>
+    </div>
+
+    <div class="grid" style="grid-template-columns:360px minmax(0,1fr)">
+      <article class="card glass">
+        <p class="over">Leitura atual</p>
+        <div class="row" style="margin-top:8px"><span class="chip ok" style="height:30px;font-size:13px"><svg class="i"><use href="#i-up"/></svg>Evoluindo</span><span class="faint">Condição: sem fadiga prévia</span></div>
+        <div class="row" style="margin-top:14px;gap:24px"><div><div class="faint">1RM estimado médio</div><div class="num-lg">118,4<span class="unit">kg</span></div></div><div><div class="faint">Variação</div><div class="num-md" style="color:var(--mf-success)">+4,1%</div></div></div>
+        <p class="h3" style="margin-top:14px">Por que este status:</p>
+        <ul style="margin:4px 0 0;padding-left:18px;font-size:14px;color:var(--mf-ink-2)"><li>3 exposições comparáveis seguidas com e1RM maior.</li><li>RPE médio estável (8,1).</li></ul>
+        <p class="faint" style="margin:12px 0 0">Período de 17/09 a 16/12 · 11 exposições · regra v3</p>
+      </article>
+
+      <article class="card">
+        <div class="card-h"><div><p class="over">Tendência</p><h2 class="h2">1RM estimado e carga de topo</h2></div><span class="sp"></span><span class="faint">2 excluídas</span></div>
+        <svg class="chart" viewBox="0 0 720 230" role="img" aria-label="1RM estimado sobe de 108 para 121 kg; carga de topo sobe de 90 para 100 kg; uma sessão de deload em novembro">
+          <rect x="44" y="18" width="676" height="40" fill="#FFF4E6"/><text x="52" y="34" style="fill:#9A3412;font-weight:600">Faixa do recorde</text>
+          <g class="grid"><line x1="44" y1="58" x2="720" y2="58"/><line x1="44" y1="108" x2="720" y2="108"/><line x1="44" y1="158" x2="720" y2="158"/><line x1="44" y1="200" x2="720" y2="200"/></g>
+          <text x="6" y="62">120</text><text x="6" y="112">110</text><text x="6" y="162">100</text><text x="6" y="204">90</text>
+          <path d="M60 128 L120 118 L180 112 L240 104 L300 98 L360 102 L420 88 L480 80 L540 72 L600 66 L660 60 L660 200 L60 200Z" fill="url(#g-area)"/>
+          <path d="M60 128 L120 118 L180 112 L240 104 L300 98 L360 102 L420 88 L480 80 L540 72 L600 66 L660 60" fill="none" stroke="#E8451C" stroke-width="2.5" stroke-linejoin="round"/>
+          <g fill="#fff" stroke="#E8451C" stroke-width="2"><circle cx="60" cy="128" r="4"/><circle cx="120" cy="118" r="4"/><circle cx="180" cy="112" r="4"/><circle cx="240" cy="104" r="4"/><circle cx="300" cy="98" r="4"/><circle cx="420" cy="88" r="4"/><circle cx="480" cy="80" r="4"/><circle cx="540" cy="72" r="4"/><circle cx="600" cy="66" r="4"/><circle cx="660" cy="60" r="5"/></g>
+          <rect x="355" y="97" width="10" height="10" fill="#fff" stroke="#6B645D" stroke-width="2" transform="rotate(45 360 102)"/><text x="330" y="124">deload</text>
+          <path d="M60 198 L180 188 L300 172 L420 168 L540 160 L660 152" fill="none" stroke="#1A1714" stroke-width="2" stroke-dasharray="6 5"/>
+          <g fill="#1A1714"><rect x="56" y="194" width="8" height="8"/><rect x="176" y="184" width="8" height="8"/><rect x="296" y="168" width="8" height="8"/><rect x="416" y="164" width="8" height="8"/><rect x="536" y="156" width="8" height="8"/><rect x="656" y="148" width="8" height="8"/></g>
+          <text x="668" y="56" class="lbl">121</text><text x="668" y="150" class="lbl">100</text>
+          <text x="60" y="222">17 set</text><text x="350" y="222">nov</text><text x="630" y="222">16 dez</text>
+        </svg>
+        <div class="legend"><span><svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="#E8451C" stroke-width="2.5"/><circle cx="11" cy="5" r="3.5" fill="#fff" stroke="#E8451C" stroke-width="2"/></svg>1RM estimado (Epley + RIR): estimativa, não medida</span><span><svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="#1A1714" stroke-width="2" stroke-dasharray="5 4"/><rect x="7" y="1" width="8" height="8" fill="#1A1714"/></svg>Carga de topo</span><span><svg width="12" height="12"><rect x="2" y="2" width="8" height="8" fill="#fff" stroke="#6B645D" stroke-width="2" transform="rotate(45 6 6)"/></svg>Deload</span></div>
+      </article>
+    </div>
+
+    <div class="grid g3" style="margin-top:16px">
+      <article class="card"><p class="over">Recordes comparáveis</p><div class="row" style="margin-top:10px"><svg class="i lg" style="color:var(--mf-orange-700)"><use href="#i-trophy"/></svg><div><div class="faint">Melhor 1RM estimado</div><div class="num-lg">121,0<span class="unit">kg</span></div><div class="faint">14/12</div></div></div><div class="divider"></div><div class="faint">Melhor carga</div><div class="num-md">100 kg × 5 <span class="faint">· 14/12</span></div></article>
+      <article class="card"><p class="over">Última exposição vs. a anterior</p>
+        <table class="tbl" style="margin-top:6px"><thead><tr><th>Métrica</th><th class="r">Ant.</th><th class="r">Atual</th><th class="r">Var.</th></tr></thead><tbody>
+        <tr><td>1RM est.</td><td class="r">118,2</td><td class="r"><b>121,0</b></td><td class="r" style="color:var(--mf-success)">▲ +2,4%</td></tr>
+        <tr><td>Melhor carga</td><td class="r">97,5</td><td class="r"><b>100</b></td><td class="r" style="color:var(--mf-success)">▲ +2,5</td></tr>
+        <tr><td>RPE médio</td><td class="r">8,0</td><td class="r"><b>8,5</b></td><td class="r" style="color:var(--mf-ink-2)">● +0,5</td></tr></tbody></table></article>
+      <article class="card"><p class="over">RPE médio por sessão</p>
+        <svg class="chart" viewBox="0 0 300 110" role="img" aria-label="RPE médio entre 7,5 e 8,5"><g class="grid"><line x1="24" y1="20" x2="300" y2="20"/><line x1="24" y1="60" x2="300" y2="60"/><line x1="24" y1="100" x2="300" y2="100"/></g><text x="0" y="24">9</text><text x="0" y="64">8</text><text x="0" y="104">7</text><path d="M30 70 L80 60 L130 80 L180 56 L230 62 L280 46" fill="none" stroke="#E8451C" stroke-width="2.5"/><g fill="#fff" stroke="#E8451C" stroke-width="2"><circle cx="30" cy="70" r="3.5"/><circle cx="80" cy="60" r="3.5"/><circle cx="130" cy="80" r="3.5"/><circle cx="180" cy="56" r="3.5"/><circle cx="230" cy="62" r="3.5"/><circle cx="280" cy="46" r="3.5"/></g><line x1="24" y1="62" x2="300" y2="62" stroke="#6B645D" stroke-dasharray="3 4"/><text x="200" y="78">Média do período</text></svg>
+        <p class="faint" style="margin:4px 0 0">Só séries de trabalho · 1 sessão sem RPE</p></article>
+    </div>
+
+    <article class="card" style="margin-top:16px;padding:0">
+      <div class="card-h" style="padding:18px 20px 0"><div><p class="over">Histórico de exposições</p><h2 class="h2">Mais recente primeiro</h2></div><span class="sp"></span><button class="btn btn-ghost sm" style="color:var(--mf-ink-2)"><svg class="i sm"><use href="#i-sync"/></svg>Reiniciar progressão</button></div>
+      <table class="tbl"><thead><tr><th>Data</th><th>Equipamento</th><th>Posição · fadiga</th><th class="r">Séries ef.</th><th class="r">Melhor carga</th><th class="r">RPE méd.</th><th class="r">1RM est.</th><th class="r">Tonelagem</th></tr></thead><tbody>
+        <tr><td>14/12</td><td>Barra livre · total</td><td>1º · sem fadiga</td><td class="r">4</td><td class="r"><b>100 kg</b></td><td class="r">8,5</td><td class="r"><b>121,0</b></td><td class="r">3.180</td></tr>
+        <tr><td>09/12</td><td>Barra livre · total</td><td>1º · sem fadiga</td><td class="r">4</td><td class="r"><b>97,5 kg</b></td><td class="r">8,0</td><td class="r"><b>118,2</b></td><td class="r">3.050</td></tr>
+        <tr class="dim"><td>05/12</td><td>Máquina · total</td><td>3º · pré-fatigado</td><td class="r">3</td><td class="r">80 kg</td><td class="r">8,0</td><td class="r">—</td><td class="r">1.920</td></tr>
+      </tbody></table>
+      <div style="padding:0 20px 16px"><span class="chip warn"><svg class="i"><use href="#i-warn"/></svg>Não comparável · equipamento diferente (05/12)</span></div>
+    </article>
+
+    <h2 class="section-title" style="margin-top:32px">Estados e variações</h2>
+    <div class="states">
+      <div class="state-box"><p class="over">Dados insuficientes</p><div class="empty"><span class="ico"><svg class="i"><use href="#i-chart"/></svg></span><b style="color:var(--mf-ink)">Ainda não dá para dizer se você está evoluindo</b>São necessárias duas exposições comparáveis.</div></div>
+      <div class="state-box"><p class="over">Após reinício</p><div class="alert info"><svg class="i"><use href="#i-info"/></svg><div><b>Sem referência desde o reinício</b>A primeira execução válida vira a nova base.</div></div><div class="alert ok" style="margin-top:8px"><svg class="i"><use href="#i-ok"/></svg><div><b>Progressão reiniciada.</b></div><button class="icon-btn" aria-label="Dispensar" style="width:32px;height:32px;background:transparent;border:0;color:inherit"><svg class="i sm"><use href="#i-x"/></svg></button></div></div>
+      <div class="state-box"><p class="over">Erros</p><div class="alert err"><svg class="i"><use href="#i-err"/></svg><div><b>Exercício não encontrado</b></div></div><div class="alert err" style="margin-top:8px"><svg class="i"><use href="#i-err"/></svg><div><b>Não foi possível carregar o progresso deste exercício.</b></div><button class="btn btn-secondary sm">Tentar de novo</button></div></div>
+      <div class="state-box" style="grid-column:span 2"><p class="over">Modal de reinício (com erro 409)</p><div class="scrim"><div class="modal glass-strong"><h3 class="h2">Reiniciar progressão deste exercício?</h3><p class="muted" style="font-size:14px;margin:8px 0 12px">O histórico continua salvo; a próxima execução válida vira a nova referência.</p><div class="alert err" role="alert"><svg class="i"><use href="#i-err"/></svg><div><b>Não foi possível reiniciar</b>Há um treino em andamento.</div></div><div class="row" style="justify-content:flex-end;margin-top:14px;flex-wrap:wrap"><button class="btn btn-secondary">Cancelar</button><button class="btn btn-danger"><svg class="i sm"><use href="#i-sync"/></svg>Reiniciar</button></div></div></div></div>
+    </div>
+  </div>
+</div></div>
+</section>
+
+<section class="frame-phone" aria-label="Mobile">
+<p class="frame-label">Mobile · hub Evolução e ExercicioScreen</p>
+<div class="phones">
+<div class="viewport"><div class="app">
+  <header class="m-head glass-strong"><a class="brand" href="#"><svg width="32" height="32"><use href="#logo"/></svg><b style="font-size:17px">MuscleFit</b></a><span class="sp"></span><span class="avatar">R</span></header>
+  <div class="m-body">
+    <div><h1 class="m-title">Evolução</h1><p class="m-sub">Seus resultados, por objetivo</p></div>
+    <p class="over">Força e músculo</p>
+    <div class="list">
+      <a class="li" href="#"><span class="ico"><svg class="i"><use href="#i-chart"/></svg></span><div class="t">Progressão</div><span class="sp"></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+      <a class="li" href="#"><span class="ico"><svg class="i"><use href="#i-target"/></svg></span><div class="t">Grupos musculares</div><span class="sp"></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+      <a class="li" href="#"><span class="ico"><svg class="i"><use href="#i-cal"/></svg></span><div class="t">Treinos</div><span class="sp"></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+    </div>
+    <p class="over">Corpo e recuperação</p>
+    <div class="list">
+      <a class="li" href="#"><span class="ico"><svg class="i"><use href="#i-scale"/></svg></span><div class="t">Corpo</div><span class="sp"></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+      <a class="li" href="#"><span class="ico"><svg class="i"><use href="#i-heart"/></svg></span><div class="t">Recuperação</div><span class="sp"></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+      <a class="li" href="#"><span class="ico"><svg class="i"><use href="#i-moon"/></svg></span><div class="t">Check-in diário</div><span class="sp"></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+    </div>
+    <p class="over">Cardio e nutrição</p>
+    <div class="list">
+      <a class="li" href="#"><span class="ico"><svg class="i"><use href="#i-sync"/></svg></span><div class="t">Cardio</div><span class="sp"></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+      <a class="li" href="#"><span class="ico"><svg class="i"><use href="#i-flame"/></svg></span><div class="t">Nutrição: painel</div><span class="sp"></span><svg class="i chev"><use href="#i-chev"/></svg></a>
+    </div>
+  </div>
+  <nav class="tabbar glass-strong" aria-label="Navegação principal"><a class="tab" href="#"><svg class="i"><use href="#i-home"/></svg>Início</a><a class="tab" href="#"><svg class="i"><use href="#i-dumbbell"/></svg>Treino</a><a class="tab" href="#" aria-label="Adicionar refeição"><span class="ring"><svg class="i"><use href="#i-plus"/></svg></span>Refeição</a><a class="tab" aria-current="page" href="#"><svg class="i"><use href="#i-chart"/></svg>Evolução</a><a class="tab" href="#"><svg class="i"><use href="#i-more"/></svg>Mais</a></nav>
+</div></div>
+
+<div class="viewport"><div class="app">
+  <header class="m-head glass-strong"><a class="m-back" href="#"><svg class="i"><use href="#i-back"/></svg>Voltar para Progressão</a></header>
+  <div class="m-body">
+    <div><h1 class="m-title" style="font-size:26px">Supino reto</h1><p class="m-sub">Estou evoluindo neste exercício, em condições comparáveis?</p></div>
+    <article class="card glass" style="padding:16px"><div class="row"><span class="chip ok" style="height:30px;font-size:13px"><svg class="i"><use href="#i-up"/></svg>Evoluindo</span><span class="sp"></span><span class="faint">11 exposições</span></div>
+      <div class="row" style="margin-top:12px;gap:24px"><div><div class="faint">1RM est. médio</div><div class="num-lg">118,4<span class="unit">kg</span></div></div><div><div class="faint">Variação</div><div class="num-md" style="color:var(--mf-success)">▲ +4,1%</div></div></div></article>
+    <article class="card" style="padding:16px"><p class="over">Tendência</p>
+      <svg class="chart" viewBox="0 0 320 120" role="img" aria-label="1RM estimado subindo"><g class="grid"><line x1="0" y1="20" x2="320" y2="20"/><line x1="0" y1="60" x2="320" y2="60"/><line x1="0" y1="100" x2="320" y2="100"/></g><path d="M10 90 L60 82 L110 74 L160 70 L210 52 L260 44 L300 36 L300 110 L10 110Z" fill="url(#g-area)"/><path d="M10 90 L60 82 L110 74 L160 70 L210 52 L260 44 L300 36" fill="none" stroke="#E8451C" stroke-width="2.5"/><circle cx="300" cy="36" r="5" fill="#fff" stroke="#E8451C" stroke-width="2.5"/><text x="248" y="24" class="lbl">121 kg</text></svg></article>
+    <div class="list">
+      <div class="li"><div><div class="t num">14/12 · 100 kg</div><div class="s">4 séries ef. · RPE 8,5 · 1RM 121,0</div></div></div>
+      <div class="li"><div><div class="t num">09/12 · 97,5 kg</div><div class="s">4 séries ef. · RPE 8,0 · 1RM 118,2</div></div></div>
+      <div class="li" style="background:var(--mf-surface-hover)"><div><div class="t num" style="color:var(--mf-ink-2)">05/12 · 80 kg</div><span class="chip warn" style="margin-top:4px"><svg class="i"><use href="#i-warn"/></svg>Não comparável · equipamento</span></div></div>
+    </div>
+  </div>
+</div></div>
+</div>
+</section>
+</main>
+
+<section class="coverage" aria-label="Cobertura do inventário">
+<div class="card"><h2 class="section-title">Cobertura do inventário (2.15, 0.5 hub Evolução e ExercicioScreen)</h2>
+<table class="cov"><thead><tr><th>Item</th><th>Situação</th><th>Onde / motivo</th></tr></thead><tbody>
+<tr><td>Voltar para Progressão, "Objetivo da progressão", seletor de período</td><td>Mostrado</td><td>Cabeçalho</td></tr>
+<tr><td>Cabeçalho: nome, selo de equipamento, convenção de carga (tooltip, "(assumida)"), reinício</td><td>Mostrado</td><td>Chips. Fora: variante "(assumida)" (mesmo chip com texto, não desenhado)</td></tr>
+<tr><td>Leitura atual: status, condição, "Por que este status:", tendência por janela, rodapé com regra</td><td>Mostrado</td><td>Cartão de vidro (estático)</td></tr>
+<tr><td>PartialState (qualidade e limitações)</td><td>Representado</td><td>Alerta informativo padrão</td></tr>
+<tr><td>Reiniciar progressão (botão discreto, modal, erro 409, sucesso dispensável)</td><td>Mostrado</td><td>Cabeçalho do histórico e estados</td></tr>
+<tr><td>Vazios pós-reinício e dados insuficientes</td><td>Mostrado</td><td>Estados</td></tr>
+<tr><td>Última exposição vs. a anterior (variação com símbolo, não só cor)</td><td>Mostrado</td><td>▲/● + texto</td></tr>
+<tr><td>Tendência com legenda "1RM estimado (Epley + RIR)", contagem de excluídas</td><td>Mostrado</td><td>Séries distintas por traço, marcador e rótulo direto</td></tr>
+<tr><td>UnifiedE1rmChart (pontos de força, deload tracejado)</td><td>Representado</td><td>Marcador losango de deload no mesmo gráfico</td></tr>
+<tr><td>RPE médio por sessão, recordes comparáveis ("não confiável (>N reps)")</td><td>Mostrado</td><td>Nota "não confiável" usa o mesmo texto auxiliar</td></tr>
+<tr><td>Histórico de exposições (tabela desktop, cartões mobile, não comparável esmaecido)</td><td>Mostrado</td><td>Tabela e lista mobile</td></tr>
+<tr><td>Decisões do motor de progressão ("Evidência secundária")</td><td>Fora</td><td>Lista simples com chip; mesmo padrão do histórico</td></tr>
+<tr><td>Erros "Exercício não encontrado" e de carregamento</td><td>Mostrado</td><td>Estados</td></tr>
+<tr><td>Hub Evolução: grupos de links por objetivo, só navegação</td><td>Mostrado</td><td>Telefone 1 (amostra dos itens; títulos de grupo seguem `primary-nav.ts`)</td></tr>
+<tr><td>Demais sub-telas do Dashboard (2.2 a 2.14) e Indicadores (4)</td><td>Fora</td><td>Usam os mesmos cartões, tabelas e gráficos; conferência na fase 2.6</td></tr>
+</tbody></table></div>
+</section>
+<script>
+document.querySelectorAll('[data-v]').forEach(function(b){b.addEventListener('click',function(){document.getElementById('stage').dataset.view=b.dataset.v;document.querySelectorAll('[data-v]').forEach(function(x){x.setAttribute('aria-pressed',x===b)})})});
+</script>
+</body>
+</html>
