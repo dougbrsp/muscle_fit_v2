@@ -36,6 +36,19 @@ def hoje():
     return {"dia": SABADO}
 
 
+# Item de treino com tempo real no estimador (`estimate_slot_time`); o descanso zera no motor, não aqui.
+ITEM_TREINO_FAKE = {"item_kind": "equipment", "sets_count": 3, "reps_target": "10", "rest_seconds": 60}
+
+
+def _modelo_do_fake(banco, template_id, user_id):
+    """`get_template_if_assigned` sobre `banco.templates` (#552: a rota lê o Modelo pelo carregador, não por SQL)."""
+    modelo = banco.templates.get(int(template_id))
+    if modelo is None:
+        return None
+    slots = [{"weekday": dia, "slot_type": tipo, "items": [dict(ITEM_TREINO_FAKE)]} for dia, tipo in modelo["slots"]]
+    return {"name": modelo["name"], "slots": slots}
+
+
 @pytest.fixture
 def db(monkeypatch, hoje):
     banco = FakeNutritionDB()
@@ -45,6 +58,7 @@ def db(monkeypatch, hoje):
     monkeypatch.setattr(plans_mod, "require_nutrition_tables", lambda cur: None)
     monkeypatch.setattr(svc, "has_body_measurements_table", lambda cur: True)
     monkeypatch.setattr(plans_mod, "resolve_active_template_id", lambda uid: next(iter(banco.templates), None))
+    monkeypatch.setattr(plans_mod, "get_template_if_assigned", lambda tid, uid: _modelo_do_fake(banco, tid, uid))
     return banco
 
 

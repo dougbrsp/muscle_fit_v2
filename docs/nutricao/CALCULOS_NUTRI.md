@@ -265,6 +265,18 @@ Inviabilidade (o dia sai SEM ciclo, com a limitação; nunca há recorte silenci
 
 No plano, o bloqueio dos macros finais de cada tipo de dia (`plan.check_cycle_floors` → `manual_targets.check_manual_targets`) impede salvar e publicar; a faixa da estratégia vira aviso.
 
+#### 3.6.2 Proposta de ciclo pelo tempo planejado do Modelo (issue #552, ADR 0078)
+
+Dono: `api/app/domain/nutrition/carb_cycling.py` (`day_kinds_from_planned_load`, `TEMPLATE_CYCLE_TOLERANCE_SHARE` = 0,10), chamada por `plan.propose_cycle_from_template`. Consumidor: `GET /cycle-days/from-template` (`nutrition_plans.py`), o botão "puxar do Modelo". Só propõe; o usuário revisa e salva, e nada muda antes disso.
+
+- Carga de cada dia = minutos planejados dos slots de treino do Modelo (`estimate_slot_time`, cardio incluso); descanso = 0.
+- Média = soma dos 7 dias ÷ 7. Desvio = carga ÷ média − 1. Alto se o desvio passa de +10%; baixo se fica abaixo de −10%; normal dentro (a borda exata é normal).
+- Média zero, ou todos os dias dentro da tolerância: semana normal (sem ciclo).
+- Amplitude: a mesma do ciclo de carbo (`CARB_CYCLE_SWING_SHARE` = 0,25, ±25%).
+- Com sessões iguais e descanso zero, o resultado é o de `day_kinds_for_week` (teste `test_nutrition_ciclo_volume_planejado_552.py`).
+- Exemplo ilustrativo: Seg 60, Ter 90, Qua 45, Qui 60, Sex 60, Sáb 90, Dom 45 min. Média ≈ 64,3; Ter e Sáb altos (+40%), Qua e Dom baixos (−30%), os demais normais.
+- Limite: a kcal do treino previsto usa MET 3,5 sobre todos os minutos (`met_for_session(None)`), então um Z2 longo fica subestimado nesse gasto. RPE e fadiga planejados não entram: não há regra que converta RPE em gasto.
+
 ### 3.6.1 Prioridade nutricional do dia
 
 Dono: `carb_cycling.day_priority` (ADR 0034, issue #272). Compara os macros do dia antes e depois do ciclo. Diferença só conta acima de `DAY_PRIORITY_CARB_TOLERANCE_G` (0,5 g). O resultado é gravado em `DailyTarget.nutrition_priority` e, no banco, dentro de `inputs_json` (chave `nutrition_priority`); não entra no hash das entradas.

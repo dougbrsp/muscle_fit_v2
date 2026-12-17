@@ -1031,7 +1031,8 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "O Modelo não define os dias da semana dos treinos: marque os dias à mão."
     ),
     plan_mod.NOTE_TEMPLATE_NO_CYCLE: (
-        "O Modelo treina todos os dias (ou nenhum): não há dia de mais ou menos gasto para marcar."
+        "As sessões do Modelo têm tempo e gasto planejados parecidos (até "
+        f"{cc_mod.TEMPLATE_CYCLE_TOLERANCE_SHARE:.0%} da média da semana): não há dia de mais ou menos gasto para marcar."
     ),
     dt_mod.LIMIT_MANUAL_TARGETS_IGNORE_PHASE: (
         "Pausa ou refeed: as gramas manuais continuam as mesmas (a fase não as altera)."

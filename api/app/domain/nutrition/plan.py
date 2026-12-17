@@ -55,7 +55,7 @@ from .carb_cycling import (
     CarbCyclePolicy,
     CycleDays,
     DayKind,
-    propose_day_kinds,
+    day_kinds_from_planned_load,
     validate_cycle_days,
 )
 from .daily_target import (
@@ -66,7 +66,7 @@ from .daily_target import (
     rest_day_context,
 )
 from .macros import LIMIT_KCAL_BELOW_PROTEIN_AND_FAT, PROTEIN_FAT_EXCESS_FIELDS, meals_per_day_is_valid
-from .energy_density import weekly_kg_for_daily_kcal
+from .energy_density import DAYS_PER_WEEK, weekly_kg_for_daily_kcal
 from .macros import kcal_from_macros
 from .manual_targets import (
     DEFAULT_MANUAL_TRAINING_MODE,
@@ -1276,11 +1276,15 @@ def _calorie_balance_day_checks(settings: PlanSettings, subject: Subject, target
     return tuple(erros), tuple(avisos)
 
 
-def _weekday_slots(slots: Sequence[tuple[Optional[int], bool]]) -> list[dict[str, Any]]:
-    return [{"weekday": dia} for dia, _treino in slots]
+# Slot do Modelo para o "puxar do Modelo": (weekday 1 = segunda … 7 = domingo | None, é_treino, minutos planejados).
+TemplateSlot = tuple[Optional[int], bool, float]
 
 
-def template_weekdays_note(slots: Sequence[tuple[Optional[int], bool]]) -> Optional[str]:
+def _weekday_slots(slots: Sequence[TemplateSlot]) -> list[dict[str, Any]]:
+    return [{"weekday": slot[0]} for slot in slots]
+
+
+def template_weekdays_note(slots: Sequence[TemplateSlot]) -> Optional[str]:
     """Por que o Modelo não dá para mapear nos dias da semana: nenhum slot com dia (`template_without_weekdays`)
     ou só alguns (`template_partial_weekdays`). `None` = todos os slots têm dia."""
     if slots_have_weekdays(_weekday_slots(slots)):
@@ -1290,17 +1294,23 @@ def template_weekdays_note(slots: Sequence[tuple[Optional[int], bool]]) -> Optio
     return NOTE_TEMPLATE_WITHOUT_WEEKDAYS
 
 
-def training_weekdays_from_template(slots: Sequence[tuple[Optional[int], bool]]) -> Optional[tuple[int, ...]]:
+def training_weekdays_from_template(slots: Sequence[TemplateSlot]) -> Optional[tuple[int, ...]]:
     """Dias da semana (0 = segunda … 6 = domingo) com treino no Modelo, a partir dos slots
-    `(weekday 1 = segunda … 7 = domingo | None, é_treino)`. O dia da semana do slot é informativo no
+    `(weekday 1 = segunda … 7 = domingo | None, é_treino, minutos)`. O dia da semana do slot é informativo no
     Modelo: só mapeia quando TODOS os slots o têm (o mesmo predicado de `cardio_envelope`); senão `None`."""
     if not slots_have_weekdays(_weekday_slots(slots)):
         return None
-    return tuple(sorted({int(dia) - 1 for dia, treino in slots if treino and dia is not None}))
+    return tuple(sorted({int(dia) - 1 for dia, treino, _minutos in slots if treino and dia is not None}))
 
 
-def propose_cycle_from_template(slots: Sequence[tuple[Optional[int], bool]]) -> Optional[CycleDays]:
-    """Proposta do botão "puxar do Modelo" (D5): `None` sem como mapear os dias; senão
-    `carb_cycling.propose_day_kinds` sobre os dias de treino do Modelo."""
-    dias = training_weekdays_from_template(slots)
-    return None if dias is None else propose_day_kinds(dias)
+def propose_cycle_from_template(slots: Sequence[TemplateSlot]) -> Optional[CycleDays]:
+    """Proposta do botão "puxar do Modelo" (D5, #552): `None` sem como mapear os dias; senão soma os minutos
+    planejados dos slots de treino por dia da semana (descanso = 0) e classifica a semana em
+    `carb_cycling.day_kinds_from_planned_load`."""
+    if not slots_have_weekdays(_weekday_slots(slots)):
+        return None
+    carga = [0.0] * DAYS_PER_WEEK
+    for dia, treino, minutos in slots:
+        if treino:
+            carga[int(dia) - 1] += max(0.0, float(minutos or 0.0))
+    return CycleDays(kinds=day_kinds_from_planned_load(carga))

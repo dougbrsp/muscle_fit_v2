@@ -23,6 +23,8 @@ from fastapi.testclient import TestClient
 
 from app import migrate as m
 from app import nutrition_plans  # noqa: F401 - importado no topo (use_backend troca o backend de modulos ja importados)
+from app import workout_plan_templates  # noqa: F401 - importado no topo (use_backend troca o backend de modulos ja importados)
+from app import workout_plan_templates_engine  # noqa: F401 - importado no topo (use_backend troca o backend de modulos ja importados)
 from app.body_measurements_schema import reset_body_measurements_table_cache
 from app.nutrition_schema import reset_nutrition_tables_cache
 from app.security import Identity, get_current_identity
@@ -240,7 +242,10 @@ def test_gramas_manuais_sem_peso_do_aluno_nao_gravam(usuarios, raw, db_backend):
         assert cur.fetchone()["n"] == 0
 
 
-def test_puxar_do_modelo_le_os_slots_da_versao_vigente(usuarios, raw, db_backend):
+def test_puxar_do_modelo_le_os_slots_da_versao_vigente(usuarios, raw, db_backend, monkeypatch):
+    # #552: a proposta pesa o tempo planejado; os slots aqui não têm itens, então o tempo do slot é fixo e o teste
+    # cobre a leitura do Modelo vigente pelo carregador (`get_template_if_assigned`) no banco real.
+    monkeypatch.setattr(nutrition_plans, "estimate_slot_time", lambda items: {"total_seconds": 3600})
     with raw.cursor() as cur:
         cur.execute(
             "INSERT INTO workout_plan_templates (name, template_type, is_active, created_by_user_id) "
