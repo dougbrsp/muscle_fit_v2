@@ -321,7 +321,7 @@ def test_projecao_do_plano_traz_a_premissa_de_estimativa_minima_no_alvo_de_gordu
 
 
 def test_proposta_do_modelo_marca_dias_de_treino_como_altos():
-    slots = [(1, True), (2, False), (3, True), (4, False), (5, True), (6, False), (7, False)]
+    slots = [(1, True, 60.0), (2, False, 0.0), (3, True, 60.0), (4, False, 0.0), (5, True, 60.0), (6, False, 0.0), (7, False, 0.0)]
     proposta = pl.propose_cycle_from_template(slots)
     assert proposta is not None and proposta.valid and proposta.cycles
     assert proposta.kinds == KINDS
@@ -329,8 +329,8 @@ def test_proposta_do_modelo_marca_dias_de_treino_como_altos():
 
 
 def test_modelo_sem_dia_da_semana_nao_propoe_e_treino_todo_dia_nao_cicla():
-    assert pl.propose_cycle_from_template([(None, True), (None, False)]) is None
-    todos = pl.propose_cycle_from_template([(i, True) for i in range(1, 8)])
+    assert pl.propose_cycle_from_template([(None, True, 60.0), (None, False, 0.0)]) is None
+    todos = pl.propose_cycle_from_template([(i, True, 60.0) for i in range(1, 8)])
     assert todos is not None and todos.cycles is False
 
 
