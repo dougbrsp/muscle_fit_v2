@@ -57,6 +57,11 @@ Regras (todas as constantes abaixo são nomeadas; nada é escrito na conta):
   cresce como passeio aleatório (`UNCERTAINTY_DRIFT_KCAL_PER_SQRT_DAY` × raiz de `estimate_age_days`). Até a v5 o
   peso perseguia a confiança e, quando ela caía, a base deslizava de volta para a fórmula (#547: a base ficava ancorada no
   bootstrap com `mix_weight` de cerca de 1/3 e confiança média).
+- adaptive-v5.2 (#547): inclinação por mínimos quadrados PONDERADOS no dono `weight_trend` com peso a priori pelo
+  contexto da pesagem (`DayInput.weigh_contexts`: horário fora do padrão e pós-treino entram com variância maior; sem
+  contexto, o OLS da v5.1 bit a bit). Huber/IRLS foi medido e descartado (replay #547: base +40 kcal). A incerteza exibida soma, em quadratura, o salto do gasto por kg de tendência em
+  `KCAL_PER_KG_JUMP_DAYS` dias (base_kcal / peso de tendência): só o excesso acima de `KCAL_PER_KG_JUMP_THRESHOLD`,
+  convertido em kcal pelo peso de tendência de hoje, alarga a incerteza; não move a base nem gera aviso.
 - Incerteza (v3, aproximação de 1 EP): EP da inclinação × densidade e EP da média do consumo, em quadratura.
   Sensibilidade da composição: observado com a densidade do dono para a massa gorda × `COMPOSITION_FAT_MASS_FACTOR_RANGE`.
   Em suspensão, a composição repete a última válida (coerente com o observado guardado); a incerteza, v5.1 acima.
@@ -122,7 +127,7 @@ from .weight_trend import (
     trend_step,
 )
 
-ALGORITHM_VERSION: Final[str] = "adaptive-v5.1"
+ALGORITHM_VERSION: Final[str] = "adaptive-v5.2"
 
 # Spec §10–§13. Janela principal: a do peso (`weight_trend.TREND_WINDOW_DAYS`, 28 dias desde a v3, #385).
 WINDOW_DAYS: Final[int] = TREND_WINDOW_DAYS
@@ -216,6 +221,10 @@ MIX_WEIGHT_MAX_DAILY_STEP: Final[float] = 0.05
 # aleatório enquanto o adaptativo fica parado; 25 kcal por raiz de dia somam ~95 kcal em 14 dias, a ordem de 1 EP
 # típico da janela válida, sem chegar ao passo máximo diário do adaptativo.
 UNCERTAINTY_DRIFT_KCAL_PER_SQRT_DAY: Final[float] = 25.0
+# v5.2 (#547): salto do gasto por kg de tendência (base_kcal / trend_kg) em 7 dias acima do limiar alarga a incerteza.
+# Default de desenho a confirmar: 2,5 kcal/kg ≈ 225 kcal a 90 kg, acima da deriva normal de uma semana.
+KCAL_PER_KG_JUMP_DAYS: Final[int] = 7
+KCAL_PER_KG_JUMP_THRESHOLD: Final[float] = 2.5
 
 # Forma pública (API/tela, que não arredondam nem classificam). kcal seguem o padrão do pacote
 # (`activity_energy.ROUNDING_DIGITS_PUBLIC`). Limiares do nível de confiança: default de desenho a confirmar
@@ -345,6 +354,8 @@ class DayInput:
     kcal_target: Optional[float] = None  # meta de kcal do dia (eventos, v4); None = desconhecida
     plan_id: Optional[int] = None  # plano vigente no dia (eventos, v4); None = desconhecido
     phase_kind: Optional[PhaseKind] = None  # fase do dia (`phases.phase_kind_for_day`, v5); None = dia comum
+    # (minuto do dia local, `weigh_context`) de cada pesagem, na ordem de `weights_kg` (v5.2); vazio = sem contexto.
+    weigh_contexts: tuple[tuple[Optional[int], Optional[str]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -519,6 +530,8 @@ class AdaptiveEnergyState:
     plan_events: tuple[tuple[date, str], ...] = ()
     plan_lookback: tuple[WindowDay, ...] = ()
     observed_terms: Optional[ObservedTerms] = None
+    # v5.2: base_kcal / trend_kg dos últimos `KCAL_PER_KG_JUMP_DAYS` dias anteriores (o mais antigo primeiro; interno).
+    kcal_per_kg_recent: tuple[Optional[float], ...] = ()
 
     @property
     def selected_window(self) -> tuple[WindowDay, ...]:
@@ -950,7 +963,9 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
     massa_gorda = non_negative_number(entry.fat_mass_kg)
     if massa_gorda is None and prev is not None:
         massa_gorda = prev.fat_mass_kg
-    estado_peso, ponto = trend_step(prev.trend if prev else TrendState(), entry.day, entry.weights_kg)
+    estado_peso, ponto = trend_step(
+        prev.trend if prev else TrendState(), entry.day, entry.weights_kg, entry.weigh_contexts
+    )
     status, origem_completude = classify_day_with_source(entry.day_state, entry.intake_kcal, tmb, entry.manually_closed)
     ativas = _confirmed_activity(entry)
     flags: list[str] = []
@@ -1125,6 +1140,16 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
             flags.append(FLAG_ADJUSTMENT_CLAMPED)
     estimado = base + ajuste if base is not None else None
 
+    # v5.2: salto do gasto por kg em `KCAL_PER_KG_JUMP_DAYS` dias; só o excesso sobre o limiar alarga a incerteza exibida.
+    tendencia = estado_peso.trend_kg
+    kcal_por_kg = base / tendencia if base is not None and tendencia else None
+    historico_kk = prev.kcal_per_kg_recent if prev else ()
+    antes = historico_kk[0] if len(historico_kk) == KCAL_PER_KG_JUMP_DAYS else None
+    if incerteza is not None and kcal_por_kg is not None and antes is not None:
+        excesso = abs(kcal_por_kg - antes) - KCAL_PER_KG_JUMP_THRESHOLD
+        if excesso > 0.0:
+            incerteza = (incerteza**2 + (excesso * tendencia) ** 2) ** 0.5
+
     return AdaptiveEnergyState(
         day=entry.day,
         window=buffer,
@@ -1158,6 +1183,7 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
         plan_events=eventos_plano,
         plan_lookback=lookback,
         observed_terms=termos,
+        kcal_per_kg_recent=(historico_kk + (kcal_por_kg,))[-KCAL_PER_KG_JUMP_DAYS:],
     )
 
 

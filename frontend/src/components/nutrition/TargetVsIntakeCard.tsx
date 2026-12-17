@@ -7,6 +7,7 @@ import { ChartPlaceholder } from '@/components/charts/ChartPlaceholder';
 import { CHART_COLORS } from '@/components/charts/chartTheme';
 import { DayPriorityBadge } from './DayPriorityBadge';
 import { NutritionLimitations } from './NutritionLimitations';
+import { TargetBalanceRange } from './TargetBalanceRange';
 import { nutrientField, nutritionNotice } from '@/lib/nutrition-constants';
 import { diaryCycleInfo, diaryCycleText } from '@/lib/nutrition-cycle-policy';
 import { formatKcal, formatSignedKcal, formatTotal, formatWithUnit, shareToPercent } from '@/lib/nutrition-format';
@@ -175,6 +176,7 @@ export function TargetVsIntakeCard({ day }: { day: NutritionDay }) {
           </Text>
         )}
         <NutritionLimitations items={day.target_notices} title="Meta do dia" tone="info" />
+        <TargetBalanceRange range={day.target_balance_range} />
         <SimpleGrid cols={{ base: 2, md: 4 }} spacing="xs">
           {macroRows(day.balance.rows).map((row) => (
             <MacroTile key={row.field} row={row} ajuste={macroAdjustment(day.target_adjustment, row.field)} />

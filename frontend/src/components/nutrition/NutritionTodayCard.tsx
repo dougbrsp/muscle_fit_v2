@@ -9,6 +9,7 @@ import { nutrientField } from '@/lib/nutrition-constants';
 import { fetchNutritionToday, macroRows, todayKeys, type NutritionToday } from '@/lib/nutrition-dashboard';
 import { formatTotal, formatWithUnit } from '@/lib/nutrition-format';
 import type { BalanceRow } from '@/lib/nutrition-types';
+import { TargetBalanceRange } from './TargetBalanceRange';
 import { MOBILE_TOKENS } from '@/mobile/tokens';
 
 export type TodayCardState = 'loading' | 'offline' | 'error' | 'no_target' | 'ready';
@@ -83,6 +84,7 @@ export function NutritionTodayView({ state, today, checkinSlot, className }: Vie
           {linhas.map((linha) => (
             <MacroLine key={linha.field} row={linha} />
           ))}
+          <TargetBalanceRange range={today?.target_balance_range} />
         </Stack>
       ) : (
         <Text size="sm" c={MOBILE_TOKENS.textMuted} role="status">

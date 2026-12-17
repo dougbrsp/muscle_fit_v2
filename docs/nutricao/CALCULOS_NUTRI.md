@@ -88,7 +88,7 @@ Este modo é uma escolha de dois caminhos, decidida dia a dia (`effective_tdee_b
 
 Este é o quarto modo, criado pela ADR 0005. Ele não usa fator × TMB. O gasto do dia vem de `adaptive_energy.estimate_for_day`.
 
-Estimador `adaptive-v5.1` (vigente; v5 com L92 em sombra, eventos de plano no L93a, fases no L93c1; mistura e incerteza da v5.1 na ADR 0076; constantes e critérios): [ADR 0042](../adr/0042-estimador-adaptativo-v3.md), [ADR 0043](../adr/0043-eventos-de-plano-no-estimador-adaptativo.md) e [ADR 0044](../adr/0044-fases-refeed-e-diet-break.md).
+Estimador `adaptive-v5.2` (vigente; v5 com L92 em sombra, eventos de plano no L93a, fases no L93c1; mistura da v5.1 na ADR 0076; contexto da pesagem, incerteza com salto e faixa da v5.2 na ADR 0077, seção 3.4.3; constantes e critérios): [ADR 0042](../adr/0042-estimador-adaptativo-v3.md), [ADR 0043](../adr/0043-eventos-de-plano-no-estimador-adaptativo.md) e [ADR 0044](../adr/0044-fases-refeed-e-diet-break.md).
 
 - **Sem desconto de repouso do explícito.** O treino do app não entra no gasto confirmado do dia: `compute_daily_target` ignora a kcal da sessão no modo adaptativo e o `training_kcal` gravado fica bruto. O treino lançado só no app entra apenas no ajuste provisório de hoje e do dia anterior não confirmado (seção 108 do mapa dos motores, ADR 0040).
 - O desconto do repouso das atividades é próprio deste modo, pelo `watch_calorie_mode` do plano (`activity_energy`, seção 4).
@@ -145,6 +145,12 @@ Atividade que chega depois do congelamento (D+2) não reabre a meta; o dia mostr
 - Explícito: `daily_target.late_activity_kcal` = extra recalculado por `extra_activity_kcal` (TMB gravada) − extra gravado.
 - Adaptativo: `daily_target.late_adaptive_activity_kcal` = ajuste de atividade de hoje − `inputs_json.energy.activity_adjustment` gravado; sem aviso além de `REPLAY_HISTORY_DAYS − WINDOW_DAYS` dias.
 - Embutido e fallback do automático ficam fora. O texto vem de `labels.late_activity_public`; `nutrition_days.build_day` só consome. Meta, hash e `ENGINE_VERSION` não mudam.
+
+### 3.4.3 Contexto da pesagem, incerteza e faixa do balanço (issue #547, adaptive-v5.2, ADR 0077)
+
+- **Contexto da pesagem.** A inclinação do peso usa mínimos quadrados ponderados. Pesagem fora do horário habitual (mais de 180 minutos de distância circular do horário de referência, com pelo menos 5 horários conhecidos) ou feita logo após o treino entra com variância 4 vezes maior, ou seja, peso menor no ajuste. Sem contexto, ou com contexto neutro, o cálculo é o mesmo de antes (`weight_trend.py`).
+- **Incerteza com salto.** Se o gasto por kg de peso de tendência muda mais de 2,5 kcal/kg em 7 dias, só o excesso sobre esse limiar, convertido em kcal, soma-se em quadratura à incerteza exibida. A base do gasto não muda, e o caso não gera aviso (`adaptive_energy.py`).
+- **Faixa do balanço real.** A tela mostra o balanço do dia como faixa: gasto do dia ± incerteza, comparada com a meta. A folga é a banda de manutenção do plano (5% do gasto). O status é `ok`, `near_maintenance` (a ponta desfavorável cai dentro da folga) ou `crosses` (a ponta desfavorável passa de zero). Em manutenção, e nos dias de refeed ou diet break, o status é sempre `ok` (`daily_target.target_balance_range`). A faixa é só exibição; não muda a meta.
 
 ### 3.5 Meta de kcal (estratégia, ritmo, pisos e tetos)
 
