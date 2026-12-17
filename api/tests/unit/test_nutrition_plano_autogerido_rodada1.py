@@ -311,12 +311,12 @@ def test_gramas_manuais_em_pausa_ou_refeed_avisam_que_a_fase_nao_altera(fase):
 
 
 def test_modelo_com_dia_da_semana_so_em_alguns_slots_nao_propoe_e_explica():
-    parcial = [(1, True), (2, False), (None, True), (4, False)]
+    parcial = [(1, True, 60.0), (2, False, 0.0), (None, True, 60.0), (4, False, 0.0)]
     assert pl.propose_cycle_from_template(parcial) is None and pl.training_weekdays_from_template(parcial) is None
     assert pl.template_weekdays_note(parcial) == pl.NOTE_TEMPLATE_PARTIAL_WEEKDAYS
-    assert pl.template_weekdays_note([(None, True), (None, False)]) == pl.NOTE_TEMPLATE_WITHOUT_WEEKDAYS
-    assert pl.template_weekdays_note([(1, True), (2, False)]) is None
-    assert pl.template_weekdays_note([(9, True), (2, False)]) == pl.NOTE_TEMPLATE_PARTIAL_WEEKDAYS  # dia inválido não conta
+    assert pl.template_weekdays_note([(None, True, 60.0), (None, False, 0.0)]) == pl.NOTE_TEMPLATE_WITHOUT_WEEKDAYS
+    assert pl.template_weekdays_note([(1, True, 60.0), (2, False, 0.0)]) is None
+    assert pl.template_weekdays_note([(9, True, 60.0), (2, False, 0.0)]) == pl.NOTE_TEMPLATE_PARTIAL_WEEKDAYS  # dia inválido não conta
 
 
 # ---------------------------------------------------------------------------
@@ -329,6 +329,19 @@ def hoje():
     return {"dia": SEGUNDA}
 
 
+# Item de treino com tempo real no estimador (`estimate_slot_time`); o descanso zera no motor, não aqui.
+ITEM_TREINO_FAKE = {"item_kind": "equipment", "sets_count": 3, "reps_target": "10", "rest_seconds": 60}
+
+
+def _modelo_do_fake(banco, template_id, user_id):
+    """`get_template_if_assigned` sobre `banco.templates` (#552: a rota lê o Modelo pelo carregador, não por SQL)."""
+    modelo = banco.templates.get(int(template_id))
+    if modelo is None:
+        return None
+    slots = [{"weekday": dia, "slot_type": tipo, "items": [dict(ITEM_TREINO_FAKE)]} for dia, tipo in modelo["slots"]]
+    return {"name": modelo["name"], "slots": slots}
+
+
 @pytest.fixture
 def db(monkeypatch, hoje):
     banco = FakeNutritionDB()
@@ -338,6 +351,7 @@ def db(monkeypatch, hoje):
     monkeypatch.setattr(plans_mod, "require_nutrition_tables", lambda cur: None)
     monkeypatch.setattr(svc, "has_body_measurements_table", lambda cur: True)
     monkeypatch.setattr(plans_mod, "resolve_active_template_id", lambda uid: next(iter(banco.templates), None))
+    monkeypatch.setattr(plans_mod, "get_template_if_assigned", lambda tid, uid: _modelo_do_fake(banco, tid, uid))
     return banco
 
 

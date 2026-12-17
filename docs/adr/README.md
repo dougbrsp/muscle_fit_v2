@@ -97,5 +97,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | 0075 | Não usado: número reservado para a v6, abandonada em 17/12 sem ADR (ver [0076](0076-adaptive-v5-sem-ancora-da-formula.md)) | — | 2026-12-17 |
 | [0076](0076-adaptive-v5-sem-ancora-da-formula.md) | Mistura da base do adaptativo sem âncora na fórmula: `mix_weight` sai de 0 só com evidência, sobe até 1 e não recua; incerteza que cresce em suspensão; `adaptive-v5.1` (issue #547) | Aceita | 2026-12-17 |
 | [0077](0077-incerteza-com-consequencia-na-meta.md) | Contexto da pesagem (WLS com fator de variância), incerteza com salto de kcal/kg e faixa do balanço real na meta, sem aviso: `adaptive-v5.2`; v6 abandonada, com o limite estatístico registrado (issue #547) | Aceita | 2026-12-17 |
+| [0078](0078-ciclo-pelo-tempo-planejado.md) | Proposta de ciclo de carbo pelo botão "puxar do Modelo" com o tempo planejado por dia: desvio de 10% da média dos 7 dias, sem gravação e sem mudar meta (issue #552) | Aceita | 2026-12-17 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).
