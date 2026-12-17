@@ -7,7 +7,7 @@ import { theme } from '@/theme';
 import { MealCard, TotalsBadges } from './MealCard';
 
 function html(el: ReturnType<typeof createElement>): string {
-  return renderToStaticMarkup(createElement(MantineProvider, { theme }, el));
+  return renderToStaticMarkup(createElement(MantineProvider, { theme, withCssVariables: false }, el));
 }
 
 function item(extra: Partial<MealItem> = {}): MealItem {

@@ -40,7 +40,7 @@ function slot(status: string, severity: MuscleActivationAssessment['severity']):
 
 function render(rows: MuscleActivationRow[]): string {
   return renderToStaticMarkup(
-    createElement(MantineProvider, { theme }, createElement(MuscleActivationTable, { rows })),
+    createElement(MantineProvider, { theme, withCssVariables: false }, createElement(MuscleActivationTable, { rows })),
   );
 }
 

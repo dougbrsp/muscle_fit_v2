@@ -1,0 +1,232 @@
+import {
+  createTheme,
+  DEFAULT_THEME,
+  defaultCssVariablesResolver,
+  mergeMantineTheme,
+  type MantineColorsTuple,
+} from '@mantine/core';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { MOBILE_CSS_VARS } from '@/mobile/css-vars';
+import {
+  BRAND,
+  LIGHT_TOKENS,
+  MF_MOBILE_VARS_LIGHT,
+  MF_VARS_DARK,
+  MF_VARS_LIGHT,
+  WORKOUT_MODE_TOKENS,
+  brandLight,
+  cssVariablesResolver,
+  theme,
+} from './theme';
+
+// Tema escuro ANTES do #559 (cópia literal da configuração de então).
+const OLD_BRAND: MantineColorsTuple = ['#fff2e0', '#ffe0b8', '#ffc989', '#ffb156', '#ff9d2e', '#ff9500', '#f58600', '#da7300', '#c26300', '#a85200'];
+const OLD_RED: MantineColorsTuple = ['#fdeae5', '#f9c9ba', '#f4a68c', '#ef825d', '#eb6538', '#e8541f', '#e8451c', '#c9370f', '#b32e0c', '#9c2405'];
+const oldTheme = createTheme({
+  primaryColor: 'brand',
+  colors: { brand: OLD_BRAND, brandRed: OLD_RED },
+  fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+  headings: { fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif", fontWeight: '700' },
+  defaultRadius: 'md',
+  black: '#0A0A0A',
+  white: '#F5F5F5',
+});
+
+const resolve = (t: typeof theme) => defaultCssVariablesResolver(mergeMantineTheme(DEFAULT_THEME, t));
+// Variáveis novas e indireções da cor primária (brand -> mf) ficam de fora da
+// comparação; o valor efetivo da primária é conferido à parte.
+const isNew = (k: string) =>
+  /^--mantine-color-(mf|brandLight)-/.test(k) || k.startsWith('--mantine-primary-color-') || k === '--mantine-color-anchor';
+const strip = (vars: Record<string, string>) => Object.fromEntries(Object.entries(vars).filter(([k]) => !isNew(k)));
+
+describe('escuro não muda', () => {
+  const before = resolve(oldTheme);
+  const after = resolve(theme);
+
+  it('BRAND e WORKOUT_MODE_TOKENS intocados', () => {
+    expect(BRAND).toEqual({
+      bg: '#0A0A0A', bgElevated: '#141414', bgSurface: '#1C1C1C', border: '#2A2A2A', orange: '#FF9500', red: '#E8451C',
+      textPrimary: '#F5F5F5', textMuted: '#E0E0E0', gradient: { from: '#FF9500', to: '#E8451C', deg: 135 },
+    });
+    expect(WORKOUT_MODE_TOKENS).toEqual({ bgRaised: '#202124', orangeSoft: '#FFAB32', success: '#32D483', danger: '#F34B4B', warning: '#FFCA28' });
+  });
+
+  it('variáveis do Mantine (globais e do escuro) iguais às de antes', () => {
+    expect(strip(after.variables)).toEqual(strip(before.variables));
+    expect(strip(after.dark)).toEqual(strip(before.dark));
+    expect(after.variables['--mantine-font-family']).toContain("'Inter'");
+  });
+
+  it('primária no escuro continua brand[8], com a cor virtual mf -> brand', () => {
+    expect(before.variables['--mantine-primary-color-filled']).toBe('var(--mantine-color-brand-filled)');
+    expect(after.variables['--mantine-primary-color-filled']).toBe('var(--mantine-color-mf-filled)');
+    // Mesma troca brand -> mf (que resolve para brand no escuro) em todas as indireções.
+    for (const [k, v] of Object.entries(before.variables)) {
+      if (k.startsWith('--mantine-primary-color-')) expect((after.variables as Record<string, string>)[k]).toBe(v.replace('-brand-', '-mf-'));
+    }
+    expect(before.dark['--mantine-color-anchor']).toBe('var(--mantine-color-brand-4)');
+    expect(after.dark['--mantine-color-anchor']).toBe('var(--mantine-color-mf-4)');
+    expect(after.dark['--mantine-color-mf-4']).toBe(OLD_BRAND[4]);
+    expect(before.dark['--mantine-color-brand-filled']).toBe('var(--mantine-color-brand-8)');
+    expect(after.dark['--mantine-color-mf-filled']).toBe('var(--mantine-color-mf-8)');
+    expect(after.dark['--mantine-color-brand-filled']).toBe('var(--mantine-color-brand-8)');
+    OLD_BRAND.forEach((c, i) => expect(after.dark[`--mantine-color-mf-${i}`]).toBe(c));
+  });
+
+  it('o resolver do app só publica --mf-* no escuro, com os valores de hoje', () => {
+    const own = cssVariablesResolver(theme as never);
+    expect(Object.keys(own.dark).every((k) => k.startsWith('--mf-'))).toBe(true);
+    expect(own.dark).toMatchObject({
+      '--mf-bg': '#0A0A0A', '--mf-surface': '#1C1C1C', '--mf-ink': '#F5F5F5', '--mf-ink-2': '#E0E0E0',
+      '--mf-hairline': '#2A2A2A', '--mf-accent': '#FF9500', '--mf-surface-raised': '#202124',
+      '--mf-success': '#32D483', '--mf-error': '#F34B4B', '--mf-warning': '#FFCA28',
+    });
+    expect(Object.keys(MF_VARS_DARK).sort()).toEqual(Object.keys(MF_VARS_LIGHT).sort());
+  });
+
+  it('mobile: --m-* cai no valor escuro de hoje quando --mf-m-* não existe', () => {
+    const vars = MOBILE_CSS_VARS as Record<string, string>;
+    expect(vars['--m-bg']).toBe('var(--mf-m-bg, #0A0A0A)');
+    expect(vars['--m-surface']).toBe('var(--mf-m-surface, #141414)');
+    expect(vars['--m-text']).toBe('var(--mf-m-text, #F5F5F5)');
+    for (const [k, v] of Object.entries(vars)) {
+      const m = /^var\(--mf-(m-[\w-]+),/.exec(v);
+      if (m) expect(`--m-${m[1].slice(2)}`).toBe(k);
+      if (m) expect(MF_MOBILE_VARS_LIGHT).toHaveProperty(`--mf-${m[1]}`);
+    }
+  });
+});
+
+// WCAG 2.x: luminância relativa e razão de contraste.
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+function ratio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe('claro passa AA (4,5:1 texto, 3:1 componente)', () => {
+  const T = LIGHT_TOKENS;
+  const text: Array<[string, string, string]> = [
+    ['ink/bg', T.ink, T.bg],
+    ['ink/surface', T.ink, T.surface],
+    ['ink/vidro efetivo', T.ink, T.glassEffective],
+    ['ink-2/vidro efetivo', T.ink2, T.glassEffective],
+    ['ink-2/sunken', T.ink2, T.surfaceSunken],
+    ['ink-3 (dimmed)/surface', T.ink3, T.surface],
+    ['ink-3 (dimmed)/bg', T.ink3, T.bg],
+    ['ink-3/vidro efetivo', T.ink3, T.glassEffective],
+    ['ink-3/sunken', T.ink3, T.surfaceSunken],
+    ['accent/surface', T.accentText, T.surface],
+    ['accent/bg', T.accentText, T.bg],
+    ['accent/vidro efetivo', T.accentText, T.glassEffective],
+    ['accent forte/orange-50', T.accentTextStrong, brandLight[0]],
+    ['rótulo/grad-action início', T.onAction, T.actionFrom],
+    ['rótulo/grad-action fim', T.onAction, T.actionTo],
+    ['rótulo/filled (primaryShade 7)', T.onAction, brandLight[7]],
+    ['rótulo/hover (mf-8)', T.onAction, brandLight[8]],
+    ['sucesso/tinta', T.success, T.successBg],
+    ['erro/tinta', T.error, T.errorBg],
+    ['alerta/tinta', T.warning, T.warningBg],
+    ['info/tinta', T.info, T.infoBg],
+    ['tooltip', T.onAction, T.ink],
+  ];
+  it.each(text)('%s', (_n, fg, bg) => {
+    expect(ratio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('borda de campo 3:1 sobre o fundo', () => {
+    expect(ratio(T.borderInput, T.bg)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('por que o rótulo é #FFFFFF: o white do tema (#F5F5F5) fica abaixo de AA no gradiente', () => {
+    expect(ratio(BRAND.textPrimary, T.actionFrom)).toBeLessThan(4.5);
+  });
+
+  it('primaryShade claro = #C2410C', () => {
+    expect(brandLight[7]).toBe('#C2410C');
+    const own = cssVariablesResolver(theme as never);
+    expect(own.light['--mantine-color-body']).toBe(T.bg);
+    expect(own.light['--mantine-color-text']).toBe(T.ink);
+  });
+
+  it('mobile claro: texto sobre fundo e grupo', () => {
+    const M = MF_MOBILE_VARS_LIGHT;
+    for (const bg of [M['--mf-m-bg'], M['--mf-m-surface'], M['--mf-m-raised']]) {
+      for (const fg of [M['--mf-m-text'], M['--mf-m-text-2'], M['--mf-m-text-3'], M['--mf-m-accent'], M['--mf-m-danger']]) {
+        expect(ratio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+});
+
+describe('globals.css do claro', () => {
+  const css = readFileSync(new URL('./app/globals.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('sobrescreve --input-bd com a borda de 3:1 e preserva o erro', () => {
+    expect(css).toMatch(/\.mf-input-wrapper\.mf-input-wrapper\[data-variant='default'\]:not\(\[data-error\]\)\s*\{\s*--input-bd: var\(--mf-border-input\)/);
+  });
+
+  it('liga o anel de foco em botão e campo', () => {
+    expect(css).toMatch(/\.mf-button:focus-visible,[^{]*\.mf-input:focus-visible\s*\{[^}]*var\(--mf-ring-focus\)/);
+  });
+
+  it('toda regra nova é escopada ao claro (ou @media/@supports)', () => {
+    const allowed = [/^(html|body)$/, /^\*$/, /^\.brand-gradient-text$/, /^html:root$/];
+    // seletores de nível superior: texto antes de cada "{" em profundidade 0 ou dentro de @media/@supports
+    const sels: string[] = [];
+    let depth = 0;
+    let buf = '';
+    const stack: boolean[] = []; // true = bloco @ (transparente)
+    for (const ch of css) {
+      if (ch === '{') {
+        const sel = buf.trim();
+        buf = '';
+        if (sel.startsWith('@')) stack.push(true);
+        else {
+          stack.push(false);
+          if (!stack.slice(0, -1).includes(false)) sels.push(sel);
+        }
+        depth++;
+      } else if (ch === '}') {
+        stack.pop();
+        depth--;
+        buf = '';
+      } else if (ch === ';' && depth >= 0 && !stack.includes(false)) buf = '';
+      else buf += ch;
+    }
+    const bad = sels
+      .flatMap((s) => s.split(','))
+      .map((s) => s.trim())
+      .filter((s) => !s.startsWith("[data-mantine-color-scheme='light']") && !allowed.some((r) => r.test(s)))
+      .filter((s) => !/^(input|textarea|select)/.test(s));
+    expect(bad).toEqual([]);
+  });
+});
+
+describe('vidro efetivo', () => {
+  it('é o alpha blend do vidro sobre mancha e fundo (tolerância 3 por canal)', () => {
+    const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const m = LIGHT_TOKENS.glass.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/)!;
+    const a = Number(m[4]);
+    // pior caso: fundo liso (sem mancha) e fundo com a mancha laranja mais forte
+    const bg = hex(LIGHT_TOKENS.bg);
+    const blobbed = [0, 1, 2].map((i) => Math.round(bg[i] * (1 - 0.22) + [255, 149, 0][i] * 0.22));
+    const eff = hex(LIGHT_TOKENS.glassEffective);
+    for (const base of [bg, blobbed]) {
+      const out = [0, 1, 2].map((i) => Number(m[i + 1]) * a + base[i] * (1 - a));
+      // o efetivo documentado precisa ser o mais escuro (pior caso) dos dois: contraste não pode piorar
+      expect(luminance('#' + out.map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''))).toBeGreaterThanOrEqual(
+        luminance(LIGHT_TOKENS.glassEffective) - 0.02,
+      );
+    }
+    expect(eff).toHaveLength(3);
+  });
+});

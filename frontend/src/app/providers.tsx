@@ -5,7 +5,8 @@ import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PwaProvider } from '@/components/pwa/PwaProvider';
-import { theme } from '@/theme';
+import { lightThemeColorSchemeManager } from '@/lib/theme/light-theme-flag';
+import { cssVariablesResolver, theme } from '@/theme';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -32,9 +33,17 @@ export function Providers({ children }: { children: React.ReactNode }) {
       }),
   );
 
+  // Com a flag `light-theme` desligada o manager devolve sempre `dark` (#559).
+  const [colorSchemeManager] = useState(lightThemeColorSchemeManager);
+
   return (
     <QueryClientProvider client={queryClient}>
-      <MantineProvider theme={theme} defaultColorScheme="dark">
+      <MantineProvider
+        theme={theme}
+        defaultColorScheme="dark"
+        colorSchemeManager={colorSchemeManager}
+        cssVariablesResolver={cssVariablesResolver}
+      >
         <Notifications position="top-right" />
         <PwaProvider>{children}</PwaProvider>
       </MantineProvider>

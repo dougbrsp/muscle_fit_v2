@@ -31,6 +31,7 @@ import { normalizeTimezone, TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { normalizeWeightUnit, type WeightUnit } from '@/lib/weight-units';
 import { usePresentationSlot } from '@/lib/presentation-slots';
 import { BRAND } from '@/theme';
+import { ThemeSchemeToggle } from '@/components/ThemeSchemeToggle';
 import { DevicesCard } from './DevicesCard';
 import { McpTokensCard } from './McpTokensCard';
 import { PasswordChangeCard } from './PasswordChangeCard';
@@ -528,6 +529,9 @@ export function PerfilClient() {
             </Stack>
           </Card>
           )}
+
+          {/* Prévia do tema claro (#559): some sozinho com a flag desligada. */}
+          <ThemeSchemeToggle />
 
           <DevicesCard />
 
