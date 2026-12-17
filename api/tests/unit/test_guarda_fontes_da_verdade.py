@@ -2717,6 +2717,18 @@ PADROES: tuple[Padrao, ...] = (
         donos=("api/app/domain/strength/__init__.py",),
         inventario="#508 (motor de força)",
     ),
+    Padrao(
+        chave="motor_forca_historico_sql",
+        regra="filtro de execução de ficha de força escrito à mão em SQL (`set_plan_json IS [NOT] NULL`) fora do dono",
+        # #508 (2026-12-17, entrega 5): a progressão de hipertrofia deixa de fora o histórico de força SÓ por
+        # `sql_counts_for_hypertrophy_progression`/`sql_progression_reference` e o item atual é classificado pelos
+        # SQL de `domain/strength/history.py`; nenhum consumer reescreve a condição.
+        regex=re.compile(r"(?i)\bset_plan_json\s+IS\s+(?:NOT\s+)?NULL\b"),
+        donos=("api/app/domain/strength/history.py",),
+        inventario="#508 (motor de força)",
+        linguagens=frozenset({"py"}),
+        escopo=("api/app/",),
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2753,6 +2765,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "objetivo_treino_ramo": {},
     "objetivo_treino_filtro_sql": {},
     "motor_forca_vocabulario": {},  # #508 (2026-12-13): nasce vazia
+    "motor_forca_historico_sql": {},  # #508 E5 (2026-12-17): nasce vazia
     "objetivo_treino_literal": {
         # Outra semântica, permanente: TIPO de atividade do Intervals.icu (`STRENGTH = "strength"` e o
         # padrão de nome de atividade "strength"), não o objetivo de treino. Nunca cresce.
@@ -3364,6 +3377,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("methodology_intent = 'standard'", "intent: str = 'standard'", "if training_engine == ENGINE_STRENGTH_V1:",
          "training_engine_of(header)", "engine_value(row.get('training_engine'))", "strength_v1_notes",
          "tipo = 'standard_set'"),
+    ),
+    "motor_forca_historico_sql": (
+        ("AND wpe.set_plan_json IS NOT NULL", "WHERE sp.set_plan_json is null",
+         "SELECT wpe.set_plan_json IS NOT NULL AS is_strength"),
+        ("sql_counts_for_hypertrophy_progression('e')", "set_plan_json = %s", "wpe.set_plan_json AS set_plan",
+         "if set_plan_json is None:"),
     ),
     "objetivo_treino_literal": (
         ("if row['training_goal'] == 'strength':", 'goal = "hypertrophy"', "WHERE e.training_goal = 'strength'",

@@ -104,7 +104,9 @@ def test_sessao_anterior_do_modo_treino_herda(monkeypatch):
     monkeypatch.setattr(services, "_resolve_canonical_exercise_id", lambda mapping_id, cur: mapping_id)
     monkeypatch.setattr(services, "load_convention_select_expr", lambda cur: "NULL")
     assert services.get_last_session_sets(22, 1, user_id=1, training_goal="hypertrophy") is None
-    assert _filtra("e") in cur.sql[0]
+    # #508 E5: a classificacao do item atual vem antes; a sessao anterior e a do `global_equipment_id`.
+    anterior = next(sql for sql in cur.sql if "global_equipment_id" in sql)
+    assert _filtra("e") in anterior
 
 
 # ---------------------------------------------------------------------------

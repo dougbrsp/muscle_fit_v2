@@ -232,6 +232,9 @@ def test_o_sql_filtra_usuario_working_e_id_canonico():
     assert "'working'" in sql
     assert "ge.equipment_id" in sql and "gym_equipment ge" in sql
     assert "equipment_exercises eqex" in sql
+    # #508 E5: a progressao deixa de fora o historico do motor de forca; o recorde/e1RM nao.
+    assert "set_plan_json IS NOT NULL" in sql
+    assert "set_plan_json" not in svc.EXPOSURES_ALL_GOALS_SQL_TEMPLATE
 
 
 def test_parametros_incluem_usuario_janela_e_cap():

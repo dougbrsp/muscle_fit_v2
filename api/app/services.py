@@ -31,6 +31,7 @@ from .domain.form_practice import (
     resolve_form_practice,
     sql_counts_for_progression,
 )
+from .domain.strength.history import current_item_is_strength, sql_progression_reference
 from .domain.training_goal import (
     SQL_PLAN_EXERCISE_GOAL,
     TRAINING_GOAL_COLUMN,
@@ -1892,6 +1893,8 @@ def get_last_session_sets(
                 if training_goal is not None
                 else session_item_goal(cur, exclude_activity_id, canonical_mapping_id)
             )
+            # #508 E5: item de forca ve a sessao de forca anterior; os outros nao (dono).
+            strength_item = current_item_is_strength(cur, exclude_activity_id, canonical_mapping_id)
 
             where = (
                 "WHERE COALESCE(elm.canonical_exercise_id, e.mapping_id) = %s AND a.id != %s "
@@ -1914,6 +1917,8 @@ def get_last_session_sets(
             if equipment_id is not None:
                 where += " AND ge.equipment_id = (SELECT equipment_id FROM gym_equipment WHERE id = %s)"
                 params.append(equipment_id)
+            # #508 E5: sessao de ficha de forca so e a "sessao anterior" de item de forca; so
+            # esta consulta filtra (o e1RM abaixo reusa `where` e segue com o historico todo).
             cur.execute(
                 f"""
                 SELECT e.id AS exercise_id, a.id AS activity_id, a.local_date,
@@ -1923,6 +1928,7 @@ def get_last_session_sets(
                 JOIN activities a ON a.id = e.activity_id
                 {join}
                 {where}
+                  AND {sql_progression_reference('e', strength_item=strength_item)}
                 ORDER BY a.local_date DESC, a.id DESC
                 LIMIT 1
                 """,
