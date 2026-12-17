@@ -13,7 +13,7 @@ Até a entrega 4, a ficha de força congelava a carga da âncora (top set) na cr
 
 1. A carga da âncora sai do e1RM da top set executada, pela fórmula do dono `domain/e1rm` (Epley com RIR), para as reps e o RPE-alvo da top set, no passo do equipamento. Exemplo: alvo 1×3 @ RPE 8. Feito 100 kg × 3 @ RPE 7, a próxima é 102,5 kg; com RPE 9, é 97,5 kg.
 2. Sessões de Modelo de força não contam na progressão de hipertrofia do mesmo par. Continuam no e1RM, na recuperação e no recorde.
-3. O deload do plano de força fica para a E5b.
+3. O deload do plano de força ficou para a E5b (entregue; ver "Entrega 5b: deload").
 
 ## Alternativas consideradas
 
@@ -51,6 +51,37 @@ Medido por SELECT em 17/12/2026: 0 Modelos com `training_engine='strength'` e 0 
 - Positivas: a carga da âncora acompanha o desempenho; hipertrofia não é distorcida por sessões de força; a regra mora num dono só.
 - Custos: uma leitura de e1RM por requisição de sessão; o predicado é uma subconsulta `NOT EXISTS` em cada leitor filtrado.
 
-## Fica para a E5b
+## Entrega 5b: deload
 
-- Deload do plano de força (decisão 3).
+### Decisão (usuário, 17/12/2026)
+
+Numa sessão de deload, o plano de força mantém o aquecimento, a top set e o back-off. Antes, o plano era ignorado no deload. Agora ele aplica as regras de deload que já existem no dono `api/app/domain/deload.py`, sem número novo. A sessão de deload continua fora do e1RM e da progressão. O frontend não muda: séries e cargas vêm do servidor.
+
+### Composição das regras existentes
+
+- **Carga:** a prevista pelo plano normal (pelo e1RM ou congelada) vezes `DELOAD_LOAD_FACTOR`, no passo do equipamento (`deload_load_kg`). A série que sai da âncora executada não leva o fator de novo (já está reduzida). Em `strength/live.py`, `next_set_load_from_plan(deload=)` resolve a carga com o RPE do plano normal e só então aplica o fator.
+- **RPE:** limitado a `DELOAD_TARGET_RPE` (`deload_cap_set_plan_rpe`, que reusa `strength.generation.cap_set_plan_rpe`). Nas séries da ficha (`deload_series`), o teto efetivo (`effective_rpe_ceiling`) é aplicado primeiro e o RPE do deload depois, na mesma ordem da sessão. O `rpe_target` do item de força é o menor entre o RPE do deload e o teto.
+- **Ficha de deload do item de força (`deload_plan_item`):** a carga do item (`suggested_load_kg`/`load_target`) vem da âncora das séries de deload: o `anchor_index` do `set_plan`; sem âncora, a primeira série de trabalho com carga, por `generation.anchor_load`. O `sets_count` do item é a contagem de séries de trabalho cortadas, e o bloco `deload` do item fica alinhado com isso. Resultado: uma carga só e nenhum corte duplo.
+- **Reps:** o piso da faixa (`deload_session_plan`: `reps_max = reps_min`).
+- **Corte de séries:** `deload_kept_set_indices` aplica `deload_sets` sobre as séries de trabalho, cortando back-off ou trabalho a partir do fim (`strength.generation.cut_set_plan_for_recovery`). Nunca corta o aquecimento nem a âncora, definida por `anchor_index` do plano.
+- **Montagem:** `deload_set_plan` (plano da sessão), `deload_series` (`series` previstas da ficha) e `deload_plan_item` (leitura da ficha da sessão de deload) compõem as peças acima. `strength/live.py` expõe `session_plan(set_plan, deload)` e o parâmetro `deload` em `next_set_load_from_plan` e `planned_rpe_for_set`.
+- **Sessão:** `workout_sessions.py` lê `is_deload_session(deload_source)` e repassa `deload` ao dono. `strength_plan_active` vale no deload, e `strength_current_index` e `strength_next_load` saem do plano de deload.
+
+### Alternativas consideradas
+
+| Decisão | Opção escolhida | Opção recusada | Motivo |
+|---|---|---|---|
+| Plano no deload | Compor as regras do dono `deload.py` sobre o plano | Manter o plano ignorado; regra de deload própria da força | Ignorar tira aquecimento e back-off da sessão; regra própria duplicaria fator, RPE e corte fora do dono |
+| Fator sobre a âncora executada | Não reaplicar | Reaplicar em toda série | A carga que sai da âncora executada já é de deload; o fator duas vezes cairia a carga em dobro |
+
+### Limites conhecidos
+
+1. Se o `set_plan` do item tiver tamanho diferente das `series`, `deload_series` cai na âncora pelas `series` (em vez de `anchor_index` do plano).
+2. `reps_max` no deload passa a ser o piso da faixa; o topo da faixa (`reps_prefill`) acompanha o piso.
+3. O briefing do exercício (`exercise_briefing.py`) e o contexto de decisão (`engine_decision_context.py`) ainda calculam a carga de deload de um item de força pela faixa %1RM/trilha (`item_deload_prescription`). Esse valor pode diferir da âncora da ficha e da sessão. É exibição auxiliar; o impacto hoje é zero, porque há 0 Modelos de força.
+4. Série sem RPE no plano continua sem RPE no deload. Nesse caso, a cobrança da sessão usa o alvo do deload.
+5. `rpe_target_planned` gravado na sessão é o RPE do plano de deload, e pode ficar abaixo do alvo cobrado (6) se o plano tiver RPE menor.
+
+### Impacto em produção
+
+Medido por SELECT em 17/12/2026: 0 Modelos de força e 0 itens com plano. Nenhuma saída atual muda. Sem migração nova.

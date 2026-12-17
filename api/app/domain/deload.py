@@ -39,7 +39,7 @@ Python puro: sem banco, sem FastAPI.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import Enum
@@ -177,6 +177,65 @@ def deload_load_kg(working_load_kg: Any, step_kg: Any = None) -> Optional[float]
     if working is None:
         return None
     return round_to_equipment_step(working * DELOAD_LOAD_FACTOR, step_kg)
+
+
+def deload_kept_set_indices(set_plan: Sequence[Mapping[str, Any]]) -> list[int]:
+    """Motor de força (#508 E5b): índices do `set_plan` que a sessão de deload mantém. Séries de
+    trabalho cortadas do fim até `deload_sets(séries de trabalho)`; aquecimento e âncora nunca saem
+    (corte do dono `strength.generation.cut_set_plan_for_recovery`)."""
+    from .strength.generation import cut_set_plan_for_recovery, work_sets_count
+
+    tagged = [{**s, "_index": i} for i, s in enumerate(set_plan)]
+    return [s["_index"] for s in cut_set_plan_for_recovery(tagged, deload_sets(work_sets_count(tagged)))]
+
+
+def deload_cap_set_plan_rpe(set_plan: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """RPE de cada série no teto `DELOAD_TARGET_RPE` (corte do dono `strength.generation.cap_set_plan_rpe`)."""
+    from .strength.generation import cap_set_plan_rpe
+
+    return cap_set_plan_rpe(set_plan, DELOAD_TARGET_RPE)[0]
+
+
+def deload_session_plan(set_plan: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Séries do plano de força como o deload as executa: RPE no teto do deload e reps no PISO da
+    faixa (`reps_max = reps_min`; regra de `deload_reps`). Quem pré-preenche reps lê só o plano pronto."""
+    return [
+        {**s, "reps_max": s["reps_min"]} if s.get("reps_min") is not None else s
+        for s in deload_cap_set_plan_rpe(set_plan)
+    ]
+
+
+def deload_set_plan(set_plan: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`set_plan` como a sessão de deload o executa: séries mantidas (`deload_kept_set_indices`) com o
+    RPE no teto e as reps no piso (`deload_session_plan`). A carga NÃO entra aqui: o fator vale sobre a
+    carga prevista de cada série (`deload_load_kg`), resolvida com o RPE do plano normal (senão a âncora
+    pelo RPE x reps cairia duas vezes)."""
+    return deload_session_plan([set_plan[i] for i in deload_kept_set_indices(set_plan)])
+
+
+def _series_plan(series: Sequence[Mapping[str, Any]], set_plan: Optional[Sequence[Mapping[str, Any]]]) -> Sequence[Mapping[str, Any]]:
+    """Plano que define âncora e corte das `series`: o `set_plan` do item quando alinhado a elas; senão as próprias."""
+    return set_plan if set_plan is not None and len(set_plan) == len(series) else series
+
+
+def deload_series(
+    series: Sequence[dict[str, Any]],
+    step_kg: Any = None,
+    set_plan: Optional[Sequence[Mapping[str, Any]]] = None,
+    rpe_ceiling: Any = None,
+) -> list[dict[str, Any]]:
+    """`series` previstas da ficha de força (`generation._series`) na sessão de deload: as séries do
+    plano de deload com a carga prevista de cada uma no fator (`deload_load_kg`). `set_plan` (o do item)
+    define a âncora como na sessão ao vivo (`anchor_index` sobre o plano, não sobre a carga resolvida).
+    RPE na ordem do ao vivo (`strength.live.next_planned_set`): teto efetivo (`rpe_ceiling`), depois o do deload."""
+    from .strength.generation import cap_set_plan_rpe
+
+    kept = deload_kept_set_indices(_series_plan(series, set_plan))
+    out = deload_session_plan(cap_set_plan_rpe([series[i] for i in kept], rpe_ceiling)[0])
+    return [
+        {**s, "load_kg": deload_load_kg(s.get("load_kg"), step_kg), **({"reps_prefill": s["reps_max"]} if "reps_prefill" in s else {})}
+        for s in out
+    ]
 
 
 @dataclass(frozen=True)
@@ -319,7 +378,8 @@ def deload_plan_item(
     carga de base, sem séries) mantém o do item. Sem faixa %1RM (a carga é a de
     deload). `format_load(kg)` = texto de `load_target`; `session_load_plan(
     anchor, item)` = bloco das cargas de aquecimento/ajuste sobre a âncora de
-    deload. O item ganha `deload` (a prescrição pronta)."""
+    deload. O item ganha `deload` (a prescrição pronta). Item de força (`series`, #508 E5b): carga,
+    séries e RPE saem das séries de deload (`deload_series`; carga = a da âncora do plano)."""
     out = dict(item)
     technique = out.get("advanced_technique")
     shown_source = out.get("prescription")
@@ -331,6 +391,23 @@ def deload_plan_item(
     reps = prescription.reps_target
     sets = prescription.sets_count
     target_rpe = DELOAD_TARGET_RPE
+    if out.get("series"):
+        # #508 E5b: séries de força cortadas, RPE na ordem do ao vivo (teto efetivo, depois o do deload)
+        # e carga no fator; a carga e as séries do item saem delas (a âncora do plano): uma carga, um corte.
+        from .strength.generation import anchor_load, work_sets_count
+
+        ceiling = (shown or {}).get("effective_rpe_ceiling")
+        target_rpe = _rpe_target_under(ceiling)
+        plan = _series_plan(out["series"], out.get("set_plan"))
+        working = anchor_load(plan, [s.get("load_kg") for s in out["series"]])
+        out["series"] = deload_series(out["series"], out.get("load_increment_kg"), out.get("set_plan"), ceiling)
+        kept_plan = [plan[i] for i in deload_kept_set_indices(plan)]
+        anchor = anchor_load(kept_plan, [s["load_kg"] for s in out["series"]])
+        sets = work_sets_count(out["series"])
+        if anchor is not None:  # sem carga na âncora: a prescrição de deload (trilha/sugerida) segue valendo
+            load = anchor
+            prescription = replace(prescription, working_load_kg=working, load_kg=anchor)
+        prescription = replace(prescription, sets_count=sets, target_rpe=target_rpe)
     updates: dict[str, Any] = {"rpe_target": str(target_rpe)}
     if load is not None:
         updates["suggested_load_kg"] = load

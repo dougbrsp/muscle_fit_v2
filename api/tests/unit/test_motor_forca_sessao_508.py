@@ -342,18 +342,20 @@ def test_get_com_dor_na_top_set_e_igual_ao_post(monkeypatch):
     assert (sem, com) == (100.0, 97.5)
 
 
-def test_get_em_deload_ignora_o_plano_de_forca(monkeypatch):
-    out = _get_sessao(monkeypatch, SERIES_GET, deload_source="manual")
+def test_get_em_deload_segue_o_plano_de_deload(monkeypatch):
+    # #508 E5b: 3 series de trabalho -> 2 no deload (top + 1 back-off); back-off sobre a top executada 110
+    out = _get_sessao(monkeypatch, SERIES_GET, deload_source="manual", teto=None)
     ex = out["exercises"][0]
-    assert ex["strength_plan_active"] is False
-    assert ex["strength_next_load"] is None and ex["strength_current_index"] is None
+    assert ex["strength_plan_active"] is True
+    assert ex["strength_current_index"] == 1 and ex["strength_next_load"] == 92.5  # 93,5 -> passo, sem fator
 
 
-def test_plan_index_none_no_deload():
-    plano = [TOP_BACKOFF[0]]
-    cur = _Cursor([{"set_number": 1, "weight_kg": 100, "set_type": WORKING}])
-    row = {"set_plan_json": __import__("json").dumps(plano), "deload_source": "manual"}
-    assert workout_sessions._strength_plan_index(cur, 7, row, 2, WORKING, 100, None, False) is None
+def test_plan_index_no_deload_conta_o_plano_cortado():
+    # #508 E5b: TOP_BACKOFF no deload tem 2 series; top + 1 back-off registradas = plano concluido
+    cur = _Cursor([{"set_number": 1, "weight_kg": 60, "set_type": WORKING}])
+    row = {"set_plan_json": __import__("json").dumps(TOP_BACKOFF), "deload_source": "manual"}
+    assert workout_sessions._strength_plan_index(cur, 7, row, 2, BACKOFF, 50, None, False) == 2
+    assert workout_sessions._strength_plan_index(cur, 7, {**row, "deload_source": None}, 2, BACKOFF, 50, None, False) is None
 
 
 def test_serie_expoe_reps_prefill_do_dono():

@@ -133,7 +133,7 @@ def _series(plan: Sequence[dict[str, Any]], loads: Sequence[Optional[Decimal]]) 
     ]
 
 
-def _anchor_load(plan: Sequence[dict[str, Any]], loads: Sequence[Optional[Decimal]]) -> Optional[Decimal]:
+def anchor_load(plan: Sequence[dict[str, Any]], loads: Sequence[Optional[Decimal]]) -> Optional[Decimal]:
     """Carga da ancora; sem ancora (ex.: series iguais), a da primeira serie de trabalho com carga."""
     idx = anchor_index(plan)
     if idx is not None:
@@ -167,7 +167,7 @@ def build_strength_item(
         cap_load_to_ceiling(load, max_load_kg)
         for load in resolve_set_loads(plan, e1rm_kg=e1rm, increment=increment_for_step(step_kg))
     ]
-    anchor = _anchor_load(plan, loads)
+    anchor = anchor_load(plan, loads)
     return {
         "set_plan": plan,
         **derived,
