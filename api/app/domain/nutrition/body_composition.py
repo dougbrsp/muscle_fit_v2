@@ -1,13 +1,18 @@
 """Composição corporal: % de gordura por circunferência (Marinha dos EUA),
-massa livre de gordura (MLG), FFMI, razão cintura/altura e peso-alvo.
+massa livre de gordura (MLG), FFMI, razões cintura/altura e cintura/quadril
+(RCQ, #572) e peso-alvo.
 
 Dono único (mapa `docs/motores/FONTES_DA_VERDADE.md` §3.7; guarda
 `api/tests/unit/test_guarda_fontes_da_verdade.py`, padrões `navy_gordura` e
 `ffmi_normalizado`). Plano: `docs/nutricao/PLANO_NUTRICAO_2026-10-14.md` §3.4 e §7.
 
-- Marinha dos EUA (Hodgdon & Beckett 1984), medidas em POLEGADAS:
-  H: %G = 86,010·log10(abdômen − pescoço) − 70,041·log10(altura) + 36,76
-  M: %G = 163,205·log10(cintura + quadril − pescoço) − 97,684·log10(altura) − 78,387
+- Marinha dos EUA (Hodgdon & Beckett 1984), forma MÉTRICA em cm (decisão do
+  usuário de 18/12/2026, #572; até então era a forma em polegadas): densidade
+  D = constante − coef_circ·log10(circunferência) + coef_altura·log10(altura)
+  (`NAVY_MALE`: abdômen − pescoço; `NAVY_FEMALE`: cintura + quadril − pescoço)
+  e %G pela equação de Siri, `NAVY_SIRI_NUMERATOR`/D − `NAVY_SIRI_OFFSET`.
+  Estimativa de campo com erro típico de `NAVY_TYPICAL_ERROR_PP_MIN` a
+  `NAVY_TYPICAL_ERROR_PP_MAX` pontos percentuais (útil como tendência).
   É o fallback quando não há bioimpedância; exige o site `neck`.
 - FFMI = MLG / altura²; normalizado = FFMI + 6,1·(1,8 − altura) (Kouri 1995);
   referência natural 25, com ressalva.
@@ -29,11 +34,16 @@ from typing import Any, Final, Optional
 
 from .anthropometrics import CM_PER_METER, Sex, Subject, height_is_valid, height_m, positive_number
 
-# --- Marinha dos EUA (Hodgdon & Beckett 1984) ---------------------------------
-# (coeficiente do log da circunferência, coeficiente do log da altura, constante)
-NAVY_MALE: Final[tuple[float, float, float]] = (86.010, 70.041, 36.76)
-NAVY_FEMALE: Final[tuple[float, float, float]] = (163.205, 97.684, 78.387)
-CM_PER_INCH: Final[float] = 2.54
+# --- Marinha dos EUA (Hodgdon & Beckett 1984), forma métrica em cm ------------
+# (constante da densidade, coeficiente do log da circunferência, coeficiente do log da altura)
+NAVY_MALE: Final[tuple[float, float, float]] = (1.0324, 0.19077, 0.15456)
+NAVY_FEMALE: Final[tuple[float, float, float]] = (1.29579, 0.35004, 0.22100)
+# Siri: %G = NUMERATOR / densidade − OFFSET.
+NAVY_SIRI_NUMERATOR: Final[float] = 495.0
+NAVY_SIRI_OFFSET: Final[float] = 450.0
+# Erro típico da estimativa, em pontos percentuais (a tela cita no aviso).
+NAVY_TYPICAL_ERROR_PP_MIN: Final[int] = 3
+NAVY_TYPICAL_ERROR_PP_MAX: Final[int] = 4
 
 # --- FFMI (Kouri 1995) --------------------------------------------------------
 FFMI_NORMALIZATION_SLOPE: Final[float] = 6.1
@@ -66,40 +76,36 @@ def body_fat_is_valid(percent: Any) -> bool:
     return valor is not None and BODY_FAT_RANGE_VALID[0] <= valor <= BODY_FAT_RANGE_VALID[1]
 
 
-def _inches(cm: Any) -> Optional[float]:
-    valor = positive_number(cm)
-    return None if valor is None else valor / CM_PER_INCH
-
-
 def navy_body_fat(
     sex: Optional[Sex], height_cm: Any, neck_cm: Any, waist_cm: Any, hip_cm: Any = None
 ) -> Optional[float]:
-    """% de gordura pela Marinha dos EUA. `waist_cm` é o abdômen (homem) ou a
+    """% de gordura pela Marinha dos EUA (forma métrica, em cm). `waist_cm` é o abdômen (homem) ou a
     cintura (mulher); `hip_cm` só para mulher. Sexo OTHER/None, medida faltando
     ou logaritmo impossível (abdômen <= pescoço) -> None."""
     if not height_is_valid(height_cm):
         return None
-    altura = _inches(height_cm)
-    pescoco = _inches(neck_cm)
-    cintura = _inches(waist_cm)
+    altura = positive_number(height_cm)
+    pescoco = positive_number(neck_cm)
+    cintura = positive_number(waist_cm)
     if altura is None or pescoco is None or cintura is None:
         return None
     if sex == Sex.MALE:
         circunferencia = cintura - pescoco
-        coef_circ, coef_altura, constante = NAVY_MALE
-        sinal = 1.0
+        constante, coef_circ, coef_altura = NAVY_MALE
     elif sex == Sex.FEMALE:
-        quadril = _inches(hip_cm)
+        quadril = positive_number(hip_cm)
         if quadril is None:
             return None
         circunferencia = cintura + quadril - pescoco
-        coef_circ, coef_altura, constante = NAVY_FEMALE
-        sinal = -1.0
+        constante, coef_circ, coef_altura = NAVY_FEMALE
     else:
         return None
     if circunferencia <= 0:
         return None
-    return coef_circ * math.log10(circunferencia) - coef_altura * math.log10(altura) + sinal * constante
+    densidade = constante - coef_circ * math.log10(circunferencia) + coef_altura * math.log10(altura)
+    if densidade <= 0:
+        return None
+    return NAVY_SIRI_NUMERATOR / densidade - NAVY_SIRI_OFFSET
 
 
 def ffm_kg(weight_kg: Any, body_fat_percent: Any) -> Optional[float]:
@@ -162,6 +168,15 @@ def waist_to_height(waist_cm: Any, height_cm: Any) -> Optional[float]:
     if cintura is None or not height_is_valid(height_cm):
         return None
     return cintura / float(height_cm)
+
+
+def waist_to_hip(waist_cm: Any, hip_cm: Any) -> Optional[float]:
+    """Razão cintura/quadril (RCQ), mesma unidade. Medida ausente ou <= 0 -> None (#572)."""
+    cintura = positive_number(waist_cm)
+    quadril = positive_number(hip_cm)
+    if cintura is None or quadril is None:
+        return None
+    return cintura / quadril
 
 
 def waist_to_height_is_healthy(ratio: Any) -> Optional[bool]:

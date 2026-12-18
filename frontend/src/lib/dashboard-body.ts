@@ -1,4 +1,8 @@
 import type {
+  BodyIndicatorMissingReason,
+  BodyIndicatorPoint,
+  BodyIndicators,
+  BodyIndicatorSeries,
   BodyMeasurementInput,
   BodyResponse,
   MeasurementPoint,
@@ -7,8 +11,8 @@ import type {
   RecompositionStatus,
   WeightPoint,
 } from './dashboard-body-types';
-import { isMeasurementSite, WAIST_SITE } from './body-measurement-sites';
-import { fmtDate } from './dashboard-format';
+import { isMeasurementSite, measurementSiteLabel, WAIST_SITE } from './body-measurement-sites';
+import { EM_DASH, fmtDate } from './dashboard-format';
 
 /**
  * Lógica PURA de `/dashboard/corpo` (F1.4) — extraída da tela para ser
@@ -168,6 +172,98 @@ export function alignedDateDomain(...series: ReadonlyArray<ReadonlyArray<{ date:
  */
 export function sharedTimeDomain(dateFrom: string, dateTo: string): [number, number] {
   return [dateToTime(dateFrom), dateToTime(dateTo)];
+}
+
+// ---------------------------------------------------------------------------
+// Indicadores derivados (#572): RCQ e %G Marinha
+//
+// Valores, variações, `abrupt` e os parâmetros do texto (N da média, limiar
+// em cm, intervalo em dias) chegam prontos do dono
+// `domain/nutrition/body_indicators.py`. Aqui só formatação e rótulos.
+// ---------------------------------------------------------------------------
+
+export type BodyIndicatorKind = 'waist_hip' | 'navy_body_fat';
+
+/** Número com EXATAMENTE `decimals` casas (0,850 continua "0,850"). */
+export function fmtIndicator(value: number | null | undefined, decimals: number): string {
+  if (value == null || !Number.isFinite(Number(value))) return EM_DASH;
+  return Number(value).toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+/** Variação com sinal explícito ("+0,011", "-0,4"). */
+export function fmtIndicatorDelta(value: number | null | undefined, decimals: number): string {
+  const text = fmtIndicator(value, decimals);
+  return value != null && Number(value) > 0 ? `+${text}` : text;
+}
+
+export type DeltaDirection = 'up' | 'down' | 'flat' | 'none';
+
+/** Só o sinal do valor pronto, para escolher a seta (sem juízo de bom/ruim). */
+export function deltaDirection(value: number | null | undefined): DeltaDirection {
+  if (value == null || !Number.isFinite(Number(value))) return 'none';
+  return value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
+}
+
+/** "possível erro de medição: cintura, quadril" (rótulos do espelho dos locais). */
+export function abruptPointText(sites: readonly string[]): string {
+  const labels = sites.map((site) => measurementSiteLabel(site).toLowerCase());
+  return labels.length ? `possível erro de medição: ${labels.join(', ')}` : 'possível erro de medição';
+}
+
+export type IndicatorChartRow = {
+  date: string;
+  t: number;
+  label: string;
+  valor: number;
+  /** Mesmo valor só no ponto sinalizado (marcador triangular); `null` nos demais. */
+  brusca: number | null;
+  aviso: string | null;
+};
+
+/** Um ponto por data pareada pelo motor: lacunas ficam lacunas, nada é preenchido. */
+export function indicatorChartRows(points: readonly BodyIndicatorPoint[]): IndicatorChartRow[] {
+  return points.map((point) => ({
+    date: point.local_date,
+    t: dateToTime(point.local_date),
+    label: fmtDate(point.local_date),
+    valor: point.value,
+    brusca: point.abrupt ? point.value : null,
+    aviso: point.abrupt ? abruptPointText(point.abrupt_sites) : null,
+  }));
+}
+
+/** Texto do tooltip de um ponto: valor formatado e, se sinalizado, o aviso com os locais. */
+export function indicatorTooltipValue(row: IndicatorChartRow, decimals: number, unit: string): string {
+  const valor = `${fmtIndicator(row.valor, decimals)}${unit}`;
+  return row.aviso ? `${valor} · ${row.aviso}` : valor;
+}
+
+/** O que falta para a série existir (código do dono -> instrução ao usuário). */
+export function indicatorMissingText(kind: BodyIndicatorKind, reason: BodyIndicatorMissingReason | string): string {
+  if (reason === 'missing_height') return 'Cadastre sua altura no Perfil para ver esta estimativa.';
+  if (reason === 'missing_sex') return 'Informe o sexo no Perfil para ver esta estimativa.';
+  if (reason === 'no_points_in_window') return 'Sem leitura pareada no período escolhido.';
+  if (reason === 'no_paired_dates') {
+    if (kind === 'waist_hip') {
+      return `Registre ${measurementSiteLabel('waist').toLowerCase()} e ${measurementSiteLabel('hip').toLowerCase()} no mesmo dia.`;
+    }
+    // Quais locais a fórmula exige depende do sexo, que o payload não traz: texto genérico.
+    return 'Registre no mesmo dia todas as medidas de fita que a estimativa usa.';
+  }
+  return 'Dados insuficientes para esta série.';
+}
+
+/** "vs média das N anteriores", com N do payload; sem leituras anteriores, rótulo neutro. */
+export function meanPreviousLabel(series: BodyIndicatorSeries): string {
+  const n = series.mean_previous_count;
+  if (!n) return 'vs média das anteriores';
+  return n === 1 ? 'vs média da 1 leitura anterior' : `vs média das ${n} anteriores`;
+}
+
+/** Critério do sinal de variação brusca, interpolado dos parâmetros do motor. */
+export function abruptRuleText(indicators: BodyIndicators): string {
+  const dias = indicators.abrupt_max_gap_days === 1 ? 'dia' : 'dias';
+  return `variação ≥ ${fmtIndicator(indicators.abrupt_change_cm, 1)} cm em até ${indicators.abrupt_max_gap_days} ${dias}`;
 }
 
 // ---------------------------------------------------------------------------

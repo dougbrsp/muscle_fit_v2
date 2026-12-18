@@ -58,6 +58,11 @@ const DesempenhoChart = dynamic(() => import('./CorpoCharts').then((m) => m.Dese
   ssr: false,
   loading: () => <ChartPlaceholder height={240} />,
 });
+// #572: o cartão inteiro sob demanda (traz recharts); esqueleto no lugar enquanto carrega.
+const BodyIndicatorsCard = dynamic(
+  () => import('@/components/dashboard/BodyIndicatorsCard').then((m) => m.BodyIndicatorsCard),
+  { ssr: false, loading: () => <DashboardCardSkeleton rows={6} /> },
+);
 const MedidaChart = dynamic(() => import('./CorpoCharts').then((m) => m.MedidaChart), {
   ssr: false,
   loading: () => <ChartPlaceholder height={240} />,
@@ -129,6 +134,8 @@ export function DashboardCorpoClient() {
           <DesempenhoCard desempenho={payload.performance} dominio={dominio} />
 
           <CinturaCard cintura={payload.waist} dominio={dominio} />
+
+          {payload.indicators && <BodyIndicatorsCard indicators={payload.indicators} dominio={dominio} />}
 
           <MedidasCard series={payload.measurements} dominio={dominio} />
 

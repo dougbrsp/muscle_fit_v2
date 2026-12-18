@@ -1082,11 +1082,14 @@ PADROES: tuple[Padrao, ...] = (
     ),
     Padrao(
         chave="navy_gordura",
-        regra="% de gordura da Marinha dos EUA escrito à mão (86,010 / 70,041 / 163,205 / 97,684; `NAVY_*` redefinido)",
+        regra="% de gordura da Marinha dos EUA escrito à mão (forma métrica em cm desde #572: 1,0324 / 0,19077 / 0,15456 / 1,29579 / 0,35004 / 0,22100; forma antiga em polegadas 86,010 / 70,041 / 163,205 / 97,684 também é pega; `NAVY_*` redefinido)",
         regex=re.compile(
-            r"(?<![\d.,])(?:86[.,]010|70[.,]041|163[.,]205|97[.,]684)|\bNAVY_(?:MALE|FEMALE)\w*\s*(?::[^=\n]+)?=\s*[(\[\d]"
-            # Forma métrica (densidade corporal + Siri): 1,0324 / 0,19077 / 0,15456 / 1,29579 / 0,35004.
-            r"|(?<![\d.,])(?:1[.,]0324|0[.,]19077|0[.,]15456|1[.,]29579|0[.,]35004)(?!\d)"
+            # Forma métrica (densidade corporal + Siri), a do dono desde #572: 1,0324 / 0,19077 / 0,15456 /
+            # 1,29579 / 0,35004 / 0,22100; constantes `NAVY_*` (inclusive Siri e erro típico) redefinidas.
+            r"(?<![\d.,])(?:1[.,]0324|0[.,]19077|0[.,]15456|1[.,]29579|0[.,]35004|0[.,]22100)(?!\d)"
+            r"|\bNAVY_(?:MALE|FEMALE|SIRI|TYPICAL_ERROR)\w*\s*(?::[^=\n]+)?=\s*[(\[\d]"
+            # Forma antiga em polegadas: hoje uma cópia dela é fórmula ERRADA.
+            r"|(?<![\d.,])(?:86[.,]010|70[.,]041|163[.,]205|97[.,]684)"
         ),
         donos=("api/app/domain/nutrition/body_composition.py",),
         inventario="NUTRICAO-L1",
@@ -1134,6 +1137,17 @@ PADROES: tuple[Padrao, ...] = (
         donos=("api/app/domain/nutrition/body_composition.py",),
         inventario="NUTRICAO-L1",
         linguagens=frozenset({"py", "ts", "md"}),
+    ),
+    Padrao(
+        chave="indicadores_corporais",
+        regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
+        regex=re.compile(
+            r"\b(?:ROLLING_MEAN_PREVIOUS|ABRUPT_CHANGE_CM|ABRUPT_MAX_GAP_DAYS|ABRUPT_CHANGE_DECIMALS"
+            r"|HISTORY_READINGS_BEFORE_WINDOW)\s*(?::[^=\n]+)?=\s*\d"
+        ),
+        donos=("api/app/domain/nutrition/body_indicators.py",),
+        inventario="NUTRICAO-572",
+        linguagens=frozenset({"py", "ts"}),
     ),
     Padrao(
         chave="pausa_dieta",
@@ -2900,6 +2914,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "densidade_energetica": {},
     "faixa_proteina": {},  # HYP-031/032 (RAG geral) conferidos: sem g/kg
     "ffmi_normalizado": {},
+    "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
     # 2026-10-17 (§50): nasce vazia. As 4 cópias do FE (fallbacks e o título do
@@ -3796,13 +3811,21 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("ee.training_kcal_met(peso, minutos)", "x / 2000", "status === 200", "MET_KCAL_DIVISOR * x",
          "ee.MET_STRENGTH_VIGOROUS", "10.0175", "0.01750"),
     ),
+    "indicadores_corporais": (
+        ("ABRUPT_CHANGE_CM: Final[float] = 2.0", "const ABRUPT_MAX_GAP_DAYS = 3;", "ROLLING_MEAN_PREVIOUS = 4",
+         "ABRUPT_CHANGE_DECIMALS = 1", "HISTORY_READINGS_BEFORE_WINDOW: int = 60"),
+        ("bi.ABRUPT_CHANGE_CM", "abrupt_change_cm: 2.0", "if gap <= ABRUPT_MAX_GAP_DAYS:", "ROLLING_MEAN_PREVIOUS == 4",
+         "round(x, ABRUPT_CHANGE_DECIMALS)", "LIMIT bi.HISTORY_READINGS_BEFORE_WINDOW"),
+    ),
     "navy_gordura": (
-        ("86.010 * Math.log10(abd - neck)", "163.205 * log10(c + q - p)", "NAVY_MALE = (86.010, 70.041, 36.76)",
-         "%G = 97,684·log10(altura)",
-         # forma métrica (revisão do #557)
-         "d = 1.0324 - 0.19077 * log10(c - p) + 0.15456 * log10(h)", "1,29579 − 0,35004·log10(c + q − p)"),
+        # forma métrica (a do dono desde #572)
+        ("d = 1.0324 - 0.19077 * log10(c - p) + 0.15456 * log10(h)", "1,29579 − 0,35004·log10(c + q − p)",
+         "+ 0.22100 * Math.log10(altura)", "NAVY_MALE = (1.0324, 0.19077, 0.15456)", "NAVY_SIRI_OFFSET = 450",
+         "const NAVY_TYPICAL_ERROR_PP_MAX = 4;",
+         # forma antiga em polegadas
+         "86.010 * Math.log10(abd - neck)", "163.205 * log10(c + q - p)", "%G = 97,684·log10(altura)"),
         ("bc.navy_body_fat(sexo, altura, pescoco, cintura)", "186.0100", "NAVY_MALE[0] * x", "11.0324",
-         "1.03240", "0.190770"),
+         "1.03240", "0.190770", "0.2210", "10.22100", "bc.NAVY_TYPICAL_ERROR_PP_MIN", "navy_typical_error_pp_max: 4"),
     ),
     "densidade_energetica": (
         ("delta_kg * 7700", "7.700 kcal por kg", "kcal / 9400.0", "FAT_TISSUE_KCAL_PER_KG = 9400",

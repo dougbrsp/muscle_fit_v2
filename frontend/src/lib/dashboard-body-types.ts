@@ -172,6 +172,62 @@ export type BodyResponse = {
   performance: BodyPerformance;
   milestones: BodyMilestone[];
   milestones_limitations: string[];
+  /** RCQ e %G Marinha (#572). Opcional: ausente em backend anterior. */
+  indicators?: BodyIndicators | null;
+};
+
+// ---------------------------------------------------------------------------
+// Indicadores derivados das medidas (#572) — `BodyIndicatorsOut`. Tudo vem
+// pronto do dono `domain/nutrition/body_indicators.py`: valores já arredondados
+// em `decimals`, variações, sinal `abrupt` e os parâmetros citados no texto.
+// ---------------------------------------------------------------------------
+
+/** Códigos do dono; com motivo, a série vem vazia e os demais campos nulos. */
+export type BodyIndicatorMissingReason =
+  | 'missing_height'
+  | 'missing_sex'
+  | 'no_paired_dates'
+  /** Há medidas pareadas no histórico, mas nenhuma dentro da janela escolhida. */
+  | 'no_points_in_window';
+
+export type BodyIndicatorReading = {
+  local_date: string;
+  value: number;
+};
+
+export type BodyIndicatorPoint = {
+  local_date: string;
+  value: number;
+  /** Alguma circunferência usada variou acima do limiar do motor. */
+  abrupt: boolean;
+  /** Códigos de local (`neck`, `waist`, `hip`) que dispararam o sinal. */
+  abrupt_sites: string[];
+};
+
+export type BodyIndicatorSeries = {
+  decimals: number;
+  missing_reason: BodyIndicatorMissingReason | null;
+  points: BodyIndicatorPoint[];
+  latest: BodyIndicatorReading | null;
+  previous: BodyIndicatorReading | null;
+  delta_previous: number | null;
+  mean_previous: number | null;
+  mean_previous_count: number;
+  delta_mean: number | null;
+};
+
+export type BodyIndicators = {
+  waist_hip: BodyIndicatorSeries;
+  navy_body_fat: BodyIndicatorSeries;
+  /** Quantas leituras anteriores entram na média de comparação (teto). */
+  rolling_mean_previous: number;
+  /** Limiar de variação brusca, em cm. */
+  abrupt_change_cm: number;
+  /** Intervalo máximo, em dias, para a variação contar como brusca. */
+  abrupt_max_gap_days: number;
+  /** Faixa do erro típico da fórmula da Marinha, em pontos percentuais. */
+  navy_typical_error_pp_min: number;
+  navy_typical_error_pp_max: number;
 };
 
 // ---------------------------------------------------------------------------

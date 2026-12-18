@@ -10,24 +10,26 @@ import pytest
 from app.domain.nutrition import body_composition as bc
 from app.domain.nutrition.anthropometrics import Sex, Subject
 
-# Referências em polegadas (Hodgdon & Beckett 1984) convertidas a cm:
-# homem 70 in / pescoço 15 in / abdômen 34 in -> 17,51 %;
-# mulher 65 in / pescoço 13 in / cintura 30 in / quadril 38 in -> 28,56 %.
-H_IN = 70 * bc.CM_PER_INCH
-M_IN = 65 * bc.CM_PER_INCH
+# Forma métrica em cm (decisão do usuário de 18/12/2026), esperado calculado à mão:
+# homem 177,8 / pescoço 38,1 / abdômen 86,36 -> 17,435 %;
+# mulher 165,1 / pescoço 33,02 / cintura 76,2 / quadril 96,52 -> 28,257 %.
+H = 177.8
+M = 165.1
 
 
 @pytest.mark.parametrize(
     ("sexo", "altura", "pescoco", "cintura", "quadril", "esperado"),
     [
-        (Sex.MALE, H_IN, 15 * bc.CM_PER_INCH, 34 * bc.CM_PER_INCH, None, pytest.approx(17.513, abs=1e-3)),
-        (Sex.FEMALE, M_IN, 13 * bc.CM_PER_INCH, 30 * bc.CM_PER_INCH, 38 * bc.CM_PER_INCH, pytest.approx(28.556, abs=1e-3)),
-        (Sex.FEMALE, M_IN, 13 * bc.CM_PER_INCH, 30 * bc.CM_PER_INCH, None, None),  # mulher exige quadril
-        (Sex.OTHER, H_IN, 38.1, 86.36, None, None),
-        (None, H_IN, 38.1, 86.36, None, None),
-        (Sex.MALE, H_IN, None, 86.36, None, None),  # exige `neck`
-        (Sex.MALE, H_IN, 90.0, 86.36, None, None),  # abdômen <= pescoço: log impossível
+        (Sex.MALE, H, 38.1, 86.36, None, pytest.approx(17.435, abs=1e-3)),
+        (Sex.MALE, "180", "40", "85", None, pytest.approx(14.531, abs=1e-3)),
+        (Sex.FEMALE, M, 33.02, 76.2, 96.52, pytest.approx(28.257, abs=1e-3)),
+        (Sex.FEMALE, M, 33.02, 76.2, None, None),  # mulher exige quadril
+        (Sex.OTHER, H, 38.1, 86.36, None, None),
+        (None, H, 38.1, 86.36, None, None),
+        (Sex.MALE, H, None, 86.36, None, None),  # exige `neck`
+        (Sex.MALE, H, 90.0, 86.36, None, None),  # abdômen <= pescoço: log impossível
         (Sex.MALE, 90.0, 38.1, 86.36, None, None),  # altura fora da faixa
+        (Sex.MALE, H, 0, 86.36, None, None),  # pescoço não positivo
     ],
 )
 def test_navy_body_fat(sexo, altura, pescoco, cintura, quadril, esperado):
@@ -35,8 +37,11 @@ def test_navy_body_fat(sexo, altura, pescoco, cintura, quadril, esperado):
 
 
 def test_constantes_da_marinha():
-    assert bc.NAVY_MALE == (86.010, 70.041, 36.76)
-    assert bc.NAVY_FEMALE == (163.205, 97.684, 78.387)
+    assert bc.NAVY_MALE == (1.0324, 0.19077, 0.15456)
+    assert bc.NAVY_FEMALE == (1.29579, 0.35004, 0.22100)
+    assert (bc.NAVY_SIRI_NUMERATOR, bc.NAVY_SIRI_OFFSET) == (495.0, 450.0)
+    assert (bc.NAVY_TYPICAL_ERROR_PP_MIN, bc.NAVY_TYPICAL_ERROR_PP_MAX) == (3, 4)
+    assert not hasattr(bc, "CM_PER_INCH")
 
 
 @pytest.mark.parametrize(
