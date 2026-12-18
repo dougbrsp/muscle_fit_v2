@@ -10,6 +10,7 @@ import {
   SimpleGrid,
   Stack,
   Table,
+  useComputedColorScheme,
   Text,
   Title,
   Tooltip,
@@ -33,7 +34,6 @@ import type {
   MuscleHeatmapSession,
   MuscleSessionComparative,
 } from '@/lib/dashboard-v3-types';
-import { BRAND } from '@/theme';
 
 /**
  * Paridade de `/volume-grupamentos` que faltava no hub (F2.5 / M34):
@@ -111,16 +111,16 @@ function Bloco({
       withBorder
       radius="lg"
       p="md"
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
     >
-      <Title order={3} c={BRAND.textPrimary}>
+      <Title order={3} c="var(--mf-ink)">
         {SESSION_UNIT_TITLE}
       </Title>
       {/*
         A unidade é dita AQUI, uma vez, para o bloco inteiro — e é a razão de
         ele existir separado da tabela por período que abre a tela.
       */}
-      <Text size="sm" c={BRAND.textMuted} mt={4}>
+      <Text size="sm" c="var(--mf-ink-2)" mt={4}>
         {SESSION_UNIT_SUBTITLE}
       </Text>
       {quality && <PartialState quality={quality} limitations={limitations ?? []} />}
@@ -154,8 +154,8 @@ function Delta({ row, digits = 1 }: { row: MuscleSessionComparative; digits?: nu
   if (direction === 'stable') {
     return (
       <Group gap={4} wrap="nowrap">
-        <IconArrowRight size={14} color={BRAND.orange} aria-hidden />
-        <Text size="xs" c={BRAND.textMuted}>
+        <IconArrowRight size={14} color="var(--mf-accent)" aria-hidden />
+        <Text size="xs" c="var(--mf-ink-2)">
           estável
         </Text>
       </Group>
@@ -202,10 +202,10 @@ function SessionCellText({
   }
   return (
     <Stack gap={0}>
-      <Text size="sm" c={BRAND.textPrimary}>
+      <Text size="sm" c="var(--mf-ink)">
         {fmtSets(sets)} efetivas
       </Text>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         RPE {fmtRpe(rpe)} · {fmtKg(tonnage)}
       </Text>
     </Stack>
@@ -217,11 +217,11 @@ function SessionTable({ rows }: { rows: MuscleSessionComparative[] }) {
 
   return (
     <Stack gap="xs">
-      <Text fw={700} c={BRAND.textPrimary}>
+      <Text fw={700} c="var(--mf-ink)">
         Por grupo muscular
       </Text>
 
-      <Paper visibleFrom="md" withBorder radius="md" p={0} style={{ borderColor: BRAND.border }}>
+      <Paper visibleFrom="md" withBorder radius="md" p={0} style={{ borderColor: 'var(--mf-hairline)' }}>
         <Table.ScrollContainer minWidth={820}>
           <Table verticalSpacing="sm" highlightOnHover>
             <Table.Thead>
@@ -240,7 +240,7 @@ function SessionTable({ rows }: { rows: MuscleSessionComparative[] }) {
                   <Table.Tr key={row.muscle_group_id}>
                     <Table.Td>
                       <Stack gap={0}>
-                        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                        <Text size="sm" fw={600} c="var(--mf-ink)">
                           {row.muscle_group}
                         </Text>
                         <Text size="xs" c="dimmed">
@@ -284,10 +284,10 @@ function SessionTable({ rows }: { rows: MuscleSessionComparative[] }) {
               withBorder
               radius="md"
               p="sm"
-              style={{ background: BRAND.bgSurface, borderColor: BRAND.border }}
+              style={{ background: 'var(--mf-surface)', borderColor: 'var(--mf-hairline)' }}
             >
               <Group justify="space-between" align="flex-start" wrap="wrap" gap={4}>
-                <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                <Text size="sm" fw={600} c="var(--mf-ink)">
                   {row.muscle_group}
                 </Text>
                 <Delta row={row} />
@@ -323,7 +323,7 @@ function EquipmentComparative({ groups }: { groups: MuscleEquipmentComparative[]
 
   return (
     <Stack gap="xs">
-      <Text fw={700} c={BRAND.textPrimary}>
+      <Text fw={700} c="var(--mf-ink)">
         Por equipamento
       </Text>
       {/*
@@ -331,7 +331,7 @@ function EquipmentComparative({ groups }: { groups: MuscleEquipmentComparative[]
         não apareceu em T-2 fica com um traço nessa coluna em vez de deslizar
         o T-3 para lá: deslizar sugeriria uma comparação que não aconteceu.
       */}
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         As colunas são as mesmas sessões do grupo. Um traço significa que o
         equipamento não foi usado naquela sessão.
       </Text>
@@ -341,7 +341,7 @@ function EquipmentComparative({ groups }: { groups: MuscleEquipmentComparative[]
           <Accordion.Item key={group.muscle_group_id} value={String(group.muscle_group_id)}>
             <Accordion.Control>
               <Group gap="xs" wrap="wrap">
-                <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                <Text size="sm" fw={600} c="var(--mf-ink)">
                   {group.muscle_group}
                 </Text>
                 <Text size="xs" c="dimmed">
@@ -371,13 +371,13 @@ function EquipmentComparative({ groups }: { groups: MuscleEquipmentComparative[]
                       withBorder
                       radius="md"
                       p="sm"
-                      style={{ background: BRAND.bgSurface, borderColor: BRAND.border }}
+                      style={{ background: 'var(--mf-surface)', borderColor: 'var(--mf-hairline)' }}
                     >
                       <Group justify="space-between" align="flex-start" wrap="wrap" gap={4}>
-                        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                        <Text size="sm" fw={600} c="var(--mf-ink)">
                           {equipmentLabel(row.equipment_name)}
                         </Text>
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           {fmtSets(row.effective_sets_stimulus)} efetivas no recorte
                           {row.share_of_group != null
                             ? ` · ${Math.round(row.share_of_group * 100)}% do grupo`
@@ -392,10 +392,10 @@ function EquipmentComparative({ groups }: { groups: MuscleEquipmentComparative[]
                             </Text>
                             {point ? (
                               <>
-                                <Text size="sm" c={BRAND.textPrimary}>
+                                <Text size="sm" c="var(--mf-ink)">
                                   {fmtSets(point.effective_sets_stimulus)}
                                 </Text>
-                                <Text size="xs" c={BRAND.textMuted}>
+                                <Text size="xs" c="var(--mf-ink-2)">
                                   RPE {fmtRpe(point.avg_rpe)}
                                 </Text>
                               </>
@@ -439,6 +439,7 @@ function sessionOptionLabel(session: MuscleHeatmapSession): string {
  */
 function Heatmap({ sessions }: { sessions: MuscleHeatmapSession[] }) {
   const [activityId, setActivityId] = useState<string | null>(null);
+  const scheme = useComputedColorScheme('dark');
 
   const selected = useMemo(() => {
     if (sessions.length === 0) return null;
@@ -451,10 +452,10 @@ function Heatmap({ sessions }: { sessions: MuscleHeatmapSession[] }) {
     <Stack gap="xs">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div>
-          <Text fw={700} c={BRAND.textPrimary}>
+          <Text fw={700} c="var(--mf-ink)">
             Mapa de calor da sessão
           </Text>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             A intensidade é relativa ao grupo mais trabalhado DESTA sessão — ela
             compara grupos dentro de um treino, nunca treinos entre si.
           </Text>
@@ -480,7 +481,7 @@ function Heatmap({ sessions }: { sessions: MuscleHeatmapSession[] }) {
       ) : (
         <SimpleGrid cols={{ base: 1, xs: 2, sm: 3, lg: 4 }} spacing="xs">
           {selected.cells.map((cell) => {
-            const visual = statusVisual('muscleHeatmap', cell.band);
+            const visual = statusVisual('muscleHeatmap', cell.band, scheme);
             const descricao =
               `${cell.muscle_group}: ${fmtSets(cell.effective_sets_stimulus)} séries efetivas, ` +
               `intensidade ${visual.label.toLowerCase()}` +
@@ -494,26 +495,26 @@ function Heatmap({ sessions }: { sessions: MuscleHeatmapSession[] }) {
                 p="sm"
                 aria-label={descricao}
                 style={{
-                  background: BRAND.bgSurface,
+                  background: 'var(--mf-surface)',
                   // A cor é REFORÇO, não o sinal: ela vive numa barra lateral,
                   // e o texto abaixo dá o mesmo dado sem depender dela.
-                  borderColor: BRAND.border,
+                  borderColor: 'var(--mf-hairline)',
                   borderLeft: `4px solid ${visual.hex}`,
                 }}
               >
-                <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                <Text size="sm" fw={600} c="var(--mf-ink)">
                   {cell.muscle_group}
                 </Text>
-                <Text size="lg" fw={700} c={BRAND.textPrimary}>
+                <Text size="lg" fw={700} c="var(--mf-ink)">
                   {fmtSets(cell.effective_sets_stimulus)}
-                  <Text span size="xs" c={BRAND.textMuted}>
+                  <Text span size="xs" c="var(--mf-ink-2)">
                     {' '}
                     efetivas
                   </Text>
                 </Text>
                 <Group gap={6} mt={4} wrap="wrap">
                   <StatusBadge domain="muscleHeatmap" code={cell.band} size="xs" />
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     RPE {fmtRpe(cell.avg_rpe)}
                   </Text>
                 </Group>

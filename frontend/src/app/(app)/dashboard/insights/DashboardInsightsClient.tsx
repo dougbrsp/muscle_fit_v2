@@ -11,7 +11,6 @@ import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { INSIGHTS_BULK_LIMIT, needsServerInsightsPage, sliceInsightsPage } from '@/lib/dashboard-insights-page';
 import { fmtInt } from '@/lib/dashboard-format';
 import { NO_ACTIONS_MESSAGE } from '@/lib/dashboard-overview';
-import { BRAND } from '@/theme';
 
 const PAGE_SIZE = 20;
 
@@ -63,10 +62,10 @@ export function DashboardInsightsClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Sugestões
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Tudo que as regras determinísticas dispararam no período. Nenhuma sugestão muda ficha, meta ou
             prescrição: você decide.
           </Text>
@@ -78,7 +77,7 @@ export function DashboardInsightsClient() {
         <Switch
           checked={mostrarSilenciados}
           onChange={(event) => setMostrarSilenciados(event.currentTarget.checked)}
-          color="brand"
+          color="mf"
           label={
             mostrarSilenciados
               ? 'Mostrando também os que você já viu'
@@ -93,7 +92,7 @@ export function DashboardInsightsClient() {
 
       {payload && (
         <>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {fmtInt(payload.total)} sugestão(ões) · {fmtInt(payload.rules_evaluated)} regras avaliadas
             {payload.rules_disabled.length > 0 && ` · desligadas: ${payload.rules_disabled.join(', ')}`}
             {!mostrarSilenciados &&
@@ -122,7 +121,7 @@ export function DashboardInsightsClient() {
               <Button variant="light" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
                 Anteriores
               </Button>
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 {fmtInt(offset + 1)}–{fmtInt(offset + payload.items.length)} de {fmtInt(payload.total)}
               </Text>
               <Button variant="light" disabled={!payload.has_more} onClick={() => setOffset(offset + PAGE_SIZE)}>

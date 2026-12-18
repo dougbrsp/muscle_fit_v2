@@ -7,7 +7,6 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import type { IntervalsWellnessManualPatch, IntervalsWellnessSource } from '@/lib/intervals-types';
 import { formatNumberOrDash } from '@/lib/physical-indicators-types';
-import { BRAND } from '@/theme';
 
 type ManualField = keyof IntervalsWellnessManualPatch;
 
@@ -116,7 +115,7 @@ export function WellnessManualCell({ date, field, label, value, source }: Props)
       </Text>
       {manual && (
         <Tooltip label={MANUAL_TOOLTIP} withArrow multiline w={240}>
-          <Text size="xs" c={BRAND.textMuted} span aria-label="Editado manualmente">
+          <Text size="xs" c="var(--mf-ink-2)" span aria-label="Editado manualmente">
             ✎
           </Text>
         </Tooltip>

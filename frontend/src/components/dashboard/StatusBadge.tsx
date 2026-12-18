@@ -4,7 +4,6 @@ import { Badge, Text, Tooltip } from '@mantine/core';
 import type { MantineSize } from '@mantine/core';
 import { statusVisual, type StatusDomain } from '@/lib/dashboard-status';
 import { scopeDescription, scopeLabel, type ProgressionScope } from '@/lib/progression-scope';
-import { BRAND } from '@/theme';
 
 /**
  * F1.7 — o `Badge` do Mantine tem ALTURA FIXA e corta o texto com reticências
@@ -90,7 +89,7 @@ export function ScopeCaption({ scope, prefix }: { scope: ProgressionScope | null
   const label = scopeLabel(scope);
   if (!label) return null;
   const text = (
-    <Text size="xs" c={BRAND.textMuted} data-testid="progression-scope">
+    <Text size="xs" c="var(--mf-ink-2)" data-testid="progression-scope">
       {prefix ? `${prefix} ` : ''}
       {label}
     </Text>

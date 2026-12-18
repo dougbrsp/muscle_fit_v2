@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Group, Text, Tooltip } from '@mantine/core';
+import { Box, Group, Text, Tooltip, useComputedColorScheme } from '@mantine/core';
 import { fmtSets } from '@/lib/dashboard-format';
 import { plannedVsRealizedScale } from '@/lib/dashboard-muscles';
 import { statusVisual } from '@/lib/dashboard-status';
@@ -30,7 +30,7 @@ export function PlannedVsRealizedBar({
   unit?: string;
 }) {
   const scale = plannedVsRealizedScale({ planned, actual });
-  const visual = statusVisual('plannedVolume', status);
+  const visual = statusVisual('plannedVolume', status, useComputedColorScheme('dark'));
 
   const descricao = [
     `Realizado ${fmtSets(actual, 1)} ${unit}`,
@@ -47,7 +47,9 @@ export function PlannedVsRealizedBar({
           position: 'relative',
           height,
           borderRadius: height,
-          background: 'var(--mantine-color-dark-6)',
+          // Trilho e marcas: no escuro, os mesmos tons de antes; no claro, tokens do tema (#559).
+          background: 'var(--mantine-color-dark-6)', // fallback sem light-dark()
+          backgroundColor: 'light-dark(var(--mf-surface-sunken), var(--mantine-color-dark-6))',
           overflow: 'visible',
         }}
       >
@@ -74,7 +76,8 @@ export function PlannedVsRealizedBar({
                 top: -3,
                 bottom: -3,
                 width: 2,
-                background: 'var(--mantine-color-dark-1)',
+                background: 'var(--mantine-color-dark-1)', // fallback sem light-dark()
+                backgroundColor: 'light-dark(var(--mf-ink-3), var(--mantine-color-dark-1))',
                 opacity: 0.85,
               }}
             />

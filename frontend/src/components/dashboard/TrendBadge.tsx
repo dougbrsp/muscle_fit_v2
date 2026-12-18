@@ -2,10 +2,9 @@
 
 import { Group, Text, Tooltip } from '@mantine/core';
 import { IconArrowDownRight, IconArrowUpRight, IconBan, IconMinus } from '@tabler/icons-react';
-import { CHART_COLORS } from '@/components/charts/chartTheme';
+import { chartColors, useChartScheme } from '@/components/charts/chartTheme';
 import type { ProgressionSessionEvolution } from '@/lib/dashboard-v2-types';
 import { sessionEvolutionView, type SessionEvolutionKind } from '@/lib/exercise-progress';
-import { BRAND } from '@/theme';
 
 const ICONS: Record<Exclude<SessionEvolutionKind, 'none'>, typeof IconMinus> = {
   up: IconArrowUpRight,
@@ -14,13 +13,13 @@ const ICONS: Record<Exclude<SessionEvolutionKind, 'none'>, typeof IconMinus> = {
   not_comparable: IconBan,
 };
 
-const COLORS: Record<SessionEvolutionKind, string> = {
-  up: CHART_COLORS.positive,
-  down: CHART_COLORS.negative,
-  flat: BRAND.textMuted,
-  not_comparable: BRAND.textMuted,
-  none: BRAND.textMuted,
-};
+const colorsFor = (c: ReturnType<typeof chartColors>): Record<SessionEvolutionKind, string> => ({
+  up: c.positive,
+  down: c.negative,
+  flat: 'var(--mf-ink-2)',
+  not_comparable: 'var(--mf-ink-2)',
+  none: 'var(--mf-ink-2)',
+});
 
 /**
  * Seta "Evolução" de uma sessão de `/dashboard/progressao`.
@@ -31,7 +30,7 @@ const COLORS: Record<SessionEvolutionKind, string> = {
  */
 export function TrendBadge({ evolution }: { evolution: ProgressionSessionEvolution | null | undefined }) {
   const view = sessionEvolutionView(evolution);
-  const color = COLORS[view.kind];
+  const color = colorsFor(chartColors(useChartScheme()))[view.kind];
 
   if (view.kind === 'none') {
     return (

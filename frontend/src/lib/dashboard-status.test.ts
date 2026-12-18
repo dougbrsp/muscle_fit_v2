@@ -266,3 +266,68 @@ describe('leitura do sinal (recuperação)', () => {
     expect(statusVisual('signalReading', 'UNKNOWN').color).toBe('gray');
   });
 });
+
+describe('hex no tema claro (#559)', () => {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it('o escuro não muda: escalas hex iguais aos literais de antes do #559', () => {
+    const before: Record<string, string[]> = {
+      weeklyVolume: ['#e03131', '#f08c00', '#2f9e44', '#0ca678', '#f76707'],
+      plannedVolume: ['#e03131', '#2f9e44', '#0ca678'],
+      readiness: ['#2f9e44', '#FF9500', '#E8451C'],
+      recoveryStatus: ['#2f9e44', '#FF9500', '#E8451C'],
+      exerciseProgression: ['#2f9e44', '#1971c2', '#f08c00', '#E8451C', '#868e96', '#868e96'],
+      muscleHeatmap: ['#343a40', '#4dabf7', '#22b8cf', '#0ca678', '#f76707'],
+      methodologyVolume: ['#2f9e44', '#f08c00', '#f76707', '#868e96', '#1c7ed6'],
+    };
+    for (const [domain, hex] of Object.entries(before)) {
+      expect(statusHexScale(domain as StatusDomain), domain).toEqual(hex);
+      expect(statusHexScale(domain as StatusDomain, 'dark'), domain).toEqual(hex);
+    }
+  });
+
+  it('todo hex de todo domínio tem par AA (4,5:1) sobre #FFFFFF e #F5F2ED', () => {
+    for (const domain of Object.keys(STATUS_DOMAIN_ORDER) as StatusDomain[]) {
+      for (const code of [...STATUS_DOMAIN_ORDER[domain], 'CODIGO_FORA_DO_CONTRATO']) {
+        const light = statusVisual(domain, code, 'light');
+        expect(light.hex, `${domain}.${code}`).toMatch(/^#[0-9a-fA-F]{6}$/);
+        expect(contrast(light.hex, '#FFFFFF'), `${domain}.${code} ${light.hex}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(light.hex, '#F5F2ED'), `${domain}.${code} ${light.hex}`).toBeGreaterThanOrEqual(4.5);
+        expect(light.label).toBe(statusVisual(domain, code).label);
+      }
+    }
+  });
+
+  it('estados que se distinguem pelo hex no escuro continuam distintos no claro', () => {
+    for (const domain of Object.keys(STATUS_DOMAIN_ORDER) as StatusDomain[]) {
+      const dark = statusHexScale(domain);
+      const light = statusHexScale(domain, 'light');
+      expect(new Set(light).size, domain).toBe(new Set(dark).size);
+    }
+  });
+
+  // Distância RGB (não luminância): âmbar e azul podem ter a mesma luz e ainda ser distintos.
+  const rgbDistance = (a: string, b: string) =>
+    Math.hypot(...[1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)));
+
+  it('hex distintos numa escala continuam bem separados no claro (laranjas e azuis não colapsam)', () => {
+    for (const domain of Object.keys(STATUS_DOMAIN_ORDER) as StatusDomain[]) {
+      const light = [...new Set(statusHexScale(domain, 'light'))];
+      for (let i = 0; i < light.length; i++) {
+        for (let j = i + 1; j < light.length; j++) {
+          expect(rgbDistance(light[i], light[j]), `${domain} ${light[i]} x ${light[j]}`).toBeGreaterThanOrEqual(30);
+        }
+      }
+    }
+  });
+});

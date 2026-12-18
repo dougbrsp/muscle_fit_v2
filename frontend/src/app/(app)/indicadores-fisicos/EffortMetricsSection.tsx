@@ -8,7 +8,6 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { usePagination } from '@/lib/pagination';
 import { ApiListResponse, EffortEstimateEntry, formatDateBR } from '@/lib/physical-indicators-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 // M99: só leitura. EPOC e PAI de 7 dias chegam PRONTOS do backend (motor
 // `cardio_load`); o lançamento manual saiu (a tabela antiga ficou como histórico).
@@ -25,10 +24,10 @@ export function EffortMetricsSection() {
   return (
     <Stack gap="md">
       <div>
-        <Title order={2} c={BRAND.textPrimary}>
+        <Title order={2} c="var(--mf-ink)">
           Esforço (EPOC / PAI)
         </Title>
-        <Text c={BRAND.textMuted} size="sm">
+        <Text c="var(--mf-ink-2)" size="sm">
           Acumulado de 7 dias estimado a partir do tempo em zona de FC das atividades do Intervals.icu. EPOC e PAI
           são métricas do relógio; aqui são estimativas, não a leitura do aparelho.
         </Text>
@@ -36,8 +35,8 @@ export function EffortMetricsSection() {
 
       {listQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando dados de esforço...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando dados de esforço...</Text>
         </Group>
       )}
 
@@ -48,7 +47,7 @@ export function EffortMetricsSection() {
       )}
 
       {!listQuery.isLoading && !listQuery.isError && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
           {RecordList ? (
             <RecordList
               label="Esforço estimado"
@@ -85,7 +84,7 @@ export function EffortMetricsSection() {
                 {items.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={3}>
-                      <Text c={BRAND.textMuted} ta="center" py="md">
+                      <Text c="var(--mf-ink-2)" ta="center" py="md">
                         Sem atividades do Intervals.icu com tempo em zona de FC no período.
                       </Text>
                     </Table.Td>

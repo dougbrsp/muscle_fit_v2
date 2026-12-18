@@ -45,7 +45,6 @@ import {
   type WeighedBodyCompositionEntry,
 } from '@/lib/body-composition';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
 const MassChart = dynamic(() => import('./BioimpedanciaCharts').then((m) => m.MassChart), {
@@ -171,7 +170,7 @@ function BioimpedanciaForm({
         }}
       />
 
-      <Button mt="sm" color="brand" loading={loading} onClick={() =>
+      <Button mt="sm" color="mf" loading={loading} onClick={() =>
           onSubmit({
             ...form,
             measured_at: buildMeasuredAt(form.local_date, time),
@@ -272,22 +271,22 @@ export function BioimpedanciaSection() {
     <Stack gap="md">
       <Group justify="space-between" align="center">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Bioimpedância
           </Title>
-          <Text c={BRAND.textMuted} size="sm">
+          <Text c="var(--mf-ink-2)" size="sm">
             Medições manuais de composição corporal.
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} color="brand" onClick={handleOpenCreate} fullWidth={!!RecordList}>
+        <Button leftSection={<IconPlus size={16} />} color="mf" onClick={handleOpenCreate} fullWidth={!!RecordList}>
           Novo lançamento
         </Button>
       </Group>
 
       {listQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando bioimpedância...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando bioimpedância...</Text>
         </Group>
       )}
 
@@ -300,16 +299,16 @@ export function BioimpedanciaSection() {
       {!listQuery.isLoading && !listQuery.isError && items.length > 0 && (
         <Grid>
           <Grid.Col span={{ base: 12, md: 6 }}>
-            <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-              <Title order={4} mb="sm" c={BRAND.textPrimary}>
+            <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+              <Title order={4} mb="sm" c="var(--mf-ink)">
                 Peso e massa muscular (kg)
               </Title>
               <MassChart massChartData={massChartData} />
             </Paper>
           </Grid.Col>
           <Grid.Col span={{ base: 12, md: 6 }}>
-            <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-              <Title order={4} mb="sm" c={BRAND.textPrimary}>
+            <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+              <Title order={4} mb="sm" c="var(--mf-ink)">
                 Gordura e água (%)
               </Title>
               <PercentChart percentChartData={percentChartData} />
@@ -319,7 +318,7 @@ export function BioimpedanciaSection() {
       )}
 
       {!listQuery.isLoading && !listQuery.isError && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
           {RecordList ? (
             <RecordList
               label="Lançamentos de bioimpedância"
@@ -380,7 +379,7 @@ export function BioimpedanciaSection() {
                       {timeOfMeasuredAt(entry.measured_at) && ` ${timeOfMeasuredAt(entry.measured_at)}`}
                       {ctxLabel(entry) && (
                         <Tooltip label={ctxLabel(entry)}>
-                          <Text component="span" size="xs" c={BRAND.textMuted} ml={6} aria-label={ctxLabel(entry) ?? undefined}>
+                          <Text component="span" size="xs" c="var(--mf-ink-2)" ml={6} aria-label={ctxLabel(entry) ?? undefined}>
                             (pós-treino)
                           </Text>
                         </Tooltip>
@@ -403,7 +402,7 @@ export function BioimpedanciaSection() {
                     <Table.Td>
                       <Group gap="xs" wrap="nowrap">
                         <Tooltip label="Editar">
-                          <ActionIcon variant="subtle" color="brand" onClick={() => handleOpenEdit(entry)}>
+                          <ActionIcon variant="subtle" color="mf" onClick={() => handleOpenEdit(entry)}>
                             <IconEdit size={16} />
                           </ActionIcon>
                         </Tooltip>
@@ -419,7 +418,7 @@ export function BioimpedanciaSection() {
                 {items.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={16}>
-                      <Text c={BRAND.textMuted} ta="center" py="md">
+                      <Text c="var(--mf-ink-2)" ta="center" py="md">
                         Nenhum lançamento encontrado. Clique em &quot;Novo lançamento&quot; para começar.
                       </Text>
                     </Table.Td>
@@ -486,7 +485,7 @@ export function BioimpedanciaSection() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir o lançamento de{' '}
             <Text component="span" fw={700}>
               {deleteTarget ? formatDateBR(deleteTarget.local_date) : ''}

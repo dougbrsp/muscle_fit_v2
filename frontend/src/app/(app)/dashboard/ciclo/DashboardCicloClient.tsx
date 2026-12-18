@@ -10,7 +10,6 @@ import { DashboardCardSkeleton, EmptyState, ErrorState } from '@/components/dash
 import { dashboardKeys, fetchCycle } from '@/lib/dashboard-api';
 import { fmtFaixaAceita, fmtSets } from '@/lib/dashboard-format';
 import type { CycleSlot } from '@/lib/dashboard-v2-types';
-import { BRAND } from '@/theme';
 
 // 1 = segunda ... 6 = sábado, mesma convenção do builder de Modelos de treino.
 const WEEKDAY_LABELS: Record<number, string> = {
@@ -30,22 +29,22 @@ function SlotCard({ slot }: { slot: CycleSlot }) {
       radius="md"
       p="sm"
       style={{
-        background: BRAND.bgSurface,
-        borderColor: slot.status === 'next' ? BRAND.orange : BRAND.border,
+        background: 'var(--mf-surface)',
+        borderColor: slot.status === 'next' ? 'var(--mf-accent)' : 'var(--mf-hairline)',
         minWidth: 170,
         flex: '1 1 170px',
       }}
     >
       <Group justify="space-between" mb={4} wrap="nowrap">
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           #{slot.sequence}
         </Text>
         <StatusBadge domain="cycleSlot" code={slot.status} />
       </Group>
-      <Text fw={700} c={BRAND.textPrimary}>
+      <Text fw={700} c="var(--mf-ink)">
         {slot.name}
       </Text>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {slot.slot_type}
         {slot.weekday != null ? ` · ${WEEKDAY_LABELS[slot.weekday] ?? `Dia ${slot.weekday}`}` : ''}
       </Text>
@@ -81,10 +80,10 @@ export function DashboardCicloClient() {
   return (
     <Stack gap="lg">
       <div>
-        <Title order={2} c={BRAND.textPrimary}>
+        <Title order={2} c="var(--mf-ink)">
           Ciclo de treino
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Posição no ciclo do modelo de ficha atribuído a você e cobertura de volume por grupo muscular.
         </Text>
       </div>
@@ -97,7 +96,7 @@ export function DashboardCicloClient() {
       {data && !data.has_template && (
         <Alert color="gray" variant="light" icon={<IconInfoCircle size={18} />}>
           {data.message}{' '}
-          <Text component={Link} href="/planos-treino" fw={600} c={BRAND.orange} span>
+          <Text component={Link} href="/planos-treino" fw={600} c="var(--mf-accent)" span>
             Ver planos de treino
           </Text>
         </Alert>
@@ -105,12 +104,12 @@ export function DashboardCicloClient() {
 
       {data?.has_template && (
         <>
-          <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
             <Group justify="space-between" mb="sm" wrap="wrap">
-              <Title order={4} c={BRAND.textPrimary}>
+              <Title order={4} c="var(--mf-ink)">
                 {data.template_name}
               </Title>
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Ciclo de {data.cycle_length_days} dias · {data.slots.length} slot(s)
                 {data.next_slot ? ` · próximo: ${data.next_slot.name}` : ''}
               </Text>
@@ -128,12 +127,12 @@ export function DashboardCicloClient() {
               indisponível até que uma Meta de Ativação seja vinculada ao modelo ou atribuído a você.
             </Alert>
           ) : (
-            <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
               <Group justify="space-between" mb="xs" wrap="wrap">
-                <Title order={4} c={BRAND.textPrimary}>
+                <Title order={4} c="var(--mf-ink)">
                   Cobertura do ciclo
                 </Title>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Realizado = últimos 7 dias. Planejado = semana do Modelo (7 dias a partir do 1º treino). Status =
                   planejado × meta.
                 </Text>
@@ -170,12 +169,12 @@ export function DashboardCicloClient() {
                             <Table.Td>
                               {fmtSets(row.target_weekly_sets)}
                               {row.min_weekly_sets != null && row.max_weekly_sets != null && (
-                                <Text size="xs" c={BRAND.textMuted}>
+                                <Text size="xs" c="var(--mf-ink-2)">
                                   mín {fmtSets(row.min_weekly_sets, 1)} · máx {fmtSets(row.max_weekly_sets, 1)}
                                 </Text>
                               )}
                               {aceita && (
-                                <Text size="xs" c={BRAND.textMuted}>
+                                <Text size="xs" c="var(--mf-ink-2)">
                                   {aceita}
                                 </Text>
                               )}

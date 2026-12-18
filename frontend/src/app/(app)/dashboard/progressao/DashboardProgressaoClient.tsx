@@ -48,7 +48,6 @@ import {
   sessionGoalFilterOptions,
 } from '@/lib/training-goal-filter';
 import { useTrainingGoals } from '@/lib/training-goals';
-import { BRAND } from '@/theme';
 import { MuscleGroupProgressionPanel } from './MuscleGroupProgressionPanel';
 import { ExerciseStallPanel } from './ExerciseStallPanel';
 import { StrengthPanel } from './StrengthPanel';
@@ -157,10 +156,10 @@ export function DashboardProgressaoClient() {
   return (
     <Stack gap="lg">
       <div>
-        <Title order={2} c={BRAND.textPrimary}>
+        <Title order={2} c="var(--mf-ink)">
           Progressão
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Evolução por grupo muscular (todos de uma vez) e, abaixo, detalhe por exercício com veredito de tendência.
         </Text>
       </div>
@@ -171,7 +170,7 @@ export function DashboardProgressaoClient() {
 
       <ExerciseStallPanel goal={goal} />
 
-      <Title order={3} c={BRAND.textPrimary}>
+      <Title order={3} c="var(--mf-ink)">
         Detalhe por exercício
       </Title>
 
@@ -237,7 +236,7 @@ export function DashboardProgressaoClient() {
             component={Link}
             href={exerciseProgressHref(mappingId, filters)}
             variant="light"
-            color="brand"
+            color="mf"
             rightSection={<IconArrowRight size={14} />}
           >
             Ver progresso com comparabilidade
@@ -262,11 +261,11 @@ export function DashboardProgressaoClient() {
           )}
 
           {trend && (
-            <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
               <Group justify="space-between" mb="xs">
                 <Group gap="xs">
-                  <IconTargetArrow size={18} color={BRAND.orange} />
-                  <Text fw={700} c={BRAND.textPrimary}>
+                  <IconTargetArrow size={18} color="var(--mf-accent)" />
+                  <Text fw={700} c="var(--mf-ink)">
                     Tendência
                   </Text>
                 </Group>
@@ -276,14 +275,14 @@ export function DashboardProgressaoClient() {
                 </Stack>
               </Group>
               {trendReasons.map((reason) => (
-                <Text key={reason.code} size="sm" c={BRAND.textPrimary}>
+                <Text key={reason.code} size="sm" c="var(--mf-ink)">
                   • {reason.text}
                 </Text>
               ))}
               {/* O veredito compara só o run final de MESMA chave (equipamento
                   + convenção de carga), como o drill-down: dizer onde. */}
               {trend.exposures_in_window > 0 && (
-                <Text size="xs" c={BRAND.textMuted} mt={4}>
+                <Text size="xs" c="var(--mf-ink-2)" mt={4}>
                   Comparado em: {trend.equipment_name || 'equipamento não identificado'} ·{' '}
                   {loadConventionLabel(trend.load_convention)}
                   {trend.load_convention_source === 'default_total' ? ' (assumida)' : ''} ·{' '}
@@ -295,7 +294,7 @@ export function DashboardProgressaoClient() {
                 </Text>
               )}
               {suggestionQuery.data && (
-                <Text size="sm" mt="sm" c={BRAND.textPrimary}>
+                <Text size="sm" mt="sm" c="var(--mf-ink)">
                   <b>Sugestão para a próxima sessão:</b> carga {suggestionQuery.data.load_target || '-'} · reps{' '}
                   {suggestionQuery.data.reps_target} — {suggestionQuery.data.progression_note}{' '}
                   <TrainingGoalBadge value={suggestionQuery.data.training_goal} onlyNonDefault size="xs" />
@@ -305,11 +304,11 @@ export function DashboardProgressaoClient() {
           )}
 
           {chartData.length > 0 && (
-            <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-              <Text fw={700} c={BRAND.textPrimary}>
+            <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+              <Text fw={700} c="var(--mf-ink)">
                 1RM estimado e carga de topo (kg)
               </Text>
-              <Text size="xs" c={BRAND.textMuted} mb="xs">
+              <Text size="xs" c="var(--mf-ink-2)" mb="xs">
                 Só as sessões do contexto atual (mesmo equipamento e convenção de carga), inclusive as de calibração.
                 {chart.otherKeySessions > 0 &&
                   ` ${fmtInt(chart.otherKeySessions)} sessão(ões) em outro equipamento/convenção ficaram fora do gráfico (seguem na tabela).`}
@@ -334,7 +333,7 @@ export function DashboardProgressaoClient() {
           )}
 
           {items.length > 0 && (
-            <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
               <Table.ScrollContainer minWidth={720}>
                 <Table striped highlightOnHover withTableBorder verticalSpacing="xs">
                   <Table.Thead>
@@ -355,12 +354,12 @@ export function DashboardProgressaoClient() {
                         <Table.Td>
                           {fmtDate(item.local_date)}
                           {fatigueContextLabel(item.fatigue_context) && (
-                            <Text size="xs" c={BRAND.textMuted}>
+                            <Text size="xs" c="var(--mf-ink-2)">
                               {fatigueContextLabel(item.fatigue_context)}
                             </Text>
                           )}
                           {item.in_verdict_run === false && (
-                            <Text size="xs" c={BRAND.textMuted}>
+                            <Text size="xs" c="var(--mf-ink-2)">
                               fora do veredito
                             </Text>
                           )}
@@ -403,12 +402,12 @@ export function DashboardProgressaoClient() {
                               {item.rpe_target_effective != null ? ` · alvo ${item.rpe_target_effective}` : ''}
                             </Badge>
                           ) : (
-                            <Text size="xs" c={BRAND.textMuted}>
+                            <Text size="xs" c="var(--mf-ink-2)">
                               -
                             </Text>
                           )}
                           {rpeExpectedCountsText(item.rpe_vs_expected_counts, item.rpe_vs_expected_labels) ? (
-                            <Text size="xs" c={BRAND.textMuted}>
+                            <Text size="xs" c="var(--mf-ink-2)">
                               RPE vs esperado:{' '}
                               {rpeExpectedCountsText(item.rpe_vs_expected_counts, item.rpe_vs_expected_labels)}
                             </Text>
@@ -418,7 +417,7 @@ export function DashboardProgressaoClient() {
                         <Table.Td>
                           {fmtKg(item.e1rm)}
                           {item.e1rm != null && !isSessionE1rmReliable(item) && (
-                            <Text size="xs" c={BRAND.textMuted}>
+                            <Text size="xs" c="var(--mf-ink-2)">
                               pouco confiável (&gt;12 reps)
                             </Text>
                           )}

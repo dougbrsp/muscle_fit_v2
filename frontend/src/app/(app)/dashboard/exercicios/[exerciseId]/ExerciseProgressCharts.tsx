@@ -13,7 +13,8 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartColors,
+  useChartScheme,
   CHART_GRID_STROKE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
@@ -22,6 +23,8 @@ import {
 import type { buildRpeSeries, buildTrendSeries } from '@/lib/exercise-progress';
 
 export function TrendChart({ trend }: { trend: ReturnType<typeof buildTrendSeries> }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={trend.points} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
@@ -44,7 +47,7 @@ export function TrendChart({ trend }: { trend: ReturnType<typeof buildTrendSerie
           type="monotone"
           dataKey="value"
           name={trend.label}
-          stroke={CHART_COLORS.primary}
+          stroke={colors.primary}
           strokeWidth={2}
           dot
           connectNulls
@@ -55,6 +58,8 @@ export function TrendChart({ trend }: { trend: ReturnType<typeof buildTrendSerie
 }
 
 export function RpeChart({ rpe }: { rpe: ReturnType<typeof buildRpeSeries> }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={rpe.points} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
@@ -78,7 +83,7 @@ export function RpeChart({ rpe }: { rpe: ReturnType<typeof buildRpeSeries> }) {
           type="monotone"
           dataKey="value"
           name="RPE médio"
-          stroke={CHART_COLORS.primary}
+          stroke={colors.primary}
           strokeWidth={2}
           dot
           connectNulls

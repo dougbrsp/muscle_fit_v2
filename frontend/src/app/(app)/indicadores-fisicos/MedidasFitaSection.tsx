@@ -45,7 +45,6 @@ import { EM_DASH, fmtDate, fmtDecimal } from '@/lib/dashboard-format';
 import { usePagination } from '@/lib/pagination';
 import { localTodayIso } from '@/lib/report-markdown';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 /** Quantas medidas a lista busca de uma vez; a tabela pagina no cliente. */
 const LIST_LIMIT = 200;
@@ -122,16 +121,16 @@ export function MedidasFitaSection() {
   return (
     <Stack gap="md">
       <div>
-        <Title order={2} c={BRAND.textPrimary}>
+        <Title order={2} c="var(--mf-ink)">
           Medidas por fita
         </Title>
-        <Text c={BRAND.textMuted} size="sm">
+        <Text c="var(--mf-ink-2)" size="sm">
           Data, local, valor em centímetros e se foi medida no protocolo (mesmo horário, mesmo ponto, em jejum).
           Repetir o mesmo local no mesmo dia corrige a medida anterior. As séries aparecem em Dashboard › Corpo.
         </Text>
       </div>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Stack gap="sm">
           {!tabelaDisponivel && (
             <Alert color="yellow" variant="light" icon={<IconInfoCircle size={18} />}>
@@ -197,7 +196,7 @@ export function MedidasFitaSection() {
             />
             <Button
               leftSection={<IconPlus size={16} />}
-              color="brand"
+              color="mf"
               onClick={submit}
               loading={salvar.isPending}
               disabled={!tabelaDisponivel}
@@ -212,7 +211,7 @@ export function MedidasFitaSection() {
               {lista.isLoading && <DashboardCardSkeleton rows={3} />}
               {lista.isError && <ErrorState title="Não foi possível listar as medidas." error={lista.error} />}
               {lista.data && itens.length === 0 && (
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c="var(--mf-ink-2)">
                   Nenhuma medida registrada ainda.
                 </Text>
               )}
