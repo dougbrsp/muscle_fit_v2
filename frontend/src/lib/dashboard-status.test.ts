@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LIGHT_TOKENS } from '@/theme';
 import {
   DATA_NATURE_ORDER,
   DATA_QUALITY_ORDER,
@@ -296,13 +297,13 @@ describe('hex no tema claro (#559)', () => {
     }
   });
 
-  it('todo hex de todo domínio tem par AA (4,5:1) sobre #FFFFFF e #F5F2ED', () => {
+  it('todo hex de todo domínio tem par AA (4,5:1) sobre #FFFFFF e o fundo do claro', () => {
     for (const domain of Object.keys(STATUS_DOMAIN_ORDER) as StatusDomain[]) {
       for (const code of [...STATUS_DOMAIN_ORDER[domain], 'CODIGO_FORA_DO_CONTRATO']) {
         const light = statusVisual(domain, code, 'light');
         expect(light.hex, `${domain}.${code}`).toMatch(/^#[0-9a-fA-F]{6}$/);
         expect(contrast(light.hex, '#FFFFFF'), `${domain}.${code} ${light.hex}`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(light.hex, '#F5F2ED'), `${domain}.${code} ${light.hex}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(light.hex, LIGHT_TOKENS.bg), `${domain}.${code} ${light.hex}`).toBeGreaterThanOrEqual(4.5);
         expect(light.label).toBe(statusVisual(domain, code).label);
       }
     }

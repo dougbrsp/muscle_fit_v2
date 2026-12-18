@@ -139,6 +139,12 @@ function ratio(a: string, b: string): number {
 
 describe('claro passa AA (4,5:1 texto, 3:1 componente)', () => {
   const T = LIGHT_TOKENS;
+  // Fundo da variante `light`: shade 7 da cor a 10% sobre a superfície.
+  const tint = (fg: string, bg: string, a = 0.1) => {
+    const [f, b] = [fg, bg].map((h) => parseInt(h.slice(1), 16));
+    const ch = (n: number, s: number) => (n >> s) & 255;
+    return `#${[16, 8, 0].map((s) => Math.round(ch(f, s) * a + ch(b, s) * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
+  };
   const text: Array<[string, string, string]> = [
     ['ink/bg', T.ink, T.bg],
     ['ink/surface', T.ink, T.surface],
@@ -172,8 +178,8 @@ describe('claro passa AA (4,5:1 texto, 3:1 componente)', () => {
     ['text-success/card', MF_VARS_LIGHT['--mf-text-success'], MF_VARS_LIGHT['--mf-card']],
     ['ink/selecionado', T.ink, MF_VARS_LIGHT['--mf-selected-bg']],
     ['accent/selecionado', T.accentText, MF_VARS_LIGHT['--mf-selected-bg']],
-    ['variante light da mf sobre a tinta em surface', brandLight[8], '#F9ECE7'],
-    ['variante light da mf sobre a tinta em bg', brandLight[8], '#F0E0D6'],
+    ['variante light da mf sobre a tinta em surface', brandLight[8], tint(brandLight[7], T.surface)],
+    ['variante light da mf sobre a tinta em bg', brandLight[8], tint(brandLight[7], T.bg)],
   ];
   it.each(text)('%s', (_n, fg, bg) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(4.5);
@@ -181,18 +187,13 @@ describe('claro passa AA (4,5:1 texto, 3:1 componente)', () => {
 
   it('borda de campo 3:1 sobre o fundo', () => {
     expect(ratio(T.borderInput, T.bg)).toBeGreaterThanOrEqual(3);
+    expect(ratio(T.borderInput, T.surface)).toBeGreaterThanOrEqual(3);
   });
 
   it('por que o rótulo é #FFFFFF: o white do tema (#F5F5F5) fica abaixo de AA no gradiente', () => {
     expect(ratio(BRAND.textPrimary, T.actionFrom)).toBeLessThan(4.5);
   });
 
-  // Fundo da variante `light`: shade 7 da cor a 10% sobre a superfície.
-  const tint = (fg: string, bg: string, a = 0.1) => {
-    const [f, b] = [fg, bg].map((h) => parseInt(h.slice(1), 16));
-    const ch = (n: number, s: number) => (n >> s) & 255;
-    return `#${[16, 8, 0].map((s) => Math.round(ch(f, s) * a + ch(b, s) * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
-  };
   it.each(Object.entries(NAMED_TEXT_LIGHT))('cor nomeada %s: -text e -light-color AA', (name, c) => {
     const own = cssVariablesResolver(theme as never).light as Record<string, string>;
     expect(own[`--mantine-color-${name}-text`]).toBe(c);
@@ -288,11 +289,14 @@ describe('vidro efetivo', () => {
     const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     const m = LIGHT_TOKENS.glass.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/)!;
     const a = Number(m[4]);
-    // pior caso: fundo liso (sem mancha) e fundo com a mancha laranja mais forte
+    // pior caso: fundo liso (sem mancha) e o centro de cada mancha, lida do próprio token
     const bg = hex(LIGHT_TOKENS.bg);
-    const blobbed = [0, 1, 2].map((i) => Math.round(bg[i] * (1 - 0.22) + [255, 149, 0][i] * 0.22));
+    const blobbed = [LIGHT_TOKENS.blobA, LIGHT_TOKENS.blobB].map((blob) => {
+      const b = blob.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/)!.slice(1).map(Number);
+      return [0, 1, 2].map((i) => Math.round(bg[i] * (1 - b[3]) + b[i] * b[3]));
+    });
     const eff = hex(LIGHT_TOKENS.glassEffective);
-    for (const base of [bg, blobbed]) {
+    for (const base of [bg, ...blobbed]) {
       const out = [0, 1, 2].map((i) => Number(m[i + 1]) * a + base[i] * (1 - a));
       // o efetivo documentado precisa ser o mais escuro (pior caso) dos dois: contraste não pode piorar
       expect(luminance('#' + out.map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''))).toBeGreaterThanOrEqual(

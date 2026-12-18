@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRAND, MF_VARS_DARK, WORKOUT_MODE_TOKENS } from '@/theme';
+import { BRAND, LIGHT_TOKENS, MF_VARS_DARK, WORKOUT_MODE_TOKENS } from '@/theme';
 import {
   CHART_AXIS_TICK,
   CHART_COLORS,
@@ -24,7 +24,7 @@ const contrast = (a: string, b: string) => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 };
-const BACKGROUNDS = ['#FFFFFF', '#F5F2ED'];
+const BACKGROUNDS = ['#FFFFFF', LIGHT_TOKENS.bg];
 
 // #559: o escuro é idêntico ao de antes; o claro separa cores que colidiam.
 describe('chartTheme por esquema', () => {

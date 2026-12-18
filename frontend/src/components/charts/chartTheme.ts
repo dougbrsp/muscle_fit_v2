@@ -43,7 +43,7 @@ export const CHART_COLORS = {
   negative: BRAND.red,
 } as const;
 
-// Claro: AA 4,5:1 sobre #FFFFFF e #F5F2ED (positivo/negativo também viram texto,
+// Claro: AA 4,5:1 sobre #FFFFFF e LIGHT_TOKENS.bg (positivo/negativo também viram texto,
 // p. ex. no TrendBadge). Primária e secundária ficam distantes em matiz e luz.
 const CHART_COLORS_LIGHT: Record<keyof typeof CHART_COLORS, string> = {
   primary: '#C2410C',

@@ -983,7 +983,7 @@ function statusVisualDark(domain: StatusDomain, code: string | null | undefined)
 /**
  * Variante do `hex` para o tema claro (#559): os hex do registro foram feitos
  * para fundo escuro e vários ficam abaixo de 4,5:1 sobre branco. Cada um tem
- * aqui um par AA sobre #FFFFFF e #F5F2ED; o escuro não muda.
+ * aqui um par AA sobre #FFFFFF e LIGHT_TOKENS.bg; o escuro não muda.
  */
 const LIGHT_STATUS_HEX: Readonly<Record<string, string>> = {
   '#e03131': '#B42318',
