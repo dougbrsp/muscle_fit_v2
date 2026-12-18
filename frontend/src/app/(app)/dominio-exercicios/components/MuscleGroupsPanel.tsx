@@ -180,12 +180,12 @@ export function MuscleGroupsPanel({ isAdmin }: { isAdmin: boolean }) {
           </Text>
         </div>
         {isAdmin ? (
-          <Button color="brand" leftSection={<IconPlus size={16} />} onClick={startCreate}>
+          <Button color="mf" leftSection={<IconPlus size={16} />} onClick={startCreate}>
             Novo grupo
           </Button>
         ) : (
           <Tooltip label="Ação restrita a administradores">
-            <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+            <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
               Novo grupo
             </Button>
           </Tooltip>
@@ -200,7 +200,7 @@ export function MuscleGroupsPanel({ isAdmin }: { isAdmin: boolean }) {
 
       {groupsQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando grupos musculares...</Text>
         </Group>
       )}
@@ -317,7 +317,7 @@ export function MuscleGroupsPanel({ isAdmin }: { isAdmin: boolean }) {
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button color="brand" loading={saveMutation.isPending} disabled={!name.trim()} onClick={submitForm}>
+            <Button color="mf" loading={saveMutation.isPending} disabled={!name.trim()} onClick={submitForm}>
               Salvar
             </Button>
           </Group>

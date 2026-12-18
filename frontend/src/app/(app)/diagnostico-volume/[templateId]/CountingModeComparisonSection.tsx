@@ -64,7 +64,7 @@ export function CountingModeComparisonSection({ comparison, isPending, error }: 
       )}
       {isPending && !comparison ? (
         <Group justify="center" py="xs">
-          <Loader size="xs" color="brand" />
+          <Loader size="xs" color="mf" />
         </Group>
       ) : error && !comparison ? (
         <Text size="xs" c="var(--mf-ink-2)">

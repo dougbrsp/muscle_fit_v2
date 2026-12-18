@@ -157,7 +157,7 @@ export function PreferenciasTreinoClient() {
 
       {preferencesQuery.isLoading ? (
         <Group justify="center" py="xl">
-          <Loader color="brand" />
+          <Loader color="mf" />
         </Group>
       ) : preferencesQuery.isError ? (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>

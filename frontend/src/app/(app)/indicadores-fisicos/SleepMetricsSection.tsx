@@ -104,7 +104,7 @@ function SleepForm({
         }}
       />
 
-      <Button mt="sm" color="brand" loading={loading} onClick={() => onSubmit(form)}>
+      <Button mt="sm" color="mf" loading={loading} onClick={() => onSubmit(form)}>
         Salvar
       </Button>
     </Stack>
@@ -181,14 +181,14 @@ export function SleepMetricsSection() {
             Lançamento manual — duração, regularidade, sono profundo/REM e despertares.
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} color="brand" onClick={handleOpenCreate} fullWidth={!!RecordList}>
+        <Button leftSection={<IconPlus size={16} />} color="mf" onClick={handleOpenCreate} fullWidth={!!RecordList}>
           Novo lançamento
         </Button>
       </Group>
 
       {listQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando dados de sono...</Text>
         </Group>
       )}
@@ -253,7 +253,7 @@ export function SleepMetricsSection() {
                     <Table.Td>
                       <Group gap="xs" wrap="nowrap">
                         <Tooltip label="Editar">
-                          <ActionIcon variant="subtle" color="brand" onClick={() => handleOpenEdit(entry)}>
+                          <ActionIcon variant="subtle" color="mf" onClick={() => handleOpenEdit(entry)}>
                             <IconEdit size={16} />
                           </ActionIcon>
                         </Tooltip>

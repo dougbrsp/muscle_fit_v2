@@ -163,7 +163,7 @@ export function StepperField({
             size={44}
             radius="xl"
             variant="light"
-            color="brand"
+            color="mf"
             aria-label={`Diminuir ${label}`}
             disabled={current == null || current <= min}
             onClick={() => bump(-1)}
@@ -189,7 +189,7 @@ export function StepperField({
             size={44}
             radius="xl"
             variant="light"
-            color="brand"
+            color="mf"
             aria-label={`Aumentar ${label}`}
             disabled={current != null && current >= max}
             onClick={() => bump(1)}

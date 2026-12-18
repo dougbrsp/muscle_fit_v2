@@ -334,7 +334,7 @@ function Projecao({ data }: { data: NutritionDashboard }) {
           </StatGrid>
           {p.progress_percent != null ? (
             <div style={{ marginTop: 12 }}>
-              <Progress value={p.progress_percent} color="brand" aria-label={`${fmtDecimal(p.progress_percent, 0)}% do caminho até o alvo`} />
+              <Progress value={p.progress_percent} color="mf" aria-label={`${fmtDecimal(p.progress_percent, 0)}% do caminho até o alvo`} />
             </div>
           ) : null}
           {p.is_minimum_estimate ? (

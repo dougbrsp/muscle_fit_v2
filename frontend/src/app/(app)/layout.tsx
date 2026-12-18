@@ -36,7 +36,7 @@ export default function AuthenticatedLayout({ children }: { children: React.Reac
   if (state !== 'ok') {
     return (
       <Center style={{ minHeight: '100vh', background: 'var(--mf-bg)' }}>
-        <Loader color="brand" />
+        <Loader color="mf" />
       </Center>
     );
   }

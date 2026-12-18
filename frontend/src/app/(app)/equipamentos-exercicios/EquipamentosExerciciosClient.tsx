@@ -195,7 +195,7 @@ function ExerciseAliasesPopover({
     <Popover opened={opened} onChange={setOpened} width={300} position="bottom-end" withArrow shadow="md">
       <Popover.Target>
         <Tooltip label="Apelidos deste exercício">
-          <ActionIcon variant="subtle" color="brand" onClick={() => setOpened((current) => !current)}>
+          <ActionIcon variant="subtle" color="mf" onClick={() => setOpened((current) => !current)}>
             <IconTags size={16} />
           </ActionIcon>
         </Tooltip>
@@ -205,7 +205,7 @@ function ExerciseAliasesPopover({
           <Text size="sm" fw={600} c="var(--mf-ink)">
             Apelidos — {exerciseName}
           </Text>
-          {aliasesQuery.isLoading && <Loader size="xs" color="brand" />}
+          {aliasesQuery.isLoading && <Loader size="xs" color="mf" />}
           {aliasesQuery.isError && (
             <Text size="xs" c="red">
               {errorMessage(aliasesQuery.error, 'Não foi possível carregar os apelidos.')}
@@ -254,7 +254,7 @@ function ExerciseAliasesPopover({
               <ActionIcon
                 size="sm"
                 variant="light"
-                color="brand"
+                color="mf"
                 aria-label="Adicionar apelido"
                 loading={addMutation.isPending}
                 disabled={!newAlias.trim()}
@@ -790,7 +790,7 @@ export function EquipamentosExerciciosClient() {
         </Text>
       </div>
 
-      <Tabs defaultValue="associacoes" color="brand" keepMounted={false}>
+      <Tabs defaultValue="associacoes" color="mf" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="associacoes">Associações</Tabs.Tab>
           <Tabs.Tab value="massa">Associação em massa</Tabs.Tab>
@@ -803,12 +803,12 @@ export function EquipamentosExerciciosClient() {
           <Stack gap="md">
             <Group justify="flex-end">
               {isAdmin ? (
-                <Button color="brand" leftSection={<IconLink size={16} />} onClick={openCreate}>
+                <Button color="mf" leftSection={<IconLink size={16} />} onClick={openCreate}>
                   Nova associação
                 </Button>
               ) : (
                 <Tooltip label="Ação restrita a administradores">
-                  <Button color="brand" leftSection={<IconLink size={16} />} disabled>
+                  <Button color="mf" leftSection={<IconLink size={16} />} disabled>
                     Nova associação
                   </Button>
                 </Tooltip>
@@ -854,7 +854,7 @@ export function EquipamentosExerciciosClient() {
 
         {mappingsQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
+            <Loader size="sm" color="mf" />
             <Text c="var(--mf-ink-2)">Carregando associações...</Text>
           </Group>
         )}
@@ -891,7 +891,7 @@ export function EquipamentosExerciciosClient() {
                     <Table.Td c="var(--mf-ink-2)">{link.exercise_amazfit_name || '-'}</Table.Td>
                     <Table.Td>
                       {link.primary_group ? (
-                        <Badge variant="light" color="brand">
+                        <Badge variant="light" color="mf">
                           {link.primary_group}
                         </Badge>
                       ) : (
@@ -990,7 +990,7 @@ export function EquipamentosExerciciosClient() {
                 <Text fw={600} c="var(--mf-ink)" mb="sm">
                   1. Grupo muscular
                 </Text>
-                {muscleGroupsQuery.isLoading && <Loader size="sm" color="brand" />}
+                {muscleGroupsQuery.isLoading && <Loader size="sm" color="mf" />}
                 {muscleGroupsQuery.isError && (
                   <Alert color="red" icon={<IconAlertTriangle size={16} />}>
                     {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
@@ -1061,7 +1061,7 @@ export function EquipamentosExerciciosClient() {
                     )}
                   </Alert>
                 )}
-                {browsableEquipmentLoading && <Loader size="sm" color="brand" />}
+                {browsableEquipmentLoading && <Loader size="sm" color="mf" />}
                 <Stack gap={4}>
                   {browsableEquipmentItems.map((eq) => (
                     <Paper
@@ -1116,7 +1116,7 @@ export function EquipamentosExerciciosClient() {
                     </Text>
                   </div>
                   {massEquipment && massGroup && (
-                    <Badge variant="light" color="brand">
+                    <Badge variant="light" color="mf">
                       {massDraft.size} marcado(s)
                     </Badge>
                   )}
@@ -1129,7 +1129,7 @@ export function EquipamentosExerciciosClient() {
 
                 {massGroup && massEquipment && (massExercisesQuery.isLoading || massEquipmentLinksQuery.isLoading) && (
                   <Group>
-                    <Loader size="sm" color="brand" />
+                    <Loader size="sm" color="mf" />
                     <Text c="var(--mf-ink-2)">Carregando exercícios...</Text>
                   </Group>
                 )}
@@ -1164,7 +1164,7 @@ export function EquipamentosExerciciosClient() {
                               <Table.Tr key={exercise.id}>
                                 <Table.Td>
                                   <Checkbox
-                                    color="brand"
+                                    color="mf"
                                     checked={massDraft.has(exercise.id)}
                                     disabled={!isAdmin || massSaveMutation.isPending}
                                     onChange={(event) =>
@@ -1218,7 +1218,7 @@ export function EquipamentosExerciciosClient() {
                           </Button>
                           <Tooltip label="Ação restrita a administradores" disabled={isAdmin}>
                             <Button
-                              color="brand"
+                              color="mf"
                               leftSection={<IconDeviceFloppy size={16} />}
                               loading={massSaveMutation.isPending}
                               disabled={!isAdmin || massPendingCount === 0}
@@ -1240,12 +1240,12 @@ export function EquipamentosExerciciosClient() {
           <Stack gap="md">
             <Group justify="flex-end">
               {isAdmin ? (
-                <Button color="brand" leftSection={<IconPlus size={16} />} onClick={openCreateEquipment}>
+                <Button color="mf" leftSection={<IconPlus size={16} />} onClick={openCreateEquipment}>
                   Novo equipamento
                 </Button>
               ) : (
                 <Tooltip label="Ação restrita a administradores">
-                  <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+                  <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
                     Novo equipamento
                   </Button>
                 </Tooltip>
@@ -1280,7 +1280,7 @@ export function EquipamentosExerciciosClient() {
 
               {browsableEquipmentLoading && (
                 <Group>
-                  <Loader size="sm" color="brand" />
+                  <Loader size="sm" color="mf" />
                   <Text c="var(--mf-ink-2)">Carregando catálogo...</Text>
                 </Group>
               )}
@@ -1317,7 +1317,7 @@ export function EquipamentosExerciciosClient() {
                               {isAdmin ? (
                                 <>
                                   <Tooltip label="Editar equipamento">
-                                    <ActionIcon color="brand" variant="subtle" onClick={() => openEditEquipment(eq)}>
+                                    <ActionIcon color="mf" variant="subtle" onClick={() => openEditEquipment(eq)}>
                                       <IconPencil size={16} />
                                     </ActionIcon>
                                   </Tooltip>
@@ -1335,7 +1335,7 @@ export function EquipamentosExerciciosClient() {
                                 </>
                               ) : (
                                 <Tooltip label="Ação restrita a administradores">
-                                  <ActionIcon color="brand" variant="subtle" disabled>
+                                  <ActionIcon color="mf" variant="subtle" disabled>
                                     <IconPencil size={16} />
                                   </ActionIcon>
                                 </Tooltip>
@@ -1426,7 +1426,7 @@ export function EquipamentosExerciciosClient() {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               loading={createMutation.isPending}
               disabled={!canSubmitCreate}
               onClick={() => createMutation.mutate()}
@@ -1537,7 +1537,7 @@ export function EquipamentosExerciciosClient() {
                 />
                 <Button
                   variant="light"
-                  color="brand"
+                  color="mf"
                   size="xs"
                   leftSection={<IconUpload size={14} />}
                   loading={uploadEquipmentPhotoMutation.isPending}
@@ -1577,7 +1577,7 @@ export function EquipamentosExerciciosClient() {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               disabled={!equipmentFormName.trim()}
               loading={upsertEquipmentMutation.isPending}
               onClick={() => upsertEquipmentMutation.mutate()}

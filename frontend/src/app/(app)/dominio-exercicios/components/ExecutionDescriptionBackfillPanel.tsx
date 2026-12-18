@@ -165,7 +165,7 @@ export function ExecutionDescriptionBackfillPanel({ isAdmin }: { isAdmin: boolea
           )}
           <Tooltip label={isAdmin ? 'Gera em lote pela OpenAI' : 'Ação restrita a administradores'}>
             <Button
-              color="brand"
+              color="mf"
               leftSection={<IconSparkles size={16} />}
               loading={running}
               disabled={!isAdmin || pending === 0 || !pendingQuery.isSuccess}
@@ -195,7 +195,7 @@ export function ExecutionDescriptionBackfillPanel({ isAdmin }: { isAdmin: boolea
               {progress ? `${progress.generated} gerada(s) · ${progress.failed} falha(s)` : ''}
             </Text>
           </Group>
-          <Progress value={percent} animated={running} color="brand" />
+          <Progress value={percent} animated={running} color="mf" />
         </Stack>
       )}
 

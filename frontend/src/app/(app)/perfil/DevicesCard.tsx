@@ -133,7 +133,7 @@ export function DeviceTokenReveal({ device, onDone }: DeviceTokenRevealProps) {
         {({ copied, copy }) => (
           <Button
             variant="light"
-            color={copied ? 'green' : 'brand'}
+            color={copied ? 'green' : 'mf'}
             leftSection={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
             onClick={copy}
           >
@@ -151,7 +151,7 @@ export function DeviceTokenReveal({ device, onDone }: DeviceTokenRevealProps) {
         <List.Item>Toque em Testar conexão.</List.Item>
       </List>
       <Group justify="flex-end">
-        <Button color="brand" onClick={onDone}>
+        <Button color="mf" onClick={onDone}>
           Já copiei
         </Button>
       </Group>
@@ -225,7 +225,7 @@ export function DevicesCard() {
               Dispositivos
             </Title>
           </Group>
-          <Button size="xs" color="brand" onClick={openPair}>
+          <Button size="xs" color="mf" onClick={openPair}>
             Novo dispositivo
           </Button>
         </Group>
@@ -235,7 +235,7 @@ export function DevicesCard() {
 
         {devicesQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
+            <Loader size="sm" color="mf" />
             <Text c="var(--mf-ink-2)">Carregando dispositivos...</Text>
           </Group>
         )}
@@ -270,7 +270,7 @@ export function DevicesCard() {
                 <Button variant="default" onClick={closePair}>
                   Cancelar
                 </Button>
-                <Button type="submit" color="brand" loading={pairMutation.isPending} disabled={!deviceName.trim()}>
+                <Button type="submit" color="mf" loading={pairMutation.isPending} disabled={!deviceName.trim()}>
                   Gerar token
                 </Button>
               </Group>

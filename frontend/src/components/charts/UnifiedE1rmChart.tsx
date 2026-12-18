@@ -16,11 +16,12 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartColors,
   CHART_GRID_STROKE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
+  useChartScheme,
 } from '@/components/charts/chartTheme';
 import type { UnifiedE1rmChart as UnifiedE1rmChartData } from '@/lib/exercise-progress';
 
@@ -30,6 +31,8 @@ import type { UnifiedE1rmChart as UnifiedE1rmChartData } from '@/lib/exercise-pr
  * linha. Tudo pronto em `buildUnifiedE1rmChart`; aqui só se desenha.
  */
 export function UnifiedE1rmChart({ chart, compact = false }: { chart: UnifiedE1rmChartData; compact?: boolean }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const labelByKey = new Map(chart.points.map((point) => [point.xKey, point.label]));
   return (
     <ResponsiveContainer width="100%" height="100%">
@@ -60,12 +63,12 @@ export function UnifiedE1rmChart({ chart, compact = false }: { chart: UnifiedE1r
             <ReferenceLine
               key={`deload-${point.xKey}`}
               x={point.xKey}
-              stroke={CHART_COLORS.compare}
+              stroke={colors.compare}
               strokeDasharray="4 4"
               label={
                 compact
                   ? undefined
-                  : { value: point.deloadLabel ?? 'Deload', position: 'insideTop', fontSize: 10, fill: CHART_COLORS.compare }
+                  : { value: point.deloadLabel ?? 'Deload', position: 'insideTop', fontSize: 10, fill: colors.compare }
               }
             />
           ))}
@@ -73,13 +76,13 @@ export function UnifiedE1rmChart({ chart, compact = false }: { chart: UnifiedE1r
           type="monotone"
           dataKey="value"
           name="1RM estimado"
-          stroke={CHART_COLORS.primary}
+          stroke={colors.primary}
           strokeWidth={2}
           dot={!compact}
           connectNulls
         />
         {chart.strengthPoints > 0 && (
-          <Scatter dataKey="strengthValue" name="1RM estimado (força)" fill={CHART_COLORS.secondary} />
+          <Scatter dataKey="strengthValue" name="1RM estimado (força)" fill={colors.secondary} />
         )}
       </ComposedChart>
     </ResponsiveContainer>

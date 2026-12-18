@@ -162,7 +162,7 @@ export function MuscleContributionsSection({
                     allowDeselect={false}
                     w={140}
                   />
-                  <Button size="xs" color="brand" loading={upsertMutation.isPending} onClick={() => confirmRoleEdit(contribution)}>
+                  <Button size="xs" color="mf" loading={upsertMutation.isPending} onClick={() => confirmRoleEdit(contribution)}>
                     Confirmar
                   </Button>
                   <Button size="xs" variant="default" onClick={() => setEditingGroupId(null)}>
@@ -182,7 +182,7 @@ export function MuscleContributionsSection({
               <Group gap={4}>
                 <ActionIcon
                   variant="subtle"
-                  color="brand"
+                  color="mf"
                   onClick={() => {
                     setEditingGroupId(contribution.muscle_group_id);
                     setEditingRole(contribution.role);
@@ -254,7 +254,7 @@ export function MuscleContributionsSection({
                 {...MUSCLE_CONTRIBUTION_WEIGHT_INPUT}
                 w={100}
               />
-              <Button color="brand" onClick={confirmAdd} disabled={!newGroupId} loading={upsertMutation.isPending}>
+              <Button color="mf" onClick={confirmAdd} disabled={!newGroupId} loading={upsertMutation.isPending}>
                 Confirmar
               </Button>
               <Button
@@ -269,7 +269,7 @@ export function MuscleContributionsSection({
             </Group>
           ) : (
             <Group>
-              <Button variant="light" color="brand" onClick={openAdd} disabled={availableGroups.length === 0}>
+              <Button variant="light" color="mf" onClick={openAdd} disabled={availableGroups.length === 0}>
                 Adicionar
               </Button>
               {availableGroups.length === 0 && muscleGroupsQuery.isSuccess && (
@@ -285,7 +285,7 @@ export function MuscleContributionsSection({
       {!isAdmin && (
         <Tooltip label="Ação restrita a administradores">
           <Group>
-            <Button variant="light" color="brand" disabled>
+            <Button variant="light" color="mf" disabled>
               Adicionar
             </Button>
           </Group>

@@ -107,7 +107,7 @@ export default function InsightsPage() {
 
           <Button
             leftSection={<IconBrain size={16} />}
-            color="brand"
+            color="mf"
             loading={generateMutation.isPending}
             disabled={!question.trim()}
             onClick={handleGenerate}

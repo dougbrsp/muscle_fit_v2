@@ -113,12 +113,12 @@ export function EquipmentTypesPanel({ isAdmin }: { isAdmin: boolean }) {
           </Text>
         </div>
         {isAdmin ? (
-          <Button color="brand" leftSection={<IconPlus size={16} />} onClick={startCreate}>
+          <Button color="mf" leftSection={<IconPlus size={16} />} onClick={startCreate}>
             Novo tipo
           </Button>
         ) : (
           <Tooltip label="Ação restrita a administradores">
-            <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+            <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
               Novo tipo
             </Button>
           </Tooltip>
@@ -140,7 +140,7 @@ export function EquipmentTypesPanel({ isAdmin }: { isAdmin: boolean }) {
 
       {typesQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando tipos de equipamento...</Text>
         </Group>
       )}
@@ -251,7 +251,7 @@ export function EquipmentTypesPanel({ isAdmin }: { isAdmin: boolean }) {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               loading={saveMutation.isPending}
               disabled={!code.trim() || !name.trim()}
               onClick={submitForm}

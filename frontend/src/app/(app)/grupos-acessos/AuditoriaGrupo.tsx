@@ -26,7 +26,7 @@ export function AuditoriaGrupo({ group, users }: Props) {
   if (query.isLoading) {
     return (
       <Group>
-        <Loader size="sm" color="brand" />
+        <Loader size="sm" color="mf" />
         <Text c="var(--mf-ink-2)">Carregando auditoria...</Text>
       </Group>
     );

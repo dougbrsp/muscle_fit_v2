@@ -113,7 +113,7 @@ function GeneratingBlock({ generation, now }: { generation: ExerciseCardGenerati
       <Skeleton w={PREVIEW_WIDTH} maw="100%" radius="md" style={{ aspectRatio: '2 / 3' }} />
       <Stack gap={6} style={{ flex: '1 1 180px' }}>
         <Group gap="xs">
-          <Loader size="xs" color="brand" />
+          <Loader size="xs" color="mf" />
           <Text fw={600} c="var(--mf-ink)">
             {generation.status === 'PENDING' ? 'Na fila para gerar…' : 'Gerando o card…'}
           </Text>
@@ -247,7 +247,7 @@ function ReviewBlock({
         <Stack gap={4} style={{ flex: '1 1 180px' }}>
           {publishing && (
             <Group gap="xs">
-              <Loader size="xs" color="brand" />
+              <Loader size="xs" color="mf" />
               <Text size="sm" fw={600} c="var(--mf-ink)">
                 Publicando o card…
               </Text>
@@ -394,7 +394,7 @@ export function ExerciseCardSection({
   if (cardQuery.isLoading || (canManage && listQuery.isLoading)) {
     return (
       <Group data-card-state="loading">
-        <Loader size="sm" color="brand" />
+        <Loader size="sm" color="mf" />
         <Text c="var(--mf-ink-2)">Carregando card com fotos...</Text>
       </Group>
     );
@@ -544,7 +544,7 @@ export function ExerciseCardSection({
             {!draftExpired && (
               <ActionTooltip label={lockReason}>
                 <Button
-                  color="brand"
+                  color="mf"
                   leftSection={<IconCheck size={16} />}
                   loading={approveMutation.isPending}
                   disabled={locked && !approveMutation.isPending}
@@ -559,7 +559,7 @@ export function ExerciseCardSection({
             )}
             <ActionTooltip label={lockReason}>
               <Button
-                color={draftExpired ? 'brand' : undefined}
+                color={draftExpired ? 'mf' : undefined}
                 variant={draftExpired ? 'filled' : 'light'}
                 leftSection={<IconRefresh size={16} />}
                 disabled={locked}
@@ -596,7 +596,7 @@ export function ExerciseCardSection({
           <>
             <ActionTooltip label={lockReason}>
               <Button
-                color="brand"
+                color="mf"
                 variant="light"
                 leftSection={<IconRefresh size={16} />}
                 loading={startMutation.isPending}
@@ -626,7 +626,7 @@ export function ExerciseCardSection({
         ) : published ? (
           <ActionTooltip label={lockReason}>
             <Button
-              color="brand"
+              color="mf"
               variant="light"
               leftSection={<IconSparkles size={16} />}
               disabled={locked}
@@ -644,7 +644,7 @@ export function ExerciseCardSection({
         ) : (
           <ActionTooltip label={lockReason}>
             <Button
-              color="brand"
+              color="mf"
               leftSection={<IconSparkles size={16} />}
               loading={startMutation.isPending}
               disabled={locked && !startMutation.isPending}

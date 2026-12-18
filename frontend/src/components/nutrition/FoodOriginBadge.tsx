@@ -14,7 +14,7 @@ export function FoodOriginBadge({ origin, fallback = null, isPublic = true, size
   const texto = origin?.label ?? fallback;
   if (!texto) return null;
   return (
-    <Badge size={size} variant="light" color={isPublic ? 'brand' : 'gray'} data-origin={origin?.code} style={{ flex: '0 0 auto' }}>
+    <Badge size={size} variant="light" color={isPublic ? 'mf' : 'gray'} data-origin={origin?.code} style={{ flex: '0 0 auto' }}>
       {texto}
     </Badge>
   );

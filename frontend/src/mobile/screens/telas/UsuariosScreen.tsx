@@ -240,7 +240,7 @@ export function UsuariosScreen() {
       title={resetTarget ? `Resetar senha de ${resetTarget.username}` : 'Resetar senha'}
       footer={
         resetPasswordMutation.data ? (
-          <SheetButton color="brand" onClick={closeReset}>
+          <SheetButton color="mf" onClick={closeReset}>
             Fechar
           </SheetButton>
         ) : (
@@ -249,7 +249,7 @@ export function UsuariosScreen() {
               Cancelar
             </SheetButton>
             <SheetButton
-              color="brand"
+              color="mf"
               loading={resetPasswordMutation.isPending}
               onClick={() => resetTarget && resetPasswordMutation.mutate(resetTarget.id)}
             >
@@ -273,7 +273,7 @@ export function UsuariosScreen() {
               </Code>
               <CopyButton value={resetPasswordMutation.data.temporary_password}>
                 {({ copied, copy }) => (
-                  <Button variant="light" mih={44} color={copied ? 'teal' : 'brand'} onClick={copy}>
+                  <Button variant="light" mih={44} color={copied ? 'teal' : 'mf'} onClick={copy}>
                     {copied ? 'Copiado' : 'Copiar'}
                   </Button>
                 )}
@@ -368,7 +368,7 @@ export function UsuariosScreen() {
             <Button variant="default" size="md" mih={48} onClick={() => setView({ kind: 'list' })}>
               Cancelar
             </Button>
-            <Button size="md" color="brand" mih={48} style={{ flex: 1 }} disabled={!canSubmitCreate} loading={createMutation.isPending} onClick={() => submitCreate()}>
+            <Button size="md" color="mf" mih={48} style={{ flex: 1 }} disabled={!canSubmitCreate} loading={createMutation.isPending} onClick={() => submitCreate()}>
               Criar usuário
             </Button>
           </Group>
@@ -386,7 +386,7 @@ export function UsuariosScreen() {
           <Group gap="sm" align="center">
             <UserAvatar userId={editTarget.id} hasPhoto={liveEditTarget?.has_photo} version={photoVersions[editTarget.id] || 0} alt={editTarget.username} size={64} />
             <Stack gap={6}>
-              <Button variant="light" color="brand" mih={44} leftSection={<IconUpload size={14} />} loading={uploadPhotoMutation.isPending} onClick={() => photoInputRef.current?.click()}>
+              <Button variant="light" color="mf" mih={44} leftSection={<IconUpload size={14} />} loading={uploadPhotoMutation.isPending} onClick={() => photoInputRef.current?.click()}>
                 Trocar foto
               </Button>
               {liveEditTarget?.has_photo ? (
@@ -423,7 +423,7 @@ export function UsuariosScreen() {
             onChange={(e) => setEditActive(e.currentTarget.checked)}
             disabled={isEditingSelf}
             description={isEditingSelf ? 'Você não pode desativar a própria conta.' : undefined}
-            color="brand"
+            color="mf"
           />
           {isEditingSelf ? (
             <Alert color="gray" variant="light" icon={<IconAlertTriangle size={16} />}>
@@ -432,7 +432,7 @@ export function UsuariosScreen() {
           ) : (
             <>
               {ctrl.canEdit && (
-                <Button variant="light" color="brand" mih={48} leftSection={<IconKey size={16} />} onClick={() => openReset(editTarget)}>
+                <Button variant="light" color="mf" mih={48} leftSection={<IconKey size={16} />} onClick={() => openReset(editTarget)}>
                   Resetar senha
                 </Button>
               )}
@@ -456,7 +456,7 @@ export function UsuariosScreen() {
             <Button variant="default" size="md" mih={48} onClick={() => setView({ kind: 'list' })}>
               Cancelar
             </Button>
-            <Button size="md" color="brand" mih={48} style={{ flex: 1 }} loading={updateMutation.isPending} onClick={saveEdit}>
+            <Button size="md" color="mf" mih={48} style={{ flex: 1 }} loading={updateMutation.isPending} onClick={saveEdit}>
               Salvar
             </Button>
           </Group>
@@ -503,7 +503,7 @@ export function UsuariosScreen() {
       />
       {ctrl.canEdit && (
         <StickyAction>
-          <Button fullWidth size="lg" color="brand" mih={48} leftSection={<IconPlus size={20} />} onClick={() => setView({ kind: 'create' })}>
+          <Button fullWidth size="lg" color="mf" mih={48} leftSection={<IconPlus size={20} />} onClick={() => setView({ kind: 'create' })}>
             Novo usuário
           </Button>
         </StickyAction>

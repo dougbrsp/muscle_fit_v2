@@ -264,7 +264,7 @@ export function ExternalMappingsSection({
                 </Button>
                 <Button
                   size="xs"
-                  color="brand"
+                  color="mf"
                   leftSection={<IconDeviceFloppy size={14} />}
                   loading={saveMutation.isPending}
                   disabled={!editDraft.external_name.trim()}
@@ -281,7 +281,7 @@ export function ExternalMappingsSection({
           <Group key={mapping.id} justify="space-between" wrap="wrap" opacity={isTruthy(mapping.is_active) ? 1 : 0.55}>
             <Stack gap={2}>
               <Group gap="xs">
-                <Badge size="sm" variant="light" color="brand">
+                <Badge size="sm" variant="light" color="mf">
                   {mapping.provider}
                 </Badge>
                 <Text size="sm" c="var(--mf-ink)">
@@ -309,7 +309,7 @@ export function ExternalMappingsSection({
             {isAdmin ? (
               <Group gap={4} wrap="nowrap">
                 <Tooltip label="Editar">
-                  <ActionIcon variant="subtle" color="brand" onClick={() => startEdit(mapping)}>
+                  <ActionIcon variant="subtle" color="mf" onClick={() => startEdit(mapping)}>
                     <IconPencil size={16} />
                   </ActionIcon>
                 </Tooltip>
@@ -344,7 +344,7 @@ export function ExternalMappingsSection({
       )}
 
       {isAdmin && !createOpen && (
-        <Button variant="light" color="brand" leftSection={<IconPlus size={16} />} onClick={openCreate} style={{ alignSelf: 'flex-start' }}>
+        <Button variant="light" color="mf" leftSection={<IconPlus size={16} />} onClick={openCreate} style={{ alignSelf: 'flex-start' }}>
           Adicionar mapeamento externo
         </Button>
       )}
@@ -415,7 +415,7 @@ export function ExternalMappingsSection({
             </Button>
             <Button
               size="xs"
-              color="brand"
+              color="mf"
               loading={addMutation.isPending}
               disabled={!createDraft.external_name.trim()}
               onClick={() => addMutation.mutate()}

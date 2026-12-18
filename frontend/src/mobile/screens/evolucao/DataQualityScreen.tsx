@@ -65,7 +65,7 @@ function DataQualityContent() {
                     <ListGroup key={item.code}>
                       <ListBlock>
                         <div className={styles.badges}>
-                          <Badge color="brand" variant="light" radius="sm">{fmtInt(item.count)}</Badge>
+                          <Badge color="mf" variant="light" radius="sm">{fmtInt(item.count)}</Badge>
                           {item.scope === 'catalog' ? <Badge color="gray" variant="outline" radius="sm">Cadastro</Badge> : null}
                         </div>
                         <p className={styles.headline}>{item.label}</p>

@@ -31,7 +31,7 @@ export function DesktopOnlyScreen() {
         ) : null}
         Abra o MuscleFit no computador para usar esta seção. O resto do app continua aqui.
       </p>
-      <Button component={Link} href="/dashboard/" color="brand" size="md" fullWidth maw={320} mih={44}>
+      <Button component={Link} href="/dashboard/" color="mf" size="md" fullWidth maw={320} mih={44}>
         Ir para o Início
       </Button>
     </section>

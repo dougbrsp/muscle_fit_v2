@@ -170,7 +170,7 @@ export function QuickEntryForm({ date, today, touch = false, onSaved, onCancel }
           </Alert>
         )}
         <Group grow={touch}>
-          <Button type="submit" color="brand" loading={salvar.isPending} disabled={corpo === null} mih={alt}>
+          <Button type="submit" color="mf" loading={salvar.isPending} disabled={corpo === null} mih={alt}>
             Lançar
           </Button>
           <Button variant="default" onClick={onCancel} mih={alt}>

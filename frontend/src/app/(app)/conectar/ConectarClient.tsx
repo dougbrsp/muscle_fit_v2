@@ -137,7 +137,7 @@ export function ConectarClient() {
 
         {pedido && infoQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
+            <Loader size="sm" color="mf" />
             <Text c="var(--mf-ink-2)">Carregando pedido...</Text>
           </Group>
         )}
@@ -211,7 +211,7 @@ export function ConectarClient() {
                 Negar
               </Button>
               <Button
-                color="brand"
+                color="mf"
                 loading={busy}
                 disabled={domains.length === 0}
                 onClick={() => decide.mutate(buildDecisionBody(true, domains, writeSections, info.write_requested, catalog))}

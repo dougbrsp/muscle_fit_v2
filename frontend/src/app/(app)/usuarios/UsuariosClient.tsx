@@ -301,7 +301,7 @@ export function UsuariosClient() {
   if (currentUserQuery.isLoading) {
     return (
       <Group>
-        <Loader size="sm" color="brand" />
+        <Loader size="sm" color="mf" />
         <Text c="var(--mf-ink-2)">Carregando...</Text>
       </Group>
     );
@@ -337,7 +337,7 @@ export function UsuariosClient() {
           </Text>
         </div>
         {ctrl.canEdit && (
-          <Button color="brand" leftSection={<IconPlus size={16} />} onClick={openCreate}>
+          <Button color="mf" leftSection={<IconPlus size={16} />} onClick={openCreate}>
             Novo usuário
           </Button>
         )}
@@ -345,7 +345,7 @@ export function UsuariosClient() {
 
       {usersQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando usuários...</Text>
         </Group>
       )}
@@ -399,7 +399,7 @@ export function UsuariosClient() {
                     <Table.Td c="var(--mf-ink-2)">{user.full_name || '—'}</Table.Td>
                     <Table.Td c="var(--mf-ink-2)">{user.email || '—'}</Table.Td>
                     <Table.Td>
-                      <Badge variant="light" color={user.role === 'admin' ? 'brand' : 'gray'}>
+                      <Badge variant="light" color={user.role === 'admin' ? 'mf' : 'gray'}>
                         {roleLabel(user.role)}
                       </Badge>
                     </Table.Td>
@@ -412,20 +412,20 @@ export function UsuariosClient() {
                       <Group gap="xs" wrap="nowrap" justify="flex-end">
                         {ctrl.canEdit && (
                           <Tooltip label="Editar usuário">
-                            <ActionIcon color="brand" variant="subtle" onClick={() => openEdit(user)}>
+                            <ActionIcon color="mf" variant="subtle" onClick={() => openEdit(user)}>
                               <IconPencil size={16} />
                             </ActionIcon>
                           </Tooltip>
                         )}
                         {!ctrl.canEdit ? null : self ? (
                           <Tooltip label="Use 'Meu perfil' para trocar a própria senha">
-                            <ActionIcon color="brand" variant="subtle" disabled>
+                            <ActionIcon color="mf" variant="subtle" disabled>
                               <IconKey size={16} />
                             </ActionIcon>
                           </Tooltip>
                         ) : (
                           <Tooltip label="Resetar senha">
-                            <ActionIcon color="brand" variant="subtle" onClick={() => openReset(user)}>
+                            <ActionIcon color="mf" variant="subtle" onClick={() => openReset(user)}>
                               <IconKey size={16} />
                             </ActionIcon>
                           </Tooltip>
@@ -524,7 +524,7 @@ export function UsuariosClient() {
               <Button variant="default" onClick={closeCreate}>
                 Cancelar
               </Button>
-              <Button type="submit" color="brand" disabled={!canSubmitCreate} loading={createMutation.isPending}>
+              <Button type="submit" color="mf" disabled={!canSubmitCreate} loading={createMutation.isPending}>
                 Criar usuário
               </Button>
             </Group>
@@ -556,7 +556,7 @@ export function UsuariosClient() {
                   <Button
                     size="xs"
                     variant="light"
-                    color="brand"
+                    color="mf"
                     leftSection={<IconUpload size={14} />}
                     loading={uploadPhotoMutation.isPending}
                     onClick={() => editPhotoInputRef.current?.click()}
@@ -624,7 +624,7 @@ export function UsuariosClient() {
               onChange={(event) => setEditActive(event.currentTarget.checked)}
               disabled={isEditingSelf}
               description={isEditingSelf ? 'Você não pode desativar a própria conta.' : undefined}
-              color="brand"
+              color="mf"
             />
 
             {isEditingSelf ? (
@@ -635,7 +635,7 @@ export function UsuariosClient() {
             ) : (
               <Button
                 variant="light"
-                color="brand"
+                color="mf"
                 leftSection={<IconKey size={16} />}
                 onClick={() => {
                   closeEdit();
@@ -658,7 +658,7 @@ export function UsuariosClient() {
               <Button variant="default" onClick={closeEdit}>
                 Cancelar
               </Button>
-              <Button color="brand" loading={updateMutation.isPending} onClick={saveEdit}>
+              <Button color="mf" loading={updateMutation.isPending} onClick={saveEdit}>
                 Salvar
               </Button>
             </Group>
@@ -689,14 +689,14 @@ export function UsuariosClient() {
                 </Code>
                 <CopyButton value={resetPasswordMutation.data.temporary_password}>
                   {({ copied, copy }) => (
-                    <Button variant="light" color={copied ? 'teal' : 'brand'} onClick={copy}>
+                    <Button variant="light" color={copied ? 'teal' : 'mf'} onClick={copy}>
                       {copied ? 'Copiado' : 'Copiar'}
                     </Button>
                   )}
                 </CopyButton>
               </Group>
               <Group justify="flex-end">
-                <Button color="brand" onClick={closeReset}>
+                <Button color="mf" onClick={closeReset}>
                   Fechar
                 </Button>
               </Group>
@@ -720,7 +720,7 @@ export function UsuariosClient() {
                   Cancelar
                 </Button>
                 <Button
-                  color="brand"
+                  color="mf"
                   loading={resetPasswordMutation.isPending}
                   onClick={() => resetTarget && resetPasswordMutation.mutate(resetTarget.id)}
                 >

@@ -17,7 +17,7 @@ import dynamic from 'next/dynamic';
  */
 export const MuscleBodyMapLazy = dynamic(() => import('./MuscleBodyMap').then((m) => m.MuscleBodyMap), {
   ssr: false,
-  loading: () => <Loader size="sm" color="brand" />,
+  loading: () => <Loader size="sm" color="mf" />,
 });
 
 /** Começa a baixar o chunk do mapa corporal (uso: `useEffect(preloadMuscleBodyMap, [])`). */

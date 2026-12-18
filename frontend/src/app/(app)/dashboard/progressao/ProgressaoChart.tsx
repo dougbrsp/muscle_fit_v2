@@ -15,11 +15,13 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartColors,
   CHART_GRID_STROKE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
+  seriesDash,
+  useChartScheme,
 } from '@/components/charts/chartTheme';
 import type { ProgressionChartPoint } from '@/lib/progression-chart';
 
@@ -29,6 +31,8 @@ import type { ProgressionChartPoint } from '@/lib/progression-chart';
  * da linha de e1RM. Tudo vem pronto de `buildProgressionChart`.
  */
 export function ProgressaoChart({ chartData }: { chartData: ProgressionChartPoint[] }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const labelByKey = new Map(chartData.map((point, index) => [point.xKey ?? `${index}`, point.label]));
   const hasStrength = chartData.some((point) => point.e1rmForca != null);
   return (
@@ -54,9 +58,9 @@ export function ProgressaoChart({ chartData }: { chartData: ProgressionChartPoin
             <ReferenceLine
               key={`deload-${point.xKey}`}
               x={point.xKey}
-              stroke={CHART_COLORS.compare}
+              stroke={colors.compare}
               strokeDasharray="4 4"
-              label={{ value: point.deloadLabel ?? 'Deload', position: 'insideTop', fontSize: 10, fill: CHART_COLORS.compare }}
+              label={{ value: point.deloadLabel ?? 'Deload', position: 'insideTop', fontSize: 10, fill: colors.compare }}
             />
           ))}
         {chartData
@@ -65,16 +69,16 @@ export function ProgressaoChart({ chartData }: { chartData: ProgressionChartPoin
             <ReferenceLine
               key={`form-practice-${point.xKey}`}
               x={point.xKey}
-              stroke={CHART_COLORS.compare}
+              stroke={colors.compare}
               strokeDasharray="2 4"
-              label={{ value: point.formPracticeLabel ?? '', position: 'insideTop', fontSize: 10, fill: CHART_COLORS.compare }}
+              label={{ value: point.formPracticeLabel ?? '', position: 'insideTop', fontSize: 10, fill: colors.compare }}
             />
           ))}
         <Line
           type="monotone"
           dataKey="e1rm"
           name="1RM estimado"
-          stroke={CHART_COLORS.primary}
+          stroke={colors.primary}
           strokeWidth={2}
           dot={false}
           connectNulls
@@ -83,13 +87,14 @@ export function ProgressaoChart({ chartData }: { chartData: ProgressionChartPoin
           type="monotone"
           dataKey="carga"
           name="Carga de topo"
-          stroke={CHART_COLORS.compare}
+          stroke={colors.compare}
+          strokeDasharray={seriesDash(1, scheme)}
           strokeWidth={2}
           dot={false}
           connectNulls
         />
         {hasStrength && (
-          <Scatter dataKey="e1rmForca" name="1RM estimado (força)" fill={CHART_COLORS.secondary} />
+          <Scatter dataKey="e1rmForca" name="1RM estimado (força)" fill={colors.secondary} />
         )}
       </ComposedChart>
     </ResponsiveContainer>

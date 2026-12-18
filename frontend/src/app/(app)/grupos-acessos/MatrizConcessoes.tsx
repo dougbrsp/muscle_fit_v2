@@ -192,7 +192,7 @@ export function MatrizConcessoes({ group, catalog, canEdit, onDirtyChange }: Pro
           <Button variant="default" disabled={!dirty} onClick={() => setDraft(grantsToMatrix(group.grants))}>
             Descartar alterações
           </Button>
-          <Button color="brand" disabled={!dirty} loading={saveMutation.isPending} onClick={requestSave}>
+          <Button color="mf" disabled={!dirty} loading={saveMutation.isPending} onClick={requestSave}>
             Salvar concessões
           </Button>
         </Group>

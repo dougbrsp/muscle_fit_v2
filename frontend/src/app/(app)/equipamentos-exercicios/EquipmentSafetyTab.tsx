@@ -81,7 +81,7 @@ function TechniqueCheckboxes({
         return (
           <Checkbox
             key={technique.code}
-            color="brand"
+            color="mf"
             label={technique.name}
             description={
               blocked
@@ -155,7 +155,7 @@ function EquipmentSafetyModal({
     <Modal opened onClose={onClose} title={`Segurança — ${equipment.name}`} size="lg" centered>
       {safetyQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando...</Text>
         </Group>
       )}
@@ -222,7 +222,7 @@ function EquipmentSafetyModal({
             <Button variant="default" onClick={onClose}>
               Cancelar
             </Button>
-            <Button color="brand" leftSection={<IconDeviceFloppy size={16} />} onClick={save} loading={saveMutation.isPending}>
+            <Button color="mf" leftSection={<IconDeviceFloppy size={16} />} onClick={save} loading={saveMutation.isPending}>
               Salvar
             </Button>
           </Group>
@@ -322,7 +322,7 @@ function BatchByTypePanel({
 
         <Stack gap="xs">
           <Switch
-            color="brand"
+            color="mf"
             label="Aplicar RPE máximo seguro"
             checked={form.applyMaxSafeRpe}
             onChange={(event) => setForm({ ...form, applyMaxSafeRpe: event.currentTarget.checked })}
@@ -339,7 +339,7 @@ function BatchByTypePanel({
             />
           )}
           <Switch
-            color="brand"
+            color="mf"
             label="Aplicar incremento mínimo de carga TOTAL"
             checked={form.applyLoadIncrement}
             onChange={(event) => setForm({ ...form, applyLoadIncrement: event.currentTarget.checked })}
@@ -356,7 +356,7 @@ function BatchByTypePanel({
             />
           )}
           <Switch
-            color="brand"
+            color="mf"
             label="Aplicar técnicas compatíveis"
             checked={form.applyTechniques}
             onChange={(event) => setForm({ ...form, applyTechniques: event.currentTarget.checked })}
@@ -381,7 +381,7 @@ function BatchByTypePanel({
             {errorMessage(batchMutation.error, 'Não foi possível aplicar em lote.')}
           </Alert>
         )}
-        {progress && <Progress value={(progress.done / Math.max(progress.total, 1)) * 100} color="brand" />}
+        {progress && <Progress value={(progress.done / Math.max(progress.total, 1)) * 100} color="mf" />}
         {outcomes && failed.length === 0 && (
           <Alert color="green" icon={<IconCheck size={16} />}>
             {outcomes.length} equipamento(s) atualizado(s).
@@ -396,7 +396,7 @@ function BatchByTypePanel({
 
         <Group>
           <Button
-            color="brand"
+            color="mf"
             leftSection={<IconDeviceFloppy size={16} />}
             onClick={apply}
             disabled={targets.length === 0}
@@ -473,7 +473,7 @@ export function EquipmentSafetyTab({
               w={320}
             />
             <Switch
-              color="brand"
+              color="mf"
               label={`Só sem RPE máximo cadastrado (${missingCount})`}
               checked={onlyMissing}
               onChange={(event) => setOnlyMissing(event.currentTarget.checked)}
@@ -482,7 +482,7 @@ export function EquipmentSafetyTab({
 
           {loading ? (
             <Group>
-              <Loader size="sm" color="brand" />
+              <Loader size="sm" color="mf" />
               <Text c="var(--mf-ink-2)">Carregando catálogo...</Text>
             </Group>
           ) : (
@@ -517,7 +517,7 @@ export function EquipmentSafetyTab({
                       <Table.Td>
                         <Group justify="flex-end">
                           {canEdit && (
-                            <Button size="xs" variant="light" color="brand" leftSection={<IconPencil size={14} />} onClick={() => setEditing(item)}>
+                            <Button size="xs" variant="light" color="mf" leftSection={<IconPencil size={14} />} onClick={() => setEditing(item)}>
                               Editar
                             </Button>
                           )}

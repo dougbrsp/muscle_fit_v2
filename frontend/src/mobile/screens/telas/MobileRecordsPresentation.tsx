@@ -35,7 +35,7 @@ function RecordList({ label, rows, emptyText }: { label: string; rows: RecordLis
         footer={
           selected?.onEdit ? (
             <SheetButton
-              color="brand"
+              color="mf"
               onClick={() => {
                 selected.onEdit?.();
                 setOpenKey(null);
@@ -127,7 +127,7 @@ function PeriodComparison({
             {selected.toggle ? (
               <SheetButton
                 variant="light"
-                color="brand"
+                color="mf"
                 onClick={() => {
                   selected.toggle?.onToggle();
                   setOpenKey(null);
@@ -152,7 +152,7 @@ const SLOTS: Partial<PresentationSlots> = {
   ),
   saveAction: ({ label, onClick, loading }) => (
     <StickyAction>
-      <Button fullWidth size="lg" color="brand" mih={48} loading={loading} onClick={onClick}>
+      <Button fullWidth size="lg" color="mf" mih={48} loading={loading} onClick={onClick}>
         {label}
       </Button>
     </StickyAction>

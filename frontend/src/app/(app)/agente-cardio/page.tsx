@@ -268,7 +268,7 @@ export default function AgenteCardioPage() {
             <Select label="Janela de contexto" value={days} onChange={(value) => setDays(value || '14')} data={dayOptions} w={170} />
             <Button
               leftSection={<IconSparkles size={16} />}
-              color="brand"
+              color="mf"
               loading={isGenerating}
               onClick={handleGenerate}
             >
@@ -280,7 +280,7 @@ export default function AgenteCardioPage() {
 
       {contextQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando contexto...</Text>
         </Group>
       )}
@@ -419,7 +419,7 @@ export default function AgenteCardioPage() {
 
       {isGenerating && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Gerando recomendação com o Agente de Cardio...</Text>
         </Group>
       )}
@@ -430,7 +430,7 @@ export default function AgenteCardioPage() {
             <Title order={3} c="var(--mf-ink)">
               Recomendação gerada
             </Title>
-            <Badge color="brand" variant="light">
+            <Badge color="mf" variant="light">
               {formatDateOrDash(generatedResult.reference_date)}
             </Badge>
           </Group>
@@ -450,7 +450,7 @@ export default function AgenteCardioPage() {
           </Title>
           <Button
             variant="subtle"
-            color="brand"
+            color="mf"
             size="xs"
             leftSection={<IconRefresh size={14} />}
             onClick={() => historyQuery.refetch()}
@@ -461,7 +461,7 @@ export default function AgenteCardioPage() {
 
         {historyQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
+            <Loader size="sm" color="mf" />
             <Text c="var(--mf-ink-2)">Carregando histórico...</Text>
           </Group>
         )}
@@ -523,7 +523,7 @@ export default function AgenteCardioPage() {
 
         {historyTotalPages > 1 && (
           <Group justify="center" mt="md">
-            <Pagination total={historyTotalPages} value={historyPage} onChange={setHistoryPage} color="brand" />
+            <Pagination total={historyTotalPages} value={historyPage} onChange={setHistoryPage} color="mf" />
           </Group>
         )}
       </Paper>

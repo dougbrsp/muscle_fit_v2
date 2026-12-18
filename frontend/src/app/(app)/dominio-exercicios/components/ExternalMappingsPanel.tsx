@@ -322,21 +322,21 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
               }}
               mb={8}
             />
-            <Button variant="light" color="brand" onClick={() => mappingsQuery.refetch()} loading={mappingsQuery.isFetching}>
+            <Button variant="light" color="mf" onClick={() => mappingsQuery.refetch()} loading={mappingsQuery.isFetching}>
               Atualizar
             </Button>
-            <Badge color="brand" variant="light" mb={8}>
+            <Badge color="mf" variant="light" mb={8}>
               {total.toLocaleString('pt-BR')} mapeamento(s)
             </Badge>
           </Group>
 
           {isAdmin ? (
-            <Button color="brand" leftSection={<IconPlus size={16} />} onClick={openCreate}>
+            <Button color="mf" leftSection={<IconPlus size={16} />} onClick={openCreate}>
               Adicionar
             </Button>
           ) : (
             <Tooltip label="Ação restrita a administradores">
-              <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+              <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
                 Adicionar
               </Button>
             </Tooltip>
@@ -359,7 +359,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
 
         {mappingsQuery.isLoading ? (
           <Group>
-            <Loader size="sm" color="brand" />
+            <Loader size="sm" color="mf" />
             <Text c="var(--mf-ink-2)">Carregando mapeamentos...</Text>
           </Group>
         ) : (
@@ -388,7 +388,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
                         <Table.Tr key={item.id}>
                           <Table.Td c="var(--mf-ink)">{item.exercise_name}</Table.Td>
                           <Table.Td>
-                            <Badge variant="light" color="brand">
+                            <Badge variant="light" color="mf">
                               {item.provider}
                             </Badge>
                           </Table.Td>
@@ -463,7 +463,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
                       <Table.Tr key={item.id} opacity={isTruthy(item.is_active) ? 1 : 0.55}>
                         <Table.Td c="var(--mf-ink)">{item.exercise_name}</Table.Td>
                         <Table.Td>
-                          <Badge variant="light" color="brand">
+                          <Badge variant="light" color="mf">
                             {item.provider}
                           </Badge>
                         </Table.Td>
@@ -485,7 +485,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
                           {isAdmin ? (
                             <Group gap={4} wrap="nowrap">
                               <Tooltip label="Editar">
-                                <ActionIcon variant="light" color="brand" onClick={() => startEdit(item)}>
+                                <ActionIcon variant="light" color="mf" onClick={() => startEdit(item)}>
                                   <IconPencil size={16} />
                                 </ActionIcon>
                               </Tooltip>
@@ -506,7 +506,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
                           ) : (
                             <Tooltip label="Ação restrita a administradores">
                               <Group gap={4} wrap="nowrap">
-                                <ActionIcon variant="light" color="brand" disabled>
+                                <ActionIcon variant="light" color="mf" disabled>
                                   <IconPencil size={16} />
                                 </ActionIcon>
                                 <ActionIcon variant="light" color="red" disabled>
@@ -538,10 +538,10 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
                 {total === 0 ? 'Nenhum resultado' : `${rangeStart}–${rangeEnd} de ${total.toLocaleString('pt-BR')}`}
               </Text>
               <Group gap={4}>
-                <ActionIcon variant="light" color="brand" disabled={!canPrev} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+                <ActionIcon variant="light" color="mf" disabled={!canPrev} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
                   <IconChevronLeft size={16} />
                 </ActionIcon>
-                <ActionIcon variant="light" color="brand" disabled={!canNext} onClick={() => setOffset(offset + PAGE_SIZE)}>
+                <ActionIcon variant="light" color="mf" disabled={!canNext} onClick={() => setOffset(offset + PAGE_SIZE)}>
                   <IconChevronRight size={16} />
                 </ActionIcon>
               </Group>
@@ -623,7 +623,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               leftSection={<IconDeviceFloppy size={16} />}
               loading={createMutation.isPending}
               disabled={!createDraft.exercise_id || !createDraft.provider.trim() || !createDraft.external_name.trim()}

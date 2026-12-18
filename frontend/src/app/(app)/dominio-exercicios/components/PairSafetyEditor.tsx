@@ -68,7 +68,7 @@ export function PairSafetyEditor({ linkId, onClose }: { linkId: number; onClose:
     <Paper withBorder radius="md" p="md" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       {safetyQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text size="sm" c="var(--mf-ink-2)">
             Carregando segurança do par...
           </Text>
@@ -131,7 +131,7 @@ export function PairSafetyEditor({ linkId, onClose }: { linkId: number; onClose:
                 </div>
                 <SegmentedControl
                   size="xs"
-                  color="brand"
+                  color="mf"
                   data={PAIR_TECHNIQUE_CHOICES}
                   value={form.choices[technique.code] ?? 'inherit'}
                   onChange={(value) =>
@@ -160,7 +160,7 @@ export function PairSafetyEditor({ linkId, onClose }: { linkId: number; onClose:
             <Button variant="default" size="xs" onClick={onClose}>
               Fechar
             </Button>
-            <Button color="brand" size="xs" leftSection={<IconDeviceFloppy size={14} />} onClick={save} loading={saveMutation.isPending}>
+            <Button color="mf" size="xs" leftSection={<IconDeviceFloppy size={14} />} onClick={save} loading={saveMutation.isPending}>
               Salvar override
             </Button>
           </Group>

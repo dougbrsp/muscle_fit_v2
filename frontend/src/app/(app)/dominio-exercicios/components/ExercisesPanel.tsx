@@ -157,12 +157,12 @@ export function ExercisesPanel({
             />
           </Group>
           {isAdmin ? (
-            <Button color="brand" leftSection={<IconPlus size={16} />} onClick={openCreate}>
+            <Button color="mf" leftSection={<IconPlus size={16} />} onClick={openCreate}>
               Novo exercício
             </Button>
           ) : (
             <Tooltip label="Ação restrita a administradores">
-              <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+              <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
                 Novo exercício
               </Button>
             </Tooltip>
@@ -177,7 +177,7 @@ export function ExercisesPanel({
 
         {exercisesQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
+            <Loader size="sm" color="mf" />
             <Text c="var(--mf-ink-2)">Carregando exercícios...</Text>
           </Group>
         )}
@@ -300,7 +300,7 @@ export function ExercisesPanel({
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               loading={createMutation.isPending}
               disabled={!newName.trim()}
               onClick={() => createMutation.mutate()}

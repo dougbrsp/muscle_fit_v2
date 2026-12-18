@@ -191,7 +191,7 @@ function ContextoContent() {
         )}
       </QueryGate>
       <StickyAction>
-        <Button fullWidth size="lg" color="brand" mih={48} leftSection={<IconPlus size={18} />} disabled={!query.data || !online} onClick={open}>
+        <Button fullWidth size="lg" color="mf" mih={48} leftSection={<IconPlus size={18} />} disabled={!query.data || !online} onClick={open}>
           Registrar evento
         </Button>
       </StickyAction>
@@ -243,7 +243,7 @@ function RegistroSheet({
       onClose={onClose}
       title="Registrar evento de contexto"
       footer={
-        <Button fullWidth color="brand" mih={44} loading={salvar.isPending} disabled={!tabelaDisponivel || !online} onClick={submit}>
+        <Button fullWidth color="mf" mih={44} loading={salvar.isPending} disabled={!tabelaDisponivel || !online} onClick={submit}>
           Registrar
         </Button>
       }

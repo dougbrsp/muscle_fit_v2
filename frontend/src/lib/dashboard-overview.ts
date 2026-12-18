@@ -183,7 +183,6 @@ export type ProgressionBar = ProgressionStatusCount & {
   /** Parcela (0–1) do total de exercícios; 0 quando não há exercício. */
   share: number;
   color: string;
-  hex: string;
 };
 
 /**
@@ -200,7 +199,6 @@ export function progressionBars(block: ProgressionBlock): ProgressionBar[] {
         ...count,
         share: total > 0 ? count.count / total : 0,
         color: visual.color,
-        hex: visual.hex,
       };
     });
 }

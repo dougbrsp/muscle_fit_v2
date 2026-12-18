@@ -126,7 +126,7 @@ export default function IntervalsIcuPage() {
         </div>
         <Alert color="blue" icon={<IconAlertTriangle />} title="Integração não configurada">
           Configure sua chave do Intervals.icu no seu perfil para usar esta tela.{' '}
-          <Text component={Link} href="/perfil" fw={700} td="underline" c="brand">
+          <Text component={Link} href="/perfil" fw={700} td="underline" c="mf">
             Ir para o perfil
           </Text>
         </Alert>
@@ -155,7 +155,7 @@ export default function IntervalsIcuPage() {
 
       {statusQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Verificando status da integração...</Text>
         </Group>
       )}
@@ -168,7 +168,7 @@ export default function IntervalsIcuPage() {
 
       {dashboardQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando dashboard do Intervals.icu...</Text>
         </Group>
       )}
@@ -279,7 +279,7 @@ export default function IntervalsIcuPage() {
                   Minutos, calorias, distância e carga por dia no período selecionado.
                 </Text>
               </div>
-              <Badge color="brand" variant="light">
+              <Badge color="mf" variant="light">
                 {daily.length} dias
               </Badge>
             </Group>
@@ -339,7 +339,7 @@ export default function IntervalsIcuPage() {
                   repouso e HRV podem ser editados; o Intervals sobrescreve se enviar o dado do dia.
                 </Text>
               </div>
-              <Badge color="brand" variant="light">
+              <Badge color="mf" variant="light">
                 {wellnessTrend.length} dias
               </Badge>
             </Group>
@@ -415,7 +415,7 @@ export default function IntervalsIcuPage() {
                   automático diário.
                 </Text>
               </div>
-              <Badge color="brand" variant="light">
+              <Badge color="mf" variant="light">
                 {recent.length} linhas
               </Badge>
             </Group>

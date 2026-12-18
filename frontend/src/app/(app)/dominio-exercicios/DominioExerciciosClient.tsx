@@ -62,7 +62,7 @@ export function DominioExerciciosClient() {
         </Text>
       </div>
 
-      <Tabs defaultValue="exercicios" keepMounted={false} color="brand">
+      <Tabs defaultValue="exercicios" keepMounted={false} color="mf">
         <Tabs.List>
           <Tabs.Tab value="exercicios" leftSection={<IconBarbell size={16} />}>
             Exercícios

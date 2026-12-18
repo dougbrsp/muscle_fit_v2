@@ -118,7 +118,7 @@ export function VolumeDiagnosticView({
               {modeText}
             </Badge>
             {isModeB && (
-              <Badge variant="light" color="brand" data-counting-mode={counting.value}>
+              <Badge variant="light" color="mf" data-counting-mode={counting.value}>
                 Contagem: {counting.label}
               </Badge>
             )}
@@ -216,7 +216,7 @@ export function VolumeDiagnosticView({
             )}
             <Button
               size="xs"
-              color="brand"
+              color="mf"
               leftSection={<IconDeviceFloppy size={14} />}
               onClick={onSave}
               loading={isSaving}

@@ -95,7 +95,7 @@ export default function ExerciciosPage() {
         />
         <Button
           leftSection={<IconSearch size={16} />}
-          color="brand"
+          color="mf"
           onClick={handleSearch}
         >
           Buscar
