@@ -20,6 +20,7 @@ import {
   CHART_AXIS_TICK,
   chartColors,
   CHART_GRID_STROKE,
+  usePairHatch,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
@@ -106,10 +107,12 @@ export function SparklineChart({ values, color }: { values: Array<number | null>
 
 export function VolumeByGroupChart({ volumeByGroupChartData }: { volumeByGroupChartData: ChartRows }) {
   const scheme = useChartScheme();
+  const hatch = usePairHatch(scheme);
   const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={280}>
       <BarChart data={volumeByGroupChartData} margin={{ top: 8, right: 16, left: 0, bottom: 48 }}>
+        {hatch.defs}
         <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="4 4" vertical={false} />
         <XAxis dataKey="grupo" tick={CHART_AXIS_TICK} interval={0} angle={-30} textAnchor="end" height={70} />
         <YAxis tick={CHART_AXIS_TICK} width={48} />
@@ -121,7 +124,7 @@ export function VolumeByGroupChart({ volumeByGroupChartData }: { volumeByGroupCh
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
         <Bar dataKey="t0" name="T-0 (atual)" fill={colors.primary} radius={[4, 4, 0, 0]} />
-        <Bar dataKey="t1" name="T-1 (anterior)" fill={colors.compare} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="t1" name="T-1 (anterior)" {...hatch.barProps} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -158,10 +161,12 @@ export function TotalVolumeTrendChart({ totalVolumeTrendChartData }: { totalVolu
 
 export function RepsChart({ repsChartData, currentLabel, previousLabel }: { repsChartData: ChartRows; currentLabel: string; previousLabel: string }) {
   const scheme = useChartScheme();
+  const hatch = usePairHatch(scheme);
   const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={320}>
       <BarChart data={repsChartData} margin={{ top: 8, right: 16, left: 0, bottom: 48 }}>
+        {hatch.defs}
         <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="4 4" vertical={false} />
         <XAxis dataKey="grupo" tick={CHART_AXIS_TICK} interval={0} angle={-30} textAnchor="end" height={70} />
         <YAxis tick={CHART_AXIS_TICK} width={48} />
@@ -173,7 +178,7 @@ export function RepsChart({ repsChartData, currentLabel, previousLabel }: { reps
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
         <Bar dataKey="atual" name={currentLabel} fill={colors.primary} radius={[4, 4, 0, 0]} />
-        <Bar dataKey="anterior" name={previousLabel} fill={colors.compare} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="anterior" name={previousLabel} {...hatch.barProps} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );

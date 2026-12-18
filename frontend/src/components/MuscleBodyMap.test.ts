@@ -184,6 +184,11 @@ describe('cores do mapa do Modo Treino por esquema', () => {
     }
     expect(contrast(colors[0], colors[1]), 'secundário x principal').toBeGreaterThanOrEqual(1.8);
     expect(muscleMapLegend('light').map((e) => e.color).sort()).toEqual([...colors].sort());
+    // rótulos iguais aos do escuro e cada rótulo com a cor do seu nível (principal = [1], secundário = [0])
+    expect(muscleMapLegend('light')).toEqual([
+      { color: colors[1], label: 'Principal' },
+      { color: colors[0], label: 'Secundário' },
+    ]);
   });
 });
 

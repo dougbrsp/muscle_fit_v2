@@ -24,6 +24,7 @@ import {
 import {
   CHART_AXIS_TICK,
   chartColors,
+  usePairHatch,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
@@ -87,17 +88,19 @@ export function MacroRing({ parts, unit }: { parts: RingPart[]; unit: string }) 
 
 export function WeekBars({ rows }: { rows: WeekBarRow[] }) {
   const scheme = useChartScheme();
+  const hatch = usePairHatch(scheme);
   const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={200}>
       <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2}>
+        {hatch.defs}
         <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
         <XAxis dataKey="label" tick={CHART_AXIS_TICK} />
         <YAxis tick={CHART_AXIS_TICK} width={44} />
         <ReTooltip {...TOOLTIP} formatter={(value, name) => [`${fmtDecimal(Number(value), 0)} kcal`, String(name)]} />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
         <Bar dataKey="consumido" name="Consumido" fill={colors.primary} radius={[4, 4, 0, 0]} maxBarSize={22} />
-        <Bar dataKey="meta" name="Meta" fill={colors.compare} radius={[4, 4, 0, 0]} maxBarSize={22} />
+        <Bar dataKey="meta" name="Meta" {...hatch.barProps} radius={[4, 4, 0, 0]} maxBarSize={22} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -129,10 +132,12 @@ export function ShareBars({ rows, name }: { rows: ShareRow[]; name: string }) {
 
 export function WeekAdherenceBars({ rows }: { rows: WeekAdherenceRow[] }) {
   const scheme = useChartScheme();
+  const hatch = usePairHatch(scheme);
   const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={220}>
       <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2}>
+        {hatch.defs}
         <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
         <XAxis dataKey="label" tick={CHART_AXIS_TICK} />
         <YAxis tick={CHART_AXIS_TICK} width={44} unit="%" />
@@ -153,7 +158,7 @@ export function WeekAdherenceBars({ rows }: { rows: WeekAdherenceRow[] }) {
             <Cell key={linha.start} fillOpacity={linha.valida ? 1 : INCOMPLETE_WEEK_OPACITY} />
           ))}
         </Bar>
-        <Bar dataKey="proteina" name="Proteína" fill={colors.compare} radius={[4, 4, 0, 0]} maxBarSize={28}>
+        <Bar dataKey="proteina" name="Proteína" {...hatch.barProps} radius={[4, 4, 0, 0]} maxBarSize={28}>
           {rows.map((linha) => (
             <Cell key={linha.start} fillOpacity={linha.valida ? 1 : INCOMPLETE_WEEK_OPACITY} />
           ))}

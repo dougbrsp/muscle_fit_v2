@@ -3,9 +3,11 @@
 // volume-grupamentos, indicadores-fisicos...) sem duplicar estilo em cada
 // arquivo. Estrutura (grade, eixo, tooltip, legenda) usa `var(--mf-*)`, cujo
 // valor no escuro é o literal de antes; cores de série mudam por esquema via
-// `chartColors(scheme)` e afins (#559), porque não há token para elas.
+// `chartColors(scheme)` e afins (#559), porque não há token para elas. No
+// claro, a cor não é o único sinal: linhas variam o traço (`seriesDash`) e a
+// segunda barra de um par lado a lado é hachurada (`pairedBarProps`).
 import { useComputedColorScheme } from '@mantine/core';
-import type { CSSProperties } from 'react';
+import { createElement, useId, type CSSProperties, type ReactElement } from 'react';
 import { BRAND, WORKOUT_MODE_TOKENS } from '@/theme';
 
 export type ChartScheme = 'light' | 'dark';
@@ -54,11 +56,12 @@ const CHART_COLORS_LIGHT: Record<keyof typeof CHART_COLORS, string> = {
   negative: '#B42318',
 };
 
+/** Cores de série por esquema: `CHART_COLORS` (escuro) ou a variante AA do claro. */
 export function chartColors(scheme: ChartScheme): Record<keyof typeof CHART_COLORS, string> {
   return scheme === 'light' ? CHART_COLORS_LIGHT : CHART_COLORS;
 }
 
-/** Esquema computado do Mantine (escuro por padrão, como o resto do app). */
+/** Esquema computado do Mantine; `light` (o padrão do app) até a hidratação. */
 export function useChartScheme(): ChartScheme {
   return useComputedColorScheme('light');
 }
@@ -89,8 +92,52 @@ export function chartSeriesColors(scheme: ChartScheme): readonly string[] {
 // cor nunca é o único sinal. O escuro segue com linhas contínuas, como sempre.
 const LIGHT_SERIES_DASHES = [undefined, '6 3', '2 3', '10 3 2 3', '4 4', '1 4'] as const;
 
+/**
+ * Traço (`strokeDasharray`) da série `index`: no claro varia por série; no
+ * escuro é `undefined` (linha contínua). Use junto de `chartSeriesColors`.
+ */
 export function seriesDash(index: number, scheme: ChartScheme): string | undefined {
   return scheme === 'light' ? LIGHT_SERIES_DASHES[index % LIGHT_SERIES_DASHES.length] : undefined;
+}
+
+/**
+ * `<defs>` com o padrão hachurado `id`; renderize dentro do `BarChart` que usa
+ * `pairedBarProps` com o mesmo `id` (um por gráfico: ver `usePairHatch`). No escuro não há padrão (retorna `null`).
+ */
+export function hatchDefs(scheme: ChartScheme, id: string): ReactElement | null {
+  if (scheme !== 'light') return null;
+  const color = CHART_COLORS_LIGHT.compare;
+  return createElement(
+    'defs',
+    null,
+    createElement(
+      'pattern',
+      { id, width: 6, height: 6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' },
+      createElement('rect', { width: 6, height: 6, style: { fill: 'var(--mf-surface)' } }),
+      createElement('line', { x1: 0, y1: 0, x2: 0, y2: 6, stroke: color, strokeWidth: 3 }),
+    ),
+  );
+}
+
+/**
+ * Props da segunda barra (cor `compare`) de um par lado a lado. No claro vira
+ * hachurada com contorno, e a legenda herda o `fill`, então mostra o padrão;
+ * no escuro continua só `fill` (comportamento anterior).
+ */
+export function pairedBarProps(scheme: ChartScheme, id: string): { fill: string; stroke?: string; strokeWidth?: number } {
+  const color = chartColors(scheme).compare;
+  return scheme === 'light'
+    ? { fill: `url(#${id})`, stroke: color, strokeWidth: 1.5 }
+    : { fill: color };
+}
+
+/**
+ * `id` único por gráfico (vários na mesma página: um `url(#id)` repetido
+ * resolveria para o primeiro pattern, que pode estar em SVG escondido).
+ */
+export function usePairHatch(scheme: ChartScheme) {
+  const id = `mf-pair-hatch-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return { defs: hatchDefs(scheme, id), barProps: pairedBarProps(scheme, id) };
 }
 
 // Zonas de FC, escala fria → quente (Z1 neutra, Z5 vermelho). No claro Z4
