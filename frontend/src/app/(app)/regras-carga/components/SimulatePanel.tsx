@@ -32,7 +32,6 @@ import {
 } from '@/lib/next-set-load-rules';
 import type { RuleSetInput, SimulatePayload, SimulateResponse } from '@/lib/next-set-load-rules-types';
 import { nextSetLoadView } from '@/lib/set-engine-status';
-import { BRAND } from '@/theme';
 
 type Target = 'draft' | 'published';
 
@@ -98,7 +97,7 @@ export function SimulatePanel({ draftPayload }: { draftPayload: RuleSetInput | n
       <Stack gap="sm">
         <div>
           <Title order={4}>Simular uma série</Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Informe uma série de trabalho e veja a carga que o motor sugeriria para a próxima.
           </Text>
         </div>
@@ -211,7 +210,7 @@ export function SimulatePanel({ draftPayload }: { draftPayload: RuleSetInput | n
         <Group gap="sm">
           <Button
             leftSection={<IconFlask size={16} />}
-            color="brand"
+            color="mf"
             loading={mutation.isPending}
             disabled={missing.length > 0 || draftUnavailable}
             onClick={() =>
@@ -221,12 +220,12 @@ export function SimulatePanel({ draftPayload }: { draftPayload: RuleSetInput | n
             Simular
           </Button>
           {missing.length > 0 && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Preencha: {missing.join(', ')}.
             </Text>
           )}
           {draftUnavailable && missing.length === 0 && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Complete os campos do rascunho para simular com ele.
             </Text>
           )}
@@ -257,7 +256,7 @@ export function SimulatePanel({ draftPayload }: { draftPayload: RuleSetInput | n
                     ? `Regra que casou: nº ${result.rule_position}. ${result.rule_text ?? ''}`
                     : `Nenhuma regra casou: ${view.reason ?? ''}`}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {simulatedWith(mutation.data)}
                 </Text>
               </Stack>

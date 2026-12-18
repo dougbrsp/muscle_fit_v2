@@ -22,7 +22,6 @@ import { hrZoneSelectData, hrZonesHint, useTemplateHrZones } from '@/lib/hr-zone
 import { formatRestSeconds } from '@/lib/template-time-estimate';
 import { useDynamicRouteParam } from '@/lib/use-dynamic-route-param';
 import type { ItemState } from '@/lib/workout-plan-template-form';
-import { BRAND } from '@/theme';
 import { BlurCommitNumberInput } from './BlurCommitInputs';
 import { FIELD_GRID_STYLE } from './fieldGridStyle';
 
@@ -123,20 +122,20 @@ export function CardioPrescriptionEditor({ item, onUpdate }: CardioPrescriptionE
       />
       <Box style={FIELD_GRID_STYLE}>{cardioModeFields(mode).map(renderField)}</Box>
       <Group gap="xs" wrap="wrap">
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Tempo total:{' '}
-          <Text span fw={700} c={BRAND.textPrimary}>
+          <Text span fw={700} c="var(--mf-ink)">
             {formatRestSeconds(totalSeconds)}
           </Text>
         </Text>
         {text && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             · {text}
           </Text>
         )}
       </Group>
       {zonesHint && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {zonesHint}
         </Text>
       )}

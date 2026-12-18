@@ -15,7 +15,6 @@ import type {
   WorkoutPlanTemplateAssignPayload,
   WorkoutPlanTemplateAssignment,
 } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -111,7 +110,7 @@ export function AssignTemplateModal({ templateId, opened, onClose, onAssigned }:
   return (
     <Modal opened={opened} onClose={handleClose} title="Atribuir modelo a usuários" size="md">
       <Stack gap="md">
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Selecione os usuários (os seus alunos, se você não for administrador) que devem receber este modelo. O motor de geração de ficha passa a usar este modelo
           para eles automaticamente.
         </Text>
@@ -137,7 +136,7 @@ export function AssignTemplateModal({ templateId, opened, onClose, onAssigned }:
         )}
         <Group justify="flex-end">
           <Button
-            color="brand"
+            color="mf"
             onClick={() => assignMutation.mutate()}
             loading={assignMutation.isPending}
             disabled={selectedUserIds.length === 0}
@@ -148,7 +147,7 @@ export function AssignTemplateModal({ templateId, opened, onClose, onAssigned }:
 
         <Divider label="Seguindo este modelo hoje" />
 
-        {assignmentsQuery.isLoading && <Text c={BRAND.textMuted}>Carregando...</Text>}
+        {assignmentsQuery.isLoading && <Text c="var(--mf-ink-2)">Carregando...</Text>}
         {assignmentsQuery.isError && (
           <Alert color="red" icon={<IconAlertTriangle size={16} />}>
             {errorMessage(assignmentsQuery.error, 'Não foi possível carregar as atribuições.')}
@@ -159,7 +158,7 @@ export function AssignTemplateModal({ templateId, opened, onClose, onAssigned }:
             <Table.Tbody>
               {assignments.map((assignment) => (
                 <Table.Tr key={assignment.id}>
-                  <Table.Td c={BRAND.textPrimary}>
+                  <Table.Td c="var(--mf-ink)">
                     {assignment.full_name ? `${assignment.full_name} (${assignment.username})` : assignment.username}
                   </Table.Td>
                   <Table.Td>
@@ -181,7 +180,7 @@ export function AssignTemplateModal({ templateId, opened, onClose, onAssigned }:
               {assignments.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={2}>
-                    <Text c={BRAND.textMuted} ta="center" py="sm">
+                    <Text c="var(--mf-ink-2)" ta="center" py="sm">
                       Nenhum usuário segue este modelo hoje.
                     </Text>
                   </Table.Td>
@@ -198,12 +197,12 @@ export function AssignTemplateModal({ templateId, opened, onClose, onAssigned }:
               <Table.Tbody>
                 {pastAssignments.map((assignment) => (
                   <Table.Tr key={assignment.id}>
-                    <Table.Td c={BRAND.textMuted}>
+                    <Table.Td c="var(--mf-ink-2)">
                       {assignment.full_name
                         ? `${assignment.full_name} (${assignment.username})`
                         : assignment.username}
                     </Table.Td>
-                    <Table.Td c={BRAND.textMuted} ta="right">
+                    <Table.Td c="var(--mf-ink-2)" ta="right">
                       <Text size="xs">
                         {formatDateBR(assignment.assigned_at)} — {formatDateBR(assignment.unassigned_at)}
                       </Text>

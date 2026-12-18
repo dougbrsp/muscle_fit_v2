@@ -10,7 +10,6 @@ import { IconAlertTriangle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { planTypeDisplayLabel, type ApiListResponse, type WorkoutPlanListItem } from '@/lib/workout-plans-types';
 import { useIaControls } from '@/lib/screen-permissions';
-import { BRAND } from '@/theme';
 import { formatDateOrDash } from '@/lib/format';
 
 // COD-14: modal sob demanda. Fechado ele não desenha nada, e o componente
@@ -25,7 +24,7 @@ function errorMessage(error: unknown, fallback: string): string {
 function statusColor(status: string) {
   if (status === 'completed') return 'green';
   if (status === 'skipped') return 'gray';
-  return 'brand';
+  return 'mf';
 }
 
 export function PlanosTreinoClient() {
@@ -60,15 +59,15 @@ export function PlanosTreinoClient() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Planos de treino
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Gere fichas a partir dos seus Modelos de Treino e acompanhe a execução.
           </Text>
         </div>
         {ia.canGerarPlano && (
-          <Button leftSection={<IconPlus size={16} />} color="brand" onClick={openGenerate}>
+          <Button leftSection={<IconPlus size={16} />} color="mf" onClick={openGenerate}>
             Gerar novo plano
           </Button>
         )}
@@ -76,8 +75,8 @@ export function PlanosTreinoClient() {
 
       {plansQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando planos...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando planos...</Text>
         </Group>
       )}
 
@@ -107,28 +106,28 @@ export function PlanosTreinoClient() {
                   <Table.Td>
                     {formatDateOrDash(plan.plan_date)}
                     {plan.plan_time && (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         {plan.plan_time}
                       </Text>
                     )}
                   </Table.Td>
                   <Table.Td>
-                    <Link href={`/planos-treino/${plan.id}`} style={{ color: BRAND.orange, fontWeight: 600, textDecoration: 'none' }}>
+                    <Link href={`/planos-treino/${plan.id}`} style={{ color: 'var(--mf-accent)', fontWeight: 600, textDecoration: 'none' }}>
                       {plan.name}
                     </Link>
                     {plan.goal && (
-                      <Text size="xs" c={BRAND.textMuted} lineClamp={1}>
+                      <Text size="xs" c="var(--mf-ink-2)" lineClamp={1}>
                         {plan.goal}
                       </Text>
                     )}
                   </Table.Td>
                   <Table.Td>
                     <Group gap={4}>
-                      <Badge color="brand" variant="light">
+                      <Badge color="mf" variant="light">
                         {planTypeDisplayLabel(plan)}
                       </Badge>
                       {plan.split_day && (
-                        <Badge color="brand" variant="filled">
+                        <Badge color="mf" variant="filled">
                           {plan.split_day}
                         </Badge>
                       )}
@@ -151,7 +150,7 @@ export function PlanosTreinoClient() {
               {items.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={7}>
-                    <Text c={BRAND.textMuted} ta="center">
+                    <Text c="var(--mf-ink-2)" ta="center">
                       Nenhum plano de treino gerado ainda.
                     </Text>
                   </Table.Td>
@@ -166,7 +165,7 @@ export function PlanosTreinoClient() {
 
       <Modal opened={deleteOpened} onClose={closeDelete} title="Confirmar exclusão" centered>
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir o plano{' '}
             <Text component="span" fw={700}>
               {deleteTarget?.name}

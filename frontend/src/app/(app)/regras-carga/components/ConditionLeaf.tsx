@@ -18,7 +18,6 @@ import {
   type LeafDraft,
   type ValueDraft,
 } from '@/lib/next-set-load-rules';
-import { BRAND } from '@/theme';
 
 const FIELD = { flex: '1 1 120px', minWidth: 0 } as const;
 
@@ -125,7 +124,7 @@ export function ConditionLeaf({
         />
         {isBetween(leaf.op) && (
           <>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               e
             </Text>
             <ValueEditor

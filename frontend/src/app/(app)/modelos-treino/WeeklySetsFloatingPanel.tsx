@@ -10,7 +10,6 @@ import {
   WEEKLY_SETS_SCALE_FACTOR,
   type WeeklySetsBarRow,
 } from '@/lib/weekly-sets-bar';
-import { BRAND } from '@/theme';
 
 const TITLE = 'Séries por grupo';
 const BAR_HEIGHT = 6;
@@ -30,11 +29,11 @@ function WeeklySetsBar({ row }: { row: WeeklySetsBarRow }) {
   return (
     <div aria-label={row.ariaLabel} role="img">
       <Group justify="space-between" wrap="nowrap" gap={4}>
-        <Text size="xs" c={BRAND.textPrimary} truncate>
+        <Text size="xs" c="var(--mf-ink)" truncate>
           {row.groupName}
         </Text>
         <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-          <Text size="xs" c={row.hasRange ? BRAND.textPrimary : 'dimmed'}>
+          <Text size="xs" c={row.hasRange ? 'var(--mf-ink)' : 'dimmed'}>
             {row.text}
           </Text>
           <Tooltip label={status.label} openDelay={300}>
@@ -71,7 +70,7 @@ function WeeklySetsBar({ row }: { row: WeeklySetsBarRow }) {
               bottom: 0,
               left: `calc(${row.markerPct}% - 1.5px)`,
               width: 3,
-              background: BRAND.textPrimary,
+              background: 'var(--mf-ink)',
             }}
           />
         )}
@@ -119,7 +118,7 @@ export function WeeklySetsCard({
   } else if (isPending) {
     body = (
       <Group justify="center" py="xs">
-        <Loader size="xs" color="brand" />
+        <Loader size="xs" color="mf" />
       </Group>
     );
   } else {
@@ -133,8 +132,8 @@ export function WeeklySetsCard({
   }
 
   return (
-    <Paper withBorder radius="lg" p="md" h="100%" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={4} c={BRAND.textPrimary} mb={4}>
+    <Paper withBorder radius="lg" p="md" h="100%" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={4} c="var(--mf-ink)" mb={4}>
         {TITLE}
       </Title>
       <Tooltip label={unitHint(evaluation?.counting_mode)} multiline w={280} openDelay={400}>

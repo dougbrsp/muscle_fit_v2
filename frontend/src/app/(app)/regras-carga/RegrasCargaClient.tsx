@@ -50,7 +50,6 @@ import type {
   VersionsResponse,
 } from '@/lib/next-set-load-rules-types';
 import type { UserAdminListResponse } from '@/lib/users-admin-types';
-import { BRAND } from '@/theme';
 import { GlobalParamsCard } from './components/GlobalParamsCard';
 import { RuleCard } from './components/RuleCard';
 import { SimulatePanel } from './components/SimulatePanel';
@@ -115,7 +114,7 @@ export function RuleList({
               ))}
               {droppableProvided.placeholder}
               {rules.length === 0 && (
-                <Text c={BRAND.textMuted} ta="center" size="sm">
+                <Text c="var(--mf-ink-2)" ta="center" size="sm">
                   Nenhuma regra: adicione ao menos uma.
                 </Text>
               )}
@@ -125,7 +124,7 @@ export function RuleList({
       </DragDropContext>
       <Button
         variant="light"
-        color="brand"
+        color="mf"
         size="xs"
         mt="sm"
         leftSection={<IconPlus size={14} />}
@@ -294,10 +293,10 @@ export function RegrasCargaClient() {
   return (
     <Stack gap="lg">
       <div>
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Regras de carga
         </Title>
-        <Text c={BRAND.textMuted}>
+        <Text c="var(--mf-ink-2)">
           Regras que decidem a carga sugerida para a PRÓXIMA série no Modo Treino, a partir da série que acabou de ser
           registrada.
         </Text>
@@ -317,7 +316,7 @@ export function RegrasCargaClient() {
                 </Badge>
               )
             ) : (
-              <Loader size="xs" color="brand" />
+              <Loader size="xs" color="mf" />
             )}
             {storedDraft ? (
               <Badge color="gray" variant="outline" style={{ textTransform: 'none' }}>
@@ -330,7 +329,7 @@ export function RegrasCargaClient() {
               </Badge>
             )}
           </Group>
-          <List size="sm" spacing={2} c={BRAND.textMuted}>
+          <List size="sm" spacing={2} c="var(--mf-ink-2)">
             <List.Item>As regras valem só para a carga da próxima série, dentro da sessão.</List.Item>
             <List.Item>Dor articular ou dor muscular alta sempre reduz a carga, antes de qualquer regra.</List.Item>
             <List.Item>
@@ -346,7 +345,7 @@ export function RegrasCargaClient() {
       {loadError && <Alert color="red">{loadError}</Alert>}
       {loading && (
         <Group justify="center" py="xl">
-          <Loader color="brand" />
+          <Loader color="mf" />
         </Group>
       )}
 
@@ -380,7 +379,7 @@ export function RegrasCargaClient() {
               <MessagesAlert color="red" title="Não foi possível concluir" messages={saveErrors} />
               <Group gap="sm">
                 <Button
-                  color="brand"
+                  color="mf"
                   leftSection={<IconDeviceFloppy size={16} />}
                   loading={saveMutation.isPending}
                   disabled={issues.length > 0 || payload === null || (!dirty && storedDraft !== null)}
@@ -426,7 +425,7 @@ export function RegrasCargaClient() {
                 </Button>
               </Group>
               {publishBlocked && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {publishBlocked}
                 </Text>
               )}

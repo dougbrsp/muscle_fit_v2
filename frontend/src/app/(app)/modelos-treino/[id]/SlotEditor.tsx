@@ -59,7 +59,6 @@ import {
   type WorkoutPlanTemplateItemKind,
   type WorkoutPlanTemplateSlotType,
 } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { BlurCommitTextInput } from './BlurCommitInputs';
 import { EquipmentSeriesItemCard } from './EquipmentSeriesItemCard';
 import { PercentBudgetItemCard } from './PercentBudgetItemCard';
@@ -174,7 +173,7 @@ export function SlotCollapsedSummary({
 }) {
   return (
     <Stack gap={4} style={{ minWidth: 0 }}>
-      <Text fw={600} size="sm" c={BRAND.textPrimary} style={{ overflowWrap: 'anywhere' }}>
+      <Text fw={600} size="sm" c="var(--mf-ink)" style={{ overflowWrap: 'anywhere' }}>
         {collapsedSlotTitle(slotIndex, slot.name, slot.weekday)}
       </Text>
       <Group gap={4} wrap="wrap">
@@ -191,7 +190,7 @@ export function SlotCollapsedSummary({
             </Badge>
           </Tooltip>
         ) : (
-          <Badge size="sm" color="brand" variant="light">
+          <Badge size="sm" color="mf" variant="light">
             {formatExerciseCount(slot.items.length)}
           </Badge>
         )}
@@ -199,7 +198,7 @@ export function SlotCollapsedSummary({
           <Tooltip label="Tempo total de treino estimado">
             <Badge
               size="sm"
-              color="brand"
+              color="mf"
               variant="light"
               leftSection={<IconClock size={12} aria-hidden />}
               aria-label={`Tempo total de treino estimado: ${formatRestSeconds(totalSeconds)}`}
@@ -222,12 +221,12 @@ export function SlotCollapsedSummary({
             <Group key={row.muscleGroupId} gap="xs" wrap="nowrap" justify="space-between" align="flex-start">
               <Group gap={4} wrap="nowrap" align="center" style={{ minWidth: '5rem' }}>
                 {/* Quebra por palavra: minWidth cobre a palavra mais longa; `anywhere` partia "Manguito" letra a letra. */}
-                <Text size="xs" c={BRAND.textPrimary} title={row.name} style={{ minWidth: 0, overflowWrap: 'break-word' }}>
+                <Text size="xs" c="var(--mf-ink)" title={row.name} style={{ minWidth: 0, overflowWrap: 'break-word' }}>
                   {row.name}
                 </Text>
                 {row.planning && <GroupPlanningIndicator planning={row.planning} />}
               </Group>
-              <Text size="xs" c={BRAND.textMuted} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+              <Text size="xs" c="var(--mf-ink-2)" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
                 {row.label}
               </Text>
             </Group>
@@ -246,7 +245,7 @@ export function SlotDragPreview(props: { slot: SlotState; slotIndex: number; saf
       radius="md"
       p="sm"
       shadow="md"
-      style={{ borderColor: BRAND.border, background: BRAND.bgElevated, cursor: 'grabbing' }}
+      style={{ borderColor: 'var(--mf-hairline)', background: 'var(--mf-card)', cursor: 'grabbing' }}
     >
       <SlotCollapsedSummary {...props} />
     </Paper>
@@ -339,14 +338,14 @@ export function SlotEditor({
 
   return (
     <div ref={setNodeRef} style={style}>
-      <Paper withBorder radius="md" p="sm" style={{ borderColor: BRAND.border }}>
+      <Paper withBorder radius="md" p="sm" style={{ borderColor: 'var(--mf-hairline)' }}>
         {/* Barra de ações no topo (nos dois estados): alça à esquerda; recolher,
             mover e remover à direita. Só a alça inicia o arraste do slot. */}
         <Group gap={4} wrap="nowrap" align="center" justify="space-between" mb={4}>
           <Group gap={4} wrap="nowrap" align="center" style={{ minWidth: 0 }}>
             <DragHandle handle={slotHandle} label={`Arrastar o dia ${slotIndex + 1} para outra posição da grade`} />
             {!collapsed && (
-              <Badge color="brand" variant="light" style={{ flexShrink: 0 }}>
+              <Badge color="mf" variant="light" style={{ flexShrink: 0 }}>
                 Dia {slotIndex + 1}
               </Badge>
             )}
@@ -357,7 +356,7 @@ export function SlotEditor({
               <Tooltip label={cardsToggleLabel} openDelay={400}>
                 <ActionIcon
                   variant="subtle"
-                  color="brand"
+                  color="mf"
                   size="sm"
                   onClick={() => onSetItemsCollapsed(itemIds, !cardsCollapsed)}
                   aria-label={cardsToggleLabel}
@@ -381,7 +380,7 @@ export function SlotEditor({
             </Tooltip>
             <ActionIcon
               variant="light"
-              color="brand"
+              color="mf"
               size="sm"
               disabled={slotIndex === 0}
               onClick={() => onMoveSlot(-1)}
@@ -391,7 +390,7 @@ export function SlotEditor({
             </ActionIcon>
             <ActionIcon
               variant="light"
-              color="brand"
+              color="mf"
               size="sm"
               disabled={slotIndex === slotCount - 1}
               onClick={() => onMoveSlot(1)}
@@ -524,7 +523,7 @@ export function SlotEditor({
                 {/* Só 'equipment_series' tem itens com mapping_id (a validação do form barra equipamento nos outros modos; o card percent_budget é por grupo muscular), então não há prévia a consultar nos demais. */}
                 {volumeMode === 'equipment_series' && <RedundancyWarning items={slot.items} />}
                 {slot.items.length === 0 && (
-                  <Text c={BRAND.textMuted} ta="center" py="sm" size="sm">
+                  <Text c="var(--mf-ink-2)" ta="center" py="sm" size="sm">
                     Nenhum item neste slot ainda.
                   </Text>
                 )}
@@ -536,7 +535,7 @@ export function SlotEditor({
                 <Button
                   size="xs"
                   variant="light"
-                  color="brand"
+                  color="mf"
                   leftSection={<IconPlus size={12} />}
                   onClick={() => onAddItem('equipment')}
                   disabled={slot.slot_type === 'descanso'}
@@ -547,7 +546,7 @@ export function SlotEditor({
                 <Button
                   size="xs"
                   variant="light"
-                  color="brand"
+                  color="mf"
                   leftSection={<IconPlus size={12} />}
                   onClick={() => onAddItem('muscle_group')}
                   disabled={slot.slot_type === 'descanso'}
@@ -558,7 +557,7 @@ export function SlotEditor({
               <Button
                 size="xs"
                 variant="light"
-                color="brand"
+                color="mf"
                 leftSection={<IconPlus size={12} />}
                 onClick={() => onAddItem('cardio')}
               >

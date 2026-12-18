@@ -4,7 +4,6 @@ import { Alert, Badge, Group, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { safetyWarningColor } from '@/lib/workout-plan-template-form';
 import { TEMPLATE_SAFETY_WARNING_LABEL, type TemplateSafetyWarning } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 
 // Bloco de avisos exibido DENTRO do card/linha do item correspondente. Fica
 // fora de qualquer `Collapse` — um item colapsado continua mostrando o
@@ -27,7 +26,7 @@ export function ItemSafetyWarnings({ warnings }: { warnings: TemplateSafetyWarni
             <Badge size="sm" variant="light" color={safetyWarningColor(w.code)}>
               {TEMPLATE_SAFETY_WARNING_LABEL[w.code] || w.code}
             </Badge>
-            <Text size="xs" c={BRAND.textPrimary}>
+            <Text size="xs" c="var(--mf-ink)">
               {w.option_index != null && <b>{`Opção ${w.option_index}: `}</b>}
               {w.message}
             </Text>

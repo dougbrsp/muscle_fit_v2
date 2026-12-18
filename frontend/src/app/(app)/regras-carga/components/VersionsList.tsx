@@ -3,7 +3,6 @@
 import { Alert, Badge, Loader, Paper, Stack, Table, Text, Title } from '@mantine/core';
 import { formatDateTimeOrDash } from '@/lib/format';
 import type { StoredRuleSet } from '@/lib/next-set-load-rules-types';
-import { BRAND } from '@/theme';
 
 function statusBadge(item: StoredRuleSet) {
   if (item.status === 'draft') return <Badge color="gray" variant="light">Rascunho</Badge>;
@@ -27,10 +26,10 @@ export function VersionsList({
     <Paper withBorder radius="md" p="md">
       <Stack gap="sm">
         <Title order={4}>Histórico de versões</Title>
-        {isLoading && <Loader size="sm" color="brand" />}
+        {isLoading && <Loader size="sm" color="mf" />}
         {error && <Alert color="red">{error}</Alert>}
         {!isLoading && !error && versions.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Nenhuma versão publicada: vale o padrão do sistema.
           </Text>
         )}
@@ -67,14 +66,14 @@ export function VersionsList({
                           </Text>
                         ))}
                         {item.summary && !item.ruleset.rules.some((rule) => rule.text) ? (
-                          <Text size="xs" c={BRAND.textMuted} style={{ whiteSpace: 'pre-line' }}>
+                          <Text size="xs" c="var(--mf-ink-2)" style={{ whiteSpace: 'pre-line' }}>
                             {item.summary}
                           </Text>
                         ) : null}
                       </Stack>
                     </Table.Td>
                     <Table.Td>
-                      <Text size="sm" c={item.notes ? undefined : BRAND.textMuted}>
+                      <Text size="sm" c={item.notes ? undefined : 'var(--mf-ink-2)'}>
                         {item.notes || '—'}
                       </Text>
                     </Table.Td>

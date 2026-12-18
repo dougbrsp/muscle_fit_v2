@@ -12,7 +12,6 @@ import {
   buildMethodologyRows,
 } from '@/lib/methodology-volume';
 import type { MethodologyIntentKind } from '@/lib/methodology-volume-types';
-import { BRAND } from '@/theme';
 import { MethodologyVolumeTable } from './MethodologyVolumeTable';
 import type { useMethodologyVolumeQuery } from './useMethodologyVolumeQuery';
 
@@ -100,26 +99,26 @@ function MethodologyVolumePanelImpl({
             placeholder={targetGroupIds.length === 0 ? 'Selecione ao menos um grupo' : undefined}
           />
         )}
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> A intenção não muda o status; só marca
           como esperado o desvio que ela prevê. Nada é salvo (parâmetro da consulta).
         </Text>
       </Group>
 
       {!hasAnyFilledSlot && (
-        <Text c={BRAND.textMuted} size="sm">
+        <Text c="var(--mf-ink-2)" size="sm">
           Preencha ao menos um slot para ver a leitura da metodologia.
         </Text>
       )}
 
       {hasAnyFilledSlot && query.isPending && (
         <Stack align="center" py="md">
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
         </Stack>
       )}
 
       {hasAnyFilledSlot && query.isError && !query.data && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           <IconAlertTriangle size={14} style={{ verticalAlign: 'middle' }} />{' '}
           {errorMessage(query.error, 'Não foi possível avaliar o Modelo pela metodologia agora.')} O builder segue
           normalmente; a leitura volta na próxima alteração.
@@ -129,7 +128,7 @@ function MethodologyVolumePanelImpl({
       {hasAnyFilledSlot && query.data && (
         <>
           {query.isError && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Mostrando a última avaliação válida — a mais recente falhou (
               {errorMessage(query.error, 'erro de rede')}).
             </Text>
@@ -153,7 +152,7 @@ function MethodologyVolumePanelImpl({
                     {item.fixHref && item.fixLabel && (
                       <>
                         {' '}
-                        <Text component={Link} href={item.fixHref} size="xs" fw={600} c={BRAND.orange} span>
+                        <Text component={Link} href={item.fixHref} size="xs" fw={600} c={'var(--mf-accent)'} span>
                           {item.fixLabel}
                         </Text>
                       </>

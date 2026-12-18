@@ -10,7 +10,6 @@ import {
   type MethodologyRowView,
 } from '@/lib/methodology-volume';
 import { countingModeOption, DEFAULT_COUNTING_MODE, setsUnitOf } from '@/lib/volume-counting-mode';
-import { BRAND } from '@/theme';
 
 function capitalize(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
@@ -50,22 +49,22 @@ function AxisCell({ view }: AxisCellProps) {
     <Stack gap={4}>
       {view.reasonLabel ? (
         <Tooltip label={view.reasonHint ?? view.reasonLabel} multiline w={280} withArrow disabled={!view.reasonHint}>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             — <Text component="span" size="xs">({view.reasonLabel})</Text>
           </Text>
         </Tooltip>
       ) : (
-        <Text size="sm" c={BRAND.textPrimary}>
+        <Text size="sm" c="var(--mf-ink)">
           <Text component="span" fw={700}>
             {view.valueText}
           </Text>{' '}
-          <Text component="span" size="xs" c={BRAND.textMuted}>
+          <Text component="span" size="xs" c="var(--mf-ink-2)">
             {view.unit}
           </Text>
           {view.rangeText !== '—' && (
             <>
               {' · '}
-              <Text component="span" size="xs" c={BRAND.textMuted}>
+              <Text component="span" size="xs" c="var(--mf-ink-2)">
                 {view.rangeWord} {view.rangeText}
               </Text>
               {view.sourceVisual && (
@@ -78,7 +77,7 @@ function AxisCell({ view }: AxisCellProps) {
                   <Text
                     component="span"
                     size="xs"
-                    c={BRAND.textMuted}
+                    c="var(--mf-ink-2)"
                     td={view.isDerived ? 'underline dotted' : undefined}
                     data-range-source={view.sourceCode ?? undefined}
                   >
@@ -157,12 +156,12 @@ function OverallBadge({ view }: { view: MethodologyOverallView }) {
 function SessionBreakdown({ row, setsUnit }: { row: MethodologyRowView; setsUnit: string }) {
   return (
     <Stack gap={6} py={4}>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         Sessões do ciclo com trabalho direto em <b>{row.groupName}</b> — {row.cycleTotalsText}. Sessões sem trabalho
         direto no bloco não aparecem.
       </Text>
       {row.sessions.length === 0 ? (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Nenhuma sessão do ciclo trabalha este bloco diretamente.
         </Text>
       ) : (
@@ -178,17 +177,17 @@ function SessionBreakdown({ row, setsUnit }: { row: MethodologyRowView; setsUnit
             {row.sessions.map((session) => (
               <Table.Tr key={session.key} data-session-row={session.key}>
                 <Table.Td>
-                  <Text size="sm" c={BRAND.textPrimary}>
+                  <Text size="sm" c="var(--mf-ink)">
                     {session.label}
                   </Text>
                 </Table.Td>
                 <Table.Td>
-                  <Text size="sm" c={BRAND.textPrimary} ta="right">
+                  <Text size="sm" c="var(--mf-ink)" ta="right">
                     {session.exercisesText}
                   </Text>
                 </Table.Td>
                 <Table.Td>
-                  <Text size="sm" c={BRAND.textPrimary} ta="right">
+                  <Text size="sm" c="var(--mf-ink)" ta="right">
                     {session.setsText}
                   </Text>
                 </Table.Td>
@@ -222,7 +221,7 @@ export function MethodologyVolumeTable({ rows, summary, expansion, countingMode 
   const columnCount = expansion ? 7 : 6;
   return (
     <Stack gap="xs">
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {summary}
       </Text>
       <Table.ScrollContainer minWidth={980}>
@@ -248,7 +247,7 @@ export function MethodologyVolumeTable({ rows, summary, expansion, countingMode 
                       <Table.Td>
                         <ActionIcon
                           variant="subtle"
-                          color="brand"
+                          color="mf"
                           size="sm"
                           onClick={() => expansion.onToggle(row.key)}
                           aria-expanded={isExpanded}
@@ -261,7 +260,7 @@ export function MethodologyVolumeTable({ rows, summary, expansion, countingMode 
                     )}
                     <Table.Td>
                       <Group gap={6} wrap="nowrap">
-                        <Text size="sm" c={BRAND.textPrimary} fw={600}>
+                        <Text size="sm" c="var(--mf-ink)" fw={600}>
                           {row.groupName}
                         </Text>
                         {row.isIntentTarget && (
@@ -269,7 +268,7 @@ export function MethodologyVolumeTable({ rows, summary, expansion, countingMode 
                             <Badge
                               size="xs"
                               variant="light"
-                              color="brand"
+                              color="mf"
                               leftSection={<IconTarget size={10} aria-hidden />}
                               aria-label="Grupo-alvo da intenção declarada"
                             >
@@ -279,13 +278,13 @@ export function MethodologyVolumeTable({ rows, summary, expansion, countingMode 
                         )}
                       </Group>
                       {row.memberCount > 1 && (
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           soma de {row.memberCount} fatias
                         </Text>
                       )}
                       {row.techniqueNote && (
                         <Tooltip label={TECHNIQUE_EQUIVALENT_HINT} multiline w={320} withArrow>
-                          <Text size="xs" c={BRAND.textMuted} style={{ cursor: 'help' }} data-technique-note={row.key}>
+                          <Text size="xs" c="var(--mf-ink-2)" style={{ cursor: 'help' }} data-technique-note={row.key}>
                             {row.techniqueNote}
                           </Text>
                         </Tooltip>
@@ -300,16 +299,16 @@ export function MethodologyVolumeTable({ rows, summary, expansion, countingMode 
                       )}
                     </Table.Td>
                     <Table.Td>
-                      <Text size="sm" c={BRAND.textPrimary}>
+                      <Text size="sm" c="var(--mf-ink)">
                         {row.volumeClassName}
                       </Text>
                     </Table.Td>
                     <Table.Td>
-                      <Text size="sm" c={BRAND.textPrimary}>
+                      <Text size="sm" c="var(--mf-ink)">
                         {row.frequencyText}
                       </Text>
                       {row.frequencyNote && (
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           {row.frequencyNote}
                         </Text>
                       )}
@@ -326,7 +325,7 @@ export function MethodologyVolumeTable({ rows, summary, expansion, countingMode 
                   </Table.Tr>
                   {expansion && isExpanded && (
                     <Table.Tr data-session-detail={row.key}>
-                      <Table.Td colSpan={columnCount} style={{ background: BRAND.bgElevated }}>
+                      <Table.Td colSpan={columnCount} style={{ background: 'var(--mf-surface-muted)' }}>
                         <SessionBreakdown row={row} setsUnit={setsUnit} />
                       </Table.Td>
                     </Table.Tr>
@@ -337,7 +336,7 @@ export function MethodologyVolumeTable({ rows, summary, expansion, countingMode 
             {rows.length === 0 && (
               <Table.Tr>
                 <Table.Td colSpan={columnCount}>
-                  <Text c={BRAND.textMuted} ta="center" py="sm">
+                  <Text c="var(--mf-ink-2)" ta="center" py="sm">
                     Nenhum grupo muscular apareceu nos slots preenchidos.
                   </Text>
                 </Table.Td>

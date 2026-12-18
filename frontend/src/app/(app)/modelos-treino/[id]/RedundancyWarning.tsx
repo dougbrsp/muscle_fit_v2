@@ -9,7 +9,6 @@ import {
   type RedundancyPreviewItem,
 } from '@/lib/exercise-redundancy-api';
 import type { ItemState } from '@/lib/workout-plan-template-form';
-import { BRAND } from '@/theme';
 
 type Entry = RedundancyPreviewItem & { localId: string };
 export type FetchPreview = typeof previewRedundancy;
@@ -64,12 +63,12 @@ export function RedundancyAlert({
           <Badge size="sm" variant="light" color="yellow">
             {pair.level_label}
           </Badge>
-          <Text size="xs" c={BRAND.textPrimary}>
+          <Text size="xs" c="var(--mf-ink)">
             Parecido com o exercício {otherPosition} deste dia.
           </Text>
         </Group>
         {pair.reasons.length > 0 && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {pair.reasons.map((r) => r.label).join(' · ')}
           </Text>
         )}

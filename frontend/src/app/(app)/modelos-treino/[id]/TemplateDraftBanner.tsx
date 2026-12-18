@@ -4,7 +4,6 @@ import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconPencil, IconTrash } from '@tabler/icons-react';
 import { DISCARD_DRAFT_LABEL, draftBannerText } from '@/lib/template-drafts';
-import { BRAND } from '@/theme';
 
 type Props = {
   updatedAt: string | null;
@@ -27,7 +26,7 @@ export function TemplateDraftBanner({ updatedAt, currentVersionNumber, discardin
     <>
       <Alert color="yellow" icon={<IconPencil size={16} />} data-testid="template-draft-banner">
         <Group justify="space-between" align="center" wrap="wrap" gap="sm">
-          <Text size="sm" c={BRAND.textPrimary} style={{ overflowWrap: 'anywhere', flex: '1 1 260px' }}>
+          <Text size="sm" c="var(--mf-ink)" style={{ overflowWrap: 'anywhere', flex: '1 1 260px' }}>
             {draftBannerText(updatedAt, currentVersionNumber)}
           </Text>
           <Button size="xs" variant="light" color="red" leftSection={<IconTrash size={14} />} onClick={open}>

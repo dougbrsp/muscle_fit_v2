@@ -5,7 +5,6 @@ import { Fragment, memo } from 'react';
 import type { ItemDirectSetsShareLine } from '@/lib/methodology-card-share';
 import { TECHNIQUE_EQUIVALENT_HINT } from '@/lib/methodology-volume';
 import { DEFAULT_COUNTING_MODE, setsUnitOf } from '@/lib/volume-counting-mode';
-import { BRAND } from '@/theme';
 
 type Props = {
   /** Linhas prontas de `buildItemDirectSetsShareLines`; vazio = nada a mostrar. */
@@ -43,7 +42,7 @@ function ItemDirectSetsLineImpl({
   if (lines.length === 0) {
     if (!pending) return null;
     return (
-      <Text size="xs" c={BRAND.textMuted} mt={4} aria-live="polite" data-testid="item-direct-sets-pending">
+      <Text size="xs" c="var(--mf-ink-2)" mt={4} aria-live="polite" data-testid="item-direct-sets-pending">
         {label}: calculando…
       </Text>
     );
@@ -51,13 +50,13 @@ function ItemDirectSetsLineImpl({
 
   return (
     <Group gap={6} wrap="wrap" mt={4} style={{ rowGap: 2 }} data-testid="item-direct-sets-line">
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {label}
         {techniqueNote ? (
           <Text
             span
             size="xs"
-            c={BRAND.textMuted}
+            c="var(--mf-ink-2)"
             title={TECHNIQUE_EQUIVALENT_HINT}
             style={{ cursor: 'help' }}
             data-testid="item-direct-sets-technique"
@@ -78,7 +77,7 @@ function ItemDirectSetsLineImpl({
               </Text>
             )}
             <Group gap={4} wrap="nowrap" title={line.title} style={{ cursor: 'help' }} data-status={line.statusCode}>
-              <Text size="xs" fw={600} c={BRAND.textPrimary}>
+              <Text size="xs" fw={600} c="var(--mf-ink)">
                 {line.text}
               </Text>
               {StatusIcon && line.status ? (
@@ -89,7 +88,7 @@ function ItemDirectSetsLineImpl({
                   style={{ color: `var(--mantine-color-${line.status.color}-6)`, flexShrink: 0 }}
                 />
               ) : (
-                <Text size="xs" c={BRAND.textMuted} aria-label={line.ariaLabel}>
+                <Text size="xs" c="var(--mf-ink-2)" aria-label={line.ariaLabel}>
                   (sem status)
                 </Text>
               )}

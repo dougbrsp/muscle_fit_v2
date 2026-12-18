@@ -2,7 +2,6 @@
 
 import { Group, Loader, Paper, Stack, Text, Title, Tooltip } from '@mantine/core';
 import type { IntensityDensityGroupRow } from '@/lib/intensity-density';
-import { BRAND } from '@/theme';
 import { directionTextColor, IntensityDensityBar, IntensityDensityLegend } from './IntensityDensityBar';
 
 const TITLE = 'Intensidade × Densidade';
@@ -34,7 +33,7 @@ export function IntensityDensityCard({
         {rows.map((row) => (
           <div key={row.muscleGroup}>
             <Group justify="space-between" wrap="nowrap" gap={4}>
-              <Text size="xs" c={BRAND.textPrimary} truncate>
+              <Text size="xs" c="var(--mf-ink)" truncate>
                 {row.muscleGroup}
               </Text>
               <Text size="xs" c={directionTextColor(row)} style={{ flexShrink: 0 }}>
@@ -49,7 +48,7 @@ export function IntensityDensityCard({
   } else if (isPending) {
     body = (
       <Group justify="center" py="xs">
-        <Loader size="xs" color="brand" />
+        <Loader size="xs" color="mf" />
       </Group>
     );
   } else {
@@ -63,8 +62,8 @@ export function IntensityDensityCard({
   }
 
   return (
-    <Paper withBorder radius="lg" p="md" h="100%" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={4} c={BRAND.textPrimary} mb={4}>
+    <Paper withBorder radius="lg" p="md" h="100%" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={4} c="var(--mf-ink)" mb={4}>
         {TITLE}
       </Title>
       <Tooltip label={INTENSITY_DENSITY_UNIT_HINT} multiline w={300} openDelay={400}>

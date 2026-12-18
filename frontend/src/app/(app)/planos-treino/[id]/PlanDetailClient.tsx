@@ -49,7 +49,6 @@ import { GenerationWarnings } from '../GenerationWarnings';
 import { rotationAuditByMapping } from '@/lib/alternative-rotation';
 import { rotationReference } from '@/lib/rotation-week';
 import { PlanMuscleMap } from '../PlanMuscleMap';
-import { BRAND } from '@/theme';
 import { formatDateOrDash } from '@/lib/format';
 import { useIaControls } from '@/lib/screen-permissions';
 import { usePermissions } from '@/lib/use-permissions';
@@ -244,7 +243,7 @@ export function PlanDetailClient() {
   if (planQuery.isLoading) {
     return (
       <Center style={{ minHeight: 300 }}>
-        <Loader color="brand" />
+        <Loader color="mf" />
       </Center>
     );
   }
@@ -294,19 +293,19 @@ export function PlanDetailClient() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <Group>
-          <ActionIcon variant="subtle" color="brand" onClick={() => router.push('/planos-treino')} aria-label="Voltar">
+          <ActionIcon variant="subtle" color="mf" onClick={() => router.push('/planos-treino')} aria-label="Voltar">
             <IconArrowLeft size={20} />
           </ActionIcon>
           <div>
-            <Title order={1} c={BRAND.textPrimary}>
+            <Title order={1} c="var(--mf-ink)">
               {planQuery.data.name}
             </Title>
             <Group gap={6}>
-              <Badge color="brand" variant="light">
+              <Badge color="mf" variant="light">
                 {planTypeDisplayLabel(planQuery.data)}
               </Badge>
               {planQuery.data.split_day && (
-                <Badge color="brand" variant="filled">
+                <Badge color="mf" variant="filled">
                   Treino {planQuery.data.split_day}
                 </Badge>
               )}
@@ -318,7 +317,7 @@ export function PlanDetailClient() {
         </Button>
       </Group>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Stack gap="md">
           <Group grow>
             <TextInput label="Nome da ficha" value={name} onChange={(e) => setName(e.currentTarget.value)} />
@@ -348,7 +347,7 @@ export function PlanDetailClient() {
           )}
 
           <Group justify="flex-end">
-            <Button color="brand" loading={updateMutation.isPending} onClick={handleSave} disabled={!name.trim()}>
+            <Button color="mf" loading={updateMutation.isPending} onClick={handleSave} disabled={!name.trim()}>
               Salvar alterações
             </Button>
           </Group>
@@ -359,12 +358,12 @@ export function PlanDetailClient() {
         <GenerationWarnings draft={rawPayload as WorkoutPlanDraft} rotationAudit={rotationAudit} />
       )}
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-        <Title order={3} c={BRAND.textPrimary} mb="sm">
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+        <Title order={3} c="var(--mf-ink)" mb="sm">
           Exercícios
         </Title>
         {exercisesEditable ? (
-          <Text size="xs" c={BRAND.textMuted} mb="sm">
+          <Text size="xs" c="var(--mf-ink-2)" mb="sm">
             Ficha não finalizada: equipamento, séries, reps, carga, RPE, descanso, técnica avançada e demais
             parâmetros podem ser editados. O grupamento muscular de cada exercício fica travado.
           </Text>
@@ -398,18 +397,18 @@ export function PlanDetailClient() {
         onApplied={handleEquipmentSwapped}
       />
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-        <Title order={3} c={BRAND.textPrimary} mb="sm">
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+        <Title order={3} c="var(--mf-ink)" mb="sm">
           Ativação muscular
         </Title>
         <MuscleActivationPreview exercises={exercises} />
       </Paper>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="sm" wrap="wrap">
           <Group gap={6}>
-            <IconHeartbeat size={20} color={BRAND.textMuted} />
-            <Title order={3} c={BRAND.textPrimary}>
+            <IconHeartbeat size={20} color="var(--mf-ink-2)" />
+            <Title order={3} c="var(--mf-ink)">
               Recomendação de cardio
             </Title>
           </Group>
@@ -417,7 +416,7 @@ export function PlanDetailClient() {
             {canGenerateCardio && (
               <Button
                 leftSection={<IconSparkles size={16} />}
-                color="brand"
+                color="mf"
                 size="xs"
                 loading={generateCardioMutation.isPending}
                 onClick={() => generateCardioMutation.mutate()}
@@ -441,20 +440,20 @@ export function PlanDetailClient() {
 
         {cardioQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando recomendação vinculada...</Text>
+            <Loader size="sm" color="mf" />
+            <Text c="var(--mf-ink-2)">Carregando recomendação vinculada...</Text>
           </Group>
         )}
 
         {!cardioQuery.isLoading && !cardioRecommendation && !generateCardioMutation.isPending && (
-          <Text c={BRAND.textMuted} size="sm">
+          <Text c="var(--mf-ink-2)" size="sm">
             Nenhuma recomendação de cardio gerada ainda para esta ficha.
           </Text>
         )}
 
         {cardioRecommendation && (
           <>
-            <Badge color="brand" variant="light" mb="xs">
+            <Badge color="mf" variant="light" mb="xs">
               {formatDateOrDash(cardioRecommendation.reference_date)}
             </Badge>
             <CardioRecommendationPanel
@@ -467,10 +466,10 @@ export function PlanDetailClient() {
         )}
       </Paper>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Group mb="sm">
-          <IconDeviceWatch size={20} color={BRAND.textMuted} />
-          <Title order={3} c={BRAND.textPrimary}>
+          <IconDeviceWatch size={20} color="var(--mf-ink-2)" />
+          <Title order={3} c="var(--mf-ink)">
             Mapa muscular (app do relógio)
           </Title>
         </Group>
@@ -479,7 +478,7 @@ export function PlanDetailClient() {
 
       <Modal opened={deleteOpened} onClose={closeDelete} title="Confirmar exclusão" centered>
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir o plano{' '}
             <Text component="span" fw={700}>
               {planQuery.data.name}
@@ -508,7 +507,7 @@ export function PlanDetailClient() {
           exige clique explícito de confirmação, nunca um confirm() nativo. */}
       <Modal opened={cardioDeleteOpened} onClose={closeCardioDelete} title="Confirmar exclusão" centered>
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir a recomendação de cardio de{' '}
             <Text component="span" fw={700}>
               {cardioRecommendation ? formatDateOrDash(cardioRecommendation.reference_date) : ''}

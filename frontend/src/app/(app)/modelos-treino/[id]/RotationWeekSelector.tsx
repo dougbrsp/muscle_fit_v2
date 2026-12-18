@@ -3,7 +3,6 @@
 import { Group, SegmentedControl, Stack, Text, Tooltip } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
 
-import { BRAND } from '@/theme';
 
 /** Semanas da rotação (1..max). Só aparece quando alguma posição tem mais de uma opção (max > 1). */
 export function rotationWeekValues(maxOptions: number): number[] {
@@ -47,23 +46,23 @@ export function RotationWeekSelector({
   if (compact) {
     return (
       <Group gap="xs" wrap="nowrap" data-testid="rotation-week-selector">
-        <Text size="sm" fw={600} c={BRAND.textPrimary} id="rotation-week-label">
+        <Text size="sm" fw={600} c="var(--mf-ink)" id="rotation-week-label">
           Prévia:
         </Text>
         {control}
         <Tooltip label={ROTATION_WEEK_HINT} multiline w={320}>
-          <IconInfoCircle size={16} color={BRAND.textMuted} aria-label={ROTATION_WEEK_HINT} role="img" />
+          <IconInfoCircle size={16} style={{ color: 'var(--mf-ink-2)' }} aria-label={ROTATION_WEEK_HINT} role="img" />
         </Tooltip>
       </Group>
     );
   }
   return (
     <Stack gap={4} data-testid="rotation-week-selector">
-      <Text size="sm" fw={600} c={BRAND.textPrimary} id="rotation-week-label">
+      <Text size="sm" fw={600} c="var(--mf-ink)" id="rotation-week-label">
         Ciclo da rotação nas prévias
       </Text>
       {control}
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {ROTATION_WEEK_HINT}
       </Text>
     </Stack>

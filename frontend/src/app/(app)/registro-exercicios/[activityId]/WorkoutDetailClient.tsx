@@ -93,7 +93,6 @@ import {
   WorkoutPlanExercise,
 } from '@/lib/workout-log-types';
 import { isWorkingSetType, normalizeSetType } from '@/lib/set-types';
-import { BRAND } from '@/theme';
 import { formatNumberOrDash } from '@/lib/format';
 
 type StatusCardProps = {
@@ -169,8 +168,8 @@ function CaloriesRow({
 
   return (
     <Group gap={6} wrap="nowrap">
-      <Text size="sm" c={BRAND.textMuted}>
-        <Text span fw={600} c={BRAND.textPrimary}>
+      <Text size="sm" c="var(--mf-ink-2)">
+        <Text span fw={600} c="var(--mf-ink)">
           kcal gastas:{' '}
         </Text>
         {formatNumberOrDash(kcal, 0)}
@@ -193,13 +192,13 @@ function ActivitySummary(props: StatusCardProps) {
   const { activity } = props;
   const statusInfo = activity.session_status ? sessionStatusLabels[activity.session_status] : null;
   return (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" align="flex-start" mb="sm">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             {activity.name}
           </Title>
-          <Text c={BRAND.textMuted}>
+          <Text c="var(--mf-ink-2)">
             {activity.local_date}
             {extractTime(activity.started_at) ? ` às ${extractTime(activity.started_at)}` : ''}
             {activity.gym_name ? ` · ${activity.gym_name}` : ''}
@@ -223,20 +222,20 @@ function ActivitySummary(props: StatusCardProps) {
       </Group>
 
       <Group gap="xl">
-        <Text size="sm" c={BRAND.textMuted}>
-          <Text span fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" c="var(--mf-ink-2)">
+          <Text span fw={600} c="var(--mf-ink)">
             Carga total:{' '}
           </Text>
           {formatNumberOrDash(activity.total_volume_kg, 1)} kg
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
-          <Text span fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" c="var(--mf-ink-2)">
+          <Text span fw={600} c="var(--mf-ink)">
             RPE médio:{' '}
           </Text>
           {formatNumberOrDash(activity.avg_rpe, 1)}
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
-          <Text span fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" c="var(--mf-ink-2)">
+          <Text span fw={600} c="var(--mf-ink)">
             Exercícios:{' '}
           </Text>
           {activity.exercises.length}
@@ -578,8 +577,8 @@ export function WorkoutDetailClient() {
   if (activityQuery.isLoading) {
     return (
       <Group>
-        <Loader size="sm" color="brand" />
-        <Text c={BRAND.textMuted}>Carregando treino...</Text>
+        <Loader size="sm" color="mf" />
+        <Text c="var(--mf-ink-2)">Carregando treino...</Text>
       </Group>
     );
   }
@@ -692,18 +691,18 @@ export function WorkoutDetailClient() {
       )}
 
       {activity.ai_summary && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
           <Group gap="xs" mb="xs">
-            <IconSparkles size={20} color={BRAND.orange} />
-            <Title order={3} c={BRAND.textPrimary}>
+            <IconSparkles size={20} color="var(--mf-accent)" />
+            <Title order={3} c="var(--mf-ink)">
               Resumo do treino (IA)
             </Title>
           </Group>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {activity.ai_summary}
           </Text>
           {activity.ai_summary_generated_at && (
-            <Text size="xs" c={BRAND.textMuted} mt="xs">
+            <Text size="xs" c="var(--mf-ink-2)" mt="xs">
               Gerado em {new Date(activity.ai_summary_generated_at).toLocaleString('pt-BR')}
             </Text>
           )}
@@ -711,8 +710,8 @@ export function WorkoutDetailClient() {
       )}
 
       {activity.workout_plan_id && planQuery.data && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} mb="sm" c={BRAND.textPrimary}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+          <Title order={3} mb="sm" c="var(--mf-ink)">
             Exercícios da ficha vinculada
           </Title>
           <Stack gap="xs">
@@ -728,7 +727,7 @@ export function WorkoutDetailClient() {
                   wrap="nowrap"
                 >
                   <Group gap="xs">
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       {planExercise.sequence}. {planExercise.exercise_name}
                       {planExercise.sets_count ? ` · ${planExercise.sets_count}x${planExercise.reps_target || ''}` : ''}
                     </Text>
@@ -748,9 +747,9 @@ export function WorkoutDetailClient() {
         </Paper>
       )}
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="md">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             {editingExerciseId ? 'Editar exercício' : 'Lançar exercício'}
           </Title>
           {editingExerciseId && (
@@ -898,7 +897,7 @@ export function WorkoutDetailClient() {
 
           <Stack gap="xs">
             <Group justify="space-between">
-              <Text fw={600} c={BRAND.textPrimary}>
+              <Text fw={600} c="var(--mf-ink)">
                 Séries
               </Text>
               <Button size="xs" variant="default" onClick={addSet}>
@@ -918,7 +917,7 @@ export function WorkoutDetailClient() {
                       formSetDisplay[index]?.isApplication
                         ? 'green'
                         : formSetDisplay[index] != null && isWorkingSetType(formSetDisplay[index].setType)
-                          ? 'brand'
+                          ? 'mf'
                           : 'gray'
                     }
                   >
@@ -926,7 +925,7 @@ export function WorkoutDetailClient() {
                     {formSetDisplay[index]?.label ?? `Série ${index + 1}`}
                   </Badge>
                   {formSetDisplay[index]?.isApplication && (
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {getAdvancedTechniqueLabel(set.technique_code) ?? 'Técnica'}
                       {formSetDisplay[index]?.anchorLabel ? ` · âncora: ${formSetDisplay[index]?.anchorLabel}` : ''}
                     </Text>
@@ -1110,12 +1109,12 @@ export function WorkoutDetailClient() {
         </Stack>
       </Paper>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="md">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Exercícios lançados
           </Title>
-          <Badge color="brand" variant="light">
+          <Badge color="mf" variant="light">
             {activity.exercises.length} itens
           </Badge>
         </Group>
@@ -1168,7 +1167,7 @@ export function WorkoutDetailClient() {
                   <Table.Td>{formatLoggedSets(row.sets)}</Table.Td>
                   <Table.Td>
                     <Group gap="xs">
-                      <ActionIcon variant="subtle" color="brand" onClick={() => loadForEdit(row)}>
+                      <ActionIcon variant="subtle" color="mf" onClick={() => loadForEdit(row)}>
                         <IconEdit size={16} />
                       </ActionIcon>
                       <ActionIcon
@@ -1186,7 +1185,7 @@ export function WorkoutDetailClient() {
               {activity.exercises.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={6}>
-                    <Text c={BRAND.textMuted} ta="center" py="md">
+                    <Text c="var(--mf-ink-2)" ta="center" py="md">
                       Nenhum exercício lançado neste treino ainda.
                     </Text>
                   </Table.Td>
@@ -1197,12 +1196,12 @@ export function WorkoutDetailClient() {
         </Table.ScrollContainer>
       </Paper>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="md">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Ativação muscular
           </Title>
-          {muscleActivationQuery.isFetching && <Loader size="xs" color="brand" />}
+          {muscleActivationQuery.isFetching && <Loader size="xs" color="mf" />}
         </Group>
 
         <MuscleActivationTable
