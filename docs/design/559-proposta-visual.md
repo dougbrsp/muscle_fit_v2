@@ -36,11 +36,11 @@ Prefixo `--mf-`. Os mesmos valores estão no `:root` de cada mockup.
 
 | Token | Valor | Blur | Uso |
 |---|---|---|---|
-| `glass` | `rgba(255,255,255,0.50)` | `blur(20px) saturate(150%)` | Cartões de destaque estáticos (poucos por tela); era 0,64 |
-| `glass-strong` | `rgba(255,255,255,0.68)` | `blur(24px) saturate(160%)` | Cabeçalho, sidebar, barra inferior, modal, folha; era 0,80 |
+| `glass` | `rgba(255,255,255,0.45)` | `blur(24px) saturate(150%)` | Cartões de destaque estáticos (poucos por tela); era 0,50 (0,64 na fase 1) |
+| `glass-strong` | `rgba(255,255,255,0.58)` | `blur(24px) saturate(160%)` | Cabeçalho, sidebar, barra inferior, modal, folha; era 0,68 (0,80 na fase 1) |
 | `glass-solid` | `#F8F9FA` | nenhum | Substituto opaco do vidro (Modo Treino, listas longas, `prefers-reduced-transparency`, sem suporte a `backdrop-filter`) |
 
-Cor efetiva do vidro no código (`LIGHT_TOKENS.glassEffective` em `frontend/src/theme.ts`, PR #574): `#F0F1F3`, o pior caso do vidro sobre a mancha cinza do canto inferior; é distinta de `glassSolid` (`#F8F9FA`). Os valores `#FCF3E6`, `#FDF8F1` e `#F7DEB9` da fase 1 (vidro sobre mancha laranja) são históricos; a tabela de contraste da seção 3 foi calculada com eles e não foi recalculada para o cinza.
+Cor efetiva do vidro no código (`LIGHT_TOKENS.glassEffective` em `frontend/src/theme.ts`, PR #574): `#EEF0F2`, o pior caso do vidro (`glass` a 0,45) sobre a mancha cinza do canto inferior; é distinta de `glassSolid` (`#F8F9FA`). Os valores `#FCF3E6`, `#FDF8F1` e `#F7DEB9` da fase 1 (vidro sobre mancha laranja) são históricos; a tabela de contraste da seção 3 foi recalculada em 18/12 sobre os tokens atuais.
 
 ### 2.3 Bordas luminosas
 
@@ -140,34 +140,39 @@ Microinterações: botão desce 1 px e perde parte da sombra ao pressionar; chip
 
 ## 3. Contraste (WCAG 2.x, calculado)
 
-Razões calculadas pela fórmula de luminância relativa do WCAG com script local. Vidro calculado sobre a cor efetiva da composição no pior caso (mancha laranja de 22% sob o vidro).
+Razões calculadas pela fórmula de luminância relativa do WCAG com script node, a partir dos valores de `LIGHT_TOKENS` e das tintas e estados de `frontend/src/theme.ts`. Vidro calculado sobre a cor efetiva `glassEffective` (`#EEF0F2`: `glass` a 0,45 sobre o centro da mancha B, o pior caso).
 
-Nota (18/12): esta tabela e os valores de tinta e fundo citados nela (`#1A1714`, `#F5F2ED`, `#5B5550`, `#6B645D`, `#EDE8E1`, `#8F867D`) são da fase 1 (Porcelana) e não foram recalculados para o cinza neutro. As tintas novas são mais escuras ou equivalentes, mas a razão exata sobre `#F2F3F5` fica como pendência de conferência.
+Nota: recalculada em 18/12 sobre os tokens atuais (`bg` `#F2F3F5`, `surface-sunken` `#E9ECEF`, tintas `#1A1D21`, `#495057`, `#5C636A`). Fundos usados: branco (`surface`), `bg`, vidro efetivo `#EEF0F2`, `surface-sunken`.
 
 | Texto | Superfície | Razão | AA texto normal (4,5) |
 |---|---|---|---|
-| `ink` #1A1714 | branco | 17,85 | passa |
-| `ink` | `bg` #F5F2ED | 15,98 | passa |
-| `ink` (números) | `glass` efetivo #FCF3E6 | 16,24 | passa |
-| `ink` (números) | vidro sobre mancha vermelha #FBF2EE | 16,18 | passa |
-| `ink-2` #5B5550 | `glass` efetivo | 6,68 | passa |
-| `ink-2` | `surface-sunken` #EDE8E1 | 6,02 | passa |
-| `ink-3` #6B645D | branco / `bg` / `glass` | 5,82 / 5,22 / 5,30 | passa |
-| `ink-3` | `surface-sunken` | 4,78 | passa |
-| `orange-700` #C2410C | branco / `bg` / `glass` | 5,18 / 4,64 / 4,71 | passa |
-| `orange-700` | `surface-sunken` | 4,25 | FALHA: usar `orange-800` (6,00) |
-| `orange-700` | `orange-100` | 4,29 | FALHA: usar `orange-800` |
-| `orange-800` #9A3412 | `orange-50` | 6,73 | passa |
+| `ink` #1A1D21 | branco | 16,91 | passa |
+| `ink` | `bg` #F2F3F5 | 15,23 | passa |
+| `ink` (números) | `glass` efetivo #EEF0F2 | 14,80 | passa |
+| `ink` | `surface-sunken` #E9ECEF | 14,26 | passa |
+| `ink-2` #495057 | branco / `bg` / `glass` efetivo | 8,18 / 7,36 / 7,16 | passa |
+| `ink-2` | `surface-sunken` | 6,90 | passa |
+| `ink-3` #5C636A | branco / `bg` / `glass` efetivo | 6,09 / 5,49 / 5,33 | passa |
+| `ink-3` | `surface-sunken` | 5,14 | passa |
+| `ink-3` | `glass-strong` (0,58) sobre `bg` #FAFAFB / sobre mancha B #F2F3F5 | 5,84 / 5,49 | passa |
+| `orange-700` #C2410C | branco / `bg` / `glass` efetivo | 5,18 / 4,66 / 4,53 | passa (vidro com folga de 0,03) |
+| `orange-700` | `surface-sunken` | 4,37 | FALHA: usar `orange-800` (6,16) |
+| `orange-700` | `orange-100` #FFE6C7 | 4,29 | FALHA: usar `orange-800` (6,05) |
+| `orange-800` #9A3412 | `orange-50` #FFF4E6 | 6,73 | passa |
 | branco | `grad-action` (#C84A0B / #C2360F) | 4,73 / 5,49 | passa nos dois extremos |
 | branco | `grad-brand` (#FF9500 / #E8451C) | 2,20 / 3,96 | FALHA: gradiente do logo nunca leva texto |
-| `ink` | #FF9500 | 8,12 | passa (chip de marca com texto escuro, se preciso) |
-| sucesso #167A45 | branco / tinta #E6F4EC / `glass` | 5,38 / 4,74 / 4,89 | passa |
-| sucesso | `surface-sunken` | 4,41 | FALHA: não usar |
-| erro #B42318 | branco / tinta #FDECEA / `glass` | 6,57 / 5,75 / 5,98 | passa |
-| alerta #8A5A00 | branco / tinta #FFF3D1 / `glass` | 5,93 / 5,36 / 5,39 | passa |
-| informação #1D5FBF | branco / tinta #E8F0FC / `glass` | 6,10 / 5,32 / 5,55 | passa |
+| `ink` | #FF9500 | 7,69 | passa (chip de marca com texto escuro, se preciso) |
+| sucesso #167A45 | branco / tinta #E6F4EC / `bg` / `glass` efetivo | 5,38 / 4,74 / 4,84 / 4,71 | passa |
+| sucesso | `surface-sunken` | 4,54 | passa (margem de 0,04) |
+| erro #B42318 | branco / tinta #FDECEA / `bg` / `glass` efetivo | 6,57 / 5,75 / 5,92 / 5,75 | passa |
+| alerta #8A5A00 | branco / tinta #FFF3D1 / `bg` / `glass` efetivo | 5,93 / 5,36 / 5,34 / 5,19 | passa |
+| informação #1D5FBF | branco / tinta #E8F0FC / `bg` / `glass` efetivo | 6,10 / 5,32 / 5,50 / 5,34 | passa |
 
-Não texto (3:1): `border-input` #8F867D sobre `bg` 3,20; anel de foco `orange-700` sobre `bg` 4,64; traço de gráfico `#E8451C` sobre `bg` 3,55. O `#FF9500` como traço fino (1,97) só entra com marcador e rótulo direto, nunca como única distinção. Os estados antigos do Modo Treino (`#FFCA28`, `#32D483`) foram feitos para fundo escuro e não servem no claro.
+Mínimo por fundo: branco 5,18 (`orange-700`); `bg` 4,66 (`orange-700`); vidro efetivo 4,53 (`orange-700`); `surface-sunken` 4,37 (`orange-700`, já proibido ali). Nenhuma combinação em uso fica abaixo de 4,5; as linhas FALHA são combinações proibidas.
+
+Cabeçalho e navegação (`glass-strong`, 0,58): o vidro é translúcido, então a razão de `ink-3` depende do que rola atrás. Sobre `bg` ou mancha B passa (5,84 / 5,49); com um cartão branco atrás, 6,09. Com a cor primária (#C2410C) sob o vidro, o fundo composto é #E5AF99 e `ink-3` cai para 3,18 (`ink` 8,82); com superfície escura (`ink`) atrás, 2,33 (`ink` 6,46). O blur de 24 px dilui esses casos (um bloco pequeno não domina a média), mas `ink-3` não tem garantia sobre conteúdo saturado ou escuro rolando atrás; por isso `glass-strong` não desce de 0,58 e rótulos de navegação usam `ink-2` ou `ink`.
+
+Não texto (3:1): `border-input` #828A92 sobre `bg` 3,15; anel de foco `orange-700` sobre `bg` 4,66; traço de gráfico `#E8451C` sobre `bg` 3,57. O `#FF9500` como traço fino (1,98) só entra com marcador e rótulo direto, nunca como única distinção. Os estados antigos do Modo Treino (`#FFCA28`, `#32D483`) foram feitos para fundo escuro e não servem no claro.
 
 ## 4. Componentes base
 
