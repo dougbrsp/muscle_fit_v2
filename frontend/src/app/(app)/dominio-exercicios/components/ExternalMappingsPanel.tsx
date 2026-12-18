@@ -41,7 +41,6 @@ import type {
   ExerciseExternalMappingDeleteResponse,
   ExerciseListResponse,
 } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -284,7 +283,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <Stack gap="md">
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" align="flex-end" mb="md" wrap="wrap">
           <Group align="flex-end" wrap="wrap" gap="sm">
             <TextInput
@@ -361,7 +360,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
         {mappingsQuery.isLoading ? (
           <Group>
             <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando mapeamentos...</Text>
+            <Text c="var(--mf-ink-2)">Carregando mapeamentos...</Text>
           </Group>
         ) : (
           <>
@@ -387,7 +386,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
                     if (editing && editDraft) {
                       return (
                         <Table.Tr key={item.id}>
-                          <Table.Td c={BRAND.textPrimary}>{item.exercise_name}</Table.Td>
+                          <Table.Td c="var(--mf-ink)">{item.exercise_name}</Table.Td>
                           <Table.Td>
                             <Badge variant="light" color="brand">
                               {item.provider}
@@ -462,21 +461,21 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
 
                     return (
                       <Table.Tr key={item.id} opacity={isTruthy(item.is_active) ? 1 : 0.55}>
-                        <Table.Td c={BRAND.textPrimary}>{item.exercise_name}</Table.Td>
+                        <Table.Td c="var(--mf-ink)">{item.exercise_name}</Table.Td>
                         <Table.Td>
                           <Badge variant="light" color="brand">
                             {item.provider}
                           </Badge>
                         </Table.Td>
-                        <Table.Td c={BRAND.textMuted}>{item.external_id || '-'}</Table.Td>
-                        <Table.Td c={BRAND.textPrimary}>{item.external_name}</Table.Td>
+                        <Table.Td c="var(--mf-ink-2)">{item.external_id || '-'}</Table.Td>
+                        <Table.Td c="var(--mf-ink)">{item.external_name}</Table.Td>
                         <Table.Td>
                           <Badge color={statusColor(item.mapping_status)} variant="light">
                             {item.mapping_status || '-'}
                           </Badge>
                         </Table.Td>
-                        <Table.Td c={BRAND.textMuted}>{item.source || '-'}</Table.Td>
-                        <Table.Td c={BRAND.textMuted}>{item.notes || '-'}</Table.Td>
+                        <Table.Td c="var(--mf-ink-2)">{item.source || '-'}</Table.Td>
+                        <Table.Td c="var(--mf-ink-2)">{item.notes || '-'}</Table.Td>
                         <Table.Td>
                           <Badge color={isTruthy(item.is_active) ? 'green' : 'gray'} variant="light">
                             {isTruthy(item.is_active) ? 'sim' : 'não'}
@@ -524,7 +523,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
                   {items.length === 0 && (
                     <Table.Tr>
                       <Table.Td colSpan={9}>
-                        <Text c={BRAND.textMuted} ta="center">
+                        <Text c="var(--mf-ink-2)" ta="center">
                           Nenhum mapeamento externo encontrado com esses filtros.
                         </Text>
                       </Table.Td>
@@ -535,7 +534,7 @@ export function ExternalMappingsPanel({ isAdmin }: { isAdmin: boolean }) {
             </Table.ScrollContainer>
 
             <Group justify="space-between" mt="md">
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 {total === 0 ? 'Nenhum resultado' : `${rangeStart}–${rangeEnd} de ${total.toLocaleString('pt-BR')}`}
               </Text>
               <Group gap={4}>

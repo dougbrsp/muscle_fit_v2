@@ -11,7 +11,6 @@ import type {
   ExerciseExternalMappingUpsertResponse,
   ExerciseExternalMappingDeleteResponse,
 } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -210,7 +209,7 @@ export function ExternalMappingsSection({
 
         if (editing && editDraft) {
           return (
-            <Stack key={mapping.id} gap="xs" p="sm" style={{ border: `1px solid ${BRAND.border}`, borderRadius: 8 }}>
+            <Stack key={mapping.id} gap="xs" p="sm" style={{ border: `1px solid var(--mf-hairline)`, borderRadius: 8 }}>
               <Group grow align="start">
                 <TextInput
                   size="xs"
@@ -285,7 +284,7 @@ export function ExternalMappingsSection({
                 <Badge size="sm" variant="light" color="brand">
                   {mapping.provider}
                 </Badge>
-                <Text size="sm" c={BRAND.textPrimary}>
+                <Text size="sm" c="var(--mf-ink)">
                   {mapping.external_name}
                 </Text>
                 <Badge size="xs" color={statusColor(mapping.mapping_status)} variant="light">
@@ -296,7 +295,7 @@ export function ExternalMappingsSection({
                 </Badge>
               </Group>
               {(mapping.external_id || mapping.source || mapping.notes) && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {[
                     mapping.external_id ? `ID: ${mapping.external_id}` : null,
                     mapping.source ? `Fonte: ${mapping.source}` : null,
@@ -339,7 +338,7 @@ export function ExternalMappingsSection({
         );
       })}
       {mappings.length === 0 && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Nenhum mapeamento externo cadastrado.
         </Text>
       )}
@@ -351,7 +350,7 @@ export function ExternalMappingsSection({
       )}
 
       {isAdmin && createOpen && (
-        <Stack gap="xs" p="sm" style={{ border: `1px dashed ${BRAND.border}`, borderRadius: 8 }}>
+        <Stack gap="xs" p="sm" style={{ border: `1px dashed var(--mf-hairline)`, borderRadius: 8 }}>
           <Group grow align="start">
             <Select
               size="xs"

@@ -6,7 +6,6 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
-import { BRAND } from '@/theme';
 import { pruneWriteSections, WriteSectionMeta, WriteSectionsField } from '../perfil/McpTokensCard';
 
 type McpDomain = 'treino' | 'nutricao' | 'evolucao';
@@ -127,11 +126,11 @@ export function ConectarClient() {
   const busy = decide.isPending || decide.isSuccess;
 
   return (
-    <Card withBorder radius="lg" p="lg" maw={560} mx="auto" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="lg" p="lg" maw={560} mx="auto" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="md">
         <Group gap="xs">
-          <IconPlugConnected size={20} color={BRAND.textPrimary} />
-          <Title order={3} c={BRAND.textPrimary}>
+          <IconPlugConnected size={20} color="var(--mf-ink)" />
+          <Title order={3} c="var(--mf-ink)">
             Conectar aplicativo
           </Title>
         </Group>
@@ -139,7 +138,7 @@ export function ConectarClient() {
         {pedido && infoQuery.isLoading && (
           <Group>
             <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando pedido...</Text>
+            <Text c="var(--mf-ink-2)">Carregando pedido...</Text>
           </Group>
         )}
 
@@ -154,10 +153,10 @@ export function ConectarClient() {
             <Stack gap={4}>
               {info.verified ? (
                 <>
-                  <Text fw={700} size="lg" c={BRAND.textPrimary} style={{ wordBreak: 'break-all' }}>
+                  <Text fw={700} size="lg" c="var(--mf-ink)" style={{ wordBreak: 'break-all' }}>
                     {verificationLabel(info)}
                   </Text>
-                  <Text size="sm" c={BRAND.textMuted} style={{ wordBreak: 'break-all' }}>
+                  <Text size="sm" c="var(--mf-ink-2)" style={{ wordBreak: 'break-all' }}>
                     Domínio de retorno: {formatRedirectHost(info.redirect_host)}
                   </Text>
                 </>
@@ -166,19 +165,19 @@ export function ConectarClient() {
                   <Badge color="yellow" variant="light" w="fit-content">
                     {verificationLabel(info)}
                   </Badge>
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Text size="sm" c="var(--mf-ink-2)">
                     {info.client_name || 'Aplicativo sem nome'} (nome informado pelo próprio aplicativo) quer acessar seus dados.
                   </Text>
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Text size="sm" c="var(--mf-ink-2)">
                     O retorno será para:
                   </Text>
-                  <Text fw={700} size="lg" c={BRAND.textPrimary} style={{ wordBreak: 'break-all' }}>
+                  <Text fw={700} size="lg" c="var(--mf-ink)" style={{ wordBreak: 'break-all' }}>
                     {highlightedHost(info)}
                   </Text>
                 </>
               )}
               {info.client_uri && (
-                <Text size="xs" c={BRAND.textMuted} style={{ wordBreak: 'break-all' }}>
+                <Text size="xs" c="var(--mf-ink-2)" style={{ wordBreak: 'break-all' }}>
                   Site informado pelo aplicativo: {info.client_uri}
                 </Text>
               )}

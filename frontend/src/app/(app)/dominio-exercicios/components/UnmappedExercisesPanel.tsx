@@ -8,7 +8,6 @@ import { UnmappedExercisesAssociation } from '@/components/exercise-association/
 import { apiFetch, ApiError } from '@/lib/api';
 import type { UnmappedExercisesByNameResponse } from '@/lib/mappings-types';
 import { rowsFromUnmappedByName } from '@/lib/unmapped-exercises';
-import { BRAND } from '@/theme';
 
 const PAGE_SIZE = 50;
 
@@ -41,9 +40,9 @@ export function UnmappedExercisesPanel({ isAdmin }: { isAdmin: boolean }) {
   }, [pageEmptied]);
 
   return (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="sm">
-        <Text c={BRAND.textMuted} size="sm">
+        <Text c="var(--mf-ink-2)" size="sm">
           Nomes de exercício já executados que não resolvem para um exercício ativo do catálogo canônico, em todo o
           histórico. Enquanto não forem associados, as séries ficam fora dos grupos musculares (Dashboard, Insights e
           Grupos musculares). &quot;Associar&quot; grava o nome como apelido do exercício escolhido e reclassifica só
@@ -68,7 +67,7 @@ export function UnmappedExercisesPanel({ isAdmin }: { isAdmin: boolean }) {
 
         {data && total > 0 && (
           <Group justify="space-between">
-            <Text c={BRAND.textMuted} size="xs">
+            <Text c="var(--mf-ink-2)" size="xs">
               {offset + 1}–{offset + rows.length} de {total} nome(s).
             </Text>
             <Group gap="xs">

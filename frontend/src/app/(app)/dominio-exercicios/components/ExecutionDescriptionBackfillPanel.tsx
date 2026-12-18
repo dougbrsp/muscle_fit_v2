@@ -26,7 +26,6 @@ import type {
   ExecutionDescriptionBatchResponse,
   ExecutionDescriptionPendingResponse,
 } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 
 export const PENDING_QUERY_KEY = ['exercise-catalog-admin-execution-descriptions-pending'] as const;
 
@@ -129,7 +128,7 @@ export function ExecutionDescriptionBackfillPanel({ isAdmin }: { isAdmin: boolea
   const percent = progress && progress.total > 0 ? Math.round((progress.processed / progress.total) * 100) : 0;
 
   return (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" align="flex-start" wrap="wrap" mb="sm">
         <Stack gap={4}>
           <Group gap="xs">
@@ -145,7 +144,7 @@ export function ExecutionDescriptionBackfillPanel({ isAdmin }: { isAdmin: boolea
                 </Badge>
               ))}
           </Group>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {pendingQuery.isSuccess
               ? `${pending} de ${totalActive} exercício(s) ativo(s) ainda sem o texto que a tela de briefing mostra antes da primeira série.`
               : 'Carregando o estado do catálogo...'}
@@ -178,7 +177,7 @@ export function ExecutionDescriptionBackfillPanel({ isAdmin }: { isAdmin: boolea
         </Group>
       </Group>
 
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         Cada exercício é <strong>uma chamada de LLM paga</strong>, em lotes de até {maxBatch} (o servidor
         pode fechar um lote antes, por tempo, e a tela continua sozinha). O texto gerado
         <strong> não conta como revisado</strong>: entra como rascunho da IA e segue pendente de revisão até
@@ -192,7 +191,7 @@ export function ExecutionDescriptionBackfillPanel({ isAdmin }: { isAdmin: boolea
         <Stack gap={4} mt="md">
           <Group justify="space-between">
             <Text size="sm">{progress ? progressLabel(progress) : 'iniciando...'}</Text>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               {progress ? `${progress.generated} gerada(s) · ${progress.failed} falha(s)` : ''}
             </Text>
           </Group>
@@ -247,7 +246,7 @@ function BackfillOutcomeAlert({ outcome }: { outcome: BatchOutcome }) {
           </Text>
         )}
         {outcome.reason === 'stalled' && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             O que sobrou está reservado por uma geração automática em andamento (disparada pelo briefing) ou
             vem falhando. Tente de novo em alguns minutos.
           </Text>

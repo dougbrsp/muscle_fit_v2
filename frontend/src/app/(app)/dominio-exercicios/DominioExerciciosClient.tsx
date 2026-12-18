@@ -7,7 +7,6 @@ import { apiFetch } from '@/lib/api';
 import type { SessionUser } from '@/lib/auth';
 import { exerciseCardsFeatureEnabled } from '@/lib/exercise-cards';
 import { catalogosControls } from '@/lib/screen-permissions';
-import { BRAND } from '@/theme';
 import { EquipmentTypesPanel } from './components/EquipmentTypesPanel';
 import { ExercisesPanel } from './components/ExercisesPanel';
 import { ExternalMappingsPanel } from './components/ExternalMappingsPanel';
@@ -46,17 +45,17 @@ export function DominioExerciciosClient() {
   return (
     <Stack gap="xl">
       <div>
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Domínio de Exercícios
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Catálogo canônico de exercícios (<code>exercise_catalog</code>): cadastro, apelidos (aliases) e
           mapeamentos externos (ex.: nome usado pelo Amazfit/Zepp — aba{' '}
-          <Text component="span" c={BRAND.orange} fw={600}>
+          <Text component="span" c="var(--mf-accent)" fw={600}>
             Mapeamentos externos
           </Text>
           ), além dos tipos de equipamento do catálogo. Para vincular equipamento a exercício, use{' '}
-          <Text component="span" c={BRAND.orange} fw={600}>
+          <Text component="span" c="var(--mf-accent)" fw={600}>
             Equipamentos x Exercícios
           </Text>
           .

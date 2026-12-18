@@ -41,7 +41,6 @@ import {
   type EquipmentExerciseSafety,
 } from '@/lib/training-safety';
 import { fetchCurrentUser } from '@/lib/use-is-admin';
-import { BRAND } from '@/theme';
 import {
   buildDuplicatePayload,
   initialDuplicateState,
@@ -215,17 +214,17 @@ export function DuplicateExerciseModal({
       ) : !form ? (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando exercício...</Text>
+          <Text c="var(--mf-ink-2)">Carregando exercício...</Text>
         </Group>
       ) : (
         <Stack gap="sm">
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             A cópia nasce ativa, com os campos, contribuições musculares e equipamentos abaixo. Apelidos, mapeamentos
             externos, descrição de execução e equipamento preferido não são copiados. A cópia usa os dados salvos do
             exercício.
           </Text>
           {!canSafety && form.links.length > 0 && (
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               Sem permissão de segurança de treino: os equipamentos vão sem a segurança do par.
             </Text>
           )}
@@ -317,7 +316,7 @@ export function DuplicateExerciseModal({
           <Stack gap={6}>
             {form.contributions.map((c) => (
               <Group key={c.muscle_group_id} gap="xs" align="flex-end" wrap="wrap">
-                <Text size="sm" c={BRAND.textPrimary} w={160}>
+                <Text size="sm" c="var(--mf-ink)" w={160}>
                   {c.muscle_group_name}
                 </Text>
                 <Select
@@ -356,7 +355,7 @@ export function DuplicateExerciseModal({
               </Group>
             ))}
             {form.contributions.length === 0 && (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Nenhuma contribuição muscular.
               </Text>
             )}
@@ -395,7 +394,7 @@ export function DuplicateExerciseModal({
             {form.links.map((link) => (
               <Stack key={link.equipment_id} gap={2}>
                 <Group gap="xs" justify="space-between" wrap="wrap">
-                  <Text size="sm" c={BRAND.textPrimary}>
+                  <Text size="sm" c="var(--mf-ink)">
                     {link.equipment_name}
                   </Text>
                   <ActionIcon
@@ -423,7 +422,7 @@ export function DuplicateExerciseModal({
                       </Badge>
                     ))}
                     {link.safety.safety_notes && (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         {link.safety.safety_notes}
                       </Text>
                     )}
@@ -432,7 +431,7 @@ export function DuplicateExerciseModal({
               </Stack>
             ))}
             {form.links.length === 0 && (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Nenhum equipamento vinculado.
               </Text>
             )}

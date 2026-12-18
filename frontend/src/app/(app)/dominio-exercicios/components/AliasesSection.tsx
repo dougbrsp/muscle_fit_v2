@@ -7,7 +7,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import type { ExerciseAlias, ExerciseAliasCreateResponse, ExerciseAliasDeleteResponse } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -92,7 +91,7 @@ export function AliasesSection({
           </Badge>
         ))}
         {aliases.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Nenhum apelido cadastrado.
           </Text>
         )}

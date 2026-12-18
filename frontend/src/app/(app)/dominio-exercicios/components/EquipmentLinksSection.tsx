@@ -16,7 +16,6 @@ import type { ApiListResponse, ExerciseEquipmentLink } from '@/lib/exercise-cata
 import { PAIR_STARS_HELP } from '@/lib/equipment-recommend';
 import { equipmentOptionLabel } from '@/lib/equipment-label';
 import type { Equipment } from '@/lib/gyms-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PairSafetyEditor } from './PairSafetyEditor';
 import { PairStarsControl, usePairStars } from '@/components/PairStarsControl';
@@ -109,7 +108,7 @@ export function EquipmentLinksSection({
   return (
     <Stack gap="sm">
       {links.length > 0 && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {PAIR_STARS_HELP}
         </Text>
       )}
@@ -129,7 +128,7 @@ export function EquipmentLinksSection({
             <Group gap="xs" justify="space-between" wrap="wrap">
               <Group gap="xs">
                 <EquipmentPhoto photoUrl={link.photo_url} alt={link.equipment_name} size={36} />
-                <Text size="sm" c={BRAND.textPrimary}>
+                <Text size="sm" c="var(--mf-ink)">
                   {link.equipment_name}
                 </Text>
                 {link.is_preferred ? (
@@ -183,7 +182,7 @@ export function EquipmentLinksSection({
           </Stack>
         ))}
         {links.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Nenhum equipamento vinculado.
           </Text>
         )}
@@ -226,7 +225,7 @@ export function EquipmentLinksSection({
               Associar equipamento
             </Button>
             {availableEquipment.length === 0 && equipmentQuery.isSuccess && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Todos os equipamentos do catálogo já estão associados.
               </Text>
             )}

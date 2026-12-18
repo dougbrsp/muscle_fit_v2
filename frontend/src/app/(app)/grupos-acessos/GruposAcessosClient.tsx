@@ -22,7 +22,6 @@ import { apiFetch, ApiError } from '@/lib/api';
 import type { SessionUser } from '@/lib/auth';
 import { gruposControls } from '@/lib/screen-permissions';
 import type { UserAdminListResponse } from '@/lib/users-admin-types';
-import { BRAND } from '@/theme';
 import { GrupoDetalhe } from './GrupoDetalhe';
 import { VinculosTreinador } from './VinculosTreinador';
 
@@ -110,7 +109,7 @@ export function GruposAcessosClient() {
     return (
       <Group>
         <Loader size="sm" color="brand" />
-        <Text c={BRAND.textMuted}>Carregando...</Text>
+        <Text c="var(--mf-ink-2)">Carregando...</Text>
       </Group>
     );
   }
@@ -119,7 +118,7 @@ export function GruposAcessosClient() {
   if (!isAdmin || forbidden) {
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Grupos e acessos
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />} radius="md">
@@ -148,10 +147,10 @@ export function GruposAcessosClient() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Grupos e acessos
           </Title>
-          <Text c={BRAND.textMuted}>
+          <Text c="var(--mf-ink-2)">
             Grupos de permissão, concessões por recurso e ação, membros e auditoria. Restrito a administradores.
           </Text>
         </div>
@@ -172,7 +171,7 @@ export function GruposAcessosClient() {
       {loading && (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando grupos...</Text>
+          <Text c="var(--mf-ink-2)">Carregando grupos...</Text>
         </Group>
       )}
       {loadError && (
@@ -198,7 +197,7 @@ export function GruposAcessosClient() {
         <Group align="flex-start" wrap="wrap" gap="lg">
           <Card withBorder padding="xs" style={{ flex: '1 1 240px', maxWidth: 340 }} component="nav" aria-label="Grupos">
             {groups.length === 0 && (
-              <Text c={BRAND.textMuted} ta="center" p="sm">
+              <Text c="var(--mf-ink-2)" ta="center" p="sm">
                 Nenhum grupo cadastrado.
               </Text>
             )}
@@ -238,7 +237,7 @@ export function GruposAcessosClient() {
                 onDirtyChange={handleDirtyChange}
               />
             ) : (
-              <Text c={BRAND.textMuted}>Selecione um grupo para ver concessões, membros e auditoria.</Text>
+              <Text c="var(--mf-ink-2)">Selecione um grupo para ver concessões, membros e auditoria.</Text>
             )}
           </div>
         </Group>

@@ -19,7 +19,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import type { ExerciseProgressResponse } from "@/lib/analytics-types";
-import { BRAND } from "@/theme";
 import { formatFixed, formatKgFixed } from "@/lib/format";
 import { buildExerciseProgressCurves, exerciseSearchTruncationNotice } from "@/lib/exercise-progress";
 
@@ -74,10 +73,10 @@ export default function ExerciciosPage() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Exercícios
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Progressão de carga, volume e RPE por exercício.
           </Text>
         </div>
@@ -105,7 +104,7 @@ export default function ExerciciosPage() {
 
       {progressQuery.isLoading && (
         <Group>
-          <Text c={BRAND.textMuted}>Carregando dados da Fitness API...</Text>
+          <Text c="var(--mf-ink-2)">Carregando dados da Fitness API...</Text>
         </Group>
       )}
 
@@ -151,11 +150,11 @@ export default function ExerciciosPage() {
                 radius="lg"
                 p="lg"
                 style={{
-                  background: BRAND.bgElevated,
-                  borderColor: BRAND.border,
+                  background: "light-dark(var(--mf-surface), var(--mf-surface-hover))",
+                  borderColor: "var(--mf-hairline)",
                 }}
               >
-                <Title order={4} mb="sm" c={BRAND.textPrimary}>
+                <Title order={4} mb="sm" c="var(--mf-ink)">
                   {curve.name}: carga de topo e volume (kg)
                 </Title>
                 <WeightChart weightChartData={curve.weight} />
@@ -167,11 +166,11 @@ export default function ExerciciosPage() {
                 radius="lg"
                 p="lg"
                 style={{
-                  background: BRAND.bgElevated,
-                  borderColor: BRAND.border,
+                  background: "light-dark(var(--mf-surface), var(--mf-surface-hover))",
+                  borderColor: "var(--mf-hairline)",
                 }}
               >
-                <Title order={4} mb="sm" c={BRAND.textPrimary}>
+                <Title order={4} mb="sm" c="var(--mf-ink)">
                   {curve.name}: RPE médio
                 </Title>
                 <RpeChart rpeChartData={curve.rpe} />
@@ -185,9 +184,9 @@ export default function ExerciciosPage() {
           withBorder
           radius="lg"
           p="lg"
-          style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+          style={{ background: "light-dark(var(--mf-surface), var(--mf-surface-hover))", borderColor: "var(--mf-hairline)" }}
         >
-          <Title order={3} mb="sm" c={BRAND.textPrimary}>
+          <Title order={3} mb="sm" c="var(--mf-ink)">
             Progressão do exercício
           </Title>
           <Table.ScrollContainer minWidth={900}>
@@ -238,7 +237,7 @@ export default function ExerciciosPage() {
                 {items.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={9}>
-                      <Text c={BRAND.textMuted} ta="center">
+                      <Text c="var(--mf-ink-2)" ta="center">
                         Nenhum registro encontrado para essa busca.
                       </Text>
                     </Table.Td>

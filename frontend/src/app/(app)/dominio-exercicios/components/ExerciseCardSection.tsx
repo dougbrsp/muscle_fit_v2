@@ -48,7 +48,6 @@ import {
   type ExerciseCardViewKind,
 } from '@/lib/exercise-cards';
 import type { ExerciseCardGeneration, PublishedExerciseCard } from '@/lib/exercise-cards-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { ExerciseCardHistoryList } from './ExerciseCardHistoryList';
 import { ExerciseCardReferences } from './ExerciseCardReferences';
@@ -99,8 +98,8 @@ function CardImage({
           aspectRatio: '2 / 3',
           objectFit: 'cover',
           borderRadius: 8,
-          border: `1px solid ${BRAND.border}`,
-          background: BRAND.bg,
+          border: `1px solid var(--mf-hairline)`,
+          background: 'var(--mf-bg)',
         }}
       />
     </UnstyledButton>
@@ -115,28 +114,28 @@ function GeneratingBlock({ generation, now }: { generation: ExerciseCardGenerati
       <Stack gap={6} style={{ flex: '1 1 180px' }}>
         <Group gap="xs">
           <Loader size="xs" color="brand" />
-          <Text fw={600} c={BRAND.textPrimary}>
+          <Text fw={600} c="var(--mf-ink)">
             {generation.status === 'PENDING' ? 'Na fila para gerar…' : 'Gerando o card…'}
           </Text>
         </Group>
-        <Text size="sm" c={BRAND.textPrimary} data-elapsed-seconds={seconds}>
+        <Text size="sm" c="var(--mf-ink)" data-elapsed-seconds={seconds}>
           {formatElapsed(seconds)} decorridos
         </Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Costuma levar cerca de {EXERCISE_CARD_TYPICAL_SECONDS} s, mas pode levar alguns minutos: são duas fotos.
         </Text>
         {seconds >= EXERCISE_CARD_SLOW_AFTER_SECONDS && (
-          <Text size="xs" c="yellow.4">
+          <Text size="xs" c="light-dark(var(--mf-warning), var(--mantine-color-yellow-4))">
             Está demorando mais que o normal. Se passar de 10 minutos sem resposta, a geração é encerrada e você pode
             tentar de novo.
           </Text>
         )}
         {generation.request_instruction && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Instrução: “{generation.request_instruction}”
           </Text>
         )}
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Pode fechar esta tela: a geração continua e o resultado aparece aqui quando você voltar.
         </Text>
       </Stack>
@@ -184,24 +183,24 @@ function ReviewBlock({
             w={PREVIEW_WIDTH}
             maw="100%"
             p="md"
-            style={{ aspectRatio: '2 / 3', border: `1px dashed ${BRAND.border}`, borderRadius: 8 }}
+            style={{ aspectRatio: '2 / 3', border: `1px dashed var(--mf-hairline)`, borderRadius: 8 }}
           >
-            <IconClockOff size={28} color={BRAND.textMuted} />
-            <Text size="sm" fw={600} ta="center" c={BRAND.textPrimary}>
+            <IconClockOff size={28} color="var(--mf-ink-2)" />
+            <Text size="sm" fw={600} ta="center" c="var(--mf-ink)">
               Rascunho expirado — gere de novo
             </Text>
-            <Text size="xs" ta="center" c={BRAND.textMuted}>
+            <Text size="xs" ta="center" c="var(--mf-ink-2)">
               Rascunhos não aprovados são apagados depois de 7 dias e não podem mais ser publicados.
             </Text>
           </Stack>
           <Stack gap={4} style={{ flex: '1 1 180px' }}>
             {generatedAt && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Gerado em {generatedAt}
               </Text>
             )}
             {generation.request_instruction && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Instrução: “{generation.request_instruction}”
               </Text>
             )}
@@ -234,10 +233,10 @@ function ReviewBlock({
             w={PREVIEW_WIDTH}
             maw="100%"
             p="md"
-            style={{ aspectRatio: '2 / 3', border: `1px dashed ${BRAND.border}`, borderRadius: 8 }}
+            style={{ aspectRatio: '2 / 3', border: `1px dashed var(--mf-hairline)`, borderRadius: 8 }}
           >
-            <IconPhotoOff size={28} color={BRAND.textMuted} />
-            <Text size="xs" ta="center" c={BRAND.textMuted}>
+            <IconPhotoOff size={28} color="var(--mf-ink-2)" />
+            <Text size="xs" ta="center" c="var(--mf-ink-2)">
               Prévia indisponível (o link expira em 15 min).
             </Text>
             <Button size="xs" variant="light" onClick={onReloadPreview} loading={reloadingPreview}>
@@ -249,28 +248,28 @@ function ReviewBlock({
           {publishing && (
             <Group gap="xs">
               <Loader size="xs" color="brand" />
-              <Text size="sm" fw={600} c={BRAND.textPrimary}>
+              <Text size="sm" fw={600} c="var(--mf-ink)">
                 Publicando o card…
               </Text>
             </Group>
           )}
           {generatedAt && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Gerado em {generatedAt}
             </Text>
           )}
           {generation.width != null && generation.height != null && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               {generation.width}×{generation.height} px
             </Text>
           )}
           {cost && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Custo da geração: {cost}
             </Text>
           )}
           {generation.request_instruction && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Instrução: “{generation.request_instruction}”
             </Text>
           )}
@@ -295,20 +294,20 @@ function PublishedBlock({
   return (
     <Stack gap="xs" data-card-published={card.version}>
       {heading && (
-        <Text size="xs" fw={600} c={BRAND.textMuted} tt="uppercase">
+        <Text size="xs" fw={600} c="var(--mf-ink-2)" tt="uppercase">
           {heading}
         </Text>
       )}
       <Group align="flex-start" gap="md">
         <CardImage src={card.thumbnail_url} alt={alt} width={THUMB_WIDTH} onOpen={() => onOpen(card.url)} />
         <Stack gap={4} style={{ flex: '1 1 160px' }}>
-          <Text size="sm" c={BRAND.textPrimary}>
+          <Text size="sm" c="var(--mf-ink)">
             Versão {card.version} em uso{publishedAt ? ` desde ${publishedAt}` : ''}.
           </Text>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Clique na imagem para ampliar.
           </Text>
-          <Anchor href={card.png_url} target="_blank" rel="noopener noreferrer" size="xs" c={BRAND.orange}>
+          <Anchor href={card.png_url} target="_blank" rel="noopener noreferrer" size="xs" c="var(--mf-accent)">
             Abrir PNG original
           </Anchor>
         </Stack>
@@ -396,7 +395,7 @@ export function ExerciseCardSection({
     return (
       <Group data-card-state="loading">
         <Loader size="sm" color="brand" />
-        <Text c={BRAND.textMuted}>Carregando card com fotos...</Text>
+        <Text c="var(--mf-ink-2)">Carregando card com fotos...</Text>
       </Group>
     );
   }
@@ -487,7 +486,7 @@ export function ExerciseCardSection({
               <Text size="xs">Instrução usada: “{current.request_instruction}”</Text>
             )}
             {current.error_message && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Detalhe técnico: {current.error_message}
               </Text>
             )}
@@ -496,7 +495,7 @@ export function ExerciseCardSection({
       )}
 
       {view === 'empty' && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           {canManage
             ? 'Este exercício ainda não tem card com fotos. A IA gera duas fotos da execução e o app monta o card com logo, nome e músculos; nada é publicado sem a sua revisão.'
             : 'Este exercício ainda não tem card com fotos.'}
@@ -532,7 +531,7 @@ export function ExerciseCardSection({
       )}
 
       {canManage && nextParent != null && current?.reject_reason && (view === 'empty' || view === 'published') && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           A próxima geração leva em conta o motivo do último descarte: “{current.reject_reason}”.
         </Text>
       )}
@@ -705,7 +704,7 @@ export function ExerciseCardSection({
             value={discardReason}
             onChange={(event) => setDiscardReason(event.currentTarget.value)}
           />
-          <Text size="xs" ta="right" c={BRAND.textMuted}>
+          <Text size="xs" ta="right" c="var(--mf-ink-2)">
             {discardReason.trim().length}/{EXERCISE_CARD_REASON_MAX_CHARS}
           </Text>
         </Stack>

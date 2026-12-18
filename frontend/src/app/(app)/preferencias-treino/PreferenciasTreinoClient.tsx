@@ -32,7 +32,6 @@ import {
 } from '@/lib/equipment-recommend';
 import type { ApiListResponse, Gym } from '@/lib/gyms-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 const THUMB_SIZE = 56;
 
@@ -134,10 +133,10 @@ export function PreferenciasTreinoClient() {
         <Header title="Preferências de Treino" description={Section ? 'Dê sua nota a cada exercício em cada equipamento da academia.' : `Dê sua nota a cada exercício em cada equipamento da academia. ${PAIR_STARS_HELP}`} />
       ) : (
       <div>
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Preferências de Treino
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Dê sua nota a cada exercício em cada equipamento da academia. {PAIR_STARS_HELP}
         </Text>
       </div>
@@ -165,11 +164,11 @@ export function PreferenciasTreinoClient() {
           {errorMessage(preferencesQuery.error, 'Não foi possível carregar os exercícios desta academia.')}
         </Alert>
       ) : activeGymId === null ? (
-        <Text c={BRAND.textMuted}>Cadastre uma academia para avaliar os equipamentos.</Text>
+        <Text c="var(--mf-ink-2)">Cadastre uma academia para avaliar os equipamentos.</Text>
       ) : totalPairs === 0 ? (
-        <Text c={BRAND.textMuted}>Esta academia ainda não tem equipamentos vinculados a exercícios.</Text>
+        <Text c="var(--mf-ink-2)">Esta academia ainda não tem equipamentos vinculados a exercícios.</Text>
       ) : groups.length === 0 ? (
-        <Text c={BRAND.textMuted}>Nada encontrado para &quot;{search}&quot;.</Text>
+        <Text c="var(--mf-ink-2)">Nada encontrado para &quot;{search}&quot;.</Text>
       ) : PairList ? (
         <PairList
           groups={groups}
@@ -180,14 +179,14 @@ export function PreferenciasTreinoClient() {
       ) : (
         groups.map((group) => (
           <Stack key={group.group} gap="sm">
-            <Title order={3} c={BRAND.textPrimary}>
+            <Title order={3} c="var(--mf-ink)">
               {group.group}
             </Title>
             <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
               {group.exercises.map((exercise) => (
                 <Paper key={exercise.exerciseId} withBorder radius="md" p="md">
                   <Group justify="space-between" mb="xs" wrap="nowrap">
-                    <Text fw={600} c={BRAND.textPrimary}>
+                    <Text fw={600} c="var(--mf-ink)">
                       {exercise.exerciseName}
                     </Text>
                     <Badge variant="light" color="gray">
@@ -217,7 +216,7 @@ export function PreferenciasTreinoClient() {
                             >
                               <EquipmentPhoto photoUrl={pair.photo_url} alt={equipmentName} size={THUMB_SIZE} />
                             </UnstyledButton>
-                            <Text size="sm" c={BRAND.textPrimary} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                            <Text size="sm" c="var(--mf-ink)" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                               {equipmentName}
                             </Text>
                           </Group>

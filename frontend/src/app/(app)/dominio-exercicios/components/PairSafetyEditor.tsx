@@ -22,7 +22,6 @@ import {
   type PairTechniqueChoice,
 } from '@/lib/training-safety';
 import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
-import { BRAND } from '@/theme';
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError && error.status === 403) return 'Ação restrita a administradores.';
@@ -66,11 +65,11 @@ export function PairSafetyEditor({ linkId, onClose }: { linkId: number; onClose:
   }
 
   return (
-    <Paper withBorder radius="md" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="md" p="md" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       {safetyQuery.isLoading && (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Carregando segurança do par...
           </Text>
         </Group>
@@ -83,7 +82,7 @@ export function PairSafetyEditor({ linkId, onClose }: { linkId: number; onClose:
       {form && saved && (
         <Stack gap="sm">
           <Group gap="xs" wrap="wrap">
-            <Text size="sm" fw={500} c={BRAND.textPrimary}>
+            <Text size="sm" fw={500} c="var(--mf-ink)">
               Efetivo neste par:
             </Text>
             <Badge color={saved.resolved.failure_allowed ? 'green' : 'blue'} variant="light">
@@ -112,21 +111,21 @@ export function PairSafetyEditor({ linkId, onClose }: { linkId: number; onClose:
             clearable
             w={320}
           />
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Valor em uso: {describePairMaxSafeRpe(selectValueToRpe(form.maxSafeRpeOverride), saved.inherited.max_safe_rpe).label}
           </Text>
 
           <Stack gap={6}>
-            <Text size="sm" fw={500} c={BRAND.textPrimary}>
+            <Text size="sm" fw={500} c="var(--mf-ink)">
               Técnicas avançadas neste par
             </Text>
             {techniques.map((technique) => (
               <Group key={technique.code} justify="space-between" wrap="wrap" gap="xs">
                 <div>
-                  <Text size="sm" c={BRAND.textPrimary}>
+                  <Text size="sm" c="var(--mf-ink)">
                     {technique.name}
                   </Text>
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     Herdado: {describeInheritedTechnique(technique.code, saved.inherited.techniques)}
                   </Text>
                 </div>
