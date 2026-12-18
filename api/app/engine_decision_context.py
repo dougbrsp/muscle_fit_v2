@@ -451,7 +451,7 @@ def load_pair_context(conn: Any, user_id: Any, mapping_id: Any, gym_equipment_id
     training_goal = DEFAULT_GOAL.value
     deload = None
     ids = (_int(user_id), _int(mapping_id), _int(gym_equipment_id))
-    max_load_kg = read_pair_load_ceiling(conn, user_id, mapping_id, gym_equipment_id)
+    max_load_kg: Any = _NOT_READ  # lido uma vez, depois do snapshot (ordem de leituras original)
     if None not in ids:
         row = _fetchone(conn, IN_PROGRESS_SNAPSHOT_SQL, ids)
         decision = decision_from_snapshot(row.get("prescription_json")) if row else None
@@ -461,18 +461,24 @@ def load_pair_context(conn: Any, user_id: Any, mapping_id: Any, gym_equipment_id
 
             training_goal = plan_training_goal(row.get("prescription_json"))
             if is_deload_session(row.get("deload_source")):
+                max_load_kg = read_pair_load_ceiling(conn, user_id, mapping_id, gym_equipment_id)
                 deload = load_deload_prescription(
                     conn, ids[0], ids[1], ids[2], row.get("prescription_json"), step_kg, row.get("plan_reps_target"),
                     plan_row=row, max_load_kg=max_load_kg,
                 )
+    load_convention = read_pair_load_convention(conn, mapping_id, gym_equipment_id)
     return PairEngineContext(
         step_kg=step_kg,
         decision=decision,
         exercise_row_id=exercise_row_id,
         training_goal=training_goal,
-        load_convention=read_pair_load_convention(conn, mapping_id, gym_equipment_id),
+        load_convention=load_convention,
         deload=deload,
-        max_load_kg=max_load_kg,
+        max_load_kg=(
+            read_pair_load_ceiling(conn, user_id, mapping_id, gym_equipment_id)
+            if max_load_kg is _NOT_READ
+            else max_load_kg
+        ),
     )
 
 
