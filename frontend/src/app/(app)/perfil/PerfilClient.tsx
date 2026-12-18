@@ -529,7 +529,7 @@ export function PerfilClient() {
           </Card>
           )}
 
-          {/* Prévia do tema claro (#559): some sozinho com a flag desligada. */}
+          {/* Tema claro/escuro (#559); o Perfil do celular usa este mesmo componente. */}
           <ThemeSchemeToggle />
 
           <DevicesCard />

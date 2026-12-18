@@ -1,5 +1,7 @@
 # 559 - Proposta visual: tema claro "Porcelana e Brasa" (fase 1)
 
+> Histórico (decisões do usuário em 18/12, registradas na #559): o fundo passou de bege ("Porcelana") para cinza neutro (PR #571), ganhou mais profundidade com manchas azul-ardósia (PR #573) e os vidros ficaram mais transparentes (PR #574). O claro virou o padrão do app ([ADR 0080](../adr/0080-tema-claro-padrao.md)). Os valores de tokens abaixo são os atuais; o nome "Porcelana" e os tons quentes (`#F5F2ED`, `#EDE8E1`, `rgba(26,23,20)`) são só histórico da fase 1. Fonte da verdade dos valores: `frontend/src/theme.ts` (`LIGHT_TOKENS`).
+
 Issue: #559. Fase 1 entrega proposta, tokens e mockups. O app não muda nesta fase.
 Mockups: `docs/design/559-mockups/index.html` (abrir no navegador; HTML e CSS autocontidos, sem rede).
 Inventário de paridade: `docs/design/559-inventario-telas.md`.
@@ -20,25 +22,25 @@ Prefixo `--mf-`. Os mesmos valores estão no `:root` de cada mockup.
 
 | Token | Valor | Uso |
 |---|---|---|
-| `bg` | `#F5F2ED` | Fundo da aplicação (porcelana) |
-| `bg-blob-a` | `radial-gradient(… rgba(255,149,0,0.22) …)` | Mancha laranja atrás do topo (fixa, não rola) |
-| `bg-blob-b` | `radial-gradient(… rgba(232,69,28,0.14) …)` | Mancha vermelha no canto oposto |
+| `bg` | `#F2F3F5` | Fundo da aplicação (cinza neutro; era `#F5F2ED`) |
+| `bg-blob-a` | `radial-gradient(… rgba(51,65,85,0.07) …)` | Mancha azul-ardósia atrás do topo (fixa, não rola; eram manchas laranja e vermelha) |
+| `bg-blob-b` | `radial-gradient(… rgba(51,65,85,0.09) …)` | Mancha azul-ardósia no canto oposto |
 | `surface` | `#FFFFFF` | Camada 1 opaca: cartões de lista, tabelas, Modo Treino |
-| `surface-hover` | `#FAF8F5` | Hover de item e linha esmaecida |
-| `surface-muted` | `#F7F4F0` | Fundo de controle -/+ e bloco neutro |
-| `surface-sunken` | `#EDE8E1` | Poços: trilho de barra, campo desabilitado, fundo de segmentado |
+| `surface-hover` | `#F8F9FA` | Hover de item e linha esmaecida (era `#FAF8F5`) |
+| `surface-muted` | `#F5F6F8` | Fundo de controle -/+ e bloco neutro (era `#F7F4F0`) |
+| `surface-sunken` | `#E9ECEF` | Poços: trilho de barra, campo desabilitado, fundo de segmentado (era `#EDE8E1`) |
 | `surface-raised` | `#FFFFFF` + `shadow-md` | Camada 2: cartão em evidência, menu |
-| `overlay` | `rgba(26,23,20,0.32)` | Véu atrás de modal e folha |
+| `overlay` | `rgba(17,24,39,0.32)` | Véu atrás de modal e folha |
 
 ### 2.2 Vidro
 
 | Token | Valor | Blur | Uso |
 |---|---|---|---|
-| `glass` | `rgba(255,255,255,0.64)` | `blur(20px) saturate(150%)` | Cartões de destaque estáticos (poucos por tela) |
-| `glass-strong` | `rgba(255,255,255,0.80)` | `blur(24px) saturate(160%)` | Cabeçalho, sidebar, barra inferior, modal, folha |
-| `glass-solid` | `#FBF8F3` | nenhum | Substituto opaco do vidro (Modo Treino, listas longas, `prefers-reduced-transparency`, sem suporte a `backdrop-filter`) |
+| `glass` | `rgba(255,255,255,0.50)` | `blur(20px) saturate(150%)` | Cartões de destaque estáticos (poucos por tela); era 0,64 |
+| `glass-strong` | `rgba(255,255,255,0.68)` | `blur(24px) saturate(160%)` | Cabeçalho, sidebar, barra inferior, modal, folha; era 0,80 |
+| `glass-solid` | `#F8F9FA` | nenhum | Substituto opaco do vidro (Modo Treino, listas longas, `prefers-reduced-transparency`, sem suporte a `backdrop-filter`) |
 
-Cor efetiva calculada (pior caso, vidro sobre a mancha laranja `#F7DEB9`): `glass` = `#FCF3E6`, `glass-strong` = `#FDF8F1`. A tabela de contraste usa esses valores.
+Cor efetiva do vidro no código (`LIGHT_TOKENS.glassEffective` em `frontend/src/theme.ts`, PR #574): `#F0F1F3`, o pior caso do vidro sobre a mancha cinza do canto inferior; é distinta de `glassSolid` (`#F8F9FA`). Os valores `#FCF3E6`, `#FDF8F1` e `#F7DEB9` da fase 1 (vidro sobre mancha laranja) são históricos; a tabela de contraste da seção 3 foi calculada com eles e não foi recalculada para o cinza.
 
 ### 2.3 Bordas luminosas
 
@@ -46,17 +48,17 @@ Cor efetiva calculada (pior caso, vidro sobre a mancha laranja `#F7DEB9`): `glas
 |---|---|
 | `border-glass` | `1px solid rgba(255,255,255,0.72)` |
 | `highlight-top` | `inset 0 1px 0 rgba(255,255,255,0.95)` (brilho na aresta superior) |
-| `hairline` | `rgba(26,23,20,0.08)` (separador e contorno de cartão opaco) |
-| `border-input` | `#8F867D` (3,20:1 sobre `bg`; componente de UI pede 3:1) |
+| `hairline` | `rgba(17,24,39,0.08)` (separador e contorno de cartão opaco) |
+| `border-input` | `#828A92` (era `#8F867D`; componente de UI pede 3:1 sobre `bg`) |
 | `ring-focus` | `0 0 0 2px #FFFFFF, 0 0 0 4px #C2410C` |
 
 ### 2.4 Sombras em camadas
 
 | Token | Valor |
 |---|---|
-| `shadow-sm` | `0 1px 2px rgba(26,23,20,0.06)` |
-| `shadow-md` | `0 1px 2px rgba(26,23,20,0.05), 0 8px 24px -8px rgba(26,23,20,0.14)` |
-| `shadow-lg` | `0 2px 4px rgba(26,23,20,0.05), 0 24px 48px -16px rgba(26,23,20,0.22)` |
+| `shadow-sm` | `0 1px 2px rgba(17,24,39,0.06)` |
+| `shadow-md` | `0 1px 2px rgba(17,24,39,0.05), 0 8px 24px -8px rgba(17,24,39,0.14)` |
+| `shadow-lg` | `0 2px 4px rgba(17,24,39,0.05), 0 24px 48px -16px rgba(17,24,39,0.22)` |
 | `shadow-glow` | `0 8px 20px -6px rgba(232,69,28,0.45)` (só no botão primário) |
 
 ### 2.5 Marca e escala de laranja
@@ -82,9 +84,9 @@ O `#FF9500` puro não é texto. Texto laranja usa `orange-700`, ou `orange-800` 
 
 | Token | Valor | Uso |
 |---|---|---|
-| `ink` | `#1A1714` | Texto principal e números |
-| `ink-2` | `#5B5550` | Texto secundário |
-| `ink-3` | `#6B645D` | Legenda e rótulo de eixo (mínimo permitido) |
+| `ink` | `#1A1D21` | Texto principal e números (era `#1A1714`) |
+| `ink-2` | `#495057` | Texto secundário (era `#5B5550`) |
+| `ink-3` | `#5C636A` | Legenda e rótulo de eixo (mínimo permitido; era `#6B645D`) |
 
 ### 2.7 Estados
 
@@ -139,6 +141,8 @@ Microinterações: botão desce 1 px e perde parte da sombra ao pressionar; chip
 ## 3. Contraste (WCAG 2.x, calculado)
 
 Razões calculadas pela fórmula de luminância relativa do WCAG com script local. Vidro calculado sobre a cor efetiva da composição no pior caso (mancha laranja de 22% sob o vidro).
+
+Nota (18/12): esta tabela e os valores de tinta e fundo citados nela (`#1A1714`, `#F5F2ED`, `#5B5550`, `#6B645D`, `#EDE8E1`, `#8F867D`) são da fase 1 (Porcelana) e não foram recalculados para o cinza neutro. As tintas novas são mais escuras ou equivalentes, mas a razão exata sobre `#F2F3F5` fica como pendência de conferência.
 
 | Texto | Superfície | Razão | AA texto normal (4,5) |
 |---|---|---|---|
@@ -198,7 +202,7 @@ Versão instalada: `@mantine/core` 7.17, `ColorSchemeScript defaultColorScheme="
 - Ajuste 1: o seletor "Tema claro (prévia)" fica atrás de uma flag (como `useMobileUi`), visível só para quem testa, até todas as telas da fase em curso estarem migradas. Motivo: 243 arquivos usam `BRAND.`/`WORKOUT_MODE_TOKENS` e 25 arquivos têm 132 hex soltos; uma tela não migrada ficaria escura dentro do tema claro.
 - Ajuste 2: a preferência é por aparelho na fase 2 (sem backend). Levar para o perfil do usuário só depois da paridade, se o usuário quiser, porque exigiria coluna nova e migração.
 - `themeColor`: implementado diferente do previsto. Um par com `media: (prefers-color-scheme)` seguiria o sistema, não o esquema do app (sistema claro daria barra clara sobre o app escuro). O `layout.tsx` mantém o valor escuro estático e o manager de esquema troca o `<meta name="theme-color">` no cliente (`THEME_COLOR` no `theme.ts`). O `manifest` do PWA segue escuro até a virada do padrão.
-- Flag: `lib/theme/light-theme-flag.ts`, no padrão de `lib/mobile/flags.ts`. Precedência: query `?tema-claro=1|0` (persistida), `localStorage['musclefit.flag.light-theme']` (`on`/`off`), `NEXT_PUBLIC_LIGHT_THEME`. Com a flag desligada o app fica escuro mesmo com preferência `light` salva: um script inline logo depois do `ColorSchemeScript` força `dark` antes da primeira pintura, e o `colorSchemeManager` do `MantineProvider` (sobre o `localStorageColorSchemeManager`) devolve `dark`. A preferência salva é preservada.
+- Flag (histórico da fase 1; removida pelo [ADR 0080](../adr/0080-tema-claro-padrao.md)): `lib/theme/light-theme-flag.ts`, no padrão de `lib/mobile/flags.ts`. Precedência: query `?tema-claro=1|0` (persistida), `localStorage['musclefit.flag.light-theme']` (`on`/`off`), `NEXT_PUBLIC_LIGHT_THEME`. Com a flag desligada o app fica escuro mesmo com preferência `light` salva: um script inline logo depois do `ColorSchemeScript` força `dark` antes da primeira pintura, e o `colorSchemeManager` do `MantineProvider` (sobre o `localStorageColorSchemeManager`) devolve `dark`. A preferência salva é preservada.
 
 ### 5.1 Decisões do usuário (17/12, registradas na #559)
 
@@ -206,13 +210,15 @@ Versão instalada: `@mantine/core` 7.17, `ColorSchemeScript defaultColorScheme="
 - As cores seguem o guia da marca (#FF9500 → #E8451C), não os stops do `logo.svg`.
 - O logo ganha uma variante clara com o "FIT" escuro: `frontend/public/logo-light.svg` (prata do original virou tinta `#1A1714` com o mesmo relevo; os gradientes foram reinterpolados entre #FF9500 e #E8451C).
 
-### 5.2 Como ligar a prévia no DEV
+### 5.2 Como escolher o tema (a prévia deixou de existir)
 
-1. Abra qualquer tela com `?tema-claro=1` (ex.: `http://localhost:3000/perfil?tema-claro=1`). A flag fica salva no aparelho.
-2. No Perfil aparece o seletor "Tema claro (prévia)"; ligue-o. A preferência fica no `localStorage` do Mantine.
-3. Para desligar a prévia, abra uma tela com `?tema-claro=0` (o app volta ao escuro e o seletor some). Para ligar para todo mundo de um build, use `NEXT_PUBLIC_LIGHT_THEME=1` (não usar em produção antes da fase 2.8).
+A chave de prévia (`light-theme`, `?tema-claro` e `NEXT_PUBLIC_LIGHT_THEME`) foi removida na fase 2.8 (18/12). As descrições da flag e do `light-theme-flag.ts` na seção 5 são histórico da fase 2.0; hoje esse arquivo guarda só o `themeColorSchemeManager`.
 
-Na fase 2.0 nenhuma tela foi migrada: com o claro ligado, componentes do Mantine e o shell mobile ficam claros, mas telas que usam `BRAND.*` ou hex solto continuam escuras.
+1. Sem preferência salva, o app abre no claro.
+2. Para usar o escuro, vá em Perfil e ligue "Tema escuro". A escolha fica salva no aparelho (`mantine-color-scheme-value`) e vence o padrão.
+3. Para voltar ao padrão em testes, apague essa chave do `localStorage`.
+
+Mecanismo e consequências: [ADR 0080](../adr/0080-tema-claro-padrao.md).
 
 ## 6. Regra de desempenho do blur
 
@@ -243,7 +249,7 @@ Cada fase termina com a conferência do inventário (checklist da seção indica
 | 2.5 | Nutrição | 5 inteiro |
 | 2.6 | Evolução: sub-telas do Dashboard, corpo, Intervals, gráficos | 2.2 a 2.15, 4 |
 | 2.7 | Perfil, conectar e administração; editor de modelos (desktop) | 6, 7 |
-| 2.8 | Virada do padrão para claro (decisão do usuário), `brand-guide`, `themeColor`, manifest | tudo de novo |
+| 2.8 | Virada do padrão para claro (decisão do usuário), `brand-guide`, `themeColor`, manifest. **Concluída em 18/12** ([ADR 0080](../adr/0080-tema-claro-padrao.md)) | tudo de novo |
 
 Ordem de migração dentro de cada fase: trocar `BRAND.*` e hex soltos por `var(--mf-*)`, conferir o escuro (sem mudança), depois conferir o claro.
 
@@ -264,6 +270,6 @@ Cada mockup termina com a lista de cobertura dos itens da seção correspondente
 
 - Resolvido em 17/12: variante clara `frontend/public/logo-light.svg` com o "FIT" escuro. Ela ainda não é usada; entra no shell na fase 2.1.
 - Resolvido em 17/12: as cores seguem o brand guide (`#FF9500 → #E8451C`).
-- `docs/brand/brand-guide.md` diz "tema escuro é o padrão": atualizar só na fase 2.8.
+- Resolvido em 18/12 (fase 2.8): `docs/brand/brand-guide.md` agora diz que o claro é o padrão.
 - Os cards ilustrados de exercício foram gerados com fundo escuro (`exercise_card_prompt.py`); no claro, ficam dentro de um quadro escuro arredondado até decisão.
 - `WorkoutModeShell` usa `backdropFilter: 'blur(10px)'`; o shell mobile usa blur 18 px: manter no escuro, revisar no claro pela regra 6.

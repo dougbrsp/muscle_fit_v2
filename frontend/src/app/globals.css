@@ -54,7 +54,7 @@ body {
 
 /* -------------------------------------------------------------------------
    #559 tema claro "Porcelana e Brasa" (fase 2.0). Tudo abaixo vale só no
-   esquema claro, que fica atrás da flag `light-theme`: o escuro não muda.
+   esquema claro, que é o padrão; o escuro é opção do usuário e não muda.
    Valores só por `var(--mf-*)` (theme.ts), nunca hex solto.
    ------------------------------------------------------------------------- */
 

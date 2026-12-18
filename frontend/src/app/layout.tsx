@@ -4,7 +4,6 @@ import './globals.css';
 
 import type { Metadata, Viewport } from 'next';
 import { ColorSchemeScript, mantineHtmlProps } from '@mantine/core';
-import { lightThemeBootScript } from '@/lib/theme/light-theme-flag';
 import { THEME_COLOR } from '@/theme';
 import { Providers } from './providers';
 
@@ -19,7 +18,7 @@ export const metadata: Metadata = {
   // Ícones gerados de public/logo.svg: `npm run icons:generate`.
   manifest: '/manifest.json',
   applicationName: 'MuscleFit',
-  appleWebApp: { capable: true, title: 'MuscleFit', statusBarStyle: 'black' },
+  appleWebApp: { capable: true, title: 'MuscleFit', statusBarStyle: 'default' },
   // O favicon continua vindo de src/app/icon.svg (convenção de arquivo do Next).
   icons: { apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }] },
 };
@@ -30,19 +29,16 @@ export const viewport: Viewport = {
   // Safe areas (notch, barra de status do PWA): so valem com `cover`; o desktop
   // nao muda (env() = 0). Header/navbar do AppShell e o shell mobile usam env().
   viewportFit: 'cover',
-  // Estático no escuro (padrão); no claro o manager de esquema troca a meta no
+  // Estático no claro (padrão); no escuro o manager de esquema troca a meta no
   // cliente. Par com `media` seguiria o sistema, não o esquema do app (#559).
-  themeColor: THEME_COLOR.dark,
+  themeColor: THEME_COLOR.light,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="pt-BR" {...mantineHtmlProps}>
       <head>
-        <ColorSchemeScript defaultColorScheme="dark" />
-        {/* Logo depois do ColorSchemeScript: flag `light-theme` desligada força
-            `dark` antes da primeira pintura (#559). */}
-        <script dangerouslySetInnerHTML={{ __html: lightThemeBootScript() }} />
+        <ColorSchemeScript defaultColorScheme="light" />
       </head>
       <body>
         <Providers>{children}</Providers>
