@@ -11,7 +11,6 @@ import { formatDateOrDash, formatFixed, formatKgFixed } from "@/lib/format";
 import { buildExerciseProgressCurves, exerciseSearchTruncationNotice } from "@/lib/exercise-progress";
 import {
   CHART_COLORS,
-  CHART_GRID_STROKE,
 } from "@/components/charts/chartTheme";
 import {
   BottomSheet,
@@ -87,7 +86,7 @@ export function ExerciciosScreen() {
         />
         <Button
           type="submit"
-          color="brand"
+          color="mf"
           size="md"
           mih={44}
           leftSection={<IconSearch size={16} />}
@@ -116,7 +115,7 @@ export function ExerciciosScreen() {
               >
                 <LineChart data={curve.weight} margin={MOBILE_CHART_MARGIN}>
                   <CartesianGrid
-                    stroke={CHART_GRID_STROKE}
+                    stroke="var(--mf-hairline)"
                     strokeDasharray="4 4"
                     vertical={false}
                   />
@@ -146,7 +145,7 @@ export function ExerciciosScreen() {
               >
                 <LineChart data={curve.rpe} margin={MOBILE_CHART_MARGIN}>
                   <CartesianGrid
-                    stroke={CHART_GRID_STROKE}
+                    stroke="var(--mf-hairline)"
                     strokeDasharray="4 4"
                     vertical={false}
                   />

@@ -186,7 +186,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
           {editingRow ? null : (
             <>
               <TextInput size="md" label="Nome da ficha" value={draftName} onChange={(e) => setDraftName(e.currentTarget.value)} />
-              <Group gap="xs">{draft.split_day ? <Badge color="brand">Treino {draft.split_day}</Badge> : null}</Group>
+              <Group gap="xs">{draft.split_day ? <Badge color="mf">Treino {draft.split_day}</Badge> : null}</Group>
               <Select
                 size="md"
                 label="Status"
@@ -235,7 +235,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
               </Button>
               <Button
                 size="md"
-                color="brand"
+                color="mf"
                 mih={48}
                 style={{ flex: 1 }}
                 loading={createMutation.isPending}
@@ -378,7 +378,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
               </Button>
               <Button
                 size="md"
-                color="brand"
+                color="mf"
                 mih={48}
                 style={{ flex: 1 }}
                 leftSection={<IconSparkles size={20} />}

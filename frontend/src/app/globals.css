@@ -118,11 +118,12 @@ body {
 [data-mantine-color-scheme='light'] .mf-input-wrapper.mf-input-wrapper[data-variant='default']:not([data-error]) {
   --input-bd: var(--mf-border-input);
 }
-[data-mantine-color-scheme='light'] .mf-input {
+/* `unstyled` e `filled` têm fundo próprio (ou nenhum): não pintar. */
+[data-mantine-color-scheme='light'] .mf-input:not([data-variant='unstyled']):not([data-variant='filled']) {
   background-color: var(--mf-surface);
 }
-[data-mantine-color-scheme='light'] .mf-input:disabled,
-[data-mantine-color-scheme='light'] .mf-input[data-disabled] {
+[data-mantine-color-scheme='light'] .mf-input:not([data-variant='unstyled']):not([data-variant='filled']):disabled,
+[data-mantine-color-scheme='light'] .mf-input:not([data-variant='unstyled']):not([data-variant='filled'])[data-disabled] {
   background-color: var(--mf-surface-sunken);
   color: var(--mf-ink-3);
 }
@@ -164,6 +165,43 @@ body {
   }
 }
 
+/* Modal/Drawer sem blur (Modo Treino, folhas opacas): `classNames={{ content: 'mf-no-blur' }}`
+   ou `className="mf-no-blur"` na raiz. Vem depois das regras do .mf-sheet para vencer. */
+[data-mantine-color-scheme='light'] .mf-no-blur.mf-sheet,
+[data-mantine-color-scheme='light'] .mf-no-blur .mf-sheet {
+  background: var(--mf-glass-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Cabeçalho e sidebar desktop: vidro forte (proposta 6). O fundo vem inline
+   (var(--mf-glass-strong)); os substitutos opacos trocam a variável. */
+[data-mantine-color-scheme='light'] .mf-glass-nav {
+  -webkit-backdrop-filter: var(--mf-blur-strong);
+  backdrop-filter: var(--mf-blur-strong);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-mantine-color-scheme='light'] .mf-glass-nav {
+    --mf-glass-strong: var(--mf-glass-solid);
+  }
+}
+
+/* Abaixo de sm a sidebar vira drawer animado (transform): opaca e sem blur (proposta 6).
+   47.99em = abaixo do breakpoint sm (48em) do Mantine. */
+@media (max-width: 47.99em) {
+  [data-mantine-color-scheme='light'] .mf-glass-nav-drawer {
+    --mf-glass-strong: var(--mf-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Texto em gradiente: o laranja puro não é texto no claro (2,2:1). */
+[data-mantine-color-scheme='light'] .brand-gradient-text {
+  background: none;
+  color: var(--mf-accent);
+}
+
 [data-mantine-color-scheme='light'] .mf-badge {
   font-weight: 600;
 }
@@ -189,6 +227,11 @@ body {
   }
   [data-mantine-color-scheme='light'] body::before {
     display: none;
+  }
+  [data-mantine-color-scheme='light'] .mf-glass-nav {
+    --mf-glass-strong: var(--mf-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 

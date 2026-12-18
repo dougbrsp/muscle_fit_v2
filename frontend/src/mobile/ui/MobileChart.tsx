@@ -14,7 +14,7 @@ export const MOBILE_CHART_AXIS = {
   tickCount: 4,
   interval: 'preserveStartEnd',
   minTickGap: 24,
-  tick: { fontSize: 11, fill: 'rgba(245, 245, 245, 0.64)' },
+  tick: { fontSize: 11, fill: 'var(--mf-m-text-2, rgba(245, 245, 245, 0.64))' },
   axisLine: false,
   tickLine: false,
 } as const;

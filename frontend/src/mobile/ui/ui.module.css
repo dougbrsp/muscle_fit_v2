@@ -427,9 +427,9 @@ button.card:active {
 }
 
 .segment[aria-checked='true'] {
-  background: var(--m-bg);
+  background: var(--mf-segment-pill, var(--m-bg));
   color: var(--m-text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--mf-segment-shadow, 0 1px 2px rgba(0, 0, 0, 0.4));
 }
 
 .segment:focus-visible {
@@ -470,7 +470,7 @@ button.card:active {
   padding: 0 6px;
   border-radius: 10px;
   background: var(--m-accent);
-  color: #0a0a0a;
+  color: var(--mf-on-accent, #0a0a0a);
   font-size: 12px;
   font-weight: 700;
 }
@@ -513,7 +513,7 @@ button.card:active {
   box-sizing: border-box;
   padding: 10px calc(var(--m-pad) + env(safe-area-inset-right)) 10px
     calc(var(--m-pad) + env(safe-area-inset-left));
-  background: linear-gradient(to top, var(--m-bg) 65%, rgba(10, 10, 10, 0));
+  background: linear-gradient(to top, var(--m-bg) 65%, transparent);
   pointer-events: none;
 }
 
@@ -525,4 +525,10 @@ button.card:active {
   .segment {
     transition: none;
   }
+}
+
+/* Claro: item atual ganha peso, além da cor (cor nunca é o único sinal). */
+:global([data-mantine-color-scheme='light']) .row[aria-current='page'] .rowTitle,
+:global([data-mantine-color-scheme='light']) .row[data-section-active] .rowTitle {
+  font-weight: 600;
 }

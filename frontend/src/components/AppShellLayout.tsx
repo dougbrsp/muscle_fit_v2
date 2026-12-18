@@ -58,7 +58,6 @@ import {
 } from '@/lib/nav-items';
 import { logoutAndRedirect } from '@/lib/app-logout';
 import { applyQueryOverride, useMobileUi } from '@/lib/mobile/flags';
-import { BRAND } from '@/theme';
 
 async function fetchCurrentUser(): Promise<SessionUser> {
   return apiFetch<SessionUser>('/auth/me');
@@ -77,7 +76,7 @@ function CollapsedNavItem({ item, active }: { item: MainNavItem; active: boolean
         size={44}
         radius={8}
         variant={active ? 'light' : 'subtle'}
-        color={active ? 'brand' : 'gray'}
+        color={active ? 'mf' : 'gray'}
         aria-label={item.label}
         aria-current={active ? 'page' : undefined}
       >
@@ -115,8 +114,8 @@ function useNavbarCollapsed() {
 
 function NeutralScreen() {
   return (
-    <Center style={{ minHeight: '100dvh', background: BRAND.bg }}>
-      <Loader color="brand" aria-label="Carregando" />
+    <Center style={{ minHeight: '100dvh', background: 'var(--mf-bg)' }}>
+      <Loader color="mf" aria-label="Carregando" />
     </Center>
   );
 }
@@ -191,18 +190,19 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
         collapsed: { mobile: !navbarOpened, desktop: false },
       }}
       padding="lg"
+      classNames={{ header: 'mf-glass-nav', navbar: 'mf-glass-nav mf-glass-nav-drawer' }}
       styles={{
         header: {
-          background: BRAND.bgElevated,
-          borderBottom: `1px solid ${BRAND.border}`,
+          background: 'var(--mf-glass-strong)',
+          borderBottom: '1px solid var(--mf-hairline)',
           // Safe areas (celular com flag OFF, PWA, paisagem com notch): env() = 0 no desktop.
           paddingTop: 'env(safe-area-inset-top, 0px)',
           paddingLeft: 'env(safe-area-inset-left, 0px)',
           paddingRight: 'env(safe-area-inset-right, 0px)',
         },
         navbar: {
-          background: BRAND.bgElevated,
-          borderRight: `1px solid ${BRAND.border}`,
+          background: 'var(--mf-glass-strong)',
+          borderRight: '1px solid var(--mf-hairline)',
           paddingLeft: 'env(safe-area-inset-left, 0px)',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)',
           // O Mantine já anima transform/top/height da navbar (e o padding do
@@ -211,7 +211,8 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
           overflow: 'hidden',
         },
         main: {
-          background: BRAND.bg,
+          // Claro: transparente, para as manchas fixas do body aparecerem.
+          background: 'var(--mf-canvas)',
           // Safe areas (viewport-fit=cover): env() = 0 no desktop.
           paddingRight: 'max(var(--app-shell-padding), env(safe-area-inset-right, 0px))',
           paddingBottom: 'max(var(--app-shell-padding), env(safe-area-inset-bottom, 0px))',
@@ -227,7 +228,8 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
               aria-label="MuscleFit - ir para o Dashboard"
               style={{ display: 'inline-flex' }}
             >
-              <Image src="/logo.svg" alt="MuscleFit" w={52} h={43} fit="contain" />
+              <Image src="/logo.svg" alt="MuscleFit" w={52} h={43} fit="contain" lightHidden />
+              <Image src="/logo-light.svg" alt="MuscleFit" w={52} h={43} fit="contain" darkHidden />
             </Link>
             <Text fw={700} className="brand-gradient-text">
               MuscleFit
@@ -238,13 +240,13 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
             <Menu.Target>
               <UnstyledButton style={{ minHeight: 40, display: 'flex', alignItems: 'center' }}>
                 <Group gap={8} wrap="nowrap">
-                  <Avatar radius="xl" size="sm" color="brand">
+                  <Avatar radius="xl" size="sm" color="mf">
                     {displayName ? displayName.charAt(0).toUpperCase() : <IconUser size={16} />}
                   </Avatar>
-                  <Text size="sm" fw={600} c={BRAND.textPrimary} visibleFrom="sm">
+                  <Text size="sm" fw={600} c="var(--mf-ink)" visibleFrom="sm">
                     {displayName || 'Carregando...'}
                   </Text>
-                  <IconChevronDown size={14} color={BRAND.textMuted} />
+                  <IconChevronDown size={14} color="var(--mf-ink-2)" />
                 </Group>
               </UnstyledButton>
             </Menu.Target>
@@ -279,7 +281,7 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
                       size={44}
                       radius={8}
                       variant={dashboardActive ? 'light' : 'subtle'}
-                      color={dashboardActive ? 'brand' : 'gray'}
+                      color={dashboardActive ? 'mf' : 'gray'}
                       aria-label="Dashboard"
                     >
                       <IconLayoutDashboard size={20} />
@@ -319,7 +321,7 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
                 defaultOpened={dashboardActive}
                 childrenOffset={18}
                 variant="light"
-                color="brand"
+                color="mf"
                 styles={{ root: { borderRadius: 8, fontWeight: 600 } }}
                 onClick={(event) => event.stopPropagation()}
               >
@@ -341,7 +343,7 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
                   leftSection={<item.icon size={18} />}
                   active={isNavItemActive(item, pathname)}
                   variant="light"
-                  color="brand"
+                  color="mf"
                   styles={{ root: { borderRadius: 8, fontWeight: 600 } }}
                 />
               ))}
@@ -354,7 +356,7 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
         <AppShell.Section
           visibleFrom="sm"
           p={collapsed ? 'sm' : 'md'}
-          style={{ borderTop: `1px solid ${BRAND.border}` }}
+          style={{ borderTop: '1px solid var(--mf-hairline)' }}
         >
           {collapsed ? (
             <Stack align="center">
@@ -381,7 +383,7 @@ function DesktopAppShell({ children }: { children: ReactNode }) {
               onClick={toggleCollapsed}
               aria-label={toggleLabel}
               aria-expanded
-              c={BRAND.textMuted}
+              c="var(--mf-ink-2)"
               styles={{ root: { borderRadius: 8, fontWeight: 600 } }}
             />
           )}

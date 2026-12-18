@@ -51,7 +51,7 @@ export function DashboardNavLinks({ items }: { items: readonly DashboardNavItem[
           leftSection={<item.icon size={16} />}
           active={isDashboardItemActive(pathname, item.href)}
           variant="light"
-          color="brand"
+          color="mf"
           styles={{ root: { borderRadius: 8 } }}
         />
       ))}
@@ -71,7 +71,7 @@ export function DashboardNavLinksFallback({ items }: { items: readonly Dashboard
           label={item.label}
           leftSection={<item.icon size={16} />}
           variant="light"
-          color="brand"
+          color="mf"
           styles={{ root: { borderRadius: 8 } }}
         />
       ))}
@@ -126,7 +126,7 @@ function DashboardMenuItem({
       component={Link}
       href={href}
       leftSection={<item.icon size={16} />}
-      color={active ? 'brand' : undefined}
+      color={active ? 'mf' : undefined}
       fw={active ? 700 : undefined}
       aria-current={active ? 'page' : undefined}
     >

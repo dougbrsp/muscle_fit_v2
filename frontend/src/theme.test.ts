@@ -14,6 +14,7 @@ import {
   MF_MOBILE_VARS_LIGHT,
   MF_VARS_DARK,
   MF_VARS_LIGHT,
+  NAMED_TEXT_LIGHT,
   WORKOUT_MODE_TOKENS,
   brandLight,
   cssVariablesResolver,
@@ -85,6 +86,30 @@ describe('escuro não muda', () => {
     expect(Object.keys(MF_VARS_DARK).sort()).toEqual(Object.keys(MF_VARS_LIGHT).sort());
   });
 
+  it('tokens do shell (#559 2.1) repetem no escuro os literais de antes', () => {
+    expect(MF_VARS_DARK).toMatchObject({
+      '--mf-canvas': '#0A0A0A',
+      '--mf-auth-bg': 'radial-gradient(circle at 50% 0%, rgba(255,149,0,0.12), transparent 55%), #0A0A0A',
+      '--mf-card': '#141414',
+      '--mf-on-accent': '#0A0A0A',
+      '--mf-m-glass-head': 'rgba(10, 10, 10, 0.82)',
+      '--mf-m-glass-nav': 'rgba(20, 20, 20, 0.86)',
+      '--mf-segment-pill': '#0A0A0A',
+      '--mf-segment-shadow': '0 1px 2px rgba(0, 0, 0, 0.4)',
+      '--mf-text-danger': '#E8451C',
+      '--mf-text-warning': '#FFD43B',
+      '--mf-text-success': '#69DB7C',
+    });
+    expect(MF_VARS_DARK['--mf-text-warning']).toBe(DEFAULT_THEME.colors.yellow[4].toUpperCase());
+    expect(MF_VARS_DARK['--mf-text-success']).toBe(DEFAULT_THEME.colors.green[4].toUpperCase());
+    expect(MF_VARS_DARK['--mf-selected-bg']).toBe(DEFAULT_THEME.colors.dark[6]);
+  });
+
+  it('cores nomeadas do Mantine só mudam no claro', () => {
+    const own = cssVariablesResolver(theme as never);
+    expect(Object.keys(own.dark).some((k) => k.startsWith('--mantine-color-'))).toBe(false);
+  });
+
   it('mobile: --m-* cai no valor escuro de hoje quando --mf-m-* não existe', () => {
     const vars = MOBILE_CSS_VARS as Record<string, string>;
     expect(vars['--m-bg']).toBe('var(--mf-m-bg, #0A0A0A)');
@@ -137,6 +162,18 @@ describe('claro passa AA (4,5:1 texto, 3:1 componente)', () => {
     ['alerta/tinta', T.warning, T.warningBg],
     ['info/tinta', T.info, T.infoBg],
     ['tooltip', T.onAction, T.ink],
+    ['rótulo sobre accent (skip, contador)', MF_VARS_LIGHT['--mf-on-accent'], T.accentText],
+    ['ink/painel do login', T.ink, MF_VARS_LIGHT['--mf-card']],
+    ['text-danger/bg', MF_VARS_LIGHT['--mf-text-danger'], T.bg],
+    ['text-danger/card', MF_VARS_LIGHT['--mf-text-danger'], MF_VARS_LIGHT['--mf-card']],
+    ['text-warning/bg', MF_VARS_LIGHT['--mf-text-warning'], T.bg],
+    ['text-warning/card', MF_VARS_LIGHT['--mf-text-warning'], MF_VARS_LIGHT['--mf-card']],
+    ['text-success/bg', MF_VARS_LIGHT['--mf-text-success'], T.bg],
+    ['text-success/card', MF_VARS_LIGHT['--mf-text-success'], MF_VARS_LIGHT['--mf-card']],
+    ['ink/selecionado', T.ink, MF_VARS_LIGHT['--mf-selected-bg']],
+    ['accent/selecionado', T.accentText, MF_VARS_LIGHT['--mf-selected-bg']],
+    ['variante light da mf sobre a tinta em surface', brandLight[8], '#F9ECE7'],
+    ['variante light da mf sobre a tinta em bg', brandLight[8], '#F0E0D6'],
   ];
   it.each(text)('%s', (_n, fg, bg) => {
     expect(ratio(fg, bg)).toBeGreaterThanOrEqual(4.5);
@@ -148,6 +185,28 @@ describe('claro passa AA (4,5:1 texto, 3:1 componente)', () => {
 
   it('por que o rótulo é #FFFFFF: o white do tema (#F5F5F5) fica abaixo de AA no gradiente', () => {
     expect(ratio(BRAND.textPrimary, T.actionFrom)).toBeLessThan(4.5);
+  });
+
+  // Fundo da variante `light`: shade 7 da cor a 10% sobre a superfície.
+  const tint = (fg: string, bg: string, a = 0.1) => {
+    const [f, b] = [fg, bg].map((h) => parseInt(h.slice(1), 16));
+    const ch = (n: number, s: number) => (n >> s) & 255;
+    return `#${[16, 8, 0].map((s) => Math.round(ch(f, s) * a + ch(b, s) * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
+  };
+  it.each(Object.entries(NAMED_TEXT_LIGHT))('cor nomeada %s: -text e -light-color AA', (name, c) => {
+    const own = cssVariablesResolver(theme as never).light as Record<string, string>;
+    expect(own[`--mantine-color-${name}-text`]).toBe(c);
+    expect(own[`--mantine-color-${name}-light-color`]).toBe(c);
+    const shade7 = DEFAULT_THEME.colors[name][7];
+    for (const bg of [T.surface, T.bg, tint(shade7, T.surface), tint(shade7, T.bg), tint(shade7, T.surface, 0.12), tint(shade7, T.bg, 0.12)]) {
+      expect(ratio(c, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('variante light da mf usa brandLight[8] no claro (brandLight[7] fica em 4,49:1 na tinta)', () => {
+    const own = cssVariablesResolver(theme as never);
+    expect((own.light as Record<string, string>)['--mantine-color-mf-light-color']).toBe(brandLight[8]);
+    expect(ratio(brandLight[7], '#F9ECE7')).toBeLessThan(4.5);
   });
 
   it('primaryShade claro = #C2410C', () => {
@@ -172,6 +231,19 @@ describe('globals.css do claro', () => {
 
   it('sobrescreve --input-bd com a borda de 3:1 e preserva o erro', () => {
     expect(css).toMatch(/\.mf-input-wrapper\.mf-input-wrapper\[data-variant='default'\]:not\(\[data-error\]\)\s*\{\s*--input-bd: var\(--mf-border-input\)/);
+  });
+
+  it('campo unstyled/filled não ganha fundo de surface', () => {
+    expect(css).toMatch(/\.mf-input:not\(\[data-variant='unstyled'\]\):not\(\[data-variant='filled'\]\)\s*\{\s*background-color: var\(--mf-surface\)/);
+    expect(css).not.toMatch(/\.mf-input\s*\{\s*background-color/);
+  });
+
+  it('sidebar abaixo de sm (drawer) fica opaca e sem blur no claro', () => {
+    expect(css).toMatch(/@media \(max-width: 47\.99em\)\s*\{\s*\[data-mantine-color-scheme='light'\] \.mf-glass-nav-drawer\s*\{[^}]*var\(--mf-glass-solid\)[^}]*backdrop-filter: none/);
+  });
+
+  it('.mf-no-blur deixa Modal/Drawer opaco e sem backdrop-filter', () => {
+    expect(css).toMatch(/\.mf-no-blur\.mf-sheet,[^{]*\.mf-no-blur \.mf-sheet\s*\{[^}]*var\(--mf-glass-solid\)[^}]*backdrop-filter: none/);
   });
 
   it('liga o anel de foco em botão e campo', () => {

@@ -46,9 +46,11 @@ export function BottomSheet({
       size="auto"
       title={title}
       transitionProps={{ duration: reduceMotion ? 0 : 220 }}
+      // Folha opaca e sem blur no claro (o rodapé fixo já é opaco).
+      classNames={{ content: 'mf-no-blur' }}
       styles={{
         content: {
-          background: MOBILE_TOKENS.bg,
+          background: 'var(--mf-bg)',
           borderRadius: `${MOBILE_TOKENS.radiusSheet}px ${MOBILE_TOKENS.radiusSheet}px 0 0`,
           width: '100%',
           height: 'auto',
@@ -56,12 +58,12 @@ export function BottomSheet({
           maxHeight: '85dvh',
         },
         header: {
-          background: MOBILE_TOKENS.bg,
+          background: 'var(--mf-bg)',
           minHeight: 56,
           paddingLeft: 'calc(16px + env(safe-area-inset-left))',
           paddingRight: 'calc(8px + env(safe-area-inset-right))',
         },
-        title: { fontSize: 17, fontWeight: 700, color: MOBILE_TOKENS.text },
+        title: { fontSize: 17, fontWeight: 700, color: 'var(--mf-ink)' },
         close: { width: MOBILE_TOKENS.touchTarget, height: MOBILE_TOKENS.touchTarget },
         body: { paddingTop: 0, paddingLeft: 0, paddingRight: 0 },
       }}
@@ -143,7 +145,7 @@ export function FilterSheet({
             Limpar
           </Button>
           <Button
-            color="brand"
+            color="mf"
             size="md"
             style={{ flex: 2, minHeight: MOBILE_TOKENS.touchTarget }}
             onClick={onClose}
