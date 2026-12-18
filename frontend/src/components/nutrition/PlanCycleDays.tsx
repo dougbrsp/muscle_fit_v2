@@ -12,7 +12,6 @@ import { applyTemplateProposal } from '@/lib/nutrition-plan-form';
 import type { NutritionDayTarget } from '@/lib/nutrition-types';
 import { formatNumberOrDash } from '@/lib/format';
 import motorConstants from '@/lib/motor-constants.generated.json';
-import { BRAND } from '@/theme';
 
 /** Dia da semana ("0" = segunda) -> tipo do dia (código de `DAY_KIND_OPTIONS`). */
 export type CycleDaysValue = Record<string, NutritionCode>;
@@ -55,7 +54,7 @@ export function DayFatSummary({ target }: { target: NutritionDayTarget }) {
   const avisos = target.limitations.filter((item) => DAY_WARNING_CODES.includes(item.code));
   return (
     <>
-      <Text size="xs" c={BRAND.textMuted} data-testid="dia-gordura">
+      <Text size="xs" c="var(--mf-ink-2)" data-testid="dia-gordura">
         Gordura {formatGrams(target.fat_g)}
         {pct == null ? '' : ` (${formatNumberOrDash(pct, 0)}% das kcal)`}
       </Text>
@@ -117,7 +116,7 @@ export function PlanCycleDays({ enabled, onEnabledChange, value, onChange, polic
             >
               Puxar do Modelo de treino
             </Button>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Dias de treino viram dia alto e os demais, baixo. Você ajusta antes de salvar.
             </Text>
           </Group>
@@ -139,7 +138,7 @@ export function PlanCycleDays({ enabled, onEnabledChange, value, onChange, polic
               onChange={onPolicyChange}
               aria-labelledby="carb-cycle-policy-label"
             />
-            <Text size="xs" c={BRAND.textMuted} mt={4}>
+            <Text size="xs" c="var(--mf-ink-2)" mt={4}>
               {cyclePolicyHint(policy)}
             </Text>
             {manualOn && policy === motorConstants.nutrition.fat_compensation_policy && (

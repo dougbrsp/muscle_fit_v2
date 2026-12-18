@@ -6,7 +6,6 @@ import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { foodKeys, listFoodsByLetter, nutritionErrorInfo } from '@/lib/nutrition-api';
 import type { FoodItem } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 /** Seção "Alimentos cadastrados" (#195): navegação por letra e lista paginada; ordem, abas e página são da API. */
 export function FoodsAlphabet({
@@ -46,9 +45,9 @@ export function FoodsAlphabet({
   const trocando = query.isPlaceholderData;
 
   return (
-    <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated}>
+    <Paper withBorder radius="md" p="md" bg="var(--mf-card)">
       <Stack gap="sm">
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c="var(--mf-ink)">
           Alimentos cadastrados
         </Title>
         {letters.length > 0 && (
@@ -81,13 +80,13 @@ export function FoodsAlphabet({
         {(query.isPending || trocando) && (
           <Group gap="xs" role="status">
             <Loader size="xs" />
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               Carregando alimentos...
             </Text>
           </Group>
         )}
         {!query.isPending && !trocando && !query.isError && items.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Nenhum alimento cadastrado nesta letra.
           </Text>
         )}
@@ -101,13 +100,14 @@ export function FoodsAlphabet({
                   p="xs"
                   aria-label={`Ver ${item.name}`}
                   onClick={() => onSelect(item)}
-                  bg={item.id === selectedId ? 'var(--mantine-color-brand-light)' : undefined}
+                  bg={item.id === selectedId ? 'var(--mantine-color-mf-light)' : undefined}
+                  aria-current={item.id === selectedId ? 'true' : undefined}
                   style={{ borderRadius: 6 }}
                 >
-                  <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                  <Text size="sm" fw={600} c="var(--mf-ink)">
                     {item.name}
                   </Text>
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     {[item.brand, item.category].filter(Boolean).join(' · ') || ' '}
                   </Text>
                 </UnstyledButton>

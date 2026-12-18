@@ -9,7 +9,6 @@ import { NutritionLimitations } from './NutritionLimitations';
 import { editingAfterLookupError } from '@/lib/nutrition-barcode-flow';
 import { lookupBarcode, nutritionErrorInfo } from '@/lib/nutrition-api';
 import type { BarcodeLookupResponse } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   onFound: (food: BarcodeLookupResponse) => void;
@@ -75,13 +74,13 @@ export function BarcodeLookup({ onFound, onNotFound, resetSignal = 0 }: Props) {
 
   return (
     <Stack gap="sm">
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Leia o código de barras da embalagem com a câmera ou digite os números. Produto que ainda não está no catálogo
         vem do Open Food Facts (base aberta e colaborativa); essas consultas novas têm um limite diário por usuário.
       </Text>
       <Button
         variant="filled"
-        color="brand"
+        color="mf"
         leftSection={<IconCamera size={18} />}
         onClick={() => setScanning(true)}
         style={{ minHeight: 44 }}
@@ -102,7 +101,7 @@ export function BarcodeLookup({ onFound, onNotFound, resetSignal = 0 }: Props) {
             style={{ flex: '1 1 220px' }}
             maxLength={32}
           />
-          <Button type="submit" variant="light" color="brand" disabled={ean.trim().length === 0} loading={consulta.isPending}>
+          <Button type="submit" variant="light" color="mf" disabled={ean.trim().length === 0} loading={consulta.isPending}>
             Consultar
           </Button>
         </Group>
@@ -126,7 +125,7 @@ export function BarcodeLookup({ onFound, onNotFound, resetSignal = 0 }: Props) {
             <Button
               mt="xs"
               variant="light"
-              color="brand"
+              color="mf"
               onClick={() => setCadastroAberto(onNotFound(consultado, true))}
               style={{ minHeight: 44 }}
             >

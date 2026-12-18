@@ -11,7 +11,6 @@ import { hasValues, weekBarRows } from '@/lib/nutrition-dashboard';
 import type { NutritionWeek, WeekDay } from '@/lib/nutrition-types';
 import { formatDateBR } from '@/lib/physical-indicators-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico (200).
 const WeekBars = dynamic(() => import('./NutritionCharts').then((m) => m.WeekBars), {
@@ -38,14 +37,14 @@ function DayPill({ day, selected, today, onSelect }: { day: WeekDay; selected: b
         withBorder
         radius="md"
         p="xs"
-        bg={selected ? 'var(--mantine-color-brand-light)' : BRAND.bgElevated}
-        style={{ borderColor: today ? 'var(--mantine-color-brand-5)' : undefined }}
+        bg={selected ? 'var(--mantine-color-mf-light)' : 'var(--mf-surface-muted)'}
+        style={{ borderColor: today ? 'var(--mantine-color-mf-5)' : undefined }}
       >
         <Stack gap={2} align="center">
-          <Text size="xs" c={BRAND.textMuted} tt="capitalize">
+          <Text size="xs" c="var(--mf-ink-2)" tt="capitalize">
             {weekdayShort(day.local_date)} {formatDateBR(day.local_date).slice(0, 5)}
           </Text>
-          <Text size="sm" fw={700} c={BRAND.textPrimary}>
+          <Text size="sm" fw={700} c="var(--mf-ink)">
             {ingestao}
           </Text>
           <Text size="xs" c="dimmed">
@@ -66,7 +65,7 @@ function DayPill({ day, selected, today, onSelect }: { day: WeekDay; selected: b
             )}
             {day.target?.backfilled && (
               <Tooltip label={nutritionNotice('target_backfilled')} multiline w={300} withArrow>
-                <IconHistory size={14} color={BRAND.textMuted} aria-label="Meta retroativa" />
+                <IconHistory size={14} style={{ color: 'var(--mf-ink-2)' }} aria-label="Meta retroativa" />
               </Tooltip>
             )}
           </Group>
@@ -87,13 +86,13 @@ export function WeekStrip({ week, selected, onSelect, onWeekChange }: Props) {
   return (
     <Stack gap="xs">
       <Group justify="space-between" wrap="nowrap">
-        <ActionIcon variant="subtle" color="brand" aria-label="Semana anterior" onClick={() => onWeekChange(shiftIsoDate(week.start, -1))}>
+        <ActionIcon variant="subtle" color="mf" aria-label="Semana anterior" onClick={() => onWeekChange(shiftIsoDate(week.start, -1))}>
           <IconChevronLeft size={18} />
         </ActionIcon>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Semana de {formatDateBR(week.start)} a {formatDateBR(week.end)}
         </Text>
-        <ActionIcon variant="subtle" color="brand" aria-label="Semana seguinte" onClick={() => onWeekChange(shiftIsoDate(week.end, 1))}>
+        <ActionIcon variant="subtle" color="mf" aria-label="Semana seguinte" onClick={() => onWeekChange(shiftIsoDate(week.end, 1))}>
           <IconChevronRight size={18} />
         </ActionIcon>
       </Group>
@@ -112,7 +111,7 @@ export function WeekStrip({ week, selected, onSelect, onWeekChange }: Props) {
         ))}
       </SimpleGrid>
       )}
-      <Text size="xs" fw={700} tt="uppercase" c={BRAND.textMuted}>
+      <Text size="xs" fw={700} tt="uppercase" c="var(--mf-ink-2)">
         Energia da semana: consumido × meta (kcal)
       </Text>
       {barras ? (
@@ -128,18 +127,18 @@ export function WeekStrip({ week, selected, onSelect, onWeekChange }: Props) {
         <WeekReportView report={report} />
       ) : (
       <Group gap="lg" wrap="wrap">
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Orçamento da semana: <b>{formatKcal(report.budget.kcal)}</b>
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Aderência (kcal): <b>{formatShareAsPercent(report.adherence.kcal_share)}</b>
           {report.adherence.kcal_within_tolerance === true && ' ✓'}
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Proteína: <b>{formatShareAsPercent(report.adherence.protein_share)}</b>
           {report.adherence.protein_ok === true && ' ✓'}
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Banco: <b>{formatSignedKcal(report.bank.balance_kcal)}</b> (transferência {formatSignedKcal(report.bank.carryover_kcal)})
         </Text>
         <Badge color={report.adherence.valid_week ? 'green' : 'gray'} variant="light">

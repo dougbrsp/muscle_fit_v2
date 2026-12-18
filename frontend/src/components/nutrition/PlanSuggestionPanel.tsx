@@ -19,7 +19,6 @@ import {
   type PlanSuggestionResult,
 } from '@/lib/nutrition-plan-suggestion';
 import type { NutritionPlanSettingsPayload } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 const ATRASO_DA_PREVIA_MS = 500;
 
@@ -82,7 +81,7 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
 
   if (unavailableReason) {
     return (
-      <Text size="sm" c={BRAND.textMuted} data-testid="sugestao-indisponivel">
+      <Text size="sm" c="var(--mf-ink-2)" data-testid="sugestao-indisponivel">
         {unavailableReason}
       </Text>
     );
@@ -93,7 +92,7 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
       <Group justify="space-between" wrap="wrap" gap="xs">
         <Button
           variant="light"
-          color="brand"
+          color="mf"
           leftSection={<IconSparkles size={16} />}
           onClick={() => sugestao.mutate()}
           loading={sugestao.isPending}
@@ -103,18 +102,18 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
           Sugerir com IA
         </Button>
         {uso.data && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {uso.data.remaining} de {uso.data.limit} hoje
           </Text>
         )}
       </Group>
       {sugestao.isPending && (
-        <Text size="sm" c={BRAND.textMuted} aria-live="polite">
+        <Text size="sm" c="var(--mf-ink-2)" aria-live="polite">
           A IA está analisando seus dados. Isso pode levar alguns segundos.
         </Text>
       )}
       {esgotada && !erro && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           As sugestões de hoje acabaram. Tente de novo amanhã ou ajuste os campos à mão.
         </Text>
       )}
@@ -126,13 +125,13 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
       )}
 
       {resultado && (
-        <Card withBorder radius="md" bg={BRAND.bgSurface}>
+        <Card withBorder radius="md" bg="var(--mf-surface)">
           <Stack gap="sm">
-            <Text fw={600} c={BRAND.textPrimary}>
+            <Text fw={600} c="var(--mf-ink)">
               Sugestão no formulário, ainda não salva
             </Text>
             {resultado.changes.length === 0 ? (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 A IA manteve os valores que já estavam no formulário.
               </Text>
             ) : (
@@ -142,7 +141,7 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
                     <Text size="sm" c="dimmed">
                       {mudanca.label}
                     </Text>
-                    <Text size="sm" c={BRAND.textPrimary}>
+                    <Text size="sm" c="var(--mf-ink)">
                       {mudanca.before_label} → {mudanca.after_label}
                     </Text>
                   </Group>
@@ -176,7 +175,7 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
               </Button>
               <Button
                 variant="light"
-                color="brand"
+                color="mf"
                 leftSection={<IconCheck size={16} />}
                 disabled={sugestao.isPending}
                 onClick={() => {
@@ -187,7 +186,7 @@ export function PlanSuggestionPanel({ userId, current, draft, onApply, onUndo, o
                 Manter
               </Button>
             </Group>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Ajuste os campos à vontade: o resultado acima é recalculado pelo motor. Nada muda até você salvar o rascunho.
             </Text>
           </Stack>

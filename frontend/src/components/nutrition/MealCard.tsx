@@ -18,7 +18,6 @@ import { formatTotal, formatWithUnit } from '@/lib/nutrition-format';
 import { isQuickEntryItem, mealHeadline, mealMacrosLine, natureTone } from '@/lib/nutrition-meal-list';
 import type { Meal, MealItem, NutritionTotals } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 // Colunas da tabela de itens: energia e os três macros do dono (`item_nutrient_fields`); fibra e sódio ficam no total.
 const COLUNAS = ITEM_NUTRIENT_FIELDS;
@@ -51,7 +50,7 @@ export function TotalsLine({ totals }: { totals: NutritionTotals }) {
   return (
     <Group gap="md" wrap="wrap">
       {NUTRIENT_FIELDS.map((campo) => (
-        <Text key={campo.code} size="sm" c={BRAND.textMuted}>
+        <Text key={campo.code} size="sm" c="var(--mf-ink-2)">
           {campo.label}:{' '}
           <b>
             {formatTotal(
@@ -97,7 +96,7 @@ export function MealItemsTable({ items }: { items: MealItem[] }) {
             <Table.Tr key={item.id ?? `novo-${item.position}`}>
               <Table.Td>
                 <Group gap={4} wrap="nowrap">
-                  <Text size="sm" c={BRAND.textPrimary}>
+                  <Text size="sm" c="var(--mf-ink)">
                     {item.label}
                   </Text>
                   {item.food_source === AI_ESTIMATE_SOURCE && (
@@ -113,14 +112,14 @@ export function MealItemsTable({ items }: { items: MealItem[] }) {
                   )}
                   {item.limitations.length > 0 && (
                     <Tooltip label={item.limitations.map((l) => l.label).join(' ')} multiline w={340} withArrow>
-                      <IconAlertTriangle size={14} color="var(--mantine-color-yellow-5)" aria-label="Avisos do item" />
+                      <IconAlertTriangle size={14} style={{ color: 'light-dark(var(--mantine-color-yellow-text), var(--mantine-color-yellow-5))' }} aria-label="Avisos do item" />
                     </Tooltip>
                   )}
                   <FieldSourcesIcon sources={item.field_sources} />
                 </Group>
               </Table.Td>
               <Table.Td>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {quantidade(item)}
                 </Text>
               </Table.Td>
@@ -152,7 +151,7 @@ export function MealCard({ meal, onEdit, onDelete, deleting }: Props) {
   const [aberta, setAberta] = useState(false);
   const idDetalhe = `refeicao-${meal.id}-detalhe`;
   return (
-    <Card withBorder radius="md" bg={BRAND.bgElevated} p="sm">
+    <Card withBorder radius="md" bg="var(--mf-card)" p="sm">
       <Stack gap="xs">
         <Group justify="space-between" wrap="nowrap" align="flex-start">
           <UnstyledButton
@@ -168,10 +167,10 @@ export function MealCard({ meal, onEdit, onDelete, deleting }: Props) {
                 style={{ marginTop: 5, flex: '0 0 auto', transform: aberta ? 'none' : 'rotate(-90deg)', transition: 'transform 120ms' }}
               />
               <Stack gap={2} style={{ minWidth: 0 }}>
-                <Text fw={700} size="md" c={BRAND.textPrimary}>
+                <Text fw={700} size="md" c="var(--mf-ink)">
                   {mealHeadline(meal)}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {mealMacrosLine(meal.totals)}
                 </Text>
               </Stack>
@@ -179,7 +178,7 @@ export function MealCard({ meal, onEdit, onDelete, deleting }: Props) {
           </UnstyledButton>
           <Group gap={4} wrap="nowrap">
             <Tooltip label="Editar refeição">
-              <ActionIcon variant="subtle" color="brand" aria-label="Editar refeição" onClick={onEdit}>
+              <ActionIcon variant="subtle" color="mf" aria-label="Editar refeição" onClick={onEdit}>
                 <IconPencil size={16} />
               </ActionIcon>
             </Tooltip>

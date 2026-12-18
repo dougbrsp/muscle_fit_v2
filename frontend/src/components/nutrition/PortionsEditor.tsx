@@ -9,7 +9,6 @@ import { addFoodPortion, nutritionErrorInfo } from '@/lib/nutrition-api';
 import { formatWithUnit, inputNumberOrNull } from '@/lib/nutrition-format';
 import type { FoodDetail, FoodPortion } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 type Props = {
   food: FoodDetail;
@@ -38,11 +37,11 @@ export function PortionsEditor({ food, onAdded }: Props) {
 
   return (
     <Stack gap="xs">
-      <Text fw={600} c={BRAND.textPrimary}>
+      <Text fw={600} c="var(--mf-ink)">
         Porções
       </Text>
       {food.portions.length === 0 ? (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Nenhuma porção cadastrada.
         </Text>
       ) : Alternative ? (
@@ -59,7 +58,7 @@ export function PortionsEditor({ food, onAdded }: Props) {
                   <Text size="sm">{formatWithUnit(porcao.amount, food.basis)}</Text>
                 </Table.Td>
                 <Table.Td w={90}>
-                  <Badge size="xs" variant="light" color={porcao.is_public ? 'brand' : 'gray'}>
+                  <Badge size="xs" variant="light" color={porcao.is_public ? 'mf' : 'gray'}>
                     {porcao.is_public ? 'Pública' : 'Minha'}
                   </Badge>
                 </Table.Td>
@@ -92,7 +91,7 @@ export function PortionsEditor({ food, onAdded }: Props) {
           <Button
             leftSection={<IconPlus size={14} />}
             variant="light"
-            color="brand"
+            color="mf"
             onClick={() => addMutation.mutate()}
             loading={addMutation.isPending}
             disabled={!rotulo.trim() || inputNumberOrNull(quantidade) === null}

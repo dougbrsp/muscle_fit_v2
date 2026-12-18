@@ -20,7 +20,6 @@ import {
 } from '@/lib/nutrition-food-registration';
 import type { BarcodeLookupResponse, BarcodePreview, ExternalFoodResponse, FoodSaveResponse, LabelPhotoReading } from '@/lib/nutrition-types';
 import { invalidateFoodQueries } from '@/lib/nutrition-food-queries';
-import { BRAND } from '@/theme';
 
 type Props = {
   /** Termo buscado: vira o nome do alimento na aba de digitação. */
@@ -202,10 +201,10 @@ export function FoodRegistrationFlow({
         </div>
         {preview && (
           <Stack gap="sm">
-            <Title order={5} c={BRAND.textPrimary}>
+            <Title order={5} c="var(--mf-ink)">
               Revisar produto do Open Food Facts
             </Title>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               Confira e corrija os dados com a embalagem. Nada é salvo até você tocar em Salvar alimento; o código{' '}
               {preview.barcode} fica fixo.
             </Text>
@@ -231,10 +230,10 @@ export function FoodRegistrationFlow({
         <Stack gap="sm">
           {labelReading ? (
             <>
-              <Title order={5} c={BRAND.textPrimary}>
+              <Title order={5} c="var(--mf-ink)">
                 Alimento da foto do rótulo
               </Title>
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 {nutritionLabel(LABEL_LEGIBILITY_OPTIONS, labelReading.legibility)}. Confira cada valor com a embalagem
                 antes de salvar: a leitura pode errar.
               </Text>

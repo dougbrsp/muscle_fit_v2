@@ -8,7 +8,6 @@ import { AdaptiveQualityDetails } from './AdaptiveQualityDetails';
 import { fmtDate, fmtDecimal, fmtInt } from '@/lib/dashboard-format';
 import { adaptiveLabel, ADAPTIVE_CODES, type AdaptiveEnergy, type AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
 import { formatKcal } from '@/lib/nutrition-format';
-import { BRAND } from '@/theme';
 
 export function Linha({ label, value, testId }: { label: string; value: string; testId?: string }) {
   return (
@@ -16,7 +15,7 @@ export function Linha({ label, value, testId }: { label: string; value: string; 
       <Text size="sm" c="dimmed">
         {label}
       </Text>
-      <Text size="sm" c={BRAND.textPrimary} ta="right" data-testid={testId}>
+      <Text size="sm" c="var(--mf-ink)" ta="right" data-testid={testId}>
         {value}
       </Text>
     </Group>
@@ -89,7 +88,7 @@ export function AdaptiveEnergyStatus({ state: s }: { state: AdaptiveEnergyState 
         <AdaptiveQualityDetails state={s} />
       {(pendencias.length > 0 || avisos.length > 0) && (
           <Stack gap={2} data-testid="adaptativo-falta">
-            <Text size="sm" fw={600} c={BRAND.textPrimary}>
+            <Text size="sm" fw={600} c="var(--mf-ink)">
               O que falta
             </Text>
             {pendencias.map((p) => (
@@ -119,7 +118,7 @@ export function AdaptiveEnergyCard({ energy }: { energy: AdaptiveEnergy | null |
   if (!energy) return null;
   const titulo = (
     <Group justify="space-between" gap="xs" wrap="wrap">
-      <Title order={4} c={BRAND.textPrimary}>
+      <Title order={4} c="var(--mf-ink)">
         {energy.adjustment_usage_label || energy.applied ? 'Gasto adaptativo' : 'Gasto adaptativo (em sombra)'}
       </Title>
       {/* Um só selo de uso: o da API; o antigo (`applied`) só quando a API não manda (payload antigo). */}
@@ -137,7 +136,7 @@ export function AdaptiveEnergyCard({ energy }: { energy: AdaptiveEnergy | null |
   const s = energy.state;
   if (!energy.available || !s) {
     return (
-      <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="adaptativo-indisponivel">
+      <Card withBorder radius="md" bg="var(--mf-surface)" data-testid="adaptativo-indisponivel">
         <Stack gap={6}>
           {titulo}
           <Text size="sm" c="dimmed">
@@ -149,7 +148,7 @@ export function AdaptiveEnergyCard({ energy }: { energy: AdaptiveEnergy | null |
   }
   const dias = energy.days ?? [];
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="adaptativo-cartao">
+    <Card withBorder radius="md" bg="var(--mf-surface)" data-testid="adaptativo-cartao">
       <Stack gap={6}>
         {titulo}
         <Linha label="Gasto adaptativo médio" value={formatKcal(s.base_tdee)} />

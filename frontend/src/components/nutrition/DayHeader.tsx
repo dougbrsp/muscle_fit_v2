@@ -6,7 +6,6 @@ import type { NutritionDayTarget } from '@/lib/nutrition-types';
 import { DayPriorityBadge } from './DayPriorityBadge';
 import { formatDayLong, shiftIsoDate } from '@/lib/nutrition-format';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 type Props = {
   date: string | null;
@@ -37,7 +36,7 @@ export function DayHeader({ date, today, onDateChange, priority }: Props) {
         <Tooltip label="Dia anterior">
           <ActionIcon
             variant="light"
-            color="brand"
+            color="mf"
             size="lg"
             aria-label="Dia anterior"
             disabled={!date}
@@ -59,7 +58,7 @@ export function DayHeader({ date, today, onDateChange, priority }: Props) {
         <Tooltip label="Dia seguinte">
           <ActionIcon
             variant="light"
-            color="brand"
+            color="mf"
             size="lg"
             aria-label="Dia seguinte"
             disabled={!date}
@@ -69,13 +68,13 @@ export function DayHeader({ date, today, onDateChange, priority }: Props) {
           </ActionIcon>
         </Tooltip>
         {today && date !== today && (
-          <Button variant="subtle" color="brand" size="sm" onClick={() => onDateChange(today)}>
+          <Button variant="subtle" color="mf" size="sm" onClick={() => onDateChange(today)}>
             Hoje
           </Button>
         )}
       </Group>
       {date && (
-        <Title order={3} c={BRAND.textPrimary} tt="capitalize">
+        <Title order={3} c="var(--mf-ink)" tt="capitalize">
           {formatDayLong(date)}
         </Title>
       )}

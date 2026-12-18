@@ -11,7 +11,6 @@ import {
 import { formatKcal } from '@/lib/nutrition-format';
 import type { NutritionSubject } from '@/lib/nutrition-types';
 import { formatDateBR } from '@/lib/physical-indicators-types';
-import { BRAND } from '@/theme';
 
 function withUnit(value: number | null, unit: string, digits = 1): string {
   const texto = formatNumberOrDash(value, digits);
@@ -41,9 +40,9 @@ export function SubjectCard({ subject, title = 'Perfil de hoje' }: { subject: Nu
     { label: 'TMB da balança', value: formatKcal(subject.scale_bmr_kcal) },
   ];
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap="xs">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           {title}
         </Title>
         <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs" verticalSpacing={4}>
@@ -52,7 +51,7 @@ export function SubjectCard({ subject, title = 'Perfil de hoje' }: { subject: Nu
               <Text size="xs" c="dimmed">
                 {linha.label}
               </Text>
-              <Text size="sm" c={BRAND.textPrimary}>
+              <Text size="sm" c="var(--mf-ink)">
                 {linha.value}
               </Text>
             </div>

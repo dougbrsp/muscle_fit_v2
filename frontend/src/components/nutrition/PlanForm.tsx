@@ -83,7 +83,6 @@ import {
   type NutritionPlanSettingsPayload,
   type NutritionWatchCalorieMode,
 } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 type NumberField = number | string;
 
@@ -507,7 +506,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                     />
                   )}
                   {fatGkgOn && preview && !semSalvar && (
-                    <Text size="xs" c={BRAND.textMuted} data-testid="gordura-gkg-previa">
+                    <Text size="xs" c="var(--mf-ink-2)" data-testid="gordura-gkg-previa">
                       Rascunho salvo: {formatKcal(preview.target.kcal)} · proteína {formatNumberOrDash(preview.target.protein_g, 0)} g ·
                       carboidrato {formatNumberOrDash(preview.target.carbs_g, 0)} g · gordura {formatNumberOrDash(preview.target.fat_g, 0)} g
                       {preview.calorie_balance?.weight_kg != null
@@ -518,7 +517,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 </Stack>
               )}
               {form.fatUnit === 'gkg' && (form.manualOn || balanceOn) && (
-                <Text size="sm" c={BRAND.textMuted} data-testid="gordura-gkg-oculta">
+                <Text size="sm" c="var(--mf-ink-2)" data-testid="gordura-gkg-oculta">
                   {FAT_G_PER_KG_LABELS.fat_g_per_kg_with_balance_or_manual_targets}
                 </Text>
               )}
@@ -561,13 +560,13 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 />
               )}
               {balanceOn && (
-                <Text size="sm" c={BRAND.textMuted} data-testid="ajuste-percentual-oculta">
+                <Text size="sm" c="var(--mf-ink-2)" data-testid="ajuste-percentual-oculta">
                   No ajuste calórico percentual, gordura (% das kcal), ritmo, superávit e carboidrato mínimo não se aplicam: a
                   meta sai do percentual sobre o gasto.
                 </Text>
               )}
               {usaAjusteManutencao && !!ajusteManutencao && (
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c="var(--mf-ink-2)">
                   Ajuste da manutenção em vigor: {ajusteManutencao > 0 ? '+' : ''}
                   {ajusteManutencao} kcal por dia sobre o gasto. Quem o muda é o check-in semanal; salvar mantém o valor.
                 </Text>
@@ -727,7 +726,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   inputMode="numeric"
                 />
                 {preview && !semSalvar && (
-                  <Text size="xs" c={BRAND.textMuted} data-testid="manual-energia">
+                  <Text size="xs" c="var(--mf-ink-2)" data-testid="manual-energia">
                     Energia do rascunho salvo: {formatKcal(preview.target.kcal)}
                   </Text>
                 )}
@@ -862,7 +861,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
           position: 'sticky',
           bottom: 'calc(var(--m-bottom-nav, 0px) + env(safe-area-inset-bottom))',
           zIndex: 5,
-          background: BRAND.bgElevated,
+          background: 'var(--mf-card)',
           paddingTop: 'var(--mantine-spacing-xs)',
           paddingBottom: 'var(--mantine-spacing-xs)', // a safe-area já está no `bottom`
         }}
@@ -871,7 +870,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
           Cancelar
         </Button>
         <Button
-          color="brand"
+          color="mf"
           onClick={() => saveMutation.mutate()}
           loading={saveMutation.isPending}
           disabled={!form.strategy || precisaEscolher || sugestaoPendente || gkgVazio}
@@ -879,7 +878,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
           Salvar rascunho
         </Button>
       </Group>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         O rascunho não muda nenhuma meta até ser publicado.
       </Text>
     </Stack>

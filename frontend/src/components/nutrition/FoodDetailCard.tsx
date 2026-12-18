@@ -14,7 +14,6 @@ import {
 } from '@/lib/nutrition-constants';
 import { formatWithUnit } from '@/lib/nutrition-format';
 import type { FoodDetail, FoodPortion } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 import { FoodOriginBadge } from './FoodOriginBadge';
 
 type Props = {
@@ -45,11 +44,11 @@ export function FoodDetailCard({ food, onEdit, onPromote, promoting, onPortionAd
   const rotuloDaPorcao = FOOD_SERVING_FIELDS.find((campo) => campo.code === 'serving_size')?.label;
   const rotuloDaMedida = FOOD_SERVING_FIELDS.find((campo) => campo.code === 'household_measure')?.label;
   return (
-    <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated}>
+    <Paper withBorder radius="md" p="md" bg="var(--mf-card)">
       <Stack gap="md">
         <Group justify="space-between" align="flex-start" wrap="wrap">
           <div>
-            <Title order={3} c={BRAND.textPrimary}>
+            <Title order={3} c="var(--mf-ink)">
               {food.name}
             </Title>
             <Group gap={6} mt={4}>
@@ -60,7 +59,7 @@ export function FoodDetailCard({ food, onEdit, onPromote, promoting, onPortionAd
                 </Badge>
               )}
               {[food.brand, food.category].filter(Boolean).map((texto) => (
-                <Text key={texto} size="sm" c={BRAND.textMuted}>
+                <Text key={texto} size="sm" c="var(--mf-ink-2)">
                   {texto}
                 </Text>
               ))}
@@ -68,7 +67,7 @@ export function FoodDetailCard({ food, onEdit, onPromote, promoting, onPortionAd
           </div>
           <Group gap="xs">
             {food.permissions.can_edit && (
-              <Button size="xs" variant="light" color="brand" leftSection={<IconEdit size={14} />} onClick={onEdit}>
+              <Button size="xs" variant="light" color="mf" leftSection={<IconEdit size={14} />} onClick={onEdit}>
                 Editar
               </Button>
             )}
@@ -78,7 +77,7 @@ export function FoodDetailCard({ food, onEdit, onPromote, promoting, onPortionAd
               </Button>
             )}
             {food.permissions.can_promote && (
-              <Button size="xs" color="brand" leftSection={<IconWorld size={14} />} onClick={onPromote} loading={promoting}>
+              <Button size="xs" color="mf" leftSection={<IconWorld size={14} />} onClick={onPromote} loading={promoting}>
                 Tornar público
               </Button>
             )}
@@ -86,13 +85,13 @@ export function FoodDetailCard({ food, onEdit, onPromote, promoting, onPortionAd
         </Group>
 
         <div>
-          <Text fw={600} c={BRAND.textPrimary}>
+          <Text fw={600} c="var(--mf-ink)">
             Tabela nutricional {base ? `(${base})` : ''}
           </Text>
           <SimpleGrid cols={{ base: 2, sm: 3, md: 5 }} spacing="xs" mt={6}>
             {FOOD_PER_100_FIELDS.map((campo) => (
               <div key={campo.code}>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {campo.label}
                 </Text>
                 <Text size="sm" fw={600}>
@@ -115,7 +114,7 @@ export function FoodDetailCard({ food, onEdit, onPromote, promoting, onPortionAd
         </div>
 
         {food.citation && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Fonte: {food.citation}
             {food.license ? ` Licença: ${food.license}` : ''}
           </Text>

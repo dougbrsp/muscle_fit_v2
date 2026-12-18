@@ -10,7 +10,6 @@ import {
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
 } from '@/components/charts/chartTheme';
-import { BRAND } from '@/theme';
 
 // Gráfico da comparação rascunho × vigente, carregado sob demanda por PlanComparison (COD-14).
 // Só desenha os valores prontos da API; `format` vem do pai.
@@ -31,7 +30,7 @@ export default function PlanComparisonChart({
       <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2}>
         <defs>
           <pattern id={HATCH_ID} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width={6} height={6} fill={BRAND.bgSurface} />
+            <rect width={6} height={6} style={{ fill: 'var(--mf-surface)' }} />
             <line x1={0} y1={0} x2={0} y2={6} stroke={CHART_COLORS.primary} strokeWidth={3} />
           </pattern>
         </defs>

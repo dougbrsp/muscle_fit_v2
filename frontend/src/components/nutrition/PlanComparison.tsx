@@ -12,7 +12,6 @@ import { DAY_KIND_OPTIONS, nutritionLabel } from '@/lib/nutrition-constants';
 import { weekdayShort } from '@/lib/nutrition-format';
 import type { NutritionComparedValue, NutritionComparisonContext, NutritionComparisonDay } from '@/lib/nutrition-types';
 import { formatDateBR } from '@/lib/physical-indicators-types';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico (220).
 const PlanComparisonChart = dynamic(() => import('./PlanComparisonChart'), {
@@ -178,7 +177,7 @@ export function PlanComparison({ plan, current, enabled = true }: Props) {
 
   if (!enabled) return null;
   if (query.isLoading || refazer || (desatualizada && query.isFetching)) {
-    return <Text size="sm" c={BRAND.textMuted}>Comparando com o plano vigente...</Text>;
+    return <Text size="sm" c="var(--mf-ink-2)">Comparando com o plano vigente...</Text>;
   }
   if (query.isError || !query.data || desatualizada) {
     return (
@@ -198,9 +197,9 @@ export function PlanComparison({ plan, current, enabled = true }: Props) {
   }
 
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="comparacao-plano">
+    <Card withBorder radius="md" bg="var(--mf-surface)" data-testid="comparacao-plano">
       <Stack gap="sm">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Comparação com o plano vigente
         </Title>
         {status === 'partial' && (
@@ -217,7 +216,7 @@ export function PlanComparison({ plan, current, enabled = true }: Props) {
         {comparison && (
           <>
             <TodayTable day={comparison.target} />
-            <Text size="sm" fw={600} c={BRAND.textPrimary}>
+            <Text size="sm" fw={600} c="var(--mf-ink)">
               Semana por data
             </Text>
             <SegmentedControl

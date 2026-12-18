@@ -19,7 +19,6 @@ import { existingFoodSelection } from '@/lib/nutrition-barcode-flow';
 import { deleteFood, favoriteKeys, fetchFood, foodKeys, nutritionErrorInfo, promoteFood } from '@/lib/nutrition-api';
 import type { ExternalFoodResponse, FoodSaveResponse } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 async function fetchCurrentUser(): Promise<SessionUser> {
   return apiFetch<SessionUser>('/auth/me');
@@ -161,10 +160,10 @@ export function AlimentosClient() {
       ) : (
       <Stack gap="xs">
         <NutritionSubnav active="/nutricao/alimentos" />
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Alimentos
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Busque na Tabela Brasileira de Composição de Alimentos (TACO) e nos seus alimentos, consulte um produto pelo
           código de barras ou importe do USDA. Alimento novo cadastrado por você fica visível só para você até o
           administrador torná-lo público.
@@ -208,9 +207,9 @@ export function AlimentosClient() {
       )}
 
       {editing && (
-        <Paper ref={editorRef} withBorder radius="md" p="md" bg={BRAND.bgElevated}>
+        <Paper ref={editorRef} withBorder radius="md" p="md" bg="var(--mf-card)">
           <Stack gap="sm">
-            <Title order={3} c={BRAND.textPrimary}>
+            <Title order={3} c="var(--mf-ink)">
               Editar alimento
             </Title>
             <FoodForm
@@ -224,9 +223,9 @@ export function AlimentosClient() {
         </Paper>
       )}
       {/* Fica montado (só oculto) durante a edição: o cadastro em andamento não se perde ao abrir "Editar". */}
-      <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated} display={editing ? 'none' : undefined}>
+      <Paper withBorder radius="md" p="md" bg="var(--mf-card)" display={editing ? 'none' : undefined}>
         <Stack gap="sm">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Cadastrar alimento
           </Title>
           <FoodRegistrationFlow

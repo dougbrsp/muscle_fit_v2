@@ -16,7 +16,6 @@ import {
   phasePeriodKeys,
   type PhasePeriod,
 } from '@/lib/nutrition-phase-periods';
-import { BRAND } from '@/theme';
 
 /**
  * Períodos de refeed e pausa de dieta do aluno-alvo. Tipos e tetos vêm da API (`constants.max_days`); a validação
@@ -59,18 +58,18 @@ export function PhasePeriodsCard({ userId }: { userId: number | null }) {
   const itens = lista.data?.items ?? [];
 
   return (
-    <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated} data-testid="phase-periods-card">
+    <Paper withBorder radius="md" p="md" bg="var(--mf-card)" data-testid="phase-periods-card">
       <Stack gap="sm">
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c="var(--mf-ink)">
           Refeed e pausa de dieta
         </Title>
-        {lista.isLoading && <Text c={BRAND.textMuted}>Carregando...</Text>}
+        {lista.isLoading && <Text c="var(--mf-ink-2)">Carregando...</Text>}
         {lista.isError && (
           <Alert color="red" icon={<IconAlertTriangle size={16} />} role="alert">
             {nutritionErrorInfo(lista.error, 'Não foi possível carregar os períodos.').message}
           </Alert>
         )}
-        {lista.isSuccess && itens.length === 0 && <Text c={BRAND.textMuted}>Nenhum período cadastrado.</Text>}
+        {lista.isSuccess && itens.length === 0 && <Text c="var(--mf-ink-2)">Nenhum período cadastrado.</Text>}
         {itens.map((periodo) => (
           <Group key={periodo.id} justify="space-between" wrap="wrap" data-testid="phase-period-row">
             <Text size="sm">
@@ -105,7 +104,7 @@ export function PhasePeriodsCard({ userId }: { userId: number | null }) {
                 </Alert>
               )}
               <div>
-                <Button type="submit" color="brand" loading={criar.isPending} disabled={!kind}>
+                <Button type="submit" color="mf" loading={criar.isPending} disabled={!kind}>
                   Adicionar período
                 </Button>
               </div>
