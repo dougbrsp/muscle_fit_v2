@@ -5,7 +5,9 @@
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartColors,
+  seriesDash,
+  useChartScheme,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
@@ -26,6 +28,8 @@ function formatPercentTick(value: number | null | undefined) {
 }
 
 export function MassChart({ massChartData }: { massChartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const singlePoint = usePresentationActive() && massChartData.length === 1;
   return (
     <ResponsiveContainer width="100%" height={260}>
@@ -40,14 +44,16 @@ export function MassChart({ massChartData }: { massChartData: ChartRows }) {
           formatter={(value) => formatKgTick(Number(value))}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
-        <Line type="monotone" dataKey="peso" name="Peso" stroke={CHART_COLORS.primary} strokeWidth={2} dot={singlePoint} activeDot={{ r: 5 }} connectNulls />
-        <Line type="monotone" dataKey="massaMuscular" name="Massa muscular" stroke={CHART_COLORS.compare} strokeWidth={2} dot={singlePoint} activeDot={{ r: 5 }} connectNulls />
+        <Line type="monotone" dataKey="peso" name="Peso" stroke={colors.primary} strokeWidth={2} dot={singlePoint} activeDot={{ r: 5 }} connectNulls />
+        <Line type="monotone" dataKey="massaMuscular" name="Massa muscular" stroke={colors.compare} strokeWidth={2} strokeDasharray={seriesDash(1, scheme)} dot={singlePoint} activeDot={{ r: 5 }} connectNulls />
       </LineChart>
     </ResponsiveContainer>
   );
 }
 
 export function PercentChart({ percentChartData }: { percentChartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const singlePoint = usePresentationActive() && percentChartData.length === 1;
   return (
     <ResponsiveContainer width="100%" height={260}>
@@ -62,8 +68,8 @@ export function PercentChart({ percentChartData }: { percentChartData: ChartRows
           formatter={(value) => formatPercentTick(Number(value))}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
-        <Line type="monotone" dataKey="gordura" name="Gordura" stroke={CHART_COLORS.secondary} strokeWidth={2} dot={singlePoint} activeDot={{ r: 5 }} connectNulls />
-        <Line type="monotone" dataKey="agua" name="Água" stroke={CHART_COLORS.compare} strokeWidth={2} dot={singlePoint} activeDot={{ r: 5 }} connectNulls />
+        <Line type="monotone" dataKey="gordura" name="Gordura" stroke={colors.secondary} strokeWidth={2} dot={singlePoint} activeDot={{ r: 5 }} connectNulls />
+        <Line type="monotone" dataKey="agua" name="Água" stroke={colors.compare} strokeWidth={2} strokeDasharray={seriesDash(1, scheme)} dot={singlePoint} activeDot={{ r: 5 }} connectNulls />
       </LineChart>
     </ResponsiveContainer>
   );

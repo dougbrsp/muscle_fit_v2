@@ -12,7 +12,6 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { usePagination } from '@/lib/pagination';
 import { formatDateBR, formatNumberOrDash } from '@/lib/physical-indicators-types';
 import { averageOf, sumBy, type IntervalsDashboard, type IntervalsStatus } from '@/lib/intervals-types';
-import { BRAND } from '@/theme';
 import { WellnessManualCell } from './WellnessManualCell';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
@@ -118,10 +117,10 @@ export default function IntervalsIcuPage() {
     return (
       <Stack gap="xl">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Intervals.icu
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Dashboard de wellness/atividades. A sincronização é automática.
           </Text>
         </div>
@@ -139,10 +138,10 @@ export default function IntervalsIcuPage() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Intervals.icu
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Dashboard de wellness/atividades. Atividades vêm ao vivo do Intervals.icu; o wellness (fitness,
             fadiga, forma, FC de repouso e HRV) vem do mesmo histórico salvo usado em Indicadores físicos, atualizado
             ao abrir esta página e diariamente de forma automática.
@@ -157,7 +156,7 @@ export default function IntervalsIcuPage() {
       {statusQuery.isLoading && (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Verificando status da integração...</Text>
+          <Text c="var(--mf-ink-2)">Verificando status da integração...</Text>
         </Group>
       )}
 
@@ -170,7 +169,7 @@ export default function IntervalsIcuPage() {
       {dashboardQuery.isLoading && (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando dashboard do Intervals.icu...</Text>
+          <Text c="var(--mf-ink-2)">Carregando dashboard do Intervals.icu...</Text>
         </Group>
       )}
 
@@ -183,45 +182,45 @@ export default function IntervalsIcuPage() {
       {!dashboardQuery.isLoading && !dashboardQuery.isError && data && (
         <>
           <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md">
-            <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
               <Stack gap={4}>
-                <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+                <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
                   Atividades
                 </Text>
-                <Text size="xl" fw={700} c={BRAND.textPrimary}>
+                <Text size="xl" fw={700} c="var(--mf-ink)">
                   {data.activity_count}
                 </Text>
               </Stack>
             </Paper>
-            <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
               <Stack gap={4}>
-                <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+                <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
                   Tempo total
                 </Text>
-                <Text size="xl" fw={700} c={BRAND.textPrimary}>
+                <Text size="xl" fw={700} c="var(--mf-ink)">
                   {totalMinutes.toLocaleString('pt-BR')} min
                 </Text>
               </Stack>
             </Paper>
-            <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
               <Stack gap={4}>
-                <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+                <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
                   Carga (training load)
                 </Text>
-                <Text size="xl" fw={700} c={BRAND.textPrimary}>
+                <Text size="xl" fw={700} c="var(--mf-ink)">
                   {Math.round(totalLoad).toLocaleString('pt-BR')}
                 </Text>
               </Stack>
             </Paper>
-            <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
               <Stack gap={4}>
-                <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+                <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
                   FC média
                 </Text>
-                <Text size="xl" fw={700} c={BRAND.textPrimary}>
+                <Text size="xl" fw={700} c="var(--mf-ink)">
                   {avgHr ? avgHr.toFixed(0) : '-'}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {totalDistance.toFixed(1)} km · {Math.round(totalCalories).toLocaleString('pt-BR')} kcal
                 </Text>
               </Stack>
@@ -231,16 +230,16 @@ export default function IntervalsIcuPage() {
           {(minutesChartData.length > 0 || loadChartData.length > 0) && (
             <Grid>
               <Grid.Col span={{ base: 12, md: 6 }}>
-                <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-                  <Title order={4} mb="sm" c={BRAND.textPrimary}>
+                <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+                  <Title order={4} mb="sm" c="var(--mf-ink)">
                     Minutos por dia
                   </Title>
                   <MinutesChart minutesChartData={minutesChartData} />
                 </Paper>
               </Grid.Col>
               <Grid.Col span={{ base: 12, md: 6 }}>
-                <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-                  <Title order={4} mb="sm" c={BRAND.textPrimary}>
+                <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+                  <Title order={4} mb="sm" c="var(--mf-ink)">
                     Carga (training load) por dia
                   </Title>
                   <LoadChart loadChartData={loadChartData} />
@@ -252,16 +251,16 @@ export default function IntervalsIcuPage() {
           {(wellnessChartData.length > 0 || rampRateChartData.length > 0) && (
             <Grid>
               <Grid.Col span={{ base: 12, md: 7 }}>
-                <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-                  <Title order={4} mb="sm" c={BRAND.textPrimary}>
+                <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+                  <Title order={4} mb="sm" c="var(--mf-ink)">
                     Fitness, fadiga e forma
                   </Title>
                   <WellnessChart wellnessChartData={wellnessChartData} />
                 </Paper>
               </Grid.Col>
               <Grid.Col span={{ base: 12, md: 5 }}>
-                <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-                  <Title order={4} mb="sm" c={BRAND.textPrimary}>
+                <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+                  <Title order={4} mb="sm" c="var(--mf-ink)">
                     Ramp rate
                   </Title>
                   <RampRateChart rampRateChartData={rampRateChartData} />
@@ -270,13 +269,13 @@ export default function IntervalsIcuPage() {
             </Grid>
           )}
 
-          <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
             <Group justify="space-between" mb="sm">
               <div>
-                <Title order={3} c={BRAND.textPrimary}>
+                <Title order={3} c="var(--mf-ink)">
                   Atividades por dia
                 </Title>
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c="var(--mf-ink-2)">
                   Minutos, calorias, distância e carga por dia no período selecionado.
                 </Text>
               </div>
@@ -312,7 +311,7 @@ export default function IntervalsIcuPage() {
                   {daily.length === 0 && (
                     <Table.Tr>
                       <Table.Td colSpan={7}>
-                        <Text c={BRAND.textMuted} ta="center" py="md">
+                        <Text c="var(--mf-ink-2)" ta="center" py="md">
                           Nenhuma atividade no período selecionado.
                         </Text>
                       </Table.Td>
@@ -329,13 +328,13 @@ export default function IntervalsIcuPage() {
             />
           </Paper>
 
-          <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
             <Group justify="space-between" mb="sm">
               <div>
-                <Title order={3} c={BRAND.textPrimary}>
+                <Title order={3} c="var(--mf-ink)">
                   Fitness, fadiga e forma
                 </Title>
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c="var(--mf-ink-2)">
                   Wellness ao vivo do Intervals.icu (CTL/ATL/TSB, HRV, FC de repouso e ramp rate). FC de
                   repouso e HRV podem ser editados; o Intervals sobrescreve se enviar o dado do dia.
                 </Text>
@@ -388,7 +387,7 @@ export default function IntervalsIcuPage() {
                   {wellnessTrend.length === 0 && (
                     <Table.Tr>
                       <Table.Td colSpan={7}>
-                        <Text c={BRAND.textMuted} ta="center" py="md">
+                        <Text c="var(--mf-ink-2)" ta="center" py="md">
                           Nenhum dado de wellness no período selecionado.
                         </Text>
                       </Table.Td>
@@ -405,13 +404,13 @@ export default function IntervalsIcuPage() {
             />
           </Paper>
 
-          <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
             <Group justify="space-between" mb="sm">
               <div>
-                <Title order={3} c={BRAND.textPrimary}>
+                <Title order={3} c="var(--mf-ink)">
                   Atividades recentes
                 </Title>
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c="var(--mf-ink-2)">
                   Últimas atividades lidas do Intervals.icu (até 30). A gravação no banco é feita pelo sync
                   automático diário.
                 </Text>
@@ -448,7 +447,7 @@ export default function IntervalsIcuPage() {
                   {recent.length === 0 && (
                     <Table.Tr>
                       <Table.Td colSpan={7}>
-                        <Text c={BRAND.textMuted} ta="center" py="md">
+                        <Text c="var(--mf-ink-2)" ta="center" py="md">
                           Nenhuma atividade recente encontrada.
                         </Text>
                       </Table.Td>

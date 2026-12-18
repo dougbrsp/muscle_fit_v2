@@ -7,7 +7,6 @@ import { AiMarkdown } from '@/components/dashboard/AiMarkdown';
 import { generateWorkoutsAnalysis } from '@/lib/dashboard-api';
 import { aiAnalysisFailure, hasAiSnapshot } from '@/lib/dashboard-training-analytics';
 import type { WorkoutsAnalysisGenerateResponse } from '@/lib/workouts-analysis-types';
-import { BRAND } from '@/theme';
 import { AnaliseIaSnapshot } from './AnaliseIaSnapshot';
 import { BlocoCard } from './BlocoCard';
 
@@ -64,14 +63,14 @@ export function AnaliseIaView({
       titulo="Análise com personal trainer IA"
       descricao={`Opcional — gera, sob demanda, uma análise dos últimos ${days} dias (não fica salva).`}
       acao={
-        <Button leftSection={<IconBrain size={16} />} color="brand" loading={pending} onClick={onGenerate}>
+        <Button leftSection={<IconBrain size={16} />} color="mf" loading={pending} onClick={onGenerate}>
           Gerar análise
         </Button>
       }
     >
       <Stack gap="md">
         {pending && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Gerando análise — a IA processa em segundo plano e pode levar até ~90 s. Os outros blocos continuam
             disponíveis enquanto isso.
           </Text>
@@ -88,7 +87,7 @@ export function AnaliseIaView({
         {result && (
           <>
             {resultDays != null && resultDays !== days && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Esta análise foi gerada para os últimos {resultDays} dias. Gere de novo para o período atual.
               </Text>
             )}

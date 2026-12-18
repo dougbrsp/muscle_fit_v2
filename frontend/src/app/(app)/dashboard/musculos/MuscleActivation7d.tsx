@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Box, Group, Paper, Table, Text, ThemeIcon, Title, Tooltip } from '@mantine/core';
+import { Alert, Box, Group, Paper, Table, Text, ThemeIcon, Title, Tooltip, useComputedColorScheme } from '@mantine/core';
 import { IconAlertTriangle, IconFlame } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -26,7 +26,6 @@ import {
   type RangeStatus,
 } from '@/lib/muscle-activation-7d';
 import { formatDecimal } from '@/lib/volume-classes';
-import { BRAND } from '@/theme';
 
 /**
  * "Ativação muscular (últimos 7 dias)" — veio de `/treinos`. Cada célula é o
@@ -43,13 +42,23 @@ export const ACTIVATION_QUERY_KEY = ['methodology-realized', ACTIVATION_WINDOW_D
 export const RECOVERY_CHECK_QUERY_KEY = ['muscle-recovery-consecutive-check', ACTIVATION_WINDOW_DAYS] as const;
 
 // Paleta do volume semanal do dashboard (fonte única em `dashboard-status`).
-const STATUS_HEX: Record<Exclude<RangeStatus, 'NO_TARGET'>, string> = {
-  WITHIN: statusVisual('weeklyVolume', 'ON_TARGET').hex,
-  BELOW: statusVisual('weeklyVolume', 'BELOW_MIN').hex,
-  ABOVE: statusVisual('weeklyVolume', 'ABOVE_MAX').hex,
-};
+type StatusHexMap = Record<Exclude<RangeStatus, 'NO_TARGET'>, string>;
+
+function statusHexMap(scheme: 'light' | 'dark'): StatusHexMap {
+  return {
+    WITHIN: statusVisual('weeklyVolume', 'ON_TARGET', scheme).hex,
+    BELOW: statusVisual('weeklyVolume', 'BELOW_MIN', scheme).hex,
+    ABOVE: statusVisual('weeklyVolume', 'ABOVE_MAX', scheme).hex,
+  };
+}
+
+function useStatusHex(): StatusHexMap {
+  const scheme = useComputedColorScheme('dark');
+  return useMemo(() => statusHexMap(scheme), [scheme]);
+}
 
 function SetsChip({ value, status, label }: { value: string; status: RangeStatus; label?: string }) {
+  const STATUS_HEX = useStatusHex();
   const hex = status === 'NO_TARGET' ? null : STATUS_HEX[status];
   return (
     <Box
@@ -66,9 +75,9 @@ function SetsChip({ value, status, label }: { value: string; status: RangeStatus
         fontSize: 13,
         fontWeight: 600,
         whiteSpace: 'nowrap',
-        color: BRAND.textPrimary,
+        color: 'var(--mf-ink)',
         background: hex ? `${hex}33` : 'transparent',
-        border: `1px solid ${hex ?? BRAND.border}`,
+        border: `1px solid ${hex ?? 'var(--mf-hairline)'}`,
       }}
     >
       {value}
@@ -78,6 +87,7 @@ function SetsChip({ value, status, label }: { value: string; status: RangeStatus
 }
 
 function Legend() {
+  const STATUS_HEX = useStatusHex();
   const items: [Exclude<RangeStatus, 'NO_TARGET'>, string][] = [
     ['WITHIN', 'dentro da meta'],
     ['BELOW', 'abaixo do mínimo'],
@@ -88,20 +98,20 @@ function Legend() {
       {items.map(([status, label]) => (
         <Group key={status} gap={6} wrap="nowrap">
           <Box w={12} h={12} style={{ borderRadius: 999, background: STATUS_HEX[status] }} />
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {label}
           </Text>
         </Group>
       ))}
       <Group gap={6} wrap="nowrap">
-        <Box w={12} h={12} style={{ borderRadius: 999, border: `1px solid ${BRAND.border}` }} />
-        <Text size="xs" c={BRAND.textMuted}>
+        <Box w={12} h={12} style={{ borderRadius: 999, border: `1px solid var(--mf-hairline)` }} />
+        <Text size="xs" c="var(--mf-ink-2)">
           sem meta
         </Text>
       </Group>
       <Group gap={6} wrap="nowrap">
         <IconFlame size={14} color={STATUS_HEX.BELOW} />
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           descanso insuficiente entre dias consecutivos
         </Text>
       </Group>
@@ -118,6 +128,7 @@ function ActivationTableRow({
   days: string[];
   pairs: ConsecutivePair[];
 }) {
+  const STATUS_HEX = useStatusHex();
   const insufficientByDay = insufficientPairByDay(pairs);
   const insufficient = pairs.filter((pair) => pair.item.insufficient_recovery);
   return (
@@ -125,7 +136,7 @@ function ActivationTableRow({
       <Table.Td>
         <Group gap={6} wrap="nowrap">
           <div>
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c="var(--mf-ink)">
               {row.group}
             </Text>
             <Text size="xs" c="dimmed">
@@ -178,7 +189,7 @@ function ActivationTableRow({
         <Tooltip label={weeklyTooltip(row)} multiline w={280} withArrow>
           <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
             <SetsChip value={formatDecimal(row.weeklyTotal)} status={row.weeklyStatus} />
-            <Text component="span" size="xs" c={BRAND.textMuted} style={{ whiteSpace: 'nowrap' }}>
+            <Text component="span" size="xs" c="var(--mf-ink-2)" style={{ whiteSpace: 'nowrap' }}>
               {WEEKLY_STATUS_LABEL[row.weeklyStatus]}
             </Text>
           </span>
@@ -216,11 +227,11 @@ export function MuscleActivation7d({ today }: { today?: Date }) {
   const loading = activationQuery.isPending;
 
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={4} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={4} c="var(--mf-ink)">
         Ativação muscular (últimos 7 dias)
       </Title>
-      <Text size="sm" c={BRAND.textMuted} mb="sm">
+      <Text size="sm" c="var(--mf-ink-2)" mb="sm">
         Séries <strong>diretas</strong> por grupo e dia, comparadas com a faixa por treino do macro-grupo na
         frequência real da semana (1x, 2x ou 3x+). Ao lado da frequência, a média por treino — a leitura da
         metodologia. A última coluna soma os 7 dias contra a meta semanal.

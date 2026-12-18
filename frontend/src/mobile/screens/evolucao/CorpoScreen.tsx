@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Suspense, useMemo, useState } from 'react';
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, Scatter, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  CHART_COLORS,
+  chartColors,
+  useChartScheme,
   CHART_GRID_STROKE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
@@ -28,7 +29,6 @@ import { MEASUREMENT_SITE_LABELS, WAIST_SITE } from '@/lib/body-measurement-site
 import type { BodyMeasurementSeries, BodyResponse } from '@/lib/dashboard-body-types';
 import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { fmtDate, fmtDecimal } from '@/lib/dashboard-format';
-import { MOBILE_TOKENS } from '../../tokens';
 import {
   EmptyState,
   ListBlock,
@@ -72,6 +72,8 @@ function CorpoContent() {
 }
 
 function CorpoBody({ payload }: { payload: BodyResponse }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const isAdmin = useIsAdmin();
   const limitacoes = useMemo(() => collectBodyLimitations(payload), [payload]);
   const dominio = useMemo(() => sharedTimeDomain(payload.window.date_from, payload.window.date_to), [payload]);
@@ -166,10 +168,10 @@ function CorpoBody({ payload }: { payload: BodyResponse }) {
                       : [`${fmtDecimal(Number(value), 1)} kg · ${row.fonte}`, name];
                   }}
                 />
-                <Line type="monotone" dataKey="peso" name="Pesagem" stroke={CHART_COLORS.compare} strokeWidth={1} dot={{ r: 2 }} />
-                <Line type="monotone" dataKey="media7" name="Média 7 dias" stroke={MOBILE_TOKENS.accent} strokeWidth={2} dot={false} connectNulls />
+                <Line type="monotone" dataKey="peso" name="Pesagem" stroke={colors.compare} strokeWidth={1} dot={{ r: 2 }} />
+                <Line type="monotone" dataKey="media7" name="Média 7 dias" stroke="var(--m-accent)" strokeWidth={2} dot={false} connectNulls />
                 {marcos.map((m) => (
-                  <ReferenceLine key={`${m.kind}-${m.local_date}`} x={dateToTime(m.local_date)} stroke={CHART_COLORS.secondary} strokeDasharray="4 4" />
+                  <ReferenceLine key={`${m.kind}-${m.local_date}`} x={dateToTime(m.local_date)} stroke={colors.secondary} strokeDasharray="4 4" />
                 ))}
               </ComposedChart>
             </MobileChart>
@@ -205,7 +207,7 @@ function CorpoBody({ payload }: { payload: BodyResponse }) {
                     name,
                   ]}
                 />
-                <Line type="monotone" dataKey="e1rm" name="e1RM médio" stroke={MOBILE_TOKENS.accent} strokeWidth={2} dot={{ r: 2 }} />
+                <Line type="monotone" dataKey="e1rm" name="e1RM médio" stroke="var(--m-accent)" strokeWidth={2} dot={{ r: 2 }} />
               </ComposedChart>
             </MobileChart>
           </div>
@@ -287,6 +289,8 @@ function MedidaGrafico({
   dominio: [number, number];
   label: string;
 }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <div className={styles.chartBlock}>
       <MobileChart summary="Linha: medidas no protocolo. Pontos soltos: fora do protocolo (confiança baixa)." label={label}>
@@ -302,8 +306,8 @@ function MedidaGrafico({
               return [`${fmtDecimal(Number(value), 1)} cm${row.notas ? ` · ${row.notas}` : ''}`, name];
             }}
           />
-          <Line type="monotone" dataKey="protocolo" name="No protocolo" stroke={MOBILE_TOKENS.accent} strokeWidth={2} dot={{ r: 3 }} connectNulls />
-          <Scatter dataKey="foraProtocolo" name="Fora do protocolo (LOW)" fill={CHART_COLORS.compare} />
+          <Line type="monotone" dataKey="protocolo" name="No protocolo" stroke="var(--m-accent)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
+          <Scatter dataKey="foraProtocolo" name="Fora do protocolo (LOW)" fill={colors.compare} />
         </ComposedChart>
       </MobileChart>
     </div>

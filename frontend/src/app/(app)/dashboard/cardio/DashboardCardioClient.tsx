@@ -51,7 +51,6 @@ import type {
 import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { EM_DASH, fmtDate, fmtDateTime, fmtDecimal, fmtInt, fmtPercent } from '@/lib/dashboard-format';
 import type { AthleteHrZones } from '@/lib/hr-zones';
-import { BRAND } from '@/theme';
 import { useIsAdmin } from '@/lib/use-is-admin';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico (240).
@@ -126,10 +125,10 @@ export function DashboardCardioClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Cardio
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             O cardio sincronizado do Intervals.icu e a frequência cardíaca de cada sessão de treino.
           </Text>
         </div>
@@ -144,7 +143,7 @@ export function DashboardCardioClient() {
           {!payload.intervals_configured && (
             <Alert color="yellow" variant="light" icon={<IconInfoCircle size={18} />}>
               O cardio do hub vem do Intervals.icu, que ainda não está configurado no seu perfil.{' '}
-              <Text component={Link} href="/intervals-icu" fw={600} c={BRAND.orange} span>
+              <Text component={Link} href="/intervals-icu" fw={600} c="var(--mf-accent)" span>
                 Configurar agora
               </Text>
               . A frequência cardíaca das sessões já associadas continua aparecendo abaixo.
@@ -204,14 +203,14 @@ export function DashboardCardioClient() {
 
 function CardBase({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <Card withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="sm">
         <div>
-          <Title order={3} size="h4" c={BRAND.textPrimary}>
+          <Title order={3} size="h4" c="var(--mf-ink)">
             {title}
           </Title>
           {hint && (
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               {hint}
             </Text>
           )}
@@ -226,10 +225,10 @@ function CardBase({ title, hint, children }: { title: string; hint?: string; chi
 function Numero({ label, value, unit }: { label: string; value: number | null; unit?: string }) {
   return (
     <Stack gap={2}>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {label}
       </Text>
-      <Text size="lg" fw={700} c={BRAND.textPrimary}>
+      <Text size="lg" fw={700} c="var(--mf-ink)">
         {value == null ? EM_DASH : `${fmtDecimal(value, Number.isInteger(value) ? 0 : 1)}${unit ? ` ${unit}` : ''}`}
       </Text>
     </Stack>
@@ -314,11 +313,11 @@ function ProximaSessaoCard({ sessao }: { sessao: CardioNextSession }) {
           </Badge>
         )}
       </Group>
-      <Text fw={600} c={BRAND.textPrimary}>
+      <Text fw={600} c="var(--mf-ink)">
         {sessao.prescription_text ?? EM_DASH}
       </Text>
       {sessao.rationale && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           {sessao.rationale}
         </Text>
       )}
@@ -331,9 +330,9 @@ function ProximaSessaoCard({ sessao }: { sessao: CardioNextSession }) {
           ))}
         </Group>
       )}
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         Gerada em {fmtDateTime(sessao.generated_at)}.{' '}
-        <Text component={Link} href="/agente-cardio" size="xs" fw={600} c={BRAND.orange} span>
+        <Text component={Link} href="/agente-cardio" size="xs" fw={600} c="var(--mf-accent)" span>
           Abrir o Agente de Cardio
         </Text>
       </Text>
@@ -352,7 +351,7 @@ function SemanasCard({ payload }: { payload: CardioResponse }) {
     >
       {comZona ? (
         <>
-          <Text size="sm" fw={600} c={BRAND.textPrimary}>
+          <Text size="sm" fw={600} c="var(--mf-ink)">
             Minutos por zona
           </Text>
           <GraficoAcessivel label={zoneChartSummary(payload.weeks)}>
@@ -360,12 +359,12 @@ function SemanasCard({ payload }: { payload: CardioResponse }) {
           </GraficoAcessivel>
         </>
       ) : (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Nenhuma atividade da janela trouxe tempo em zona: os minutos por zona e a classe contínuo × intensa não
           podem ser mostrados.
         </Text>
       )}
-      <Text size="sm" fw={600} c={BRAND.textPrimary}>
+      <Text size="sm" fw={600} c="var(--mf-ink)">
         Contínuo × intensa
       </Text>
       <GraficoAcessivel label={modeChartSummary(payload.weeks)}>
@@ -551,9 +550,9 @@ function ZonasCard({ zonas }: { zonas: AthleteHrZones }) {
         )}
       </Group>
       {zonas.zones.length === 0 ? (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Sem zonas definidas. Configure o Intervals.icu ou informe a FCmáx no{' '}
-          <Text component={Link} href="/perfil" size="sm" fw={600} c={BRAND.orange} span>
+          <Text component={Link} href="/perfil" size="sm" fw={600} c="var(--mf-accent)" span>
             Perfil
           </Text>
           .
@@ -745,7 +744,7 @@ function AtividadesCard({ payload }: { payload: CardioResponse }) {
       <Stack gap="sm">
         {dias.map((dia) => (
           <div key={dia.activity_date}>
-            <Text size="xs" fw={700} c={BRAND.textMuted}>
+            <Text size="xs" fw={700} c="var(--mf-ink-2)">
               {dia.activity_date === 'sem-data' ? 'Sem data' : fmtDate(dia.activity_date)}
             </Text>
             <Stack gap={4} mt={4}>
@@ -755,18 +754,18 @@ function AtividadesCard({ payload }: { payload: CardioResponse }) {
                     <Badge color="teal" variant="light" size="sm">
                       {sportLabel(sessao.sport_type)}
                     </Badge>
-                    <Text size="sm" c={BRAND.textPrimary}>
+                    <Text size="sm" c="var(--mf-ink)">
                       {sessao.name || 'Atividade'}
                     </Text>
                   </Group>
                   <Group gap="md" wrap="wrap">
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       {sessao.minutes == null ? EM_DASH : `${fmtInt(sessao.minutes)} min`}
                     </Text>
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       {sessao.distance_km == null ? EM_DASH : `${fmtDecimal(sessao.distance_km, 2)} km`}
                     </Text>
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       {sessao.avg_hr_bpm == null ? EM_DASH : `${fmtDecimal(sessao.avg_hr_bpm, 0)} bpm`}
                     </Text>
                   </Group>

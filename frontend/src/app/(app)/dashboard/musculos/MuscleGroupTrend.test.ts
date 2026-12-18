@@ -27,6 +27,7 @@ import type {
 } from '@/lib/muscle-groups-types';
 import { theme } from '@/theme';
 import { MuscleGroupTrend } from './MuscleGroupTrend';
+import { seriesDash } from '@/components/charts/chartTheme';
 
 /**
  * Bloco "Tendência por grupo muscular" de /dashboard/musculos. Render via
@@ -232,5 +233,17 @@ describe('<MuscleGroupTrend />', () => {
     const source = readFileSync(fileURLToPath(new URL('./MuscleGroupTrend.tsx', import.meta.url)), 'utf-8');
     expect(source).not.toMatch(/\buseEffect\b|\buseLayoutEffect\b/);
     expect(source).toContain('keepAvailableGroups(selectedGroups, groupOptions)');
+  });
+});
+
+describe('seriesDash (#559, tema claro)', () => {
+  it('escuro fica contínuo em todas as séries', () => {
+    for (let i = 0; i < 8; i += 1) expect(seriesDash(i, 'dark')).toBeUndefined();
+  });
+  it('claro: primeira contínua e as demais com traços distintos entre si', () => {
+    const dashes = [0, 1, 2, 3, 4, 5].map((i) => seriesDash(i, 'light'));
+    expect(dashes[0]).toBeUndefined();
+    expect(new Set(dashes).size).toBe(6);
+    expect(seriesDash(6, 'light')).toBe(dashes[0]);
   });
 });

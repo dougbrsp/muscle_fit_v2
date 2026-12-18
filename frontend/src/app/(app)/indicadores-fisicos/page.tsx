@@ -6,35 +6,34 @@ import { EffortMetricsSection } from './EffortMetricsSection';
 import { MedidasFitaSection } from './MedidasFitaSection';
 import { RecoveryMetricsSection } from './RecoveryMetricsSection';
 import { SleepMetricsSection } from './SleepMetricsSection';
-import { BRAND } from '@/theme';
 
 export default function IndicadoresFisicosPage() {
   return (
     <Stack gap="xl">
       <div>
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Indicadores Físicos
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Bioimpedância, medidas por fita, recuperação (Intervals.icu), sono e esforço estimado (EPOC/PAI de 7 dias).
         </Text>
       </div>
 
       <BioimpedanciaSection />
 
-      <Divider color={BRAND.border} />
+      <Divider color="var(--mf-hairline)" />
 
       <MedidasFitaSection />
 
-      <Divider color={BRAND.border} />
+      <Divider color="var(--mf-hairline)" />
 
       <RecoveryMetricsSection />
 
-      <Divider color={BRAND.border} />
+      <Divider color="var(--mf-hairline)" />
 
       <SleepMetricsSection />
 
-      <Divider color={BRAND.border} />
+      <Divider color="var(--mf-hairline)" />
 
       <EffortMetricsSection />
     </Stack>

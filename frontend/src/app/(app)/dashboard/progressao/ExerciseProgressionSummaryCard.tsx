@@ -3,7 +3,6 @@ import { ScopeCaption, StatusBadge } from '@/components/dashboard/StatusBadge';
 import { fmtDate, fmtInt } from '@/lib/dashboard-format';
 import type { ExerciseProgressionSummary } from '@/lib/dashboard-v2-types';
 import type { ProgressionScope } from '@/lib/progression-scope';
-import { BRAND } from '@/theme';
 
 /**
  * Resumo da progressão por EXERCÍCIO, o mesmo da home. Só exibe o que o
@@ -33,12 +32,12 @@ export function ExerciseProgressionSummaryCard({
       p="md"
       id="progressao-por-exercicio"
       data-testid="exercise-progression-summary"
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
     >
-      <Text fw={700} c={BRAND.textPrimary}>
+      <Text fw={700} c="var(--mf-ink)">
         Progressão por exercício
       </Text>
-      <Text size="sm" c={BRAND.textPrimary} mb="xs">
+      <Text size="sm" c="var(--mf-ink)" mb="xs">
         {summary.answer}
       </Text>
       <Group gap={6} wrap="wrap">
@@ -47,12 +46,12 @@ export function ExerciseProgressionSummaryCard({
         ))}
       </Group>
       <ScopeCaption scope={scope} />
-      <Text size="xs" c={BRAND.textMuted} mt={6}>
+      <Text size="xs" c="var(--mf-ink-2)" mt={6}>
         {fmtInt(counts.comparable_total)} exercícios comparáveis, de {fmtDate(summary.period_start)} a{' '}
         {fmtDate(summary.period_end)}.
       </Text>
       {summary.truncated === true && (
-        <Text size="xs" c={BRAND.textMuted} mt={4}>
+        <Text size="xs" c="var(--mf-ink-2)" mt={4}>
           Leitura parcial: janela muito longa; considere uma janela menor.
         </Text>
       )}

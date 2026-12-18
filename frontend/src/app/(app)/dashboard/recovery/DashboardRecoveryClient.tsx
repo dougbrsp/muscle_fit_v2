@@ -57,7 +57,6 @@ import type {
   TrainingVsRest,
 } from '@/lib/dashboard-recovery-types';
 import { READINESS_ORDER, statusLegend, statusVisual } from '@/lib/dashboard-status';
-import { BRAND } from '@/theme';
 import { useIsAdmin } from '@/lib/use-is-admin';
 
 /**
@@ -131,10 +130,10 @@ export function DashboardRecoveryClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Recuperação
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Prontidão por grupo muscular e os sinais objetivos que concordam ou divergem dela.
           </Text>
         </div>
@@ -158,10 +157,10 @@ export function DashboardRecoveryClient() {
           <PartialState quality={payload.data_quality} limitations={limitacoes} />
 
           <Stack gap="xs">
-            <Title order={3} size="h4" c={BRAND.textPrimary}>
+            <Title order={3} size="h4" c="var(--mf-ink)">
               Sinais objetivos
             </Title>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               Cada sinal é comparado com a SUA mediana dos {payload.baseline_window_days} dias
               anteriores ao período — não com a média de ninguém. Nenhum deles, sozinho, caracteriza
               recuperação ruim.
@@ -184,10 +183,10 @@ export function DashboardRecoveryClient() {
           <Divider />
 
           <Stack gap="xs">
-            <Title order={3} size="h4" c={BRAND.textPrimary}>
+            <Title order={3} size="h4" c="var(--mf-ink)">
               Prontidão por grupo
             </Title>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               Modelo {payload.readiness_model}, o mesmo usado pela geração de ficha e pelo Modo
               Treino. Os números aqui e lá são sempre os mesmos.
             </Text>
@@ -240,7 +239,7 @@ function AvaliacaoCombinada({
       withBorder
       radius="lg"
       p="md"
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
     >
       <Stack gap="sm">
         <Group gap="sm" wrap="wrap">
@@ -260,7 +259,7 @@ function AvaliacaoCombinada({
           )}
         </Group>
 
-        <Text fw={600} c={visual.color === 'gray' ? BRAND.textPrimary : undefined}>
+        <Text fw={600} c={visual.color === 'gray' ? 'var(--mf-ink)' : undefined}>
           {assessment.headline}
         </Text>
 
@@ -268,7 +267,7 @@ function AvaliacaoCombinada({
           {READINESS_ORDER.map((code) => (
             <Group key={code} gap="xs" wrap="nowrap">
               <StatusBadge domain="readiness" code={code} />
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 {contagem[code] ?? 0} grupo(s)
               </Text>
             </Group>
@@ -276,14 +275,14 @@ function AvaliacaoCombinada({
         </SimpleGrid>
 
         {assessment.explanation.length > 0 && (
-          <List size="sm" spacing={4} c={BRAND.textMuted}>
+          <List size="sm" spacing={4} c="var(--mf-ink-2)">
             {assessment.explanation.map((linha) => (
               <List.Item key={linha}>{linha}</List.Item>
             ))}
           </List>
         )}
 
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           {reassessLabel(assessment.reassess_after_hours)}
         </Text>
       </Stack>
@@ -305,21 +304,21 @@ function PainelDeSinais({
       withBorder
       radius="lg"
       p="md"
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
     >
       <Stack gap="sm">
         <div>
-          <Text fw={600} c={BRAND.textPrimary}>
+          <Text fw={600} c="var(--mf-ink)">
             {titulo}
           </Text>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {dica}
           </Text>
         </div>
 
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
           {sinais.map((sinal) => (
-            <Card key={sinal.code} withBorder radius="md" p="sm" style={{ borderColor: BRAND.border }}>
+            <Card key={sinal.code} withBorder radius="md" p="sm" style={{ borderColor: 'var(--mf-hairline)' }}>
               <Stack gap={6}>
                 <Group justify="space-between" gap="xs" wrap="nowrap">
                   <Text fw={600} size="sm">
@@ -330,13 +329,13 @@ function PainelDeSinais({
 
                 <Group gap="lg" wrap="wrap">
                   <div>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       No período
                     </Text>
                     <MetricValue metric={sinal.current} showNature={false} />
                   </div>
                   <div>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       Sua baseline
                     </Text>
                     <MetricValue
@@ -349,17 +348,17 @@ function PainelDeSinais({
 
                 <Group gap="xs" wrap="wrap">
                   <StatusBadge domain="signalAgreement" code={sinal.agreement} size="xs" />
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     {sinal.observations} medida(s) no período
                   </Text>
                 </Group>
 
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {sinal.description}
                 </Text>
 
                 {sinal.limitations.map((limitacao) => (
-                  <Text key={limitacao} size="xs" c={BRAND.textMuted} fs="italic">
+                  <Text key={limitacao} size="xs" c="var(--mf-ink-2)" fs="italic">
                     {limitacao}
                   </Text>
                 ))}
@@ -384,14 +383,14 @@ function MapaCorporal({ grupos }: { grupos: RecoveryGroup[] }) {
       withBorder
       radius="lg"
       p="md"
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
     >
       <Stack gap="sm">
         <Group justify="space-between" wrap="wrap">
-          <Text fw={600} c={BRAND.textPrimary}>
+          <Text fw={600} c="var(--mf-ink)">
             Mapa corporal
           </Text>
-          <Badge color="brand" variant="light">
+          <Badge color="mf" variant="light">
             Toque em um grupo para ver o detalhe
           </Badge>
         </Group>
@@ -413,10 +412,10 @@ function PainelTreinoVsDescanso({ bloco }: { bloco: TrainingVsRest }) {
   return (
     <Stack gap="sm">
       <Stack gap="xs">
-        <Title order={3} size="h4" c={BRAND.textPrimary}>
+        <Title order={3} size="h4" c="var(--mf-ink)">
           Dia com treino × dia sem treino
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           {bloco.training_days} dia(s) com treino e {bloco.rest_days} sem treino no período. Dois
           grupos observados não são um experimento: a diferença é associação, nunca causa.
         </Text>
@@ -432,7 +431,7 @@ function PainelTreinoVsDescanso({ bloco }: { bloco: TrainingVsRest }) {
               withBorder
               radius="md"
               p="sm"
-              style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+              style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
             >
               <Stack gap={6}>
                 <Group justify="space-between" gap="xs" wrap="nowrap">
@@ -444,31 +443,31 @@ function PainelTreinoVsDescanso({ bloco }: { bloco: TrainingVsRest }) {
 
                 <Group gap="lg" wrap="wrap">
                   <div>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       Dia com treino
                     </Text>
                     <MetricValue metric={metrica.training_days} showNature={false} />
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {metrica.training_observations} dia(s)
                     </Text>
                   </div>
                   <div>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       Dia sem treino
                     </Text>
                     <MetricValue metric={metrica.rest_days} showNature={false} />
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {metrica.rest_observations} dia(s)
                     </Text>
                   </div>
                 </Group>
 
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {trainingVsRestLabel(metrica)}
                 </Text>
 
                 {metrica.limitations.map((limitacao) => (
-                  <Text key={limitacao} size="xs" c={BRAND.textMuted} fs="italic">
+                  <Text key={limitacao} size="xs" c="var(--mf-ink-2)" fs="italic">
                     {limitacao}
                   </Text>
                 ))}
@@ -486,14 +485,14 @@ function FatoresDoCalculo({ grupo }: { grupo: RecoveryGroup }) {
   const linhas = factorLines(grupo);
   if (linhas.length === 0) {
     return (
-      <Text c={BRAND.textMuted} size="sm">
+      <Text c="var(--mf-ink-2)" size="sm">
         {EM_DASH}
       </Text>
     );
   }
   return (
     <Tooltip label={linhas.join('\n')} multiline w={340} withArrow>
-      <IconInfoCircle size={18} style={{ cursor: 'help', opacity: 0.7 }} color={BRAND.textMuted} />
+      <IconInfoCircle size={18} style={{ cursor: 'help', opacity: 0.7 }} color="var(--mf-ink-2)" />
     </Tooltip>
   );
 }
@@ -519,7 +518,7 @@ function TabelaDeGrupos({ grupos, timeZone }: { grupos: RecoveryGroup[]; timeZon
             withBorder
             radius="md"
             p="sm"
-            style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+            style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
           >
             <Stack gap={6}>
               <Group justify="space-between" wrap="nowrap">
@@ -528,26 +527,26 @@ function TabelaDeGrupos({ grupos, timeZone }: { grupos: RecoveryGroup[]; timeZon
               </Group>
               <Group gap="lg" wrap="wrap">
                 <div>
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     Prontidão
                   </Text>
                   <MetricValue metric={grupo.recovery_pct} digits={0} />
                 </div>
                 <div>
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     Falta
                   </Text>
                   <MetricValue metric={grupo.remaining_hours} />
                 </div>
                 <div>
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     Bom para
                   </Text>
                   <Text size="sm">{readyAtLabel(grupo, timeZone)}</Text>
                 </div>
               </Group>
               <div>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Recomendação de séries
                 </Text>
                 <Text size="sm">{recommendationLabel(grupo)}</Text>
@@ -563,7 +562,7 @@ function TabelaDeGrupos({ grupos, timeZone }: { grupos: RecoveryGroup[]; timeZon
         radius="lg"
         p="md"
         visibleFrom="sm"
-        style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+        style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
       >
         <Table.ScrollContainer minWidth={960}>
           <Table highlightOnHover verticalSpacing="sm" fz="xs" style={{ whiteSpace: 'nowrap' }}>
@@ -627,7 +626,7 @@ function Explicacao({ linhas }: { linhas: string[] }) {
   // Chave por posição: as linhas de `factorLines` podem repetir texto (duas
   // penalidades iguais, por exemplo), e a ordem é estável por construção.
   return (
-    <List size="xs" spacing={2} c={BRAND.textMuted}>
+    <List size="xs" spacing={2} c="var(--mf-ink-2)">
       {linhas.map((linha, indice) => (
         <List.Item key={`${indice}-${linha}`}>{linha}</List.Item>
       ))}

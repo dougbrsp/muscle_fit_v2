@@ -47,7 +47,6 @@ import type {
 } from '@/lib/dashboard-body-types';
 import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { fmtDate, fmtDecimal } from '@/lib/dashboard-format';
-import { BRAND } from '@/theme';
 import { useIsAdmin } from '@/lib/use-is-admin';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
@@ -106,10 +105,10 @@ export function DashboardCorpoClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Corpo
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Peso com média móvel, cintura e medidas, bioimpedância estimada e o sinal de recomposição.
           </Text>
         </div>
@@ -139,7 +138,7 @@ export function DashboardCorpoClient() {
 
           <Alert color="gray" variant="light" icon={<IconInfoCircle size={18} />}>
             Peso, bioimpedância e medidas por fita são registrados em{' '}
-            <Text component={Link} href="/indicadores-fisicos" fw={600} c={BRAND.orange} span>
+            <Text component={Link} href="/indicadores-fisicos" fw={600} c="var(--mf-accent)" span>
               Indicadores físicos
             </Text>
             , que também guarda a série histórica completa (IMC, gordura visceral e as demais
@@ -158,14 +157,14 @@ export function DashboardCorpoClient() {
 
 function CardBase({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <Card withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="sm">
         <div>
-          <Title order={3} size="h4" c={BRAND.textPrimary}>
+          <Title order={3} size="h4" c="var(--mf-ink)">
             {title}
           </Title>
           {hint && (
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               {hint}
             </Text>
           )}
@@ -179,7 +178,7 @@ function CardBase({ title, hint, children }: { title: string; hint?: string; chi
 function NumberRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <Group justify="space-between" gap="xs" wrap="nowrap">
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         {label}
       </Text>
       {children}
@@ -204,14 +203,14 @@ function RecomposicaoCard({ sinal }: { sinal: RecompositionSignal }) {
         <StatusBadge domain="dataNature" code={sinal.nature} size="sm" />
         {isAdmin && <StatusBadge domain="dataQuality" code={sinal.data_quality} size="sm" />}
       </Group>
-      <Text size="sm" c={BRAND.textPrimary}>
+      <Text size="sm" c="var(--mf-ink)">
         {sinal.answer}
       </Text>
       <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
         {sinal.checks.map((check) => {
           const cv = checkVisual(check.result);
           return (
-            <Card key={check.code} withBorder radius="md" p="sm" style={{ borderColor: BRAND.border }}>
+            <Card key={check.code} withBorder radius="md" p="sm" style={{ borderColor: 'var(--mf-hairline)' }}>
               <Group justify="space-between" gap="xs">
                 <Text size="sm" fw={600}>
                   {check.label}
@@ -220,7 +219,7 @@ function RecomposicaoCard({ sinal }: { sinal: RecompositionSignal }) {
                   {cv.label}
                 </Badge>
               </Group>
-              <Text size="xs" c={BRAND.textMuted} mt={4}>
+              <Text size="xs" c="var(--mf-ink-2)" mt={4}>
                 {check.detail}
               </Text>
             </Card>
@@ -228,7 +227,7 @@ function RecomposicaoCard({ sinal }: { sinal: RecompositionSignal }) {
         })}
       </SimpleGrid>
       {sinal.evidence.length > 0 && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Evidências:{' '}
           {sinal.evidence
             .map((e) =>
@@ -241,7 +240,7 @@ function RecomposicaoCard({ sinal }: { sinal: RecompositionSignal }) {
       )}
       <PartialState quality={null} limitations={sinal.limitations} title="Limitações" fixHref={null} />
       {sinal.alternative_explanations.length > 0 && (
-        <List size="xs" c={BRAND.textMuted}>
+        <List size="xs" c="var(--mf-ink-2)">
           {sinal.alternative_explanations.map((alt) => (
             <List.Item key={alt}>{alt}</List.Item>
           ))}
@@ -355,7 +354,7 @@ function MedidasCard({ series, dominio }: { series: BodyMeasurementSeries[]; dom
             key={s.site}
             size="xs"
             variant={escolhida?.site === s.site ? 'filled' : 'light'}
-            color="brand"
+            color="mf"
             onClick={() => setSite(s.site)}
           >
             {s.label}
@@ -416,7 +415,7 @@ function MarcosCard({ marcos, limitacoes }: { marcos: BodyMilestone[]; limitacoe
   return (
     <CardBase title="Marcos e mudanças de fase" hint="Linhas tracejadas no gráfico de peso.">
       {marcos.length === 0 ? (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Nenhum marco no período.
         </Text>
       ) : (

@@ -35,7 +35,6 @@ import {
 import type { EngineItem, EnginePlanResponse, EngineRun } from '@/lib/dashboard-engine-types';
 import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { EM_DASH, fmtDecimal, fmtInt } from '@/lib/dashboard-format';
-import { BRAND } from '@/theme';
 import { versionLabel } from '@/lib/template-versions';
 
 /**
@@ -111,10 +110,10 @@ export function DashboardEngineClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Motor de geração
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Por que a sua ficha saiu assim, e o que você fez com ela: o que o Modelo planejou, o que o
             motor gerou (e por quê) e o que foi executado.
           </Text>
@@ -136,7 +135,7 @@ export function DashboardEngineClient() {
             fixHref={null}
           />
 
-          <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
             <Select
               label="Ficha gerada"
               placeholder={options.length === 0 ? 'Nenhuma ficha gerada no período' : 'Selecione uma ficha'}
@@ -194,8 +193,8 @@ function RunsCard({ runs }: { runs: EngineRun[] }) {
     );
   }
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={4} mb="sm" c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={4} mb="sm" c="var(--mf-ink)">
         Gerações no período
       </Title>
       <Table.ScrollContainer minWidth={760}>
@@ -218,7 +217,7 @@ function RunsCard({ runs }: { runs: EngineRun[] }) {
                   <Table.Td>{runTimestampLabel(run)}</Table.Td>
                   <Table.Td>
                     {run.workout_plan_id == null ? (
-                      <Text size="sm" c={BRAND.textMuted}>
+                      <Text size="sm" c="var(--mf-ink-2)">
                         rascunho não salvo
                       </Text>
                     ) : (
@@ -237,7 +236,7 @@ function RunsCard({ runs }: { runs: EngineRun[] }) {
                   </Table.Td>
                   <Table.Td>{run.volume_mode ?? EM_DASH}</Table.Td>
                   <Table.Td>
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       {fmtInt(run.safety_clamp_count)} limite(s) · {fmtInt(run.substitution_count)} troca(s) ·{' '}
                       {fmtInt(run.fallback_count)} alternativa(s)
                     </Text>
@@ -263,9 +262,9 @@ function PlanHeaderCard({ payload }: { payload: EnginePlanResponse }) {
   const meta = AUDIT_SOURCE_META[payload.run.source];
   const contagens = payload.item_status_counts;
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" mb="xs" wrap="wrap">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           {payload.plan_name ?? `Ficha ${payload.plan_id}`}
         </Title>
         <Group gap="xs">
@@ -287,25 +286,25 @@ function PlanHeaderCard({ payload }: { payload: EnginePlanResponse }) {
         </Group>
       </Group>
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Modelo: {payload.template_name ?? EM_DASH}
           {versionLabel(payload.template_version_number) ? ` ${versionLabel(payload.template_version_number)}` : ''}
           {payload.template_slot_name ? ` · slot ${payload.template_slot_name}` : ''}
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Gerada em: {runTimestampLabel(payload.run)}
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Sessões registradas: {fmtInt(payload.sessions_count)}
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Itens: {contagens.completed} concluído(s) · {contagens.interrupted} interrompido(s) ·{' '}
           {contagens.skipped} pulado(s) · {contagens.substituted} substituído(s) · {contagens.extra} extra(s)
         </Text>
       </SimpleGrid>
 
       {payload.plan_level_reasons.length > 0 && (
-        <List size="sm" mt="sm" c={BRAND.textMuted} withPadding>
+        <List size="sm" mt="sm" c="var(--mf-ink-2)" withPadding>
           {payload.plan_level_reasons.map((reason, index) => (
             <List.Item key={`${reason.code}-${index}`}>{reasonText(reason)}</List.Item>
           ))}
@@ -321,8 +320,8 @@ function ItemsCard({ payload }: { payload: EnginePlanResponse }) {
     return <EmptyState title="Esta ficha não tem itens." description="Nada a comparar." />;
   }
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={4} mb="sm" c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={4} mb="sm" c="var(--mf-ink)">
         Planejado × gerado × executado
       </Title>
       <Table.ScrollContainer minWidth={980}>
@@ -355,22 +354,22 @@ function ItemRow({ item }: { item: EngineItem }) {
       <Table.Td>
         <Text size="sm">{plannedSummary(item.planned)}</Text>
         {item.planned.source === 'muscle_group_budget' && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             o Modelo pediu volume para o grupo, não este exercício
           </Text>
         )}
       </Table.Td>
       <Table.Td>
-        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" fw={600} c="var(--mf-ink)">
           {item.generated_name ?? EM_DASH}
         </Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {generatedSummary(item)}
         </Text>
       </Table.Td>
       <Table.Td>
         {item.reasons.length === 0 ? (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {EM_DASH}
           </Text>
         ) : (
@@ -380,7 +379,7 @@ function ItemRow({ item }: { item: EngineItem }) {
                 <Badge variant="light" color={REASON_KIND_META[reason.kind]?.color ?? 'gray'} radius="sm">
                   {REASON_KIND_META[reason.kind]?.label ?? reason.kind}
                 </Badge>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {reasonText(reason)}
                 </Text>
               </Group>
@@ -391,12 +390,12 @@ function ItemRow({ item }: { item: EngineItem }) {
       <Table.Td>
         <Text size="sm">{executedSummary(item)}</Text>
         {item.missing_sets != null && item.missing_sets > 0 && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             faltaram {item.missing_sets} série(s) para o prescrito
           </Text>
         )}
         {item.substitution && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             no lugar de {item.substitution.planned_name ?? EM_DASH}
           </Text>
         )}
@@ -406,7 +405,7 @@ function ItemRow({ item }: { item: EngineItem }) {
           <StatusBadge domain="planItemStatus" code={item.status} />
           {item.limitations.length > 0 && (
             <Tooltip label={item.limitations.join(' ')} withArrow multiline w={340}>
-              <Text size="xs" c={BRAND.textMuted} style={{ cursor: 'help' }}>
+              <Text size="xs" c="var(--mf-ink-2)" style={{ cursor: 'help' }}>
                 ressalva
               </Text>
             </Tooltip>
@@ -421,8 +420,8 @@ function ItemRow({ item }: { item: EngineItem }) {
 function BudgetsCard({ payload }: { payload: EnginePlanResponse }) {
   if (payload.group_budgets.length === 0) return null;
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={4} mb="sm" c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={4} mb="sm" c="var(--mf-ink)">
         Orçamento por grupo muscular
       </Title>
       <Table.ScrollContainer minWidth={760}>
@@ -463,8 +462,8 @@ function BudgetsCard({ payload }: { payload: EnginePlanResponse }) {
 function RejectionsCard({ payload }: { payload: EnginePlanResponse }) {
   if (payload.rejections.length === 0) return null;
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={4} mb="sm" c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={4} mb="sm" c="var(--mf-ink)">
         Exercícios avaliados e não escolhidos
       </Title>
       <Table.ScrollContainer minWidth={680}>

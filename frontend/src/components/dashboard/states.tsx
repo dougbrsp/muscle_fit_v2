@@ -10,7 +10,6 @@ import {
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { DataQuality } from '@/lib/dashboard-v3-types';
-import { BRAND } from '@/theme';
 import { statusVisual } from '@/lib/dashboard-status';
 import { useIsAdmin } from '@/lib/use-is-admin';
 
@@ -52,7 +51,7 @@ export function DashboardSkeleton({
 /** Skeleton de um cartão inteiro (borda + fundo do hub). */
 export function DashboardCardSkeleton({ rows = 4 }: { rows?: number }) {
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <DashboardSkeleton rows={rows} />
     </Paper>
   );
@@ -78,13 +77,13 @@ export function EmptyState({
   return (
     <Alert color="gray" variant="light" icon={<IconMoodEmpty size={18} />} title={title}>
       {description && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           {description}
         </Text>
       )}
       {children}
       {actionHref && actionLabel && (
-        <Text component={Link} href={actionHref} size="sm" fw={600} c={BRAND.orange} mt={4} span>
+        <Text component={Link} href={actionHref} size="sm" fw={600} c="var(--mf-accent)" mt={4} span>
           {actionLabel}
         </Text>
       )}
@@ -152,7 +151,7 @@ export function PartialState({
           </Text>
         ))}
         {fixHref && (
-          <Text component={Link} href={fixHref} size="sm" fw={600} c={BRAND.orange} span>
+          <Text component={Link} href={fixHref} size="sm" fw={600} c="var(--mf-accent)" span>
             {fixLabel}
           </Text>
         )}

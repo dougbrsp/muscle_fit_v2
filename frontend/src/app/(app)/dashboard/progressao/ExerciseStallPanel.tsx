@@ -15,7 +15,6 @@ import type { TrainingGoalValue } from '@/lib/dashboard-v3-types';
 import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { fmtDate } from '@/lib/dashboard-format';
 import { exerciseProgressHref, statusReasonsText } from '@/lib/exercise-progress';
-import { BRAND } from '@/theme';
 
 export type StallMode = 'exposures' | 'days';
 
@@ -97,7 +96,7 @@ function StallRow({ item, href }: { item: ProgressionStallItem; href: string }) 
     .map((r) => r.text)
     .join(' ');
   return (
-    <Paper withBorder radius="md" p="sm" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="md" p="sm" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
         <Anchor component={Link} href={href} fw={600}>
           {item.name ?? `Exercício ${item.exercise_id}`}
@@ -110,20 +109,20 @@ function StallRow({ item, href }: { item: ProgressionStallItem; href: string }) 
         </Group>
       </Group>
       {insufficient ? (
-        <Text size="xs" c={BRAND.textMuted} mt={4}>
+        <Text size="xs" c="var(--mf-ink-2)" mt={4}>
           {reasons || 'Ainda não há treinos comparáveis suficientes.'}
         </Text>
       ) : (
         <Stack gap={2} mt={4}>
-          <Text size="sm" c={BRAND.textPrimary}>
+          <Text size="sm" c="var(--mf-ink)">
             <b>Última progressão:</b> {stallProgressionText(item)}
           </Text>
-          <Text size="sm" c={BRAND.textPrimary}>
+          <Text size="sm" c="var(--mf-ink)">
             <b>Sem avanço:</b> {stallExposuresText(item)}
           </Text>
         </Stack>
       )}
-      <Text size="sm" c={BRAND.textPrimary} mt={2}>
+      <Text size="sm" c="var(--mf-ink)" mt={2}>
         <b>Última execução:</b> {stallExecutionText(item)}
       </Text>
     </Paper>
@@ -143,13 +142,13 @@ export function ExerciseStallPanel({ goal = null }: { goal?: TrainingGoalValue |
   const notice = data ? stallCoverageNotice(data) : null;
 
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="sm">
         <div>
-          <Text fw={700} c={BRAND.textPrimary}>
+          <Text fw={700} c="var(--mf-ink)">
             Onde parei de progredir
           </Text>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {STALL_HELP_TEXT} Dias sem progressão contam o tempo desde a última progressão.
           </Text>
         </div>
@@ -172,7 +171,7 @@ export function ExerciseStallPanel({ goal = null }: { goal?: TrainingGoalValue |
         ))}
         {groups && groups.insufficient.length > 0 && (
           <Stack gap="xs">
-            <Text fw={600} c={BRAND.textPrimary} role="heading" aria-level={4}>
+            <Text fw={600} c="var(--mf-ink)" role="heading" aria-level={4}>
               Dados insuficientes
             </Text>
             {groups.insufficient.map((item) => (

@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Group, Text, Tooltip } from '@mantine/core';
+import { Box, Group, Text, Tooltip, useComputedColorScheme } from '@mantine/core';
 import { fmtFaixaAceita, fmtSets } from '@/lib/dashboard-format';
 import { minTargetMaxScale } from '@/lib/dashboard-muscles';
 import { statusVisual } from '@/lib/dashboard-status';
@@ -43,7 +43,7 @@ export function MinTargetMaxBar({
   unit?: string;
 }) {
   const scale = minTargetMaxScale({ min, target, max, actual, projected, status });
-  const visual = statusVisual('weeklyVolume', status);
+  const visual = statusVisual('weeklyVolume', status, useComputedColorScheme('dark'));
 
   const marca = (pct: number, label: string, valor: number | null) => (
     <Tooltip key={label} label={`${label}: ${fmtSets(valor, 1)} ${unit}`} withArrow>
@@ -55,7 +55,8 @@ export function MinTargetMaxBar({
           top: -3,
           bottom: -3,
           width: 2,
-          background: 'var(--mantine-color-dark-1)',
+          background: 'var(--mantine-color-dark-1)', // fallback sem light-dark()
+          backgroundColor: 'light-dark(var(--mf-ink-3), var(--mantine-color-dark-1))',
           opacity: 0.85,
         }}
       />
@@ -88,7 +89,9 @@ export function MinTargetMaxBar({
           position: 'relative',
           height,
           borderRadius: height,
-          background: 'var(--mantine-color-dark-6)',
+          // Trilho e marcas: no escuro, os mesmos tons de antes; no claro, tokens do tema (#559).
+          background: 'var(--mantine-color-dark-6)', // fallback sem light-dark()
+          backgroundColor: 'light-dark(var(--mf-surface-sunken), var(--mantine-color-dark-6))',
           overflow: 'visible',
         }}
       >

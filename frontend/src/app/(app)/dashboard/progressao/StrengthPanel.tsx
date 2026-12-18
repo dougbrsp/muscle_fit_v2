@@ -13,7 +13,6 @@ import type { DashboardFilters, DashboardWindowQuery } from '@/lib/dashboard-fil
 import { fmtDate, fmtInt, fmtKg } from '@/lib/dashboard-format';
 import { exerciseProgressHref } from '@/lib/exercise-progress';
 import { strengthPanelRows, topSetCaption, topSetText } from '@/lib/strength-panel';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
 const UnifiedE1rmChart = dynamic(
@@ -38,14 +37,14 @@ export function StrengthPanel({ window, filters }: { window: DashboardWindowQuer
   if (rows.length === 0) return null;
 
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Group gap="xs" mb={4}>
-        <IconBarbell size={18} color={BRAND.orange} />
-        <Text fw={700} c={BRAND.textPrimary}>
+        <IconBarbell size={18} color="var(--mf-accent)" />
+        <Text fw={700} c="var(--mf-ink)">
           {query.data?.training_goal_label ? `${query.data.training_goal_label} — ` : ''}compostos principais
         </Text>
       </Group>
-      <Text size="xs" c={BRAND.textMuted} mb="sm">
+      <Text size="xs" c="var(--mf-ink-2)" mb="sm">
         Os compostos com mais sessões de força no período. 1RM estimado é um só para todos os objetivos (pontos
         destacados = sessões de força); deload fica fora da linha.
       </Text>
@@ -53,19 +52,19 @@ export function StrengthPanel({ window, filters }: { window: DashboardWindowQuer
         {rows.map((row) => (
           <Stack key={row.exerciseId} gap={4}>
             <Group justify="space-between" wrap="wrap" gap="xs">
-              <Anchor component={Link} href={exerciseProgressHref(row.exerciseId, filters)} fw={600} c={BRAND.orange}>
+              <Anchor component={Link} href={exerciseProgressHref(row.exerciseId, filters)} fw={600} c="var(--mf-accent)">
                 {row.name}
               </Anchor>
               <Badge size="sm" variant="light" color="red">
                 {fmtInt(row.strengthSessions)} sessão(ões) de força
               </Badge>
             </Group>
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c="var(--mf-ink)">
               1RM estimado: <b>{fmtKg(row.latestE1rm)}</b>
               {row.latestE1rmDate ? ` (${fmtDate(row.latestE1rmDate)})` : ''} · melhor {fmtKg(row.bestE1rm)}
               {row.bestE1rmReliable === false ? ' (pouco confiável)' : ''}
             </Text>
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c="var(--mf-ink)">
               Último top set: <b>{topSetText(row.lastTopSet)}</b>
               {topSetCaption(row.lastTopSet) ? ` em ${topSetCaption(row.lastTopSet)}` : ''}
             </Text>

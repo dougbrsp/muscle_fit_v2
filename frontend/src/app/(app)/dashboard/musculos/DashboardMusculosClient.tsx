@@ -18,6 +18,7 @@ import {
   Title,
   Tooltip,
   UnstyledButton,
+  useComputedColorScheme,
 } from '@mantine/core';
 import { IconChevronRight, IconInfoCircle, IconX } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
@@ -61,7 +62,7 @@ import { STATUS_DOMAIN_ORDER, statusVisual, volumeStatusDomain } from '@/lib/das
 import type { MuscleExerciseContribution, MuscleItem, MuscleSession } from '@/lib/dashboard-v3-types';
 import { exerciseProgressHref } from '@/lib/exercise-progress';
 import { isWorkingSetType } from '@/lib/set-types';
-import { BRAND } from '@/theme';
+
 
 /**
  * `/dashboard/musculos` — "quais grupos estão atrasados ou em excesso, e o
@@ -147,10 +148,10 @@ export function DashboardMusculosClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Grupos musculares
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Volume <strong>realizado</strong> contra a meta semanal. Planejado e projetado aparecem
             à parte — o status classifica só o que você de fato treinou.
           </Text>
@@ -168,7 +169,7 @@ export function DashboardMusculosClient() {
         withBorder
         radius="lg"
         p="md"
-        style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+        style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
       >
         <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
           {/*
@@ -273,7 +274,7 @@ export function DashboardMusculosClient() {
             radius="lg"
             p="md"
             visibleFrom="md"
-            style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+            style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
           >
             <Table.ScrollContainer minWidth={900}>
               <Table verticalSpacing="sm" highlightOnHover>
@@ -336,16 +337,16 @@ export function DashboardMusculosClient() {
           withBorder
           radius="lg"
           p="md"
-          style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+          style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
         >
           <Group justify="space-between" align="center" mb="sm">
-            <Title order={4} c={BRAND.textPrimary}>
+            <Title order={4} c="var(--mf-ink)">
               De onde veio o estímulo
             </Title>
             <UnstyledButton onClick={() => setSelectedGroupId(null)} aria-label="Fechar detalhe">
               <Group gap={4}>
                 <IconX size={14} />
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c="var(--mf-ink-2)">
                   fechar
                 </Text>
               </Group>
@@ -515,12 +516,17 @@ function MuscleRow({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const scheme = useComputedColorScheme('dark');
   return (
     <Table.Tr
       onClick={onSelect}
+      aria-current={selected ? 'true' : undefined}
       style={{
         cursor: 'pointer',
-        background: selected ? 'var(--mantine-color-dark-6)' : undefined,
+        background: selected ? 'var(--mf-selected-bg)' : undefined,
+        // Sinal de forma além da cor (#559): contorno de marca só no claro; o escuro não muda.
+        outline: selected && scheme === 'light' ? '1.5px solid var(--mf-accent)' : undefined,
+        outlineOffset: -1.5,
       }}
     >
       <Table.Td>
@@ -585,18 +591,22 @@ function MuscleCard({
   onSelect: () => void;
   filters: DashboardFilters;
 }) {
+  const scheme = useComputedColorScheme('dark');
   return (
     <Paper
       withBorder
       radius="lg"
       p="md"
       onClick={onSelect}
+      aria-current={selected ? 'true' : undefined}
       style={{
-        background: selected ? 'var(--mantine-color-dark-6)' : BRAND.bgElevated,
+        background: selected ? 'var(--mf-selected-bg)' : 'var(--mf-surface-muted)',
         borderColor: selected
-          ? statusVisual(volumeStatusDomain(item.targets.source), item.status).hex
-          : BRAND.border,
+          ? statusVisual(volumeStatusDomain(item.targets.source), item.status, scheme).hex
+          : 'var(--mf-hairline)',
         cursor: 'pointer',
+        outline: selected && scheme === 'light' ? '1.5px solid var(--mf-accent)' : undefined,
+        outlineOffset: -1.5,
       }}
     >
       <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -644,13 +654,13 @@ function MuscleCard({
       )}
 
       {item.top_exercises.length > 0 && (
-        <Text size="xs" c={BRAND.textMuted} mt="xs">
+        <Text size="xs" c="var(--mf-ink-2)" mt="xs">
           Mais contribuiu:{' '}
           {item.top_exercises[0].exercise_id != null ? (
             <Anchor
               component={Link}
               href={exerciseProgressHref(item.top_exercises[0].exercise_id, filters)}
-              c={BRAND.orange}
+              c="var(--mf-accent)"
               onClick={(event) => event.stopPropagation()}
             >
               {item.top_exercises[0].name}
@@ -667,7 +677,7 @@ function MuscleCard({
 function Campo({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
     <Stack gap={0}>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {rotulo}
       </Text>
       {children}
@@ -709,7 +719,7 @@ function MuscleDrilldown({
     <Stack gap="sm">
       <PartialState quality={quality} limitations={limitations} />
       {setsTruncated && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> Mostrando as {setsLimit}{' '}
           séries mais recentes do período.
         </Text>
@@ -746,7 +756,7 @@ function MuscleDrilldown({
                   <Anchor
                     component={Link}
                     href={exerciseProgressHref(contribuicao.exercise_id, filters)}
-                    c={BRAND.orange}
+                    c="var(--mf-accent)"
                     size="sm"
                   >
                     Estou evoluindo neste exercício? →
@@ -759,7 +769,7 @@ function MuscleDrilldown({
                         <Text size="sm" fw={600}>
                           {fmtDate(sessao.local_date)}
                         </Text>
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           {sessao.activity_name}
                         </Text>
                         {!sessao.has_direct_work && (

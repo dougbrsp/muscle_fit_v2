@@ -7,7 +7,9 @@ import Link from 'next/link';
 import { Suspense, useMemo, useState } from 'react';
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, Scatter, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  CHART_COLORS,
+  chartColors,
+  seriesDash,
+  useChartScheme,
   CHART_GRID_STROKE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
@@ -59,7 +61,6 @@ import {
   stallProgressionText,
   type StallMode,
 } from '@/app/(app)/dashboard/progressao/ExerciseStallPanel';
-import { MOBILE_TOKENS } from '../../tokens';
 import {
   BottomSheet,
   DataCard,
@@ -295,7 +296,7 @@ function GrupoDetalhe({
                 {Number.isInteger(ex.exercise_id) && ex.exercise_id > 0 ? (
                   <Link
                     href={exerciseProgressHref(ex.exercise_id, filters)}
-                    style={{ color: MOBILE_TOKENS.accent, textDecoration: 'underline' }}
+                    style={{ color: 'var(--m-accent)', textDecoration: 'underline' }}
                   >
                     {ex.exercise_name ?? `Exercício ${ex.exercise_id}`}
                   </Link>
@@ -345,7 +346,7 @@ function ParadaSection({ goal }: { goal: ReturnType<typeof goalQueryParam> }) {
               <Link
                 href={exerciseProgressHref(item.exercise_id, filters)}
                 className={styles.headline}
-                style={{ color: MOBILE_TOKENS.accent, textDecoration: 'none' }}
+                style={{ color: 'var(--m-accent)', textDecoration: 'none' }}
               >
                 {item.name ?? `Exercício ${item.exercise_id}`}
               </Link>
@@ -415,7 +416,7 @@ function ForcaSection({ window }: { window: ReturnType<typeof useDashboardFilter
           <Link
             href={exerciseProgressHref(row.exerciseId, filters)}
             className={styles.headline}
-            style={{ color: MOBILE_TOKENS.accent, textDecoration: 'none' }}
+            style={{ color: 'var(--m-accent)', textDecoration: 'none' }}
           >
             {row.name}
           </Link>
@@ -454,6 +455,8 @@ function ExercicioSection({
   setGoalFilter: (v: string) => void;
   goal: ReturnType<typeof goalQueryParam>;
 }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const { filters, setFilters, dayRange } = useDashboardFilters();
   const [picker, { open: openPicker, close: closePicker }] = useDisclosure(false);
   const [sessao, setSessao] = useState<ProgressionSessionItem | null>(null);
@@ -608,17 +611,17 @@ function ExercicioSection({
                         {chart.points
                           .filter((p) => p.deload)
                           .map((p) => (
-                            <ReferenceLine key={`d-${p.xKey}`} x={p.xKey} stroke={CHART_COLORS.compare} strokeDasharray="4 4" />
+                            <ReferenceLine key={`d-${p.xKey}`} x={p.xKey} stroke={colors.compare} strokeDasharray="4 4" />
                           ))}
                         {chart.points
                           .filter((p) => p.formPractice)
                           .map((p) => (
-                            <ReferenceLine key={`fp-${p.xKey}`} x={p.xKey} stroke={CHART_COLORS.compare} strokeDasharray="2 4" />
+                            <ReferenceLine key={`fp-${p.xKey}`} x={p.xKey} stroke={colors.compare} strokeDasharray="2 4" />
                           ))}
-                        <Line type="monotone" dataKey="e1rm" name="1RM estimado" stroke={CHART_COLORS.primary} strokeWidth={2} dot={false} connectNulls />
-                        <Line type="monotone" dataKey="carga" name="Carga de topo" stroke={CHART_COLORS.compare} strokeWidth={2} dot={false} connectNulls />
+                        <Line type="monotone" dataKey="e1rm" name="1RM estimado" stroke={colors.primary} strokeWidth={2} dot={false} connectNulls />
+                        <Line type="monotone" dataKey="carga" name="Carga de topo" stroke={colors.compare} strokeWidth={2} strokeDasharray={seriesDash(1, scheme)} dot={false} connectNulls />
                         {chart.points.some((p) => p.e1rmForca != null) ? (
-                          <Scatter dataKey="e1rmForca" name="1RM estimado (força)" fill={CHART_COLORS.secondary} />
+                          <Scatter dataKey="e1rmForca" name="1RM estimado (força)" fill={colors.secondary} />
                         ) : null}
                       </ComposedChart>
                     </MobileChart>

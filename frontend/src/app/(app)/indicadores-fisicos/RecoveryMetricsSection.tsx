@@ -15,7 +15,6 @@ import {
   IntervalsWellnessResponse,
 } from '@/lib/physical-indicators-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
 const TrainingLoadChart = dynamic(() => import('./RecoveryMetricsCharts').then((m) => m.TrainingLoadChart), {
@@ -86,10 +85,10 @@ export function RecoveryMetricsSection() {
     <Stack gap="md">
       <Group justify="space-between" align="flex-end">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Recuperação (Intervals.icu)
           </Title>
-          <Text c={BRAND.textMuted} size="sm">
+          <Text c="var(--mf-ink-2)" size="sm">
             Série sincronizada automaticamente do Intervals.icu — somente leitura.
           </Text>
         </div>
@@ -98,8 +97,8 @@ export function RecoveryMetricsSection() {
 
       {query.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando dados do Intervals.icu...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando dados do Intervals.icu...</Text>
         </Group>
       )}
 
@@ -117,13 +116,13 @@ export function RecoveryMetricsSection() {
               withBorder
               radius="lg"
               p="md"
-              style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+              style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
             >
               <Stack gap={4}>
-                <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+                <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
                   {card.label}
                 </Text>
-                <Text size="xl" fw={700} c={BRAND.textPrimary}>
+                <Text size="xl" fw={700} c="var(--mf-ink)">
                   {formatNumberOrDash(latest?.[card.key], card.digits)}
                 </Text>
               </Stack>
@@ -135,16 +134,16 @@ export function RecoveryMetricsSection() {
       {!query.isLoading && !query.isError && chartData.length > 0 && (
         <Grid>
           <Grid.Col span={{ base: 12, md: 6 }}>
-            <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-              <Title order={4} mb="sm" c={BRAND.textPrimary}>
+            <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+              <Title order={4} mb="sm" c="var(--mf-ink)">
                 Aptidão, fadiga e forma (CTL/ATL/TSB)
               </Title>
               <TrainingLoadChart chartData={chartData} />
             </Paper>
           </Grid.Col>
           <Grid.Col span={{ base: 12, md: 6 }}>
-            <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-              <Title order={4} mb="sm" c={BRAND.textPrimary}>
+            <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+              <Title order={4} mb="sm" c="var(--mf-ink)">
                 HRV (variabilidade da frequência cardíaca)
               </Title>
               <HrvChart chartData={chartData} />
@@ -154,12 +153,12 @@ export function RecoveryMetricsSection() {
       )}
 
       {!query.isLoading && !query.isError && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
           <Group justify="space-between" mb="sm">
-            <Title order={4} c={BRAND.textPrimary}>
+            <Title order={4} c="var(--mf-ink)">
               Histórico ({DAY_OPTIONS.find((o) => o.value === days)?.label ?? `${days} dias`})
             </Title>
-            <Badge color="brand" variant="light">
+            <Badge color="mf" variant="light">
               {items.length} dias sincronizados
             </Badge>
           </Group>
@@ -217,7 +216,7 @@ export function RecoveryMetricsSection() {
                 {items.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={9}>
-                      <Text c={BRAND.textMuted} ta="center" py="md">
+                      <Text c="var(--mf-ink-2)" ta="center" py="md">
                         Nenhum dado sincronizado do Intervals.icu ainda.
                       </Text>
                     </Table.Td>
@@ -237,8 +236,8 @@ export function RecoveryMetricsSection() {
       )}
 
       <Group gap={6} align="flex-start">
-        <IconInfoCircle size={16} color={BRAND.textMuted} style={{ marginTop: 2, flexShrink: 0 }} />
-        <Text size="xs" c={BRAND.textMuted}>
+        <IconInfoCircle size={16} color="var(--mf-ink-2)" style={{ marginTop: 2, flexShrink: 0 }} />
+        <Text size="xs" c="var(--mf-ink-2)">
           &quot;Preparo&quot; e &quot;HRV&quot; dependem do Intervals.icu fornecer esses campos — podem aparecer como &quot;-&quot; se a conta ou o
           dispositivo não os popular. Sem CRUD manual: esta seção é somente leitura.
         </Text>
