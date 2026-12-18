@@ -23,7 +23,6 @@ import { FormEvent, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { getApiBaseUrl } from '@/lib/config';
 import { formatDateTimeOrDash } from '@/lib/format';
-import { BRAND } from '@/theme';
 
 type McpDomain = 'treino' | 'nutricao' | 'evolucao';
 
@@ -155,7 +154,7 @@ function domainLabel(domain: string): string {
 function CopyField({ value, label }: { value: string; label: string }) {
   return (
     <Stack gap={4}>
-      <Text size="sm" fw={600} c={BRAND.textPrimary}>
+      <Text size="sm" fw={600} c="var(--mf-ink)">
         {label}
       </Text>
       <Code block style={{ wordBreak: 'break-all', whiteSpace: 'pre-wrap' }}>
@@ -257,12 +256,12 @@ export function McpTokensCard() {
   const catalog = tokensQuery.data?.write_sections_catalog ?? [];
 
   return (
-    <Card withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="md">
         <Group justify="space-between">
           <Group gap="xs">
-            <IconPlugConnected size={20} color={BRAND.textPrimary} />
-            <Title order={4} c={BRAND.textPrimary}>
+            <IconPlugConnected size={20} color="var(--mf-ink)" />
+            <Title order={4} c="var(--mf-ink)">
               Conexões MCP (agentes de IA)
             </Title>
           </Group>
@@ -270,14 +269,14 @@ export function McpTokensCard() {
             Nova conexão
           </Button>
         </Group>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Tokens para agentes de IA acessarem seus dados. O acesso é de leitura por domínio, e a escrita é opcional, por seção.
         </Text>
 
         {tokensQuery.isLoading && (
           <Group>
             <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando conexões...</Text>
+            <Text c="var(--mf-ink-2)">Carregando conexões...</Text>
           </Group>
         )}
         {tokensQuery.isError && (
@@ -286,25 +285,25 @@ export function McpTokensCard() {
           </Alert>
         )}
         {tokensQuery.data && items.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Nenhuma conexão criada.
           </Text>
         )}
         {items.length > 0 && (
           <Stack gap="sm">
             {items.map((token) => (
-              <Card key={token.id} withBorder radius="md" p="sm" style={{ borderColor: BRAND.border }}>
+              <Card key={token.id} withBorder radius="md" p="sm" style={{ borderColor: 'var(--mf-hairline)' }}>
                 <Group justify="space-between" align="flex-start" wrap="nowrap">
                   <Stack gap={2} style={{ minWidth: 0 }}>
                     <Group gap="xs">
-                      <Text fw={600} c={BRAND.textPrimary} truncate>
+                      <Text fw={600} c="var(--mf-ink)" truncate>
                         {mcpConnectionLabel(token)}
                       </Text>
                       <Badge size="sm" variant="light" color={MCP_STATUS_COLOR[mcpTokenStatus(token)]}>
                         {mcpTokenStatus(token)}
                       </Badge>
                     </Group>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {token.kind !== 'oauth' && (
                         <>
                           <Code>{token.token_prefix}…</Code> ·{' '}
@@ -312,11 +311,11 @@ export function McpTokensCard() {
                       )}
                       {token.domains.map(domainLabel).join(', ')} · {mcpAccessLabel(token.write_sections, catalog)}
                     </Text>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       Criada em {formatDateTimeOrDash(token.created_at)} · Último uso{' '}
                       {formatDateTimeOrDash(token.last_used_at)}
                     </Text>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       Validade: {token.expires_at ? formatDateTimeOrDash(token.expires_at) : 'sem validade'}
                     </Text>
                   </Stack>
@@ -408,7 +407,7 @@ export function McpTokensCard() {
 
       <Modal opened={revokeTarget !== null} onClose={() => setRevokeTarget(null)} title="Revogar conexão" size="sm">
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Revogar &quot;{revokeTarget && mcpConnectionLabel(revokeTarget)}&quot;? O agente deixa de acessar seus dados na hora.
           </Text>
           {revokeMutation.isError && (

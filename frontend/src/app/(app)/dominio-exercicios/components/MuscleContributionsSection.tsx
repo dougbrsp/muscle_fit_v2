@@ -16,7 +16,6 @@ import type {
   MuscleGroupOption,
 } from '@/lib/exercise-catalog-admin-types';
 import { MUSCLE_CONTRIBUTION_ROLE_OPTIONS, MUSCLE_CONTRIBUTION_WEIGHT_INPUT } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -150,7 +149,7 @@ export function MuscleContributionsSection({
         {contributions.map((contribution) => (
           <Group key={contribution.id} gap="xs" justify="space-between" wrap="wrap">
             <Group gap="xs">
-              <Text size="sm" c={BRAND.textPrimary}>
+              <Text size="sm" c="var(--mf-ink)">
                 {contribution.muscle_group_name}
               </Text>
               {editingGroupId === contribution.muscle_group_id ? (
@@ -175,7 +174,7 @@ export function MuscleContributionsSection({
                   {roleLabel(contribution.role)}
                 </Badge>
               )}
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 estímulo {contribution.stimulus_weight} · fadiga {contribution.fatigue_weight}
               </Text>
             </Group>
@@ -207,7 +206,7 @@ export function MuscleContributionsSection({
           </Group>
         ))}
         {contributions.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Nenhuma contribuição muscular cadastrada.
           </Text>
         )}
@@ -274,7 +273,7 @@ export function MuscleContributionsSection({
                 Adicionar
               </Button>
               {availableGroups.length === 0 && muscleGroupsQuery.isSuccess && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Todos os grupos musculares já estão atribuídos.
                 </Text>
               )}

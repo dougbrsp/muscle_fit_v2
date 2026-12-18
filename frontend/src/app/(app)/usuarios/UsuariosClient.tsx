@@ -50,7 +50,6 @@ import {
   roleLabel,
 } from '@/lib/users-admin-types';
 import { usuariosControls } from '@/lib/screen-permissions';
-import { BRAND } from '@/theme';
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -303,7 +302,7 @@ export function UsuariosClient() {
     return (
       <Group>
         <Loader size="sm" color="brand" />
-        <Text c={BRAND.textMuted}>Carregando...</Text>
+        <Text c="var(--mf-ink-2)">Carregando...</Text>
       </Group>
     );
   }
@@ -311,7 +310,7 @@ export function UsuariosClient() {
   if (!isAdmin || forbidden) {
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Usuários
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />} radius="md">
@@ -329,10 +328,10 @@ export function UsuariosClient() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Usuários
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Gestão de usuários da plataforma: cadastro, papel (role), status e foto de perfil. Restrito a
             administradores.
           </Text>
@@ -347,7 +346,7 @@ export function UsuariosClient() {
       {usersQuery.isLoading && (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando usuários...</Text>
+          <Text c="var(--mf-ink-2)">Carregando usuários...</Text>
         </Group>
       )}
 
@@ -387,7 +386,7 @@ export function UsuariosClient() {
                     </Table.Td>
                     <Table.Td>
                       <Group gap={6} wrap="nowrap">
-                        <Text fw={600} c={BRAND.textPrimary}>
+                        <Text fw={600} c="var(--mf-ink)">
                           {user.username}
                         </Text>
                         {self && (
@@ -397,8 +396,8 @@ export function UsuariosClient() {
                         )}
                       </Group>
                     </Table.Td>
-                    <Table.Td c={BRAND.textMuted}>{user.full_name || '—'}</Table.Td>
-                    <Table.Td c={BRAND.textMuted}>{user.email || '—'}</Table.Td>
+                    <Table.Td c="var(--mf-ink-2)">{user.full_name || '—'}</Table.Td>
+                    <Table.Td c="var(--mf-ink-2)">{user.email || '—'}</Table.Td>
                     <Table.Td>
                       <Badge variant="light" color={user.role === 'admin' ? 'brand' : 'gray'}>
                         {roleLabel(user.role)}
@@ -457,7 +456,7 @@ export function UsuariosClient() {
               {users.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={7}>
-                    <Text c={BRAND.textMuted} ta="center">
+                    <Text c="var(--mf-ink-2)" ta="center">
                       Nenhum usuário cadastrado ainda.
                     </Text>
                   </Table.Td>
@@ -704,7 +703,7 @@ export function UsuariosClient() {
             </>
           ) : (
             <>
-              <Text c={BRAND.textPrimary}>
+              <Text c="var(--mf-ink)">
                 Gerar uma senha temporária para &quot;{resetTarget?.username}&quot;? A senha atual deixa de funcionar
                 imediatamente, todas as sessões abertas desse usuário são encerradas e ele terá de definir uma nova
                 senha no próximo login.
@@ -743,7 +742,7 @@ export function UsuariosClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Desativar o usuário &quot;{deactivateTarget?.username}&quot;? Ele deixará de conseguir fazer login, mas
             o histórico dele é preservado e a conta pode ser reativada depois (marque &quot;Conta ativa&quot; na
             edição).

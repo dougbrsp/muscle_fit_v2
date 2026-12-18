@@ -12,7 +12,6 @@ import {
 } from '@/lib/exercise-cards';
 import type { ExerciseCardReference, ExerciseCardReferenceLimits } from '@/lib/exercise-cards-types';
 import { resizeImageForUpload } from '@/lib/image-resize';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 const THUMB_SIZE = 96;
@@ -42,7 +41,7 @@ function Thumb({ reference }: { reference: ExerciseCardReference }) {
           alignItems: 'center',
           justifyContent: 'center',
           borderRadius: 6,
-          border: `1px dashed ${BRAND.textMuted}`,
+          border: `1px dashed var(--mf-ink-2)`,
         }}
       >
         <IconPhotoOff size={24} />
@@ -100,7 +99,7 @@ export function ExerciseCardReferencesView({
       <Text fw={600} size="sm">
         Fotos de referência
       </Text>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         As fotos orientam a geometria do aparelho e a posição do corpo no card. A pessoa e o rosto da foto não são
         copiados.
       </Text>
@@ -121,7 +120,7 @@ export function ExerciseCardReferencesView({
       )}
 
       {!loading && loadError == null && items.length === 0 && (
-        <Text size="sm" c={BRAND.textMuted} data-card-references-empty>
+        <Text size="sm" c="var(--mf-ink-2)" data-card-references-empty>
           Nenhuma foto de referência. Sem elas, a IA gera o aparelho pela descrição do exercício.
         </Text>
       )}
@@ -133,7 +132,7 @@ export function ExerciseCardReferencesView({
               <Stack gap={4}>
                 <Thumb reference={reference} />
                 {reference.note && (
-                  <Text size="xs" c={BRAND.textMuted} lineClamp={2} title={reference.note}>
+                  <Text size="xs" c="var(--mf-ink-2)" lineClamp={2} title={reference.note}>
                     {reference.note}
                   </Text>
                 )}
@@ -154,7 +153,7 @@ export function ExerciseCardReferencesView({
       )}
 
       {limits != null && !canUpload && (
-        <Text size="xs" c={BRAND.textMuted} data-card-references-full>
+        <Text size="xs" c="var(--mf-ink-2)" data-card-references-full>
           Limite de {limits.max_active} fotos atingido. Exclua uma para enviar outra.
         </Text>
       )}

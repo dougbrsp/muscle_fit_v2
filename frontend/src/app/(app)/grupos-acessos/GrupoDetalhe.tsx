@@ -8,7 +8,6 @@ import { accessErrorMessage, accessKeys, deleteAccessGroup, updateAccessGroup } 
 import type { AccessCatalog, AccessGroup } from '@/lib/access-admin-types';
 import { GROUP_DESCRIPTION_MAX, GROUP_NAME_MAX, validateGroupName } from '@/lib/access-grants';
 import type { UserAdminItem } from '@/lib/users-admin-types';
-import { BRAND } from '@/theme';
 import { AuditoriaGrupo } from './AuditoriaGrupo';
 import { MatrizConcessoes } from './MatrizConcessoes';
 import { MembrosGrupo } from './MembrosGrupo';
@@ -63,15 +62,15 @@ export function GrupoDetalhe({ group, catalog, users, currentUserId, canEdit, ca
       <Group justify="space-between" align="flex-start" wrap="wrap">
         <div>
           <Group gap="xs">
-            <Title order={2} size="h3" c={BRAND.textPrimary}>
+            <Title order={2} size="h3" c="var(--mf-ink)">
               {group.name}
             </Title>
             {group.is_system && <Badge color="gray">Sistema</Badge>}
           </Group>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {group.group_key} · {group.member_count} {group.member_count === 1 ? 'membro' : 'membros'}
           </Text>
-          {group.description && <Text size="sm" c={BRAND.textMuted}>{group.description}</Text>}
+          {group.description && <Text size="sm" c="var(--mf-ink-2)">{group.description}</Text>}
         </div>
         {group.editable && (canEdit || canDelete) && (
           <Group gap="xs">

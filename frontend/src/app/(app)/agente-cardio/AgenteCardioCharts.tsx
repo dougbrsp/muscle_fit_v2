@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
+  CHART_COLORS,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
@@ -21,26 +22,25 @@ import {
   CHART_TOOLTIP_LABEL_STYLE,
   type ChartRows,
 } from '@/components/charts/chartTheme';
-import { BRAND } from '@/theme';
 
 // ─── Séries dos gráficos de contexto (mesma paleta semântica de
-// evolucao-corporal/recuperacao-muscular — CHART_COLORS não cobre 3 séries
-// simultâneas, então usamos cores fixas dedicadas por bloco). ───────────────
+// evolucao-corporal/recuperacao-muscular), lida de CHART_COLORS para seguir o
+// esquema de cor do tema. ─────────────────────────────────────────────────────
 
 const WELLNESS_SERIES = [
-  { key: 'fitness_ctl', label: 'Aptidão (CTL)', color: BRAND.orange },
-  { key: 'fatigue_atl', label: 'Fadiga (ATL)', color: BRAND.red },
-  { key: 'form_tsb', label: 'Forma (TSB)', color: '#2f9e44' },
+  { key: 'fitness_ctl', label: 'Aptidão (CTL)', color: CHART_COLORS.primary },
+  { key: 'fatigue_atl', label: 'Fadiga (ATL)', color: CHART_COLORS.secondary },
+  { key: 'form_tsb', label: 'Forma (TSB)', color: CHART_COLORS.positive },
 ] as const;
 
 const SLEEP_SERIES = [
-  { key: 'duration_hours', label: 'Duração (h)', color: BRAND.orange },
-  { key: 'deep_sleep_hours', label: 'Sono profundo (h)', color: '#8B93A6' },
+  { key: 'duration_hours', label: 'Duração (h)', color: CHART_COLORS.primary },
+  { key: 'deep_sleep_hours', label: 'Sono profundo (h)', color: CHART_COLORS.compare },
 ] as const;
 
 const EFFORT_SERIES = [
-  { key: 'epoc_7d_estimated', label: 'EPOC 7 dias (estimado)', color: BRAND.orange },
-  { key: 'pai_7d_estimated', label: 'PAI 7 dias (estimado)', color: '#8B93A6' },
+  { key: 'epoc_7d_estimated', label: 'EPOC 7 dias (estimado)', color: CHART_COLORS.primary },
+  { key: 'pai_7d_estimated', label: 'PAI 7 dias (estimado)', color: CHART_COLORS.compare },
 ] as const;
 
 export function WellnessChart({ wellnessChartData }: { wellnessChartData: ChartRows }) {

@@ -9,7 +9,6 @@ import { apiFetch, ApiError } from '@/lib/api';
 import type { ExerciseListResponse, ExerciseUpsertResponse } from '@/lib/exercise-catalog-admin-types';
 import { MOVEMENT_OPTIONS, NO_MOVEMENT_LABEL } from '@/lib/movement-patterns';
 import { isRepBased, measureLabel } from '@/lib/set-measures';
-import { BRAND } from '@/theme';
 import { ExecutionDescriptionBackfillPanel } from './ExecutionDescriptionBackfillPanel';
 import { DuplicateExerciseModal } from './DuplicateExerciseModal';
 import { ExerciseDetailDrawer } from './ExerciseDetailDrawer';
@@ -124,7 +123,7 @@ export function ExercisesPanel({
           admin precisa ver ao chegar na tela. */}
       <ExecutionDescriptionBackfillPanel isAdmin={isAdmin} />
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" align="flex-end" mb="md" wrap="wrap">
           <Group align="flex-end" wrap="wrap" gap="sm">
             <TextInput
@@ -179,13 +178,13 @@ export function ExercisesPanel({
         {exercisesQuery.isLoading && (
           <Group>
             <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando exercícios...</Text>
+            <Text c="var(--mf-ink-2)">Carregando exercícios...</Text>
           </Group>
         )}
 
         {!exercisesQuery.isLoading && !exercisesQuery.isError && (
           <>
-            <Text size="sm" c={BRAND.textMuted} mb="sm">
+            <Text size="sm" c="var(--mf-ink-2)" mb="sm">
               {exercisesQuery.data?.total?.toLocaleString('pt-BR') ?? 0} exercício(s) encontrado(s).
             </Text>
             <Table.ScrollContainer minWidth={700}>
@@ -203,9 +202,9 @@ export function ExercisesPanel({
                 <Table.Tbody>
                   {items.map((exercise) => (
                     <Table.Tr key={exercise.id}>
-                      <Table.Td c={BRAND.textPrimary}>{exercise.name}</Table.Td>
-                      <Table.Td c={BRAND.textMuted}>{exercise.movement || '-'}</Table.Td>
-                      <Table.Td c={BRAND.textMuted}>{exercise.biomechanical_pattern || '-'}</Table.Td>
+                      <Table.Td c="var(--mf-ink)">{exercise.name}</Table.Td>
+                      <Table.Td c="var(--mf-ink-2)">{exercise.movement || '-'}</Table.Td>
+                      <Table.Td c="var(--mf-ink-2)">{exercise.biomechanical_pattern || '-'}</Table.Td>
                       <Table.Td>
                         <Group gap={4}>
                           {exercise.is_compound ? (
@@ -259,7 +258,7 @@ export function ExercisesPanel({
                   {items.length === 0 && (
                     <Table.Tr>
                       <Table.Td colSpan={6}>
-                        <Text c={BRAND.textMuted} ta="center">
+                        <Text c="var(--mf-ink-2)" ta="center">
                           Nenhum exercício encontrado.
                         </Text>
                       </Table.Td>
@@ -275,7 +274,7 @@ export function ExercisesPanel({
       {/* ---- Modal: novo exercício (POST /exercises) ------------------------ */}
       <Modal opened={createOpen} onClose={closeCreate} title="Novo exercício" centered>
         <Stack gap="sm">
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Informe o nome para criar o registro; os demais campos (movimento, padrão biomecânico, apelidos,
             mapeamentos externos...) são preenchidos na tela de edição, aberta automaticamente após criar.
           </Text>

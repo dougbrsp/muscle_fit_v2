@@ -27,7 +27,6 @@ import {
   type ChartRows,
 } from '@/components/charts/chartTheme';
 import { formatFixed, formatKgFixed, formatSetsCount } from '@/lib/format';
-import { BRAND } from '@/theme';
 
 // Bloco 5: mapa de calor — gradiente vermelho -> amarelo -> verde pela
 // posição `volume_ratio` (0..1) pronta do backend; aqui só vira cor.
@@ -62,7 +61,7 @@ function HeatmapCellContent(props: any) {
 
   return (
     <g>
-      <rect x={x} y={y} width={width} height={height} rx={6} style={{ fill: color, stroke: BRAND.bg, strokeWidth: 2 }} />
+      <rect x={x} y={y} width={width} height={height} rx={6} style={{ fill: color, stroke: 'var(--mf-bg)', strokeWidth: 2 }} />
       {showLabel && (
         <>
           <text x={x + width / 2} y={y + height / 2 - 6} textAnchor="middle" style={{ fill: '#0A0A0A' }} fontSize={13} fontWeight={700}>
@@ -84,10 +83,10 @@ function HeatmapTooltip({ active, payload }: any) {
 
   return (
     <div style={{ ...CHART_TOOLTIP_CONTENT_STYLE, padding: '8px 12px' }}>
-      <Text size="sm" fw={700} c={BRAND.textPrimary}>{data.name}</Text>
-      <Text size="xs" c={BRAND.textMuted}>Séries: {formatSetsCount(data.sets_count)}</Text>
-      <Text size="xs" c={BRAND.textMuted}>Volume: {formatKgFixed(data.volume_kg, 0)}</Text>
-      <Text size="xs" c={BRAND.textMuted}>Carga média: {formatKgFixed(data.avg_weight_kg, 1)}</Text>
+      <Text size="sm" fw={700} c="var(--mf-ink)">{data.name}</Text>
+      <Text size="xs" c="var(--mf-ink-2)">Séries: {formatSetsCount(data.sets_count)}</Text>
+      <Text size="xs" c="var(--mf-ink-2)">Volume: {formatKgFixed(data.volume_kg, 0)}</Text>
+      <Text size="xs" c="var(--mf-ink-2)">Carga média: {formatKgFixed(data.avg_weight_kg, 1)}</Text>
     </div>
   );
 }
@@ -180,7 +179,7 @@ export function HeatmapTreemap({ heatmapTreemapData }: { heatmapTreemapData: Cha
         data={heatmapTreemapData}
         dataKey="sets_count"
         nameKey="name"
-        stroke={BRAND.bg}
+        stroke="var(--mf-bg)"
         content={<HeatmapCellContent />}
         isAnimationActive={false}
       >

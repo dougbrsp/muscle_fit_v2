@@ -13,7 +13,6 @@ import {
 } from '@/lib/access-admin-api';
 import type { AccessGroup } from '@/lib/access-admin-types';
 import { roleLabel, type UserAdminItem } from '@/lib/users-admin-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   group: AccessGroup;
@@ -113,12 +112,12 @@ export function MembrosGrupo({ group, users, currentUserId, canEdit, canDelete, 
           {accessErrorMessage(addMutation.error ?? removeMutation.error, 'Não foi possível alterar os membros.')}
         </Alert>
       )}
-      {addMutation.data?.already_member && <Text size="sm" c={BRAND.textMuted}>Esse usuário já era membro.</Text>}
+      {addMutation.data?.already_member && <Text size="sm" c="var(--mf-ink-2)">Esse usuário já era membro.</Text>}
 
       {membersQuery.isLoading && (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando membros...</Text>
+          <Text c="var(--mf-ink-2)">Carregando membros...</Text>
         </Group>
       )}
       {membersQuery.isError && (
@@ -143,7 +142,7 @@ export function MembrosGrupo({ group, users, currentUserId, canEdit, canDelete, 
                 <Table.Tr key={m.user_id}>
                   <Table.Td>
                     <Text size="sm" fw={600}>{m.full_name || m.username}</Text>
-                    {m.full_name && <Text size="xs" c={BRAND.textMuted}>{m.username}</Text>}
+                    {m.full_name && <Text size="xs" c="var(--mf-ink-2)">{m.username}</Text>}
                   </Table.Td>
                   <Table.Td>{roleLabel(m.role)}</Table.Td>
                   <Table.Td>
@@ -175,7 +174,7 @@ export function MembrosGrupo({ group, users, currentUserId, canEdit, canDelete, 
               {members.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={4}>
-                    <Text c={BRAND.textMuted} ta="center">
+                    <Text c="var(--mf-ink-2)" ta="center">
                       Nenhum membro.
                     </Text>
                   </Table.Td>

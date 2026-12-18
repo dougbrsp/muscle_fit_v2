@@ -51,7 +51,6 @@ import {
   type EquipmentSafetyPayload,
 } from '@/lib/training-safety';
 import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
-import { BRAND } from '@/theme';
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError && error.status === 403) return 'Ação restrita a administradores.';
@@ -157,7 +156,7 @@ function EquipmentSafetyModal({
       {safetyQuery.isLoading && (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando...</Text>
+          <Text c="var(--mf-ink-2)">Carregando...</Text>
         </Group>
       )}
       {safetyQuery.isError && (
@@ -195,10 +194,10 @@ function EquipmentSafetyModal({
             onChange={(event) => setForm({ ...form, safetyNotes: event.currentTarget.value })}
           />
           <Stack gap={6}>
-            <Text size="sm" fw={500} c={BRAND.textPrimary}>
+            <Text size="sm" fw={500} c="var(--mf-ink)">
               Técnicas avançadas compatíveis
             </Text>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Técnica desmarcada = incompatível. Ao salvar, todas as técnicas ficam registradas como revisadas.
             </Text>
             {catalogIsFallback && (
@@ -298,13 +297,13 @@ function BatchByTypePanel({
   const effectiveRpe = selectValueToRpe(form.maxSafeRpe) ?? DEFAULT_MAX_SAFE_RPE;
 
   return (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="md">
         <div>
-          <Title order={4} c={BRAND.textPrimary}>
+          <Title order={4} c="var(--mf-ink)">
             Edição em lote por tipo de equipamento
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Aplica os campos escolhidos a todos os equipamentos ativos do tipo. Campos não marcados e notas não são alterados.
           </Text>
         </div>
@@ -453,13 +452,13 @@ export function EquipmentSafetyTab({
 
   return (
     <Stack gap="lg">
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Stack gap="md">
           <div>
-            <Title order={4} c={BRAND.textPrimary}>
+            <Title order={4} c="var(--mf-ink)">
               Segurança
             </Title>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               RPE máximo seguro, incremento mínimo de carga e técnicas avançadas compatíveis por equipamento. Exceções por exercício ficam em
               Domínio de exercícios → equipamentos vinculados.
             </Text>
@@ -484,7 +483,7 @@ export function EquipmentSafetyTab({
           {loading ? (
             <Group>
               <Loader size="sm" color="brand" />
-              <Text c={BRAND.textMuted}>Carregando catálogo...</Text>
+              <Text c="var(--mf-ink-2)">Carregando catálogo...</Text>
             </Group>
           ) : (
             <Table.ScrollContainer minWidth={520}>
@@ -501,8 +500,8 @@ export function EquipmentSafetyTab({
                 <Table.Tbody>
                   {visible.map((item) => (
                     <Table.Tr key={item.id}>
-                      <Table.Td c={BRAND.textPrimary}>{item.name}</Table.Td>
-                      <Table.Td c={BRAND.textMuted}>{item.equipment_type_id ? typeNameById.get(item.equipment_type_id) || '-' : '-'}</Table.Td>
+                      <Table.Td c="var(--mf-ink)">{item.name}</Table.Td>
+                      <Table.Td c="var(--mf-ink-2)">{item.equipment_type_id ? typeNameById.get(item.equipment_type_id) || '-' : '-'}</Table.Td>
                       <Table.Td>
                         {item.max_safe_rpe == null ? (
                           <Badge color="yellow" variant="light">
@@ -514,7 +513,7 @@ export function EquipmentSafetyTab({
                           </Badge>
                         )}
                       </Table.Td>
-                      <Table.Td c={BRAND.textMuted}>{formatLoadIncrement(item.load_increment_kg) || '-'}</Table.Td>
+                      <Table.Td c="var(--mf-ink-2)">{formatLoadIncrement(item.load_increment_kg) || '-'}</Table.Td>
                       <Table.Td>
                         <Group justify="flex-end">
                           {canEdit && (
@@ -529,7 +528,7 @@ export function EquipmentSafetyTab({
                   {visible.length === 0 && (
                     <Table.Tr>
                       <Table.Td colSpan={5}>
-                        <Text size="sm" c={BRAND.textMuted}>
+                        <Text size="sm" c="var(--mf-ink-2)">
                           Nenhum equipamento encontrado.
                         </Text>
                       </Table.Td>

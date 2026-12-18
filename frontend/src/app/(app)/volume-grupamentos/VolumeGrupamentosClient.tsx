@@ -57,7 +57,7 @@ import {
 } from '@/lib/volume-grupamentos-queries';
 import { GRANULARITY_WINDOW_LABELS, equipmentDisplayRows, sparklineSeries, trendBadge } from '@/lib/volume-grupamentos-view';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
+import { CHART_COLORS } from '@/components/charts/chartTheme';
 import { formatFixed, formatKgFixed, formatSetsCount } from '@/lib/format';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
@@ -169,14 +169,14 @@ function TrendValue({
   const label = formatter(value);
 
   if (direction == null) {
-    return <Text c={BRAND.textMuted}>{label}</Text>;
+    return <Text c="var(--mf-ink-2)">{label}</Text>;
   }
 
   if (direction === 'up') {
     return (
       <Group gap={4} wrap="nowrap">
-        <IconArrowUp size={14} color="var(--mantine-color-green-6)" />
-        <Text c="green.6" fw={700}>{label}</Text>
+        <IconArrowUp size={14} color="light-dark(var(--mf-success), var(--mantine-color-green-6))" />
+        <Text c="light-dark(var(--mf-success), var(--mantine-color-green-6))" fw={700}>{label}</Text>
       </Group>
     );
   }
@@ -184,16 +184,16 @@ function TrendValue({
   if (direction === 'down') {
     return (
       <Group gap={4} wrap="nowrap">
-        <IconArrowDown size={14} color="var(--mantine-color-red-6)" />
-        <Text c="red.6" fw={700}>{label}</Text>
+        <IconArrowDown size={14} color="light-dark(var(--mf-error), var(--mantine-color-red-6))" />
+        <Text c="light-dark(var(--mf-error), var(--mantine-color-red-6))" fw={700}>{label}</Text>
       </Group>
     );
   }
 
   return (
     <Group gap={4} wrap="nowrap">
-      <IconArrowRight size={14} color={BRAND.orange} />
-      <Text c={BRAND.orange} fw={700}>{label}</Text>
+      <IconArrowRight size={14} color="var(--mf-accent)" />
+      <Text c="var(--mf-accent)" fw={700}>{label}</Text>
     </Group>
   );
 }
@@ -217,18 +217,18 @@ function SlotCaption({
     );
   }
   return (
-    <Text size="xs" c={BRAND.textMuted}>
+    <Text size="xs" c="var(--mf-ink-2)">
       {slotComparisonCaption(row)}
       {filled < sessionsPerSlot && ` · ${filled} de ${sessionsPerSlot} treinos no slot`}
     </Text>
   );
 }
 
-function Sparkline({ values, color = BRAND.orange }: { values: Array<number | null>; color?: string }) {
+function Sparkline({ values, color = CHART_COLORS.primary }: { values: Array<number | null>; color?: string }) {
   const hasData = values.some((value) => value != null && value > 0);
 
   if (!hasData) {
-    return <Text size="xs" c={BRAND.textMuted}>sem dados</Text>;
+    return <Text size="xs" c="var(--mf-ink-2)">sem dados</Text>;
   }
 
   return <SparklineChart values={values} color={color} />;
@@ -446,10 +446,10 @@ export function VolumeGrupamentosClient() {
           />
         ) : (
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Volume por grupamento
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Comparativo de volume e RPE médio nas últimas 4 sessões (T-3 a T-0), com indicação de tendência.
           </Text>
         </div>
@@ -458,7 +458,7 @@ export function VolumeGrupamentosClient() {
           {goals && (
             <Stack gap={4}>
               <Group gap={6}>
-                <Text size="sm" fw={500} c={BRAND.textPrimary} id="volume-objetivo">
+                <Text size="sm" fw={500} c="var(--mf-ink)" id="volume-objetivo">
                   Objetivo
                 </Text>
                 {goal && <TrainingGoalBadge value={goal} size="xs" />}
@@ -472,7 +472,7 @@ export function VolumeGrupamentosClient() {
             </Stack>
           )}
           <Stack gap={4}>
-            <Text size="sm" fw={500} c={BRAND.textPrimary} id="volume-agrupar-por">
+            <Text size="sm" fw={500} c="var(--mf-ink)" id="volume-agrupar-por">
               Agrupar por
             </Text>
             <SegmentedControl
@@ -494,58 +494,58 @@ export function VolumeGrupamentosClient() {
       {recentVolumeQuery.isLoading && (
         <Group>
           <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando dados da Fitness API...</Text>
+          <Text c="var(--mf-ink-2)">Carregando dados da Fitness API...</Text>
         </Group>
       )}
 
       <SimpleGrid cols={{ base: 1, sm: 3 }}>
-        <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+        <Paper withBorder radius="lg" p="md" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+          <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
             Grupos treinados (T-0)
           </Text>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             {slotTotals ? `${slotTotals.groups_with_t0} / ${slotTotals.groups_tracked}` : '—'}
           </Title>
         </Paper>
-        <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+        <Paper withBorder radius="lg" p="md" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+          <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
             Volume na última sessão (T-0)
           </Text>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             {slotTotals ? formatKgFixed(slotTotals.by_period.t0 ?? 0, 0) : '—'}
           </Title>
         </Paper>
-        <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+        <Paper withBorder radius="lg" p="md" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+          <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
             RPE médio (T-0)
           </Text>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             {slotTotals?.avg_rpe_t0 != null ? formatFixed(slotTotals.avg_rpe_t0, 1) : '-'}
           </Title>
         </Paper>
       </SimpleGrid>
 
       <SimpleGrid cols={{ base: 1, lg: 2 }}>
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} mb="xs" c={BRAND.textPrimary}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+          <Title order={3} mb="xs" c="var(--mf-ink)">
             Volume por {groupingLabelLower}: T-0 vs T-1
           </Title>
-          <Text c={BRAND.textMuted} size="sm" mb="sm">
+          <Text c="var(--mf-ink-2)" size="sm" mb="sm">
             Última sessão comparada à anterior no mesmo slot do Modelo, por {groupingLabelLower} (top 10 por volume
             em T-0). Sem treino anterior no slot, T-1 fica zerado.
           </Text>
           {volumeByGroupChartData.length > 0 ? (
             <VolumeByGroupChart volumeByGroupChartData={volumeByGroupChartData} />
           ) : (
-            <Text c={BRAND.textMuted}>Sem dados suficientes para o comparativo.</Text>
+            <Text c="var(--mf-ink-2)">Sem dados suficientes para o comparativo.</Text>
           )}
         </Paper>
 
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} mb="xs" c={BRAND.textPrimary}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+          <Title order={3} mb="xs" c="var(--mf-ink)">
             Volume total: últimas 4 sessões
           </Title>
-          <Text c={BRAND.textMuted} size="sm" mb="sm">
+          <Text c="var(--mf-ink-2)" size="sm" mb="sm">
             Soma do volume de todos os grupos musculares, por posição no histórico do mesmo slot de cada grupo (T-3
             mais antiga, T-0 mais recente).
           </Text>
@@ -562,13 +562,13 @@ export function VolumeGrupamentosClient() {
 
         <Tabs.Panel value="comparativos" pt="lg">
       <Stack gap="xl">
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="xs">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Comparativo das últimas 4 sessões por {groupingLabelLower}
           </Title>
         </Group>
-        <Text c={BRAND.textMuted} size="sm" mb="sm">
+        <Text c="var(--mf-ink-2)" size="sm" mb="sm">
           T-0 = última sessão do {groupingLabelLower}; T-1 a T-3 = as sessões anteriores no MESMO slot do Modelo
           (identificado pelo ID, não pelo nome). “-” = sem treino anterior nesse slot; nunca é completado com outro
           slot. Setas: verde subiu, vermelho caiu, laranja estável.
@@ -586,11 +586,11 @@ export function VolumeGrupamentosClient() {
               const t0 = row.byPeriod.t0;
               return {
                 key: row.group.key,
-                label: <Text fw={600} c={BRAND.textPrimary}>{row.group.label}</Text>,
+                label: <Text fw={600} c="var(--mf-ink)">{row.group.label}</Text>,
                 caption: (
                   <>
                     {t0 && (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         Última sessão: {formatSessionDate(t0.local_date)}
                       </Text>
                     )}
@@ -649,9 +649,9 @@ export function VolumeGrupamentosClient() {
                 return (
                   <Table.Tr key={row.group.key}>
                     <Table.Td>
-                      <Text fw={600} c={BRAND.textPrimary}>{row.group.label}</Text>
+                      <Text fw={600} c="var(--mf-ink)">{row.group.label}</Text>
                       {t0 && (
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           Última sessão: {formatSessionDate(t0.local_date)}
                         </Text>
                       )}
@@ -688,7 +688,7 @@ export function VolumeGrupamentosClient() {
               {comparativeRows.length === 0 && !slotComparisonQuery.isLoading && (
                 <Table.Tr>
                   <Table.Td colSpan={10}>
-                    <Text c={BRAND.textMuted} ta="center">
+                    <Text c="var(--mf-ink-2)" ta="center">
                       Sem dados de treino recentes para montar o comparativo.
                     </Text>
                   </Table.Td>
@@ -700,13 +700,13 @@ export function VolumeGrupamentosClient() {
         )}
       </Paper>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="xs">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Séries equivalentes executadas — últimos 4 treinos
           </Title>
         </Group>
-        <Text c={BRAND.textMuted} size="sm" mb="sm">
+        <Text c="var(--mf-ink-2)" size="sm" mb="sm">
           PRIMARY conta peso 1.0, SECONDARY/STABILIZER usam o stimulus_weight real, diferente da contagem bruta de
           séries. T-1 a T-3 = treinos anteriores no mesmo slot do Modelo do T-0; “-” = sem treino nesse slot.
           {groupingLevel !== 'muscle_group' &&
@@ -730,7 +730,7 @@ export function VolumeGrupamentosClient() {
               const t0 = row.byPeriod.t0;
               return {
                 key: row.group.key,
-                label: <Text fw={600} c={BRAND.textPrimary}>{row.group.label}</Text>,
+                label: <Text fw={600} c="var(--mf-ink)">{row.group.label}</Text>,
                 caption: <SlotCaption row={row} sessionsPerSlot={sessionsPerSlot} />,
                 periods: [
                   [formatSetsCount(t3?.sets_count ?? null)],
@@ -765,7 +765,7 @@ export function VolumeGrupamentosClient() {
                 return (
                   <Table.Tr key={row.group.key}>
                     <Table.Td>
-                      <Text fw={600} c={BRAND.textPrimary}>{row.group.label}</Text>
+                      <Text fw={600} c="var(--mf-ink)">{row.group.label}</Text>
                       <SlotCaption row={row} sessionsPerSlot={sessionsPerSlot} />
                     </Table.Td>
                     <Table.Td>{formatSetsCount(t3?.sets_count ?? null)}</Table.Td>
@@ -779,7 +779,7 @@ export function VolumeGrupamentosClient() {
               {comparativeSetsRows.length === 0 && !slotComparisonQuery.isLoading && (
                 <Table.Tr>
                   <Table.Td colSpan={6}>
-                    <Text c={BRAND.textMuted} ta="center">Sem dados suficientes para o comparativo.</Text>
+                    <Text c="var(--mf-ink-2)" ta="center">Sem dados suficientes para o comparativo.</Text>
                   </Table.Td>
                 </Table.Tr>
               )}
@@ -789,13 +789,13 @@ export function VolumeGrupamentosClient() {
         )}
       </Paper>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="xs">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Comparativo das últimas 4 semanas por {groupingLabelLower}
           </Title>
         </Group>
-        <Text c={BRAND.textMuted} size="sm" mb="sm">
+        <Text c="var(--mf-ink-2)" size="sm" mb="sm">
           Volume e RPE médio por semana (segunda-feira da semana), prontos do backend — sessões da mesma semana
           somam no mesmo ponto (S-3 mais antiga, S-0 atual).
         </Text>
@@ -812,7 +812,7 @@ export function VolumeGrupamentosClient() {
               const s0 = row.by_period.t0;
               return {
                 key: row.group.key,
-                label: <Text fw={600} c={BRAND.textPrimary}>{row.group.label}</Text>,
+                label: <Text fw={600} c="var(--mf-ink)">{row.group.label}</Text>,
                 periods: [
                   [formatKgFixed(s3?.volume_kg ?? null, 0), formatFixed(s3?.avg_rpe ?? null, 1)],
                   [
@@ -828,7 +828,7 @@ export function VolumeGrupamentosClient() {
                     <TrendValue key="r" value={s0?.avg_rpe ?? null} direction={s0?.rpe_direction} formatter={formatRpeOneDecimal} />,
                   ],
                 ],
-                evolution: <Sparkline values={sparklineSeries(row.by_period, (p) => p.volume_kg)} color={BRAND.red} />,
+                evolution: <Sparkline values={sparklineSeries(row.by_period, (p) => p.volume_kg)} color={CHART_COLORS.secondary} />,
               };
             })}
           />
@@ -864,7 +864,7 @@ export function VolumeGrupamentosClient() {
 
                 return (
                   <Table.Tr key={row.group.key}>
-                    <Table.Td><Text fw={600} c={BRAND.textPrimary}>{row.group.label}</Text></Table.Td>
+                    <Table.Td><Text fw={600} c="var(--mf-ink)">{row.group.label}</Text></Table.Td>
 
                     <Table.Td>{formatKgFixed(s3?.volume_kg ?? null, 0)}</Table.Td>
                     <Table.Td>{formatFixed(s3?.avg_rpe ?? null, 1)}</Table.Td>
@@ -877,14 +877,14 @@ export function VolumeGrupamentosClient() {
 
                     <Table.Td><TrendValue value={s0?.volume_kg ?? null} direction={s0?.volume_direction} formatter={formatKgNoDecimals} /></Table.Td>
                     <Table.Td><TrendValue value={s0?.avg_rpe ?? null} direction={s0?.rpe_direction} formatter={formatRpeOneDecimal} /></Table.Td>
-                    <Table.Td><Sparkline values={sparklineSeries(row.by_period, (p) => p.volume_kg)} color={BRAND.red} /></Table.Td>
+                    <Table.Td><Sparkline values={sparklineSeries(row.by_period, (p) => p.volume_kg)} color={CHART_COLORS.secondary} /></Table.Td>
                   </Table.Tr>
                 );
               })}
               {comparativeWeekRows.length === 0 && !recentVolumeQuery.isLoading && (
                 <Table.Tr>
                   <Table.Td colSpan={10}>
-                    <Text c={BRAND.textMuted} ta="center">Sem dados suficientes para o comparativo semanal.</Text>
+                    <Text c="var(--mf-ink-2)" ta="center">Sem dados suficientes para o comparativo semanal.</Text>
                   </Table.Td>
                 </Table.Tr>
               )}
@@ -894,13 +894,13 @@ export function VolumeGrupamentosClient() {
         )}
       </Paper>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="xs">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Comparativo por equipamento (últimas 4 semanas)
           </Title>
         </Group>
-        <Text c={BRAND.textMuted} size="sm" mb="sm">
+        <Text c="var(--mf-ink-2)" size="sm" mb="sm">
           Mesma fonte agregada por equipamento dentro de cada {groupingLabelLower} e semana — expanda o bloco para
           ver se a carga está concentrada num único equipamento.
         </Text>
@@ -922,8 +922,8 @@ export function VolumeGrupamentosClient() {
                   key: `${row.group.key}-${row.label}-${index}`,
                   label: (
                     <>
-                      <Text fw={600} c={BRAND.textPrimary}>{row.group.label}</Text>
-                      <Text fw={row.isTotal ? 700 : 400} size="sm" c={row.isTotal ? BRAND.textPrimary : BRAND.textMuted}>
+                      <Text fw={600} c="var(--mf-ink)">{row.group.label}</Text>
+                      <Text fw={row.isTotal ? 700 : 400} size="sm" c={row.isTotal ? 'var(--mf-ink)' : 'var(--mf-ink-2)'}>
                         {row.label}
                       </Text>
                     </>
@@ -943,7 +943,7 @@ export function VolumeGrupamentosClient() {
                       <TrendValue key="w" value={s0?.last_weight_kg ?? null} direction={s0?.last_weight_direction} formatter={formatKgNoDecimals} />,
                     ],
                   ],
-                  evolution: <Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color="#8B93A6" />,
+                  evolution: <Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color={CHART_COLORS.compare} />,
                   toggle:
                     row.isTotal && row.groupSize > 1
                       ? { expanded: isExpanded, onToggle: () => toggleEquipmentGroup(row.group.key) }
@@ -990,13 +990,13 @@ export function VolumeGrupamentosClient() {
                     <Table.Tr key={`${row.group.key}-${row.label}-${index}`}>
                       {row.isFirstOfGroup && (
                         <Table.Td rowSpan={rowSpan} style={{ verticalAlign: 'top' }}>
-                          <Text fw={600} c={BRAND.textPrimary}>{row.group.label}</Text>
+                          <Text fw={600} c="var(--mf-ink)">{row.group.label}</Text>
                         </Table.Td>
                       )}
                       <Table.Td>
                         {row.isTotal ? (
                           <Group gap={4} wrap="nowrap">
-                            <Text fw={700} size="sm" c={BRAND.textPrimary}>{row.label}</Text>
+                            <Text fw={700} size="sm" c="var(--mf-ink)">{row.label}</Text>
                             {row.groupSize > 1 && (
                               <ActionIcon
                                 variant="subtle"
@@ -1010,7 +1010,7 @@ export function VolumeGrupamentosClient() {
                             )}
                           </Group>
                         ) : (
-                          <Text c={BRAND.textMuted}>{row.label}</Text>
+                          <Text c="var(--mf-ink-2)">{row.label}</Text>
                         )}
                       </Table.Td>
 
@@ -1025,14 +1025,14 @@ export function VolumeGrupamentosClient() {
 
                       <Table.Td><TrendValue value={s0?.sets_count ?? null} direction={s0?.sets_direction} formatter={formatSetsCount} /></Table.Td>
                       <Table.Td><TrendValue value={s0?.last_weight_kg ?? null} direction={s0?.last_weight_direction} formatter={formatKgNoDecimals} /></Table.Td>
-                      <Table.Td><Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color="#8B93A6" /></Table.Td>
+                      <Table.Td><Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color={CHART_COLORS.compare} /></Table.Td>
                     </Table.Tr>
                   );
                 })}
               {equipmentComparativeRows.length === 0 && !recentVolumeQuery.isLoading && (
                 <Table.Tr>
                   <Table.Td colSpan={11}>
-                    <Text c={BRAND.textMuted} ta="center">Sem dados suficientes para o comparativo por equipamento.</Text>
+                    <Text c="var(--mf-ink-2)" ta="center">Sem dados suficientes para o comparativo por equipamento.</Text>
                   </Table.Td>
                 </Table.Tr>
               )}
@@ -1064,30 +1064,30 @@ export function VolumeGrupamentosClient() {
             {trainingVolumeQuery.isLoading && (
               <Group>
                 <Loader size="sm" color="brand" />
-                <Text c={BRAND.textMuted}>Carregando tendência...</Text>
+                <Text c="var(--mf-ink-2)">Carregando tendência...</Text>
               </Group>
             )}
 
             {!trainingVolumeQuery.isLoading && !trainingVolumeQuery.isError && (
               <>
-                <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+                <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
                   <Group justify="space-between" mb="xs">
-                    <Title order={3} c={BRAND.textPrimary}>Repetições por {groupingLabelLower}</Title>
+                    <Title order={3} c="var(--mf-ink)">Repetições por {groupingLabelLower}</Title>
                     <Badge color="brand" variant="light">{windowLabels.title}: {windowLabels.currentLabel} x {windowLabels.previousLabel}</Badge>
                   </Group>
                   {repsChartData.length > 0 ? (
                     <RepsChart repsChartData={repsChartData} currentLabel={windowLabels.currentLabel} previousLabel={windowLabels.previousLabel} />
                   ) : (
-                    <Text c={BRAND.textMuted}>Sem dados suficientes para o período.</Text>
+                    <Text c="var(--mf-ink-2)">Sem dados suficientes para o período.</Text>
                   )}
                 </Paper>
 
-                <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+                <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
                   <Group justify="space-between" mb="xs">
-                    <Title order={3} c={BRAND.textPrimary}>Variação por grupamento</Title>
+                    <Title order={3} c="var(--mf-ink)">Variação por grupamento</Title>
                     <Badge color="brand" variant="light">Aumento ou queda no período</Badge>
                   </Group>
-                  <Text c={BRAND.textMuted} size="sm" mb="sm">
+                  <Text c="var(--mf-ink-2)" size="sm" mb="sm">
                     Janelas de {windowLabels.title.toLowerCase()} definidas pelo backend
                     {periodComparison
                       ? `: ${windowLabels.currentLabel.toLowerCase()} de ${formatSessionDate(periodComparison.current.from)} a ${formatSessionDate(periodComparison.current.to)} vs ${windowLabels.previousLabel.toLowerCase()} de ${formatSessionDate(periodComparison.previous.from)} a ${formatSessionDate(periodComparison.previous.to)}.`
@@ -1136,7 +1136,7 @@ export function VolumeGrupamentosClient() {
                           const trend = trendBadge(item.volume_direction);
                           return (
                             <Table.Tr key={item.group.key}>
-                              <Table.Td><Text c={BRAND.textPrimary}>{item.group.label}</Text></Table.Td>
+                              <Table.Td><Text c="var(--mf-ink)">{item.group.label}</Text></Table.Td>
                               <Table.Td>{formatKgFixed(item.current_volume_kg, 0)}</Table.Td>
                               <Table.Td>{formatKgFixed(item.previous_volume_kg, 0)}</Table.Td>
                               <Table.Td>{item.volume_delta_kg >= 0 ? '+' : ''}{formatKgFixed(item.volume_delta_kg, 0)}</Table.Td>
@@ -1150,7 +1150,7 @@ export function VolumeGrupamentosClient() {
                         {repsComparison.length === 0 && (
                           <Table.Tr>
                             <Table.Td colSpan={8}>
-                              <Text c={BRAND.textMuted} ta="center">Sem dados para o período selecionado.</Text>
+                              <Text c="var(--mf-ink-2)" ta="center">Sem dados para o período selecionado.</Text>
                             </Table.Td>
                           </Table.Tr>
                         )}
@@ -1165,9 +1165,9 @@ export function VolumeGrupamentosClient() {
         </Tabs.Panel>
 
         <Tabs.Panel value="mapa-calor" pt="lg">
-          <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
             <Group justify="space-between" mb="xs">
-              <Title order={3} c={BRAND.textPrimary}>Mapa de calor por {groupingLabelLower}</Title>
+              <Title order={3} c="var(--mf-ink)">Mapa de calor por {groupingLabelLower}</Title>
               <Badge color="brand" variant="light">Tamanho: séries · Cor: carga média</Badge>
             </Group>
             <Group align="flex-end" mb="md">
@@ -1216,7 +1216,7 @@ export function VolumeGrupamentosClient() {
             )}
             {!heatmapIsLoading && !heatmapIsError && (
               heatmapCells.length === 0 ? (
-                <Text c={BRAND.textMuted}>Sem dados para o período selecionado.</Text>
+                <Text c="var(--mf-ink-2)">Sem dados para o período selecionado.</Text>
               ) : (
                 <HeatmapTreemap heatmapTreemapData={heatmapTreemapData} />
               )
