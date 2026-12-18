@@ -5,12 +5,14 @@
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ReTooltip, XAxis, YAxis } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartColors,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
+  seriesDash,
+  useChartScheme,
   type ChartRows,
 } from '@/components/charts/chartTheme';
 import { formatNumberOrDash } from '@/lib/physical-indicators-types';
@@ -20,12 +22,14 @@ import { formatNumberOrDash } from '@/lib/physical-indicators-types';
 // gráfico separado por ter unidade diferente — mesma decisão da referência
 // local em fitness-frontend/features/physical-indicators/RecoveryMetricsSection.tsx.
 const TREND_SERIES = [
-  { key: 'fitness_ctl', label: 'Aptidão (CTL)', color: CHART_COLORS.primary },
-  { key: 'fatigue_atl', label: 'Fadiga (ATL)', color: CHART_COLORS.secondary },
-  { key: 'form_tsb', label: 'Forma (TSB)', color: CHART_COLORS.compare },
+  { key: 'fitness_ctl', label: 'Aptidão (CTL)', tone: 'primary' },
+  { key: 'fatigue_atl', label: 'Fadiga (ATL)', tone: 'secondary' },
+  { key: 'form_tsb', label: 'Forma (TSB)', tone: 'compare' },
 ] as const;
 
 export function TrainingLoadChart({ chartData }: { chartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={260}>
       <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -42,8 +46,8 @@ export function TrainingLoadChart({ chartData }: { chartData: ChartRows }) {
           }}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} formatter={(value) => TREND_SERIES.find((s) => s.key === value)?.label ?? value} />
-        {TREND_SERIES.map((s) => (
-          <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={s.color} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
+        {TREND_SERIES.map((s, i) => (
+          <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={colors[s.tone]} strokeDasharray={seriesDash(i, scheme)} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
         ))}
       </LineChart>
     </ResponsiveContainer>
@@ -51,6 +55,8 @@ export function TrainingLoadChart({ chartData }: { chartData: ChartRows }) {
 }
 
 export function HrvChart({ chartData }: { chartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={260}>
       <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -63,7 +69,7 @@ export function HrvChart({ chartData }: { chartData: ChartRows }) {
           itemStyle={CHART_TOOLTIP_ITEM_STYLE}
           formatter={(value) => [formatNumberOrDash(Number(value), 0), 'HRV'] as [string, string]}
         />
-        <Line type="monotone" dataKey="hrv_ms" name="HRV" stroke={CHART_COLORS.primary} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
+        <Line type="monotone" dataKey="hrv_ms" name="HRV" stroke={colors.primary} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
       </LineChart>
     </ResponsiveContainer>
   );

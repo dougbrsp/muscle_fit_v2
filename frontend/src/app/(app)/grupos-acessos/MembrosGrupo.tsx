@@ -92,7 +92,7 @@ export function MembrosGrupo({ group, users, currentUserId, canEdit, canDelete, 
             style={{ flex: 1, minWidth: 220 }}
           />
           <Button
-            color="brand"
+            color="mf"
             disabled={!selected}
             loading={addMutation.isPending}
             onClick={() => {
@@ -116,7 +116,7 @@ export function MembrosGrupo({ group, users, currentUserId, canEdit, canDelete, 
 
       {membersQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando membros...</Text>
         </Group>
       )}

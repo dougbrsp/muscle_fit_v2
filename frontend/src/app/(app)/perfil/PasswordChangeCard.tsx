@@ -51,7 +51,7 @@ export function PasswordChangeCard({
       p="lg"
       style={{
         background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))',
-        borderColor: highlight ? '#F5A623' : 'var(--mf-hairline)',
+        borderColor: highlight ? 'light-dark(var(--mf-warning), #F5A623)' : 'var(--mf-hairline)',
       }}
     >
       <Stack gap="md">
@@ -100,7 +100,7 @@ export function PasswordChangeCard({
               </Alert>
             )}
 
-            <Button type="submit" color="brand" loading={pending}>
+            <Button type="submit" color="mf" loading={pending}>
               Trocar senha
             </Button>
           </Stack>

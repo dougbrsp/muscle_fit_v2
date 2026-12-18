@@ -124,7 +124,7 @@ export function TrainingTypesListClient() {
         </div>
         {ctrl.canEdit && (
           <Button
-            color="brand"
+            color="mf"
             leftSection={<IconPlus size={16} />}
             onClick={() => router.push('/metas-ativacao/novo')}
           >
@@ -172,13 +172,13 @@ export function TrainingTypesListClient() {
                     )}
                   </Table.Td>
                   <Table.Td>
-                    <Badge variant="light" color="brand">
+                    <Badge variant="light" color="mf">
                       {trainingType.muscle_groups_count}
                     </Badge>
                   </Table.Td>
                   <Table.Td>
                     <Switch
-                      color="brand"
+                      color="mf"
                       checked={trainingType.is_active}
                       disabled={!ctrl.canEdit}
                       label={trainingType.is_active ? 'Ativo' : 'Inativo'}
@@ -193,7 +193,7 @@ export function TrainingTypesListClient() {
                         <Button
                           size="xs"
                           variant="light"
-                          color="brand"
+                          color="mf"
                           onClick={() => router.push(`/metas-ativacao/${trainingType.id}`)}
                         >
                           Editar
@@ -203,7 +203,7 @@ export function TrainingTypesListClient() {
                         <Button
                           size="xs"
                           variant="light"
-                          color="brand"
+                          color="mf"
                           leftSection={<IconCopy size={14} />}
                           loading={duplicateMutation.isPending && duplicateMutation.variables === trainingType.id}
                           onClick={() => duplicateMutation.mutate(trainingType.id)}

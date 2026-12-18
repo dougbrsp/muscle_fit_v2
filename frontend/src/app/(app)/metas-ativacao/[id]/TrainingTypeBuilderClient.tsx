@@ -225,7 +225,7 @@ export function TrainingTypeBuilderClient() {
         </Alert>
         <Button
           variant="light"
-          color="brand"
+          color="mf"
           leftSection={<IconArrowLeft size={16} />}
           onClick={() => router.push('/metas-ativacao')}
         >
@@ -238,7 +238,7 @@ export function TrainingTypeBuilderClient() {
   if (!initialized) {
     return (
       <Group justify="center" py="xl">
-        <Loader color="brand" />
+        <Loader color="mf" />
       </Group>
     );
   }
@@ -249,7 +249,7 @@ export function TrainingTypeBuilderClient() {
         <Group gap="sm">
           <ActionIcon
             variant="light"
-            color="brand"
+            color="mf"
             onClick={() => router.push('/metas-ativacao')}
             aria-label="Voltar"
           >
@@ -265,7 +265,7 @@ export function TrainingTypeBuilderClient() {
             </Text>
           </div>
         </Group>
-        <Button color="brand" onClick={handleSave} loading={saveMutation.isPending}>
+        <Button color="mf" onClick={handleSave} loading={saveMutation.isPending}>
           Salvar meta de ativação
         </Button>
       </Group>
@@ -274,7 +274,7 @@ export function TrainingTypeBuilderClient() {
         <Group grow align="flex-start">
           <TextInput label="Nome" value={name} onChange={(e) => setName(e.currentTarget.value)} required />
           <Switch
-            color="brand"
+            color="mf"
             label={isActive ? 'Ativo' : 'Inativo'}
             checked={isActive}
             onChange={(e) => setIsActive(e.currentTarget.checked)}
@@ -309,7 +309,7 @@ export function TrainingTypeBuilderClient() {
           />
         </Group>
 
-        {muscleGroupsQuery.isLoading && <Loader size="sm" color="brand" />}
+        {muscleGroupsQuery.isLoading && <Loader size="sm" color="mf" />}
         {muscleGroupsQuery.isError && (
           <Alert color="red" icon={<IconAlertTriangle size={16} />} mb="sm">
             {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}

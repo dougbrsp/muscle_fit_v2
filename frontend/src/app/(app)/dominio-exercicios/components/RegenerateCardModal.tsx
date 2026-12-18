@@ -57,7 +57,7 @@ export function RegenerateCardForm({ description, confirmLabel, onCancel, onConf
           Cancelar
         </Button>
         <Button
-          color="brand"
+          color="mf"
           leftSection={<IconRefresh size={16} />}
           loading={loading}
           disabled={tooLong}

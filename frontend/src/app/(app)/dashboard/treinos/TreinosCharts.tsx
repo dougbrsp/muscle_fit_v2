@@ -16,11 +16,12 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartColors,
   CHART_GRID_STROKE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
+  useChartScheme,
 } from '@/components/charts/chartTheme';
 import { fmtInt, fmtKgTotal } from '@/lib/dashboard-format';
 import type { isoWeekRows, rpeRows } from '@/lib/dashboard-training-analytics';
@@ -30,6 +31,8 @@ import type { isoWeekRows, rpeRows } from '@/lib/dashboard-training-analytics';
 const TREINOS_CHART_HEIGHT = 260;
 
 export function DistribuicaoRpeChart({ linhas }: { linhas: ReturnType<typeof rpeRows> }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={TREINOS_CHART_HEIGHT}>
       <BarChart data={linhas} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -43,13 +46,15 @@ export function DistribuicaoRpeChart({ linhas }: { linhas: ReturnType<typeof rpe
           formatter={(value) => [fmtInt(Number(value)), 'Séries']}
           labelFormatter={(label) => `RPE ${label}`}
         />
-        <Bar dataKey="sets" name="Séries" fill={CHART_COLORS.primary} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="sets" name="Séries" fill={colors.primary} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );
 }
 
 export function EvolucaoSemanalChart({ linhas }: { linhas: ReturnType<typeof isoWeekRows> }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={TREINOS_CHART_HEIGHT}>
       <LineChart data={linhas} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -66,9 +71,9 @@ export function EvolucaoSemanalChart({ linhas }: { linhas: ReturnType<typeof iso
           type="monotone"
           dataKey="volume"
           name="Volume"
-          stroke={CHART_COLORS.primary}
+          stroke={colors.primary}
           strokeWidth={2}
-          dot={{ r: 4, fill: CHART_COLORS.primary }}
+          dot={{ r: 4, fill: colors.primary }}
           activeDot={{ r: 6 }}
         />
       </LineChart>

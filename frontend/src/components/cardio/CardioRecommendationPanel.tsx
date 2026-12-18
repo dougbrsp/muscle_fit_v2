@@ -53,7 +53,7 @@ export function CardioRecommendationPanel({ recommendationId, markdown, promptVe
   if (detailQuery.isLoading) {
     return (
       <Group>
-        <Loader size="sm" color="brand" />
+        <Loader size="sm" color="mf" />
         <Text c="var(--mf-ink-2)">Carregando sessões...</Text>
       </Group>
     );
@@ -109,7 +109,7 @@ export function StructuredRecommendation({
         {!hideApplyToTemplate && view.can_apply && allDates.length > 1 && (
           <Button
             size="xs"
-            color="brand"
+            color="mf"
             variant="light"
             leftSection={<IconTemplate size={14} />}
             loading={applyMutation.isPending}
@@ -210,7 +210,7 @@ function SessionCard({
       <Stack gap={6}>
         <Group justify="space-between" wrap="wrap" gap="xs">
           <Group gap="xs" wrap="wrap">
-            <Badge color="brand" variant="light">
+            <Badge color="mf" variant="light">
               {session.date_label}
             </Badge>
             <Group gap={4} wrap="nowrap">
@@ -221,7 +221,7 @@ function SessionCard({
             </Group>
           </Group>
           {canApply && session.applicable && (
-            <Button size="xs" variant="subtle" color="brand" loading={applying} onClick={onApply}>
+            <Button size="xs" variant="subtle" color="mf" loading={applying} onClick={onApply}>
               Aplicar no Modelo
             </Button>
           )}

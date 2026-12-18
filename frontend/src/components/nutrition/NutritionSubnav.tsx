@@ -32,7 +32,7 @@ export function NutritionSubnav({ active }: Props) {
           size="xs"
           radius="xl"
           style={{ flexShrink: 0 }}
-          color="brand"
+          color="mf"
           variant={secao.href === active ? 'filled' : 'light'}
           aria-current={secao.href === active ? 'page' : undefined}
         >

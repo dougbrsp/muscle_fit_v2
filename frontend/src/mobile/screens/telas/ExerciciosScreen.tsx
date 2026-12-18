@@ -9,9 +9,7 @@ import { apiFetch } from "@/lib/api";
 import type { ExerciseProgressResponse } from "@/lib/analytics-types";
 import { formatDateOrDash, formatFixed, formatKgFixed } from "@/lib/format";
 import { buildExerciseProgressCurves, exerciseSearchTruncationNotice } from "@/lib/exercise-progress";
-import {
-  CHART_COLORS,
-} from "@/components/charts/chartTheme";
+import { chartColors, seriesDash, useChartScheme } from "@/components/charts/chartTheme";
 import {
   BottomSheet,
   ListGroup,
@@ -33,6 +31,8 @@ type Item = ExerciseProgressResponse["items"][number];
 export function ExerciciosScreen() {
   const [search, setSearch] = useState("Puxada");
   const [query, setQuery] = useState("Puxada");
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const [selected, setSelected] = useState<Item | null>(null);
 
   const progressQuery = useQuery({
@@ -124,7 +124,7 @@ export function ExerciciosScreen() {
                   <Line
                     type="monotone"
                     dataKey="melhorCarga"
-                    stroke={CHART_COLORS.primary}
+                    stroke={colors.primary}
                     strokeWidth={2}
                     dot={false}
                     connectNulls
@@ -132,7 +132,8 @@ export function ExerciciosScreen() {
                   <Line
                     type="monotone"
                     dataKey="volume"
-                    stroke={CHART_COLORS.compare}
+                    stroke={colors.compare}
+                    strokeDasharray={seriesDash(1, scheme)}
                     strokeWidth={2}
                     dot={false}
                     connectNulls
@@ -154,7 +155,7 @@ export function ExerciciosScreen() {
                   <Line
                     type="monotone"
                     dataKey="rpeMedio"
-                    stroke={CHART_COLORS.secondary}
+                    stroke={colors.secondary}
                     strokeWidth={2}
                     dot={false}
                     connectNulls

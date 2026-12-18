@@ -453,7 +453,7 @@ export function PlanExercisesEditor({
           ) : null}
         </Stack>
         <StickyAction>
-          <Button fullWidth size="lg" color="brand" mih={48} onClick={() => setEditing(null)}>
+          <Button fullWidth size="lg" color="mf" mih={48} onClick={() => setEditing(null)}>
             Concluir
           </Button>
         </StickyAction>
@@ -508,7 +508,7 @@ export function PlanExercisesEditor({
         )}
       </ListGroup>
       {!readOnly ? (
-        <Button variant="light" color="brand" fullWidth mih={48} mb="md" leftSection={<IconPlus size={16} />} onClick={addExercise}>
+        <Button variant="light" color="mf" fullWidth mih={48} mb="md" leftSection={<IconPlus size={16} />} onClick={addExercise}>
           Adicionar exercício
         </Button>
       ) : null}

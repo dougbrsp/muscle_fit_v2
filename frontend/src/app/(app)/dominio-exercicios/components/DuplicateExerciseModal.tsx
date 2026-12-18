@@ -213,7 +213,7 @@ export function DuplicateExerciseModal({
         </Alert>
       ) : !form ? (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando exercício...</Text>
         </Group>
       ) : (
@@ -379,7 +379,7 @@ export function DuplicateExerciseModal({
               allowDeselect={false}
               w={150}
             />
-            <Button variant="light" color="brand" onClick={addContribution} disabled={!newGroupId}>
+            <Button variant="light" color="mf" onClick={addContribution} disabled={!newGroupId}>
               Adicionar contribuição
             </Button>
           </Group>
@@ -447,7 +447,7 @@ export function DuplicateExerciseModal({
               nothingFoundMessage="Nenhum equipamento disponível"
               w={240}
             />
-            <Button variant="light" color="brand" onClick={addLink} disabled={!newEquipmentId}>
+            <Button variant="light" color="mf" onClick={addLink} disabled={!newEquipmentId}>
               Associar equipamento
             </Button>
           </Group>
@@ -468,7 +468,7 @@ export function DuplicateExerciseModal({
         <Button variant="default" onClick={onClose}>
           Cancelar
         </Button>
-        <Button color="brand" onClick={submit} loading={duplicateMutation.isPending} disabled={!form || Boolean(nameError) || Boolean(loadError)}>
+        <Button color="mf" onClick={submit} loading={duplicateMutation.isPending} disabled={!form || Boolean(nameError) || Boolean(loadError)}>
           Duplicar
         </Button>
       </Group>

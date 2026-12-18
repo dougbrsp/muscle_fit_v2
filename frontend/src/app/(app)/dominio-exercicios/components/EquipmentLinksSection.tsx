@@ -157,7 +157,7 @@ export function EquipmentLinksSection({
                   <Button
                     size="compact-xs"
                     variant={safetyLinkId === link.id ? 'filled' : 'light'}
-                    color="brand"
+                    color="mf"
                     leftSection={<IconShieldCheck size={14} />}
                     onClick={() => setSafetyLinkId(safetyLinkId === link.id ? null : link.id)}
                   >
@@ -202,7 +202,7 @@ export function EquipmentLinksSection({
               w={240}
             />
             <Button
-              color="brand"
+              color="mf"
               onClick={() => newEquipmentId && addMutation.mutate(Number(newEquipmentId))}
               disabled={!newEquipmentId}
               loading={addMutation.isPending}
@@ -221,7 +221,7 @@ export function EquipmentLinksSection({
           </Group>
         ) : (
           <Group>
-            <Button variant="light" color="brand" onClick={openAdd} disabled={availableEquipment.length === 0}>
+            <Button variant="light" color="mf" onClick={openAdd} disabled={availableEquipment.length === 0}>
               Associar equipamento
             </Button>
             {availableEquipment.length === 0 && equipmentQuery.isSuccess && (
@@ -234,7 +234,7 @@ export function EquipmentLinksSection({
       ) : (
         <Tooltip label="Ação restrita a administradores">
           <Group>
-            <Button variant="light" color="brand" disabled>
+            <Button variant="light" color="mf" disabled>
               Associar equipamento
             </Button>
           </Group>

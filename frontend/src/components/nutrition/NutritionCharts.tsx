@@ -23,12 +23,14 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartColors,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
+  seriesDash,
+  useChartScheme,
 } from '@/components/charts/chartTheme';
 import type { BodyRow, RingPart, ShareRow, WeekAdherenceRow, WeekBarRow } from '@/lib/nutrition-dashboard';
 import { fmtDecimal } from '@/lib/dashboard-format';
@@ -41,10 +43,10 @@ const TOOLTIP = {
 
 // Rosca: consumido (laranja de marca), a consumir (cinza neutro) e acima da meta
 // (vermelho de marca). O texto ao lado dá os três números; a cor reforça.
-const RING_COLORS: Record<RingPart['key'], string> = {
-  within: CHART_COLORS.primary,
-  to_consume: CHART_COLORS.compare,
-  excess: CHART_COLORS.secondary,
+const RING_TONES: Record<RingPart['key'], keyof ReturnType<typeof chartColors>> = {
+  within: 'primary',
+  to_consume: 'compare',
+  excess: 'secondary',
 };
 
 export const RING_SIZE = 132;
@@ -53,6 +55,8 @@ export const RING_SIZE = 132;
 const INCOMPLETE_WEEK_OPACITY = 0.4;
 
 export function MacroRing({ parts, unit }: { parts: RingPart[]; unit: string }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={RING_SIZE}>
       <PieChart>
@@ -73,7 +77,7 @@ export function MacroRing({ parts, unit }: { parts: RingPart[]; unit: string }) 
           isAnimationActive={false}
         >
           {parts.map((parte) => (
-            <Cell key={parte.key} fill={RING_COLORS[parte.key]} />
+            <Cell key={parte.key} fill={colors[RING_TONES[parte.key]]} />
           ))}
         </Pie>
       </PieChart>
@@ -82,6 +86,8 @@ export function MacroRing({ parts, unit }: { parts: RingPart[]; unit: string }) 
 }
 
 export function WeekBars({ rows }: { rows: WeekBarRow[] }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={200}>
       <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2}>
@@ -90,8 +96,8 @@ export function WeekBars({ rows }: { rows: WeekBarRow[] }) {
         <YAxis tick={CHART_AXIS_TICK} width={44} />
         <ReTooltip {...TOOLTIP} formatter={(value, name) => [`${fmtDecimal(Number(value), 0)} kcal`, String(name)]} />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
-        <Bar dataKey="consumido" name="Consumido" fill={CHART_COLORS.primary} radius={[4, 4, 0, 0]} maxBarSize={22} />
-        <Bar dataKey="meta" name="Meta" fill={CHART_COLORS.compare} radius={[4, 4, 0, 0]} maxBarSize={22} />
+        <Bar dataKey="consumido" name="Consumido" fill={colors.primary} radius={[4, 4, 0, 0]} maxBarSize={22} />
+        <Bar dataKey="meta" name="Meta" fill={colors.compare} radius={[4, 4, 0, 0]} maxBarSize={22} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -99,6 +105,8 @@ export function WeekBars({ rows }: { rows: WeekBarRow[] }) {
 
 /** Fração da meta por dia (%), com a linha dos 100%. Uma série: o título do cartão a nomeia. */
 export function ShareBars({ rows, name }: { rows: ShareRow[]; name: string }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={180}>
       <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
@@ -112,14 +120,16 @@ export function ShareBars({ rows, name }: { rows: ShareRow[]; name: string }) {
             return [`${fmtDecimal(Number(value), 0)}% da meta${linha.incompleto ? ' (dia incompleto)' : ''}`, name];
           }}
         />
-        <ReferenceLine y={100} stroke={CHART_COLORS.compare} strokeDasharray="4 4" ifOverflow="extendDomain" />
-        <Bar dataKey="percent" name={name} fill={CHART_COLORS.primary} radius={[3, 3, 0, 0]} maxBarSize={14} />
+        <ReferenceLine y={100} stroke={colors.compare} strokeDasharray="4 4" ifOverflow="extendDomain" />
+        <Bar dataKey="percent" name={name} fill={colors.primary} radius={[3, 3, 0, 0]} maxBarSize={14} />
       </BarChart>
     </ResponsiveContainer>
   );
 }
 
 export function WeekAdherenceBars({ rows }: { rows: WeekAdherenceRow[] }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={220}>
       <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 4 }} barGap={2}>
@@ -137,13 +147,13 @@ export function WeekAdherenceBars({ rows }: { rows: WeekAdherenceRow[] }) {
           formatter={(value, name) => [`${fmtDecimal(Number(value), 0)}% da meta`, String(name)]}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
-        <ReferenceLine y={100} stroke={CHART_COLORS.compare} strokeDasharray="4 4" ifOverflow="extendDomain" />
-        <Bar dataKey="kcal" name="Energia (kcal)" fill={CHART_COLORS.primary} radius={[4, 4, 0, 0]} maxBarSize={28}>
+        <ReferenceLine y={100} stroke={colors.compare} strokeDasharray="4 4" ifOverflow="extendDomain" />
+        <Bar dataKey="kcal" name="Energia (kcal)" fill={colors.primary} radius={[4, 4, 0, 0]} maxBarSize={28}>
           {rows.map((linha) => (
             <Cell key={linha.start} fillOpacity={linha.valida ? 1 : INCOMPLETE_WEEK_OPACITY} />
           ))}
         </Bar>
-        <Bar dataKey="proteina" name="Proteína" fill={CHART_COLORS.compare} radius={[4, 4, 0, 0]} maxBarSize={28}>
+        <Bar dataKey="proteina" name="Proteína" fill={colors.compare} radius={[4, 4, 0, 0]} maxBarSize={28}>
           {rows.map((linha) => (
             <Cell key={linha.start} fillOpacity={linha.valida ? 1 : INCOMPLETE_WEEK_OPACITY} />
           ))}
@@ -166,6 +176,8 @@ function BodyAxis({ unit }: { unit: string }) {
 }
 
 export function WeightChart({ rows, unit, goal, goalLabel }: BodyChartProps) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const dados = rows.filter((linha) => linha.peso != null || linha.media != null);
   return (
     <ResponsiveContainer width="100%" height={240}>
@@ -176,16 +188,18 @@ export function WeightChart({ rows, unit, goal, goalLabel }: BodyChartProps) {
         <ReTooltip {...TOOLTIP} formatter={(value, name) => [`${fmtDecimal(Number(value), 1)} ${unit}`, String(name)]} />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
         {goal != null && (
-          <ReferenceLine y={goal} stroke={CHART_COLORS.secondary} strokeDasharray="4 4" ifOverflow="extendDomain" label={{ value: goalLabel ?? 'Alvo', fill: CHART_AXIS_TICK.fill, fontSize: 12, position: 'insideTopRight' }} />
+          <ReferenceLine y={goal} stroke={colors.secondary} strokeDasharray="4 4" ifOverflow="extendDomain" label={{ value: goalLabel ?? 'Alvo', fill: CHART_AXIS_TICK.fill, fontSize: 12, position: 'insideTopRight' }} />
         )}
-        <Line type="monotone" dataKey="peso" name="Pesagem" stroke={CHART_COLORS.compare} strokeWidth={1} dot={{ r: 2 }} connectNulls />
-        <Line type="monotone" dataKey="media" name="Média móvel" stroke={CHART_COLORS.primary} strokeWidth={2} dot={false} connectNulls />
+        <Line type="monotone" dataKey="peso" name="Pesagem" stroke={colors.compare} strokeDasharray={seriesDash(1, scheme)} strokeWidth={1} dot={{ r: 2 }} connectNulls />
+        <Line type="monotone" dataKey="media" name="Média móvel" stroke={colors.primary} strokeWidth={2} dot={false} connectNulls />
       </LineChart>
     </ResponsiveContainer>
   );
 }
 
 export function SingleSeriesChart({ rows, unit, dataKey, name, goal, goalLabel }: BodyChartProps & { dataKey: 'gordura' | 'musculo'; name: string }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const dados = rows.filter((linha) => linha[dataKey] != null);
   return (
     <ResponsiveContainer width="100%" height={200}>
@@ -195,9 +209,9 @@ export function SingleSeriesChart({ rows, unit, dataKey, name, goal, goalLabel }
         <BodyAxis unit={unit} />
         <ReTooltip {...TOOLTIP} formatter={(value) => [`${fmtDecimal(Number(value), 1)} ${unit} · estimado`, name]} />
         {goal != null && (
-          <ReferenceLine y={goal} stroke={CHART_COLORS.secondary} strokeDasharray="4 4" ifOverflow="extendDomain" label={{ value: goalLabel ?? 'Alvo', fill: CHART_AXIS_TICK.fill, fontSize: 12, position: 'insideTopRight' }} />
+          <ReferenceLine y={goal} stroke={colors.secondary} strokeDasharray="4 4" ifOverflow="extendDomain" label={{ value: goalLabel ?? 'Alvo', fill: CHART_AXIS_TICK.fill, fontSize: 12, position: 'insideTopRight' }} />
         )}
-        <Line type="monotone" dataKey={dataKey} name={name} stroke={CHART_COLORS.primary} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+        <Line type="monotone" dataKey={dataKey} name={name} stroke={colors.primary} strokeWidth={2} dot={{ r: 3 }} connectNulls />
       </LineChart>
     </ResponsiveContainer>
   );

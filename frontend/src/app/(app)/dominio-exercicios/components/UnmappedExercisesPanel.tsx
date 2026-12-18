@@ -73,7 +73,7 @@ export function UnmappedExercisesPanel({ isAdmin }: { isAdmin: boolean }) {
             <Group gap="xs">
               <ActionIcon
                 variant="light"
-                color="brand"
+                color="mf"
                 aria-label="Página anterior"
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
@@ -82,7 +82,7 @@ export function UnmappedExercisesPanel({ isAdmin }: { isAdmin: boolean }) {
               </ActionIcon>
               <ActionIcon
                 variant="light"
-                color="brand"
+                color="mf"
                 aria-label="Próxima página"
                 disabled={!data.has_more}
                 onClick={() => setOffset(offset + PAGE_SIZE)}

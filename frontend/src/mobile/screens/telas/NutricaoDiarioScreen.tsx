@@ -275,7 +275,7 @@ function NutricaoDiarioContent() {
 
       {dia && date !== null ? (
         <StickyAction>
-          <Button fullWidth size="lg" color="brand" mih={48} leftSection={<IconPlus size={20} />} onClick={() => setEditing({ mode: 'new' })}>
+          <Button fullWidth size="lg" color="mf" mih={48} leftSection={<IconPlus size={20} />} onClick={() => setEditing({ mode: 'new' })}>
             Adicionar refeição
           </Button>
         </StickyAction>
@@ -292,7 +292,7 @@ function NutricaoDiarioContent() {
                 Excluir
               </SheetButton>
               <SheetButton
-                color="brand"
+                color="mf"
                 onClick={() => {
                   setEditing({ mode: 'edit', meal: selectedMeal });
                   setSelectedMeal(null);

@@ -87,7 +87,7 @@ export function PlanosScreen() {
 
       {ia.canGerarPlano ? (
         <StickyAction>
-          <Button fullWidth size="lg" color="brand" mih={48} leftSection={<IconPlus size={20} />} onClick={() => {
+          <Button fullWidth size="lg" color="mf" mih={48} leftSection={<IconPlus size={20} />} onClick={() => {
               setGenerationStarted(true);
               setGenerating(true);
             }}>
@@ -116,7 +116,7 @@ export function PlanosScreen() {
                 <SheetButton variant="default" color="red" onClick={() => setConfirmDelete(true)}>
                   Excluir
                 </SheetButton>
-                <SheetButton color="brand" onClick={() => router.push(`/planos-treino/${selected.id}`)}>
+                <SheetButton color="mf" onClick={() => router.push(`/planos-treino/${selected.id}`)}>
                   Abrir plano
                 </SheetButton>
               </>

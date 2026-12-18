@@ -15,7 +15,7 @@ export function TablePager({ page, totalPages, onChange, visible = true }: Table
   if (!visible || totalPages <= 1) return null;
   return (
     <Group justify="center" mt="md">
-      <Pagination total={totalPages} value={page} onChange={onChange} color="brand" />
+      <Pagination total={totalPages} value={page} onChange={onChange} color="mf" />
     </Group>
   );
 }

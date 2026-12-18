@@ -28,7 +28,7 @@ export function UserAvatar({ userId, hasPhoto, version = 0, size = 32, alt = '' 
   });
 
   return (
-    <Avatar size={size} radius="xl" src={photoQuery.data ?? undefined} color="brand" alt={alt}>
+    <Avatar size={size} radius="xl" src={photoQuery.data ?? undefined} color="mf" alt={alt}>
       {!photoQuery.data && <IconUser size={typeof size === 'number' ? size * 0.55 : 18} />}
     </Avatar>
   );

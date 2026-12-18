@@ -66,7 +66,7 @@ function MacroBar({ row, ajuste }: { row: BalanceRow; ajuste?: MacroTargetAdjust
               <Progress
                 value={acima ? BARRA_CHEIA : Math.min(percentual ?? 0, BARRA_CHEIA)}
                 // A tela não julga passar da meta (como no desktop): mesma cor, o excesso vai em texto.
-                color="brand"
+                color="mf"
                 size="md"
                 aria-label={`${nome}: ${consumidoTexto} de ${formatWithUnit(row.target, unidade, 0)}${acima ? ', acima da meta' : ''}`}
               />

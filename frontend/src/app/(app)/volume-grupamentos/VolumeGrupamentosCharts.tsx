@@ -18,13 +18,14 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartColors,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
   type ChartRows,
+  useChartScheme,
 } from '@/components/charts/chartTheme';
 import { formatFixed, formatKgFixed, formatSetsCount } from '@/lib/format';
 
@@ -104,6 +105,8 @@ export function SparklineChart({ values, color }: { values: Array<number | null>
 }
 
 export function VolumeByGroupChart({ volumeByGroupChartData }: { volumeByGroupChartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={280}>
       <BarChart data={volumeByGroupChartData} margin={{ top: 8, right: 16, left: 0, bottom: 48 }}>
@@ -117,14 +120,16 @@ export function VolumeByGroupChart({ volumeByGroupChartData }: { volumeByGroupCh
           formatter={(value) => formatKgFixed(Number(value), 0)}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
-        <Bar dataKey="t0" name="T-0 (atual)" fill={CHART_COLORS.primary} radius={[4, 4, 0, 0]} />
-        <Bar dataKey="t1" name="T-1 (anterior)" fill={CHART_COLORS.compare} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="t0" name="T-0 (atual)" fill={colors.primary} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="t1" name="T-1 (anterior)" fill={colors.compare} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );
 }
 
 export function TotalVolumeTrendChart({ totalVolumeTrendChartData }: { totalVolumeTrendChartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={280}>
       <LineChart data={totalVolumeTrendChartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -141,9 +146,9 @@ export function TotalVolumeTrendChart({ totalVolumeTrendChartData }: { totalVolu
           type="monotone"
           dataKey="volume"
           name="Volume total"
-          stroke={CHART_COLORS.primary}
+          stroke={colors.primary}
           strokeWidth={2}
-          dot={{ r: 4, fill: CHART_COLORS.primary }}
+          dot={{ r: 4, fill: colors.primary }}
           activeDot={{ r: 6 }}
         />
       </LineChart>
@@ -152,6 +157,8 @@ export function TotalVolumeTrendChart({ totalVolumeTrendChartData }: { totalVolu
 }
 
 export function RepsChart({ repsChartData, currentLabel, previousLabel }: { repsChartData: ChartRows; currentLabel: string; previousLabel: string }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={320}>
       <BarChart data={repsChartData} margin={{ top: 8, right: 16, left: 0, bottom: 48 }}>
@@ -165,8 +172,8 @@ export function RepsChart({ repsChartData, currentLabel, previousLabel }: { reps
           formatter={(value) => `${formatFixed(Number(value), 0)} reps`}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} />
-        <Bar dataKey="atual" name={currentLabel} fill={CHART_COLORS.primary} radius={[4, 4, 0, 0]} />
-        <Bar dataKey="anterior" name={previousLabel} fill={CHART_COLORS.compare} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="atual" name={currentLabel} fill={colors.primary} radius={[4, 4, 0, 0]} />
+        <Bar dataKey="anterior" name={previousLabel} fill={colors.compare} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );

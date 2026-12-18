@@ -434,7 +434,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
               isAdmin={isAdmin}
               disabledReason={dirty ? 'Salve ou desfaça as alterações antes de copiar.' : null}
               variant="light"
-              color="brand"
+              color="mf"
               size="xs"
               leftSection={<IconCopy size={14} />}
               loading={copyMutation.isPending}
@@ -471,7 +471,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
           <AdminButton
             isAdmin={isAdmin}
             disabledReason={dirty ? null : 'Nenhuma alteração para salvar.'}
-            color="brand"
+            color="mf"
             size="xs"
             leftSection={<IconDeviceFloppy size={14} />}
             loading={saveMutation.isPending}
@@ -585,7 +585,7 @@ export function VolumeClassesPanel({
             e a geração de Modelos por IA leem as faixas.
           </Text>
         </div>
-        <AdminButton isAdmin={isAdmin} color="brand" leftSection={<IconPlus size={16} />} onClick={startCreate}>
+        <AdminButton isAdmin={isAdmin} color="mf" leftSection={<IconPlus size={16} />} onClick={startCreate}>
           Novo macro-grupo
         </AdminButton>
       </Group>
@@ -614,7 +614,7 @@ export function VolumeClassesPanel({
 
       {loading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando macro-grupos...</Text>
         </Group>
       )}
@@ -698,7 +698,7 @@ export function VolumeClassesPanel({
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               loading={createMutation.isPending}
               disabled={!newName.trim()}
               onClick={() => createMutation.mutate()}

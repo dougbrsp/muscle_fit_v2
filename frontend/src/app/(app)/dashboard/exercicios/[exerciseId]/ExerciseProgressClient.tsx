@@ -35,7 +35,7 @@ import {
   ErrorState,
   PartialState,
 } from '@/components/dashboard/states';
-import { CHART_COLORS, CHART_LEGEND_STYLE } from '@/components/charts/chartTheme';
+import { CHART_LEGEND_STYLE, chartColors, useChartScheme } from '@/components/charts/chartTheme';
 import { ApiError } from '@/lib/api';
 import type { ProgressionResetField } from '@/lib/analytics-types';
 import {
@@ -454,14 +454,13 @@ export function ExerciseProgressContent({
 // Última exposição comparável vs. a anterior
 // ---------------------------------------------------------------------------
 
-const TONE_COLORS = {
-  positive: CHART_COLORS.positive,
-  negative: CHART_COLORS.negative,
-  neutral: 'var(--mf-ink-2)',
-} as const;
+function toneColor(tone: ReturnType<typeof outcomeTone>, colors: ReturnType<typeof chartColors>): string {
+  return tone === 'neutral' ? 'var(--mf-ink-2)' : colors[tone];
+}
 
 /** Só pinta o desfecho pronto do motor (`metrics[].outcome`). */
 function DeltaText({ row }: { row: ExposurePairRow }) {
+  const colors = chartColors(useChartScheme());
   const text = pairDeltaText(row);
   if (text == null) {
     return (
@@ -471,7 +470,7 @@ function DeltaText({ row }: { row: ExposurePairRow }) {
     );
   }
   return (
-    <Text size="sm" fw={600} c={TONE_COLORS[outcomeTone(row.outcome)]}>
+    <Text size="sm" fw={600} c={toneColor(outcomeTone(row.outcome), colors)}>
       {text}
     </Text>
   );

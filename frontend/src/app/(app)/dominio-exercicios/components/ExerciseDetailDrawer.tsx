@@ -206,7 +206,7 @@ export function ExerciseDetailDrawer({
     >
       {exerciseId == null ? null : detailQuery.isLoading || !form ? (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando exercício...</Text>
         </Group>
       ) : detailQuery.isError ? (
@@ -357,14 +357,14 @@ export function ExerciseDetailDrawer({
                     Duplicar
                   </Button>
                 ) : null}
-                <Button color="brand" onClick={submitForm} loading={saveMutation.isPending} disabled={!form.name.trim()}>
+                <Button color="mf" onClick={submitForm} loading={saveMutation.isPending} disabled={!form.name.trim()}>
                   Salvar
                 </Button>
               </Group>
             ) : (
               <Tooltip label="Ação restrita a administradores">
                 <Group justify="flex-end">
-                  <Button color="brand" disabled>
+                  <Button color="mf" disabled>
                     Salvar
                   </Button>
                 </Group>

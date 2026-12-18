@@ -190,7 +190,7 @@ export function HistoricoScreen() {
       ) : null}
 
       <StickyAction>
-        <Button fullWidth size="lg" color="brand" mih={48} leftSection={<IconPlus size={20} />} onClick={openNew}>
+        <Button fullWidth size="lg" color="mf" mih={48} leftSection={<IconPlus size={20} />} onClick={openNew}>
           Novo treino
         </Button>
       </StickyAction>
@@ -248,7 +248,7 @@ export function HistoricoScreen() {
                 </SheetButton>
               </>
             ) : (
-              <SheetButton color="brand" onClick={() => router.push(`/registro-exercicios/${selected.id}`)}>
+              <SheetButton color="mf" onClick={() => router.push(`/registro-exercicios/${selected.id}`)}>
                 Abrir treino
               </SheetButton>
             )

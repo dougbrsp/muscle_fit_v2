@@ -137,7 +137,7 @@ export function ExecutionDescriptionSection({
           </Button>
         </Tooltip>
         <Button
-          color="brand"
+          color="mf"
           loading={saveMutation.isPending}
           disabled={!isAdmin || !dirty}
           onClick={() => saveMutation.mutate()}

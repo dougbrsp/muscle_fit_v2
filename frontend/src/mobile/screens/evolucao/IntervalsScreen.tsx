@@ -370,7 +370,7 @@ function EditorWellness({ ponto, onDone }: { ponto: IntervalsWellnessTrendPoint;
         <input id="mob-int-hrv" type="number" inputMode="decimal" className={styles.dateInput} value={hrv} onChange={(e) => setHrv(e.currentTarget.value)} disabled={mutation.isPending} />
       </div>
       {erro ? <p className={styles.err} role="alert">{erro}</p> : null}
-      <Button color="brand" fullWidth mih={44} loading={mutation.isPending} disabled={!online} onClick={salvar}>
+      <Button color="mf" fullWidth mih={44} loading={mutation.isPending} disabled={!online} onClick={salvar}>
         Salvar
       </Button>
       {ponto.restingHrSource === 'manual' ? (

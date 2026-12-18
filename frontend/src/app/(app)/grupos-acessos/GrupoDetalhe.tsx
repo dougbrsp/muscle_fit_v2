@@ -75,7 +75,7 @@ export function GrupoDetalhe({ group, catalog, users, currentUserId, canEdit, ca
         {group.editable && (canEdit || canDelete) && (
           <Group gap="xs">
             {canEdit && (
-              <Button variant="light" color="brand" leftSection={<IconPencil size={16} />} onClick={openEdit}>
+              <Button variant="light" color="mf" leftSection={<IconPencil size={16} />} onClick={openEdit}>
                 Editar
               </Button>
             )}
@@ -150,7 +150,7 @@ export function GrupoDetalhe({ group, catalog, users, currentUserId, canEdit, ca
             <Button variant="default" onClick={() => setEditOpen(false)}>
               Cancelar
             </Button>
-            <Button color="brand" disabled={nameError !== null} loading={updateMutation.isPending} onClick={() => updateMutation.mutate()}>
+            <Button color="mf" disabled={nameError !== null} loading={updateMutation.isPending} onClick={() => updateMutation.mutate()}>
               Salvar
             </Button>
           </Group>

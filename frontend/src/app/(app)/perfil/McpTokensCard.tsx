@@ -164,7 +164,7 @@ function CopyField({ value, label }: { value: string; label: string }) {
         {({ copied, copy }) => (
           <Button
             variant="light"
-            color={copied ? 'green' : 'brand'}
+            color={copied ? 'green' : 'mf'}
             leftSection={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
             onClick={copy}
             aria-label={`Copiar ${label.toLowerCase()}`}
@@ -265,7 +265,7 @@ export function McpTokensCard() {
               Conexões MCP (agentes de IA)
             </Title>
           </Group>
-          <Button size="xs" color="brand" onClick={openCreate}>
+          <Button size="xs" color="mf" onClick={openCreate}>
             Nova conexão
           </Button>
         </Group>
@@ -275,7 +275,7 @@ export function McpTokensCard() {
 
         {tokensQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
+            <Loader size="sm" color="mf" />
             <Text c="var(--mf-ink-2)">Carregando conexões...</Text>
           </Group>
         )}
@@ -340,7 +340,7 @@ export function McpTokensCard() {
             <CopyField label="Token" value={created.token} />
             <CopyField label="URL do servidor MCP" value={mcpUrl} />
             <Group justify="flex-end">
-              <Button color="brand" onClick={closeCreate}>
+              <Button color="mf" onClick={closeCreate}>
                 Já copiei
               </Button>
             </Group>
@@ -393,7 +393,7 @@ export function McpTokensCard() {
                 </Button>
                 <Button
                   type="submit"
-                  color="brand"
+                  color="mf"
                   loading={createMutation.isPending}
                   disabled={!name.trim() || domains.length === 0}
                 >

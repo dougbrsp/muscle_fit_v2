@@ -420,7 +420,7 @@ export function AcademiasClient() {
           )}
           <Group mt="md">
             <Button
-              color="brand"
+              color="mf"
               leftSection={<IconPlus size={16} />}
               disabled={!newGymName.trim()}
               loading={createGymMutation.isPending}
@@ -439,7 +439,7 @@ export function AcademiasClient() {
 
       {gymsQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando academias...</Text>
         </Group>
       )}
@@ -475,7 +475,7 @@ export function AcademiasClient() {
                   {controls.canEditAdminFields && (
                     <Tooltip label="Editar academia">
                       <ActionIcon
-                        color="brand"
+                        color="mf"
                         variant="subtle"
                         onClick={(event) => {
                           event.stopPropagation();
@@ -514,7 +514,7 @@ export function AcademiasClient() {
                         <Badge
                           key={day.value}
                           variant={checked ? 'filled' : 'outline'}
-                          color={checked ? 'brand' : 'gray'}
+                          color={checked ? 'mf' : 'gray'}
                           style={{ cursor: 'pointer' }}
                           onClick={(event) => {
                             event.stopPropagation();
@@ -591,7 +591,7 @@ export function AcademiasClient() {
 
         {(equipmentQuery.isLoading || gymCatalogQuery.isLoading) && (
           <Group>
-            <Loader size="sm" color="brand" />
+            <Loader size="sm" color="mf" />
             <Text c="var(--mf-ink-2)">Carregando equipamentos...</Text>
           </Group>
         )}
@@ -663,7 +663,7 @@ export function AcademiasClient() {
 
           {recommendAllQuery.isLoading && (
             <Group>
-              <Loader size="sm" color="brand" />
+              <Loader size="sm" color="mf" />
               <Text c="var(--mf-ink-2)">Carregando prévia...</Text>
             </Group>
           )}
@@ -809,7 +809,7 @@ export function AcademiasClient() {
               )}
               <Button
                 variant="light"
-                color="brand"
+                color="mf"
                 size="xs"
                 leftSection={<IconUpload size={14} />}
                 loading={uploadGymLogoMutation.isPending}
@@ -856,7 +856,7 @@ export function AcademiasClient() {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               disabled={!editGymName.trim()}
               loading={updateGymDetailsMutation.isPending}
               onClick={saveEditGym}

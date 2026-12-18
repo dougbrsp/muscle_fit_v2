@@ -353,7 +353,7 @@ function AnaliseIa({ days }: { days: number }) {
         <Button
           fullWidth
           mih={48}
-          color="brand"
+          color="mf"
           leftSection={<IconBrain size={18} />}
           loading={geracao.isPending}
           disabled={!online}

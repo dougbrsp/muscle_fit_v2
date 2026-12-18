@@ -108,7 +108,7 @@ export function GruposAcessosClient() {
   if (currentUserQuery.isLoading) {
     return (
       <Group>
-        <Loader size="sm" color="brand" />
+        <Loader size="sm" color="mf" />
         <Text c="var(--mf-ink-2)">Carregando...</Text>
       </Group>
     );
@@ -156,7 +156,7 @@ export function GruposAcessosClient() {
         </div>
         {ctrl.canEdit && (
           <Button
-            color="brand"
+            color="mf"
             leftSection={<IconPlus size={16} />}
             onClick={() => {
               createMutation.reset();
@@ -170,7 +170,7 @@ export function GruposAcessosClient() {
 
       {loading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando grupos...</Text>
         </Group>
       )}
@@ -305,7 +305,7 @@ export function GruposAcessosClient() {
               <Button variant="default" onClick={() => setCreateOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" color="brand" disabled={!canCreate} loading={createMutation.isPending}>
+              <Button type="submit" color="mf" disabled={!canCreate} loading={createMutation.isPending}>
                 Criar grupo
               </Button>
             </Group>

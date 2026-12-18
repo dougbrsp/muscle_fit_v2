@@ -4,7 +4,7 @@ import { Badge, Card, Group, Paper, Progress, SimpleGrid, Stack, Text, Title, To
 import { IconHistory, IconLock } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
 import { ChartPlaceholder } from '@/components/charts/ChartPlaceholder';
-import { CHART_COLORS } from '@/components/charts/chartTheme';
+import { chartColors, useChartScheme } from '@/components/charts/chartTheme';
 import { DayPriorityBadge } from './DayPriorityBadge';
 import { NutritionLimitations } from './NutritionLimitations';
 import { TargetBalanceRange } from './TargetBalanceRange';
@@ -23,10 +23,10 @@ const MacroRing = dynamic(() => import('./NutritionCharts').then((m) => m.MacroR
 });
 
 // Mesmas cores das fatias de `NutritionCharts` (consumido, a consumir, acima da meta): legenda do cartão.
-const LEGEND: ReadonlyArray<{ key: RingPart['key']; label: string; color: string }> = [
-  { key: 'within', label: 'Consumido', color: CHART_COLORS.primary },
-  { key: 'to_consume', label: 'Restante', color: CHART_COLORS.compare },
-  { key: 'excess', label: 'Acima da meta', color: CHART_COLORS.secondary },
+const LEGEND: ReadonlyArray<{ key: RingPart['key']; label: string; tone: keyof ReturnType<typeof chartColors> }> = [
+  { key: 'within', label: 'Consumido', tone: 'primary' },
+  { key: 'to_consume', label: 'Restante', tone: 'compare' },
+  { key: 'excess', label: 'Acima da meta', tone: 'secondary' },
 ];
 
 // Largura máxima da barra (100% da meta). Só apresentação: a fração vem do motor
@@ -141,6 +141,7 @@ function MacroTile({ row, ajuste }: { row: BalanceRow; ajuste?: MacroTargetAdjus
  * sem refeição, total incompleto) vem nas limitações rotuladas pela API.
  */
 export function TargetVsIntakeCard({ day }: { day: NutritionDay }) {
+  const colors = chartColors(useChartScheme());
   const MobileView = usePresentationSlot('targetVsIntake');
   if (MobileView) return <MobileView day={day} />;
   const meta = day.target;
@@ -184,7 +185,7 @@ export function TargetVsIntakeCard({ day }: { day: NutritionDay }) {
         <Group gap="md" wrap="wrap" aria-label="Legenda do gráfico">
           {LEGEND.map((item) => (
             <Group key={item.key} gap={6} wrap="nowrap">
-              <span aria-hidden style={{ width: 10, height: 10, borderRadius: 3, background: item.color, display: 'inline-block' }} />
+              <span aria-hidden style={{ width: 10, height: 10, borderRadius: 3, background: colors[item.tone], display: 'inline-block' }} />
               <Text size="xs" c="var(--mf-ink-2)">
                 {item.label}
               </Text>

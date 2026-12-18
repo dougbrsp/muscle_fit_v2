@@ -30,7 +30,6 @@ import { saveStoredWeightUnit } from '@/lib/use-weight-unit';
 import { normalizeTimezone, TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { normalizeWeightUnit, type WeightUnit } from '@/lib/weight-units';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 import { ThemeSchemeToggle } from '@/components/ThemeSchemeToggle';
 import { DevicesCard } from './DevicesCard';
 import { McpTokensCard } from './McpTokensCard';
@@ -387,10 +386,10 @@ export function PerfilClient() {
         <Header title="Meu perfil" description="Dados pessoais, foto, integração com o Intervals.icu e dispositivos pareados." />
       ) : (
       <div>
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Meu perfil
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Dados pessoais, foto, integração com o Intervals.icu e dispositivos pareados.
         </Text>
       </div>
@@ -405,8 +404,8 @@ export function PerfilClient() {
 
       {profileQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando perfil...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando perfil...</Text>
         </Group>
       )}
 
@@ -422,20 +421,20 @@ export function PerfilClient() {
             <>
               <Section>
                 <Stack gap="sm" align="center">
-                  <Avatar size={88} radius="xl" src={photoUrl ?? undefined} color="brand">
+                  <Avatar size={88} radius="xl" src={photoUrl ?? undefined} color="mf">
                     {!photoUrl && <IconUser size={36} />}
                   </Avatar>
                   <Stack gap={6} align="center">
-                    <Text fw={700} size="lg" c={BRAND.textPrimary}>
+                    <Text fw={700} size="lg" c="var(--mf-ink)">
                       {item.username}
                     </Text>
-                    <Badge variant="light" color="brand" size="sm">
+                    <Badge variant="light" color="mf" size="sm">
                       {item.role === 'admin' ? 'Administrador' : 'Usuário'}
                     </Badge>
                   </Stack>
                   <Button
                     variant="light"
-                    color="brand"
+                    color="mf"
                     fullWidth
                     mih={44}
                     leftSection={<IconUpload size={16} />}
@@ -473,23 +472,23 @@ export function PerfilClient() {
               ) : null}
             </>
           ) : (
-          <Card withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Card withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
             <Stack gap="md">
               <Group>
-                <Avatar size={72} radius="xl" src={photoUrl ?? undefined} color="brand">
+                <Avatar size={72} radius="xl" src={photoUrl ?? undefined} color="mf">
                   {!photoUrl && <IconUser size={32} />}
                 </Avatar>
                 <Stack gap={4}>
-                  <Text fw={700} c={BRAND.textPrimary}>
+                  <Text fw={700} c="var(--mf-ink)">
                     {item.username}
                   </Text>
-                  <Badge variant="light" color="brand" size="sm" w="fit-content">
+                  <Badge variant="light" color="mf" size="sm" w="fit-content">
                     {item.role === 'admin' ? 'Administrador' : 'Usuário'}
                   </Badge>
                   <Button
                     size="xs"
                     variant="light"
-                    color="brand"
+                    color="mf"
                     leftSection={<IconUpload size={14} />}
                     onClick={() => photoInputRef.current?.click()}
                     loading={uploadPhotoMutation.isPending}
@@ -507,21 +506,21 @@ export function PerfilClient() {
                   {personalFields}
                   {preferenceFields}
 
-                  <Divider label="Plano nutricional" labelPosition="left" color={BRAND.border} />
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Divider label="Plano nutricional" labelPosition="left" color="var(--mf-hairline)" />
+                  <Text size="sm" c="var(--mf-ink-2)">
                     {nutritionHelp}
                   </Text>
                   {nutritionFields}
 
-                  <Divider label="Cardio" labelPosition="left" color={BRAND.border} />
+                  <Divider label="Cardio" labelPosition="left" color="var(--mf-hairline)" />
                   {cardioFields}
 
-                  <Divider label="Intervals.icu" labelPosition="left" color={BRAND.border} />
+                  <Divider label="Intervals.icu" labelPosition="left" color="var(--mf-hairline)" />
                   {intervalsFields}
 
                   {saveFeedback}
 
-                  <Button type="submit" color="brand" loading={saveProfileMutation.isPending}>
+                  <Button type="submit" color="mf" loading={saveProfileMutation.isPending}>
                     Salvar perfil
                   </Button>
                 </Stack>
@@ -552,7 +551,7 @@ export function PerfilClient() {
             success={passwordSuccess}
           />
 
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Por segurança, contas só podem ser desativadas por um administrador — não é possível desativar a
             própria conta por aqui.
           </Text>

@@ -111,7 +111,7 @@ export function AliasesSection({
           />
           <Button
             variant="light"
-            color="brand"
+            color="mf"
             onClick={() => addMutation.mutate()}
             disabled={!newAlias.trim()}
             loading={addMutation.isPending}

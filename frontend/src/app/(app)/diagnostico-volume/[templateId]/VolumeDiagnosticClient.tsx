@@ -143,7 +143,7 @@ export function VolumeDiagnosticClient() {
   if (!isRouteResolved || (templateId !== null && evaluationQuery.isPending)) {
     return (
       <Group justify="center" py="xl">
-        <Loader color="brand" />
+        <Loader color="mf" />
       </Group>
     );
   }
@@ -164,7 +164,7 @@ export function VolumeDiagnosticClient() {
         </Alert>
         <Button
           variant="light"
-          color="brand"
+          color="mf"
           leftSection={<IconArrowLeft size={16} />}
           onClick={() => router.push('/modelos-treino')}
         >

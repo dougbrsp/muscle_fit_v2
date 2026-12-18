@@ -57,7 +57,7 @@ import {
 } from '@/lib/volume-grupamentos-queries';
 import { GRANULARITY_WINDOW_LABELS, equipmentDisplayRows, sparklineSeries, trendBadge } from '@/lib/volume-grupamentos-view';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { CHART_COLORS } from '@/components/charts/chartTheme';
+import { chartColors, useChartScheme } from '@/components/charts/chartTheme';
 import { formatFixed, formatKgFixed, formatSetsCount } from '@/lib/format';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
@@ -224,7 +224,7 @@ function SlotCaption({
   );
 }
 
-function Sparkline({ values, color = CHART_COLORS.primary }: { values: Array<number | null>; color?: string }) {
+function Sparkline({ values, color }: { values: Array<number | null>; color: string }) {
   const hasData = values.some((value) => value != null && value > 0);
 
   if (!hasData) {
@@ -241,6 +241,8 @@ export function VolumeGrupamentosClient() {
   const PeriodList = usePresentationSlot('periodComparison');
   const RecordList = usePresentationSlot('recordList');
   const PageHeader = usePresentationSlot('pageHeader');
+  // Cores das sparklines resolvidas uma vez aqui, não por linha da tabela.
+  const chartPalette = chartColors(useChartScheme());
   const [granularity, setGranularity] = useState<TrainingVolumeGranularity>('d7');
   const [expandedEquipmentGroups, setExpandedEquipmentGroups] = useState<Set<string>>(new Set());
   const [heatmapViewMode, setHeatmapViewMode] = useState<HeatmapViewMode>('session');
@@ -493,7 +495,7 @@ export function VolumeGrupamentosClient() {
 
       {recentVolumeQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
+          <Loader size="sm" color="mf" />
           <Text c="var(--mf-ink-2)">Carregando dados da Fitness API...</Text>
         </Group>
       )}
@@ -553,7 +555,7 @@ export function VolumeGrupamentosClient() {
         </Paper>
       </SimpleGrid>
 
-      <Tabs defaultValue="comparativos" color="brand">
+      <Tabs defaultValue="comparativos" color="mf">
         <Tabs.List>
           <Tabs.Tab value="comparativos">Comparativos</Tabs.Tab>
           <Tabs.Tab value="tendencia">Tendência</Tabs.Tab>
@@ -612,7 +614,7 @@ export function VolumeGrupamentosClient() {
                     <TrendValue key="r" value={t0?.avg_rpe ?? null} direction={t0?.rpe_direction} formatter={formatRpeOneDecimal} />,
                   ],
                 ],
-                evolution: <Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} />,
+                evolution: <Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color={chartPalette.primary} />,
               };
             })}
           />
@@ -681,7 +683,7 @@ export function VolumeGrupamentosClient() {
                     <Table.Td>
                       <TrendValue value={t0?.avg_rpe ?? null} direction={t0?.rpe_direction} formatter={formatRpeOneDecimal} />
                     </Table.Td>
-                    <Table.Td><Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} /></Table.Td>
+                    <Table.Td><Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color={chartPalette.primary} /></Table.Td>
                   </Table.Tr>
                 );
               })}
@@ -738,7 +740,7 @@ export function VolumeGrupamentosClient() {
                   [<TrendValue key="s" value={t1?.sets_count ?? null} direction={t1?.sets_direction} formatter={formatSetsCount} />],
                   [<TrendValue key="s" value={t0?.sets_count ?? null} direction={t0?.sets_direction} formatter={formatSetsCount} />],
                 ],
-                evolution: <Sparkline values={sparklineSeries(row.byPeriod, (p) => p.sets_count)} />,
+                evolution: <Sparkline values={sparklineSeries(row.byPeriod, (p) => p.sets_count)} color={chartPalette.primary} />,
               };
             })}
           />
@@ -772,7 +774,7 @@ export function VolumeGrupamentosClient() {
                     <Table.Td><TrendValue value={t2?.sets_count ?? null} direction={t2?.sets_direction} formatter={formatSetsCount} /></Table.Td>
                     <Table.Td><TrendValue value={t1?.sets_count ?? null} direction={t1?.sets_direction} formatter={formatSetsCount} /></Table.Td>
                     <Table.Td><TrendValue value={t0?.sets_count ?? null} direction={t0?.sets_direction} formatter={formatSetsCount} /></Table.Td>
-                    <Table.Td><Sparkline values={sparklineSeries(row.byPeriod, (p) => p.sets_count)} /></Table.Td>
+                    <Table.Td><Sparkline values={sparklineSeries(row.byPeriod, (p) => p.sets_count)} color={chartPalette.primary} /></Table.Td>
                   </Table.Tr>
                 );
               })}
@@ -828,7 +830,7 @@ export function VolumeGrupamentosClient() {
                     <TrendValue key="r" value={s0?.avg_rpe ?? null} direction={s0?.rpe_direction} formatter={formatRpeOneDecimal} />,
                   ],
                 ],
-                evolution: <Sparkline values={sparklineSeries(row.by_period, (p) => p.volume_kg)} color={CHART_COLORS.secondary} />,
+                evolution: <Sparkline values={sparklineSeries(row.by_period, (p) => p.volume_kg)} color={chartPalette.secondary} />,
               };
             })}
           />
@@ -877,7 +879,7 @@ export function VolumeGrupamentosClient() {
 
                     <Table.Td><TrendValue value={s0?.volume_kg ?? null} direction={s0?.volume_direction} formatter={formatKgNoDecimals} /></Table.Td>
                     <Table.Td><TrendValue value={s0?.avg_rpe ?? null} direction={s0?.rpe_direction} formatter={formatRpeOneDecimal} /></Table.Td>
-                    <Table.Td><Sparkline values={sparklineSeries(row.by_period, (p) => p.volume_kg)} color={CHART_COLORS.secondary} /></Table.Td>
+                    <Table.Td><Sparkline values={sparklineSeries(row.by_period, (p) => p.volume_kg)} color={chartPalette.secondary} /></Table.Td>
                   </Table.Tr>
                 );
               })}
@@ -943,7 +945,7 @@ export function VolumeGrupamentosClient() {
                       <TrendValue key="w" value={s0?.last_weight_kg ?? null} direction={s0?.last_weight_direction} formatter={formatKgNoDecimals} />,
                     ],
                   ],
-                  evolution: <Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color={CHART_COLORS.compare} />,
+                  evolution: <Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color={chartPalette.compare} />,
                   toggle:
                     row.isTotal && row.groupSize > 1
                       ? { expanded: isExpanded, onToggle: () => toggleEquipmentGroup(row.group.key) }
@@ -1000,7 +1002,7 @@ export function VolumeGrupamentosClient() {
                             {row.groupSize > 1 && (
                               <ActionIcon
                                 variant="subtle"
-                                color="brand"
+                                color="mf"
                                 size="sm"
                                 aria-label={isExpanded ? 'Recolher equipamentos' : 'Expandir equipamentos'}
                                 onClick={() => toggleEquipmentGroup(row.group.key)}
@@ -1025,7 +1027,7 @@ export function VolumeGrupamentosClient() {
 
                       <Table.Td><TrendValue value={s0?.sets_count ?? null} direction={s0?.sets_direction} formatter={formatSetsCount} /></Table.Td>
                       <Table.Td><TrendValue value={s0?.last_weight_kg ?? null} direction={s0?.last_weight_direction} formatter={formatKgNoDecimals} /></Table.Td>
-                      <Table.Td><Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color={CHART_COLORS.compare} /></Table.Td>
+                      <Table.Td><Sparkline values={sparklineSeries(row.byPeriod, (p) => p.volume_kg)} color={chartPalette.compare} /></Table.Td>
                     </Table.Tr>
                   );
                 })}
@@ -1063,7 +1065,7 @@ export function VolumeGrupamentosClient() {
             )}
             {trainingVolumeQuery.isLoading && (
               <Group>
-                <Loader size="sm" color="brand" />
+                <Loader size="sm" color="mf" />
                 <Text c="var(--mf-ink-2)">Carregando tendência...</Text>
               </Group>
             )}
@@ -1073,7 +1075,7 @@ export function VolumeGrupamentosClient() {
                 <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
                   <Group justify="space-between" mb="xs">
                     <Title order={3} c="var(--mf-ink)">Repetições por {groupingLabelLower}</Title>
-                    <Badge color="brand" variant="light">{windowLabels.title}: {windowLabels.currentLabel} x {windowLabels.previousLabel}</Badge>
+                    <Badge color="mf" variant="light">{windowLabels.title}: {windowLabels.currentLabel} x {windowLabels.previousLabel}</Badge>
                   </Group>
                   {repsChartData.length > 0 ? (
                     <RepsChart repsChartData={repsChartData} currentLabel={windowLabels.currentLabel} previousLabel={windowLabels.previousLabel} />
@@ -1085,7 +1087,7 @@ export function VolumeGrupamentosClient() {
                 <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
                   <Group justify="space-between" mb="xs">
                     <Title order={3} c="var(--mf-ink)">Variação por grupamento</Title>
-                    <Badge color="brand" variant="light">Aumento ou queda no período</Badge>
+                    <Badge color="mf" variant="light">Aumento ou queda no período</Badge>
                   </Group>
                   <Text c="var(--mf-ink-2)" size="sm" mb="sm">
                     Janelas de {windowLabels.title.toLowerCase()} definidas pelo backend
@@ -1168,7 +1170,7 @@ export function VolumeGrupamentosClient() {
           <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
             <Group justify="space-between" mb="xs">
               <Title order={3} c="var(--mf-ink)">Mapa de calor por {groupingLabelLower}</Title>
-              <Badge color="brand" variant="light">Tamanho: séries · Cor: carga média</Badge>
+              <Badge color="mf" variant="light">Tamanho: séries · Cor: carga média</Badge>
             </Group>
             <Group align="flex-end" mb="md">
               <Select
@@ -1210,7 +1212,7 @@ export function VolumeGrupamentosClient() {
                 />
               )}
             </Group>
-            {heatmapIsLoading && <Loader size="sm" color="brand" />}
+            {heatmapIsLoading && <Loader size="sm" color="mf" />}
             {heatmapIsError && (
               <Alert color="red" icon={<IconAlertTriangle />}>Não foi possível carregar os dados do mapa de calor para o período selecionado.</Alert>
             )}

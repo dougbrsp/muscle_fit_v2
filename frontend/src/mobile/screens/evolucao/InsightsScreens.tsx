@@ -132,7 +132,7 @@ function InsightsDashboardContent() {
                     <Switch
                       checked={silenciados}
                       onChange={(e) => setSilenciados(e.currentTarget.checked)}
-                      color="brand"
+                      color="mf"
                       aria-label="Mostrar também os que você já viu"
                     />
                   }
@@ -283,7 +283,7 @@ export function InsightsIaScreen() {
           <Button
             fullWidth
             size="lg"
-            color="brand"
+            color="mf"
             mih={48}
             leftSection={<IconBrain size={18} />}
             loading={gerar.isPending}

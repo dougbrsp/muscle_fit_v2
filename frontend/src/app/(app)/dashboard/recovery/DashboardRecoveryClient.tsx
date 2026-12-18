@@ -15,6 +15,7 @@ import {
   Text,
   Title,
   Tooltip,
+  useComputedColorScheme,
 } from '@mantine/core';
 import { IconInfoCircle, IconLock } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
@@ -43,7 +44,7 @@ import {
   readyAtLabel,
   reassessLabel,
   recommendationLabel,
-  RECOVERY_BODY_MAP_COLORS,
+  recoveryBodyMapColors,
   SIGNAL_BUCKET_HINTS,
   SIGNAL_BUCKET_LABELS,
   SIGNAL_BUCKET_ORDER,
@@ -107,8 +108,8 @@ const RECOVERY_WINDOWS = ['7d', 'cycle', '28d', 'custom'] as const satisfies rea
 // Escala do mapa corporal: intensidade cresce com a gravidade (pronto = 1 ...
 // evitar = 3) e as cores seguem a ordem canônica — o pior estado vence quando
 // grupos da mesma região divergem. Numeração e cores moram juntas em
-// `lib/dashboard-recovery.ts` (`bodyMapEntries`/`RECOVERY_BODY_MAP_COLORS`).
-const BODY_MAP_LEGEND = statusLegend('readiness');
+// `lib/dashboard-recovery.ts` (`bodyMapEntries`/`recoveryBodyMapColors`); a
+// legenda usa o mesmo esquema de cor da arte (`MapaCorporal`).
 
 export function DashboardRecoveryClient() {
   // COD-14: o mapa corporal vem sob demanda; começa a baixar já na montagem.
@@ -378,6 +379,9 @@ function PainelDeSinais({
  */
 function MapaCorporal({ grupos }: { grupos: RecoveryGroup[] }) {
   const itens = useMemo(() => bodyMapEntries(grupos), [grupos]);
+  const scheme = useComputedColorScheme('dark');
+  const colors = useMemo(() => recoveryBodyMapColors(scheme), [scheme]);
+  const legend = useMemo(() => statusLegend('readiness', scheme), [scheme]);
   return (
     <Paper
       withBorder
@@ -394,7 +398,7 @@ function MapaCorporal({ grupos }: { grupos: RecoveryGroup[] }) {
             Toque em um grupo para ver o detalhe
           </Badge>
         </Group>
-        <MuscleBodyMap items={itens} colors={RECOVERY_BODY_MAP_COLORS} legend={BODY_MAP_LEGEND} />
+        <MuscleBodyMap items={itens} colors={colors} legend={legend} />
       </Stack>
     </Paper>
   );
