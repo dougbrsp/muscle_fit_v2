@@ -48,6 +48,12 @@ def _from_rpe(s: dict[str, Any], e1rm: Optional[Decimal]) -> Optional[float]:
     return None
 
 
+def from_executed_anchor(s: dict[str, Any], anchor_kg: Optional[Decimal]) -> bool:
+    """A carga da serie sai de `anchor_kg` em `resolve_set_loads` (% da ancora, sem carga absoluta)?
+    Com a ancora EXECUTADA, a serie ja nasce da carga real (ex.: ja reduzida no deload)."""
+    return anchor_kg is not None and s.get("load_kg") is None and s.get("load_pct") is not None and s.get("load_basis") == BASIS_ANCHOR
+
+
 def _from_reference(s: dict[str, Any], anchor: Optional[Decimal], e1rm: Optional[Decimal]) -> Optional[float]:
     """Carga SEM arredondar por pct/RPE; `None` sem referencia."""
     pct, basis = s.get("load_pct"), s.get("load_basis")

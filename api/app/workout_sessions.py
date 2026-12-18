@@ -845,15 +845,17 @@ def get_session_detail(
                           default={}, event="strength.current_e1rm_failed")
                 if planned else {}
             )
+            # Teto de RPE pelo MESMO dono e overlay de seguranca de hoje do POST, em leitura unica (#561).
+            intensities = (
+                safe_read(effective_intensity.resolve_for_logged_exercises, conn, [p[1]["id"] for p in planned],
+                          default={}, event="strength.intensity_failed")
+                if planned else {}
+            )
             for ex, plan_row, plan, frozen, confirmed in planned:
                 step, ceiling = inputs.get(plan_row["id"], (None, None))
                 e1rm = e1rm_by_pair.get(_pair_key(plan_row.get("plan_mapping_id"), plan_row.get("equipment_id")))
-                # Teto de RPE pelo MESMO dono e overlay de seguranca de hoje do POST (uma leitura por
-                # exercicio de forca). Leitura falha -> sem e1RM: vale a carga congelada, nunca carga sem teto.
-                intensity = safe_read(
-                    effective_intensity.resolve_for_logged_exercise, conn, plan_row["id"],
-                    event="strength.intensity_failed",
-                )
+                # Leitura falha -> sem e1RM: vale a carga congelada, nunca carga sem teto.
+                intensity = intensities.get(plan_row["id"])
                 rpe_ceiling = None if intensity is None else intensity.ceiling
                 if intensity is None:
                     e1rm = None

@@ -26,8 +26,8 @@ from ..deload import deload_kept_set_indices, deload_load_kg, deload_session_pla
 from ..next_set_load import REASON_RULE_MATCHED, NextSetLoad, SetFacts, derived_direction, pain_next_set_load
 from ..progression_engine import HOLD, cap_load_to_ceiling
 from .generation import cap_rpe, cap_set_plan_rpe, increment_for_step, logged_set_type, reps_prefill
-from .prescription import anchor_index, resolve_set_loads
-from .set_plan import BASIS_ANCHOR, SET_TYPE_LABELS, normalize_set_plan
+from .prescription import anchor_index, from_executed_anchor, resolve_set_loads
+from .set_plan import SET_TYPE_LABELS, normalize_set_plan
 
 @dataclass(frozen=True)
 class PlannedNextSetLoad(NextSetLoad):
@@ -72,11 +72,6 @@ def session_plan(set_plan: Sequence[dict[str, Any]], deload: bool = False) -> li
     return deload_set_plan(set_plan) if deload else list(set_plan)
 
 
-def _from_executed_anchor(s: Mapping[str, Any], anchor: Optional[Decimal]) -> bool:
-    """A carga da serie sai da ancora EXECUTADA (% dela, sem carga absoluta)?"""
-    return anchor is not None and s.get("load_kg") is None and s.get("load_pct") is not None and s.get("load_basis") == BASIS_ANCHOR
-
-
 def read_plan(set_plan_json: Any, prescription_json: Any = None) -> tuple[list[dict[str, Any]], list[Optional[float]]]:
     """`set_plan` canonico (`[]` se ausente/invalido) e as cargas PREVISTAS congeladas por serie
     (`prescription_json.series[].load_kg`, `None` onde faltam)."""
@@ -108,7 +103,8 @@ def next_planned_set(
     A carga nunca passa de `max_load_kg` (teto do par); o RPE do plano e cortado pelo teto de
     RPE (`rpe_ceiling`) ANTES da carga, como na geracao (a ancora pelo RPE x reps usa o RPE cortado).
     Deload (#508 E5b): o plano de deload (series cortadas, RPE do deload); a carga e a prevista do
-    plano normal no fator do deload, exceto a que sai da ancora executada (ja reduzida)."""
+    plano normal, no teto do par e depois no fator do deload (a ordem da ficha), exceto a que sai da
+    ancora executada (ja reduzida; predicado do dono `prescription.from_executed_anchor`)."""
     load_plan = cap_set_plan_rpe(set_plan, rpe_ceiling)[0]
     frozen = [*frozen_loads, *[None] * (len(load_plan) - len(frozen_loads))]
     if deload:
@@ -125,9 +121,10 @@ def next_planned_set(
     load = resolve_set_loads(load_plan, anchor_kg=anchor, e1rm_kg=e1rm, increment=increment)[idx]
     if load is None:
         load = _decimal(frozen[idx])
-    if deload and not _from_executed_anchor(load_plan[idx], anchor):
-        load = _decimal(deload_load_kg(load, increment.step_kg))
+    # Teto ANTES do fator, como a ficha (`services`: series no teto, depois `deload_series`).
     load = cap_load_to_ceiling(load, max_load_kg)
+    if deload and not from_executed_anchor(load_plan[idx], anchor):
+        load = _decimal(deload_load_kg(load, increment.step_kg))
     s = plan[idx]
     return {
         "index": idx,

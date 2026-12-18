@@ -44,7 +44,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import Enum
 from fractions import Fraction
-from typing import Any, Final, Iterable, Mapping, Optional, Sequence
+from typing import Any, Final, Iterable, Mapping, Optional, Sequence, Union
 
 from .prescription_defaults import defaults_for
 from .session_status import SESSION_STATUS_DONE, is_closed_session
@@ -245,7 +245,7 @@ class DeloadPrescription:
     training_goal: str
     working_load_kg: Optional[float]
     load_kg: Optional[float]
-    target_rpe: int
+    target_rpe: Union[int, float]
     reps_target: Optional[int]
     sets_count: Optional[int]
     load_factor: float = float(DELOAD_LOAD_FACTOR)
@@ -363,6 +363,37 @@ def _without_technique(row: dict[str, Any], technique_code: Any) -> None:
         row["application_loads_kg"] = []
 
 
+def strength_item_deload(
+    prescription: DeloadPrescription, item: Mapping[str, Any]
+) -> tuple[DeloadPrescription, Optional[list[dict[str, Any]]]]:
+    """Motor de força (#508 E5b, #561): a prescrição de deload do item de força e as séries de deload,
+    a MESMA conta da ficha da sessão (`deload_plan_item`), do briefing e do contexto de decisão.
+    `item` no formato da ficha: `series` (previstas), `set_plan`, `load_increment_kg`, `max_load_kg`
+    (teto do par) e `prescription.effective_rpe_ceiling`. Séries no teto do par ANTES do fator (a ordem
+    do ao vivo, `strength.live.next_planned_set`), RPE no teto efetivo e depois no do deload; carga e
+    séries do item = as da âncora do plano (uma carga, um corte). Sem carga na âncora, a prescrição
+    dada (trilha/sugerida) segue valendo. Item sem `series`: a prescrição como veio e `None`."""
+    from .progression_engine import cap_load_to_ceiling
+    from .strength.generation import anchor_load, work_sets_count
+
+    series = item.get("series")
+    if not series:
+        return prescription, None
+    ceiling = (item.get("prescription") or {}).get("effective_rpe_ceiling")
+    max_load = item.get("max_load_kg")
+    series = [
+        {**s, "load_kg": float(cap_load_to_ceiling(Decimal(str(s["load_kg"])), max_load))} if s.get("load_kg") is not None else s
+        for s in series
+    ]
+    plan = _series_plan(series, item.get("set_plan"))
+    working = anchor_load(plan, [s.get("load_kg") for s in series])
+    out = deload_series(series, item.get("load_increment_kg"), item.get("set_plan"), ceiling)
+    anchor = anchor_load([plan[i] for i in deload_kept_set_indices(plan)], [s["load_kg"] for s in out])
+    if anchor is not None:
+        prescription = replace(prescription, working_load_kg=working, load_kg=anchor)
+    return replace(prescription, sets_count=work_sets_count(out), target_rpe=_rpe_target_under(ceiling)), out
+
+
 def deload_plan_item(
     item: Mapping[str, Any],
     prescription: DeloadPrescription,
@@ -392,22 +423,8 @@ def deload_plan_item(
     sets = prescription.sets_count
     target_rpe = DELOAD_TARGET_RPE
     if out.get("series"):
-        # #508 E5b: séries de força cortadas, RPE na ordem do ao vivo (teto efetivo, depois o do deload)
-        # e carga no fator; a carga e as séries do item saem delas (a âncora do plano): uma carga, um corte.
-        from .strength.generation import anchor_load, work_sets_count
-
-        ceiling = (shown or {}).get("effective_rpe_ceiling")
-        target_rpe = _rpe_target_under(ceiling)
-        plan = _series_plan(out["series"], out.get("set_plan"))
-        working = anchor_load(plan, [s.get("load_kg") for s in out["series"]])
-        out["series"] = deload_series(out["series"], out.get("load_increment_kg"), out.get("set_plan"), ceiling)
-        kept_plan = [plan[i] for i in deload_kept_set_indices(plan)]
-        anchor = anchor_load(kept_plan, [s["load_kg"] for s in out["series"]])
-        sets = work_sets_count(out["series"])
-        if anchor is not None:  # sem carga na âncora: a prescrição de deload (trilha/sugerida) segue valendo
-            load = anchor
-            prescription = replace(prescription, working_load_kg=working, load_kg=anchor)
-        prescription = replace(prescription, sets_count=sets, target_rpe=target_rpe)
+        prescription, out["series"] = strength_item_deload(prescription, out)
+        load, sets, target_rpe = prescription.load_kg, prescription.sets_count, prescription.target_rpe
     updates: dict[str, Any] = {"rpe_target": str(target_rpe)}
     if load is not None:
         updates["suggested_load_kg"] = load
@@ -433,11 +450,16 @@ def deload_plan_item(
     return out
 
 
-def _rpe_target_under(ceiling: Any) -> int:
-    """`DELOAD_TARGET_RPE`, nunca acima do teto exibido (inteiro)."""
-    if isinstance(ceiling, int) and not isinstance(ceiling, bool):
-        return min(DELOAD_TARGET_RPE, ceiling)
-    return DELOAD_TARGET_RPE
+def _rpe_target_under(ceiling: Any) -> Union[int, float]:
+    """`DELOAD_TARGET_RPE`, nunca acima do teto exibido, pelo MESMO corte das séries
+    (`strength.generation.cap_rpe`): teto 5,5 -> 5.5, como as séries. Valor inteiro sai `int`
+    ("5", não "5.0"); teto ilegível (bool, texto) é ignorado, como antes."""
+    from .strength.generation import cap_rpe
+
+    if isinstance(ceiling, bool) or not isinstance(ceiling, (int, float, Decimal)):
+        return DELOAD_TARGET_RPE
+    value = cap_rpe(DELOAD_TARGET_RPE, ceiling)
+    return int(value) if float(value).is_integer() else float(value)
 
 
 def pair_deload_prescription(
