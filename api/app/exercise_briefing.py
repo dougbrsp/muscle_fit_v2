@@ -47,7 +47,7 @@ from .db import transaction
 from .domain import exercise_briefing as briefing
 from .domain.strength.history import is_strength_item
 from .domain.equipment_context import manufacturer_columns_sql, manufacturer_fields, manufacturer_join_sql
-from .domain.deload import deload_allows_technique, item_deload_prescription
+from .domain.deload import deload_allows_technique, item_deload_prescription, strength_item_deload
 from .domain.training_goal import goal_value, sql_goal_is
 from .domain.training_history import DEFAULT_SESSION_WINDOW, TrainingHistoryRepository
 from .gyms import PUBLIC_ASSETS_DOMAIN, manufacturer_editor
@@ -386,12 +386,16 @@ def get_exercise_briefing(
     # diferentes e saem em campos diferentes; `trend` fica so por
     # compatibilidade e e DERIVADO do desempenho.
     if deload["active"]:
-        deload["prescription"] = item_deload_prescription(
-            track_working_load_kg=(track or {}).get("working_load_kg"),
-            snapshot={**prescription, "training_goal": goal},
-            plan_row=item,
-            step_kg=item.get("load_increment_kg"),
-        ).to_dict()
+        # #561: item de forca = a mesma carga de deload da ficha e da sessao (dono `strength_item_deload`).
+        deload["prescription"] = strength_item_deload(
+            item_deload_prescription(
+                track_working_load_kg=(track or {}).get("working_load_kg"),
+                snapshot={**prescription, "training_goal": goal},
+                plan_row=item,
+                step_kg=item.get("load_increment_kg"),
+            ),
+            item,
+        )[0].to_dict()
     else:
         deload["prescription"] = None
 

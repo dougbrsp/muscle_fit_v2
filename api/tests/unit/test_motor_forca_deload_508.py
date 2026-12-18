@@ -329,8 +329,8 @@ def test_deload_com_teto_de_rpe_abaixo_do_deload_e_teto_de_carga():
     top = live.next_planned_set(
         PLANO, _rec((30, WARMUP)), e1rm_kg=100, step_kg=2.5, deload=True, rpe_ceiling=5, max_load_kg=55
     )
-    # RPE: teto efetivo 5 vence o do deload (6); carga: 100 -> fator 60 -> teto do par 55
-    assert top["rpe"] == 5 and top["load_kg"] == 55.0
+    # RPE: teto efetivo 5 vence o do deload (6); carga (#561, ordem da ficha): 100 -> teto do par 55 -> fator
+    assert top["rpe"] == 5 and top["load_kg"] == deload.deload_load_kg(55, 2.5) == 32.5
     # a ficha aplica a mesma ordem de corte do RPE
     ficha = _ficha(VALIDO)
     assert {s.get("rpe") for s in deload.deload_series(ficha["series"], 2.5, ficha["set_plan"], 5)[1:]} == {5}

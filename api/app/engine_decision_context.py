@@ -55,7 +55,13 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable, Mapping, Optional
 
 from .domain.form_practice import FORM_PRACTICE_COLUMN, is_form_practice
-from .domain.deload import DeloadPrescription, deload_next_set_load, is_deload_session, item_deload_prescription
+from .domain.deload import (
+    DeloadPrescription,
+    deload_next_set_load,
+    is_deload_session,
+    item_deload_prescription,
+    strength_item_deload,
+)
 from .domain.exercise_briefing import DECISION_LABELS
 from .domain.next_set_load import (
     DEFAULT_RULESET,
@@ -376,7 +382,7 @@ def group_decisions_from_rows(rows: Iterable[Mapping[str, Any]]) -> list[GroupDe
 IN_PROGRESS_SNAPSHOT_SQL = """
 SELECT e.id AS exercise_row_id, wpe.prescription_json, wpe.reps_target AS plan_reps_target, a.deload_source,
        wpe.mapping_id AS plan_mapping_id, wpe.preferred_equipment_id AS plan_gym_equipment_id,
-       wpe.training_goal AS plan_training_goal
+       wpe.training_goal AS plan_training_goal, wpe.set_plan_json
 FROM exercises e
 JOIN activities a ON a.id = e.activity_id
 JOIN workout_plan_exercises wpe ON wpe.id = e.workout_plan_exercise_id
@@ -445,6 +451,7 @@ def load_pair_context(conn: Any, user_id: Any, mapping_id: Any, gym_equipment_id
     training_goal = DEFAULT_GOAL.value
     deload = None
     ids = (_int(user_id), _int(mapping_id), _int(gym_equipment_id))
+    max_load_kg = read_pair_load_ceiling(conn, user_id, mapping_id, gym_equipment_id)
     if None not in ids:
         row = _fetchone(conn, IN_PROGRESS_SNAPSHOT_SQL, ids)
         decision = decision_from_snapshot(row.get("prescription_json")) if row else None
@@ -456,7 +463,7 @@ def load_pair_context(conn: Any, user_id: Any, mapping_id: Any, gym_equipment_id
             if is_deload_session(row.get("deload_source")):
                 deload = load_deload_prescription(
                     conn, ids[0], ids[1], ids[2], row.get("prescription_json"), step_kg, row.get("plan_reps_target"),
-                    plan_row=row,
+                    plan_row=row, max_load_kg=max_load_kg,
                 )
     return PairEngineContext(
         step_kg=step_kg,
@@ -465,7 +472,7 @@ def load_pair_context(conn: Any, user_id: Any, mapping_id: Any, gym_equipment_id
         training_goal=training_goal,
         load_convention=read_pair_load_convention(conn, mapping_id, gym_equipment_id),
         deload=deload,
-        max_load_kg=read_pair_load_ceiling(conn, user_id, mapping_id, gym_equipment_id),
+        max_load_kg=max_load_kg,
     )
 
 
@@ -487,6 +494,9 @@ def read_exercise_form_practice(conn: Any, user_id: Any, exercise_id: Any) -> bo
     return is_form_practice(row.get(FORM_PRACTICE_COLUMN)) if row else False
 
 
+_NOT_READ = object()  # teto do par ainda nao lido
+
+
 def load_deload_prescription(
     conn: Any,
     user_id: Any,
@@ -497,6 +507,7 @@ def load_deload_prescription(
     plan_reps_target: Any = None,
     *,
     plan_row: Optional[Mapping[str, Any]] = None,
+    max_load_kg: Any = _NOT_READ,
 ) -> DeloadPrescription:
     """Prescricao de deload do exercicio em andamento (M97 D): base = a carga
     sugerida pela faixa %1RM congelada (forca com e1RM), senao a de trabalho
@@ -530,12 +541,31 @@ def load_deload_prescription(
     goal = plan_training_goal(prescription_json)
     with conn.cursor() as cur:
         working = deload_periods.track_working_load_safe(cur, user_id, mapping_id, gym_equipment_id, goal)
-    return item_deload_prescription(
+    snapshot = frozen_snapshot(prescription_json)
+    prescription = item_deload_prescription(
         track_working_load_kg=working,
-        snapshot=frozen_snapshot(prescription_json),
+        snapshot=snapshot,
         plan_row={"reps_target": plan_reps_target, "training_goal": goal},
         step_kg=step_kg,
     )
+    # #561: item de forca = a mesma carga de deload da ficha e da sessao (dono `strength_item_deload`),
+    # com o `set_plan` e o teto do par (lido so para item de forca). Teto de RPE: o congelado (a ficha aplica o
+    # overlay de hoje), entao so o RPE-alvo pode diferir da ficha; a carga nao depende dele.
+    if not snapshot.get("series"):
+        return prescription
+    from .domain.strength.live import read_plan
+
+    item = {
+        "series": snapshot["series"],
+        "set_plan": read_plan((plan_row or {}).get("set_plan_json"))[0] or None,
+        "load_increment_kg": step_kg,
+        # `max_load_kg` ja lido pelo chamador evita a segunda leitura (sentinela = ler aqui).
+        "max_load_kg": read_pair_load_ceiling(conn, user_id, mapping_id, gym_equipment_id)
+        if max_load_kg is _NOT_READ
+        else max_load_kg,
+        "prescription": snapshot,
+    }
+    return strength_item_deload(prescription, item)[0]
 
 
 def read_pair_load_ceiling(conn: Any, user_id: Any, mapping_id: Any, gym_equipment_id: Any) -> Optional[Decimal]:

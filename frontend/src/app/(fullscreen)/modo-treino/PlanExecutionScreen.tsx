@@ -2825,7 +2825,8 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   // Motor de força (#508): exercício com `series` do servidor segue o plano por série. A carga
   // da série atual é a `next_set_load` devolvida ao salvar a anterior, senão a prevista da série.
   const sessionStrength = strengthSessionQuery.data?.exercises?.find((ex) => ex.id === current.loggedRow?.id);
-  // Deload/sem plano (`strength_plan_active === false`): segue o caminho sem `series`.
+  // Sem plano de força (`strength_plan_active === false`): segue o caminho sem `series`.
+  // Sessão de deload não cai aqui: o plano de deload (aquecimento, top set, back-off) vem do backend com `strength_plan_active`.
   const strengthSeries =
     hasStrengthSeries(current.planExercise.series) && strengthPlanApplies(sessionStrength?.strength_plan_active)
       ? current.planExercise.series
