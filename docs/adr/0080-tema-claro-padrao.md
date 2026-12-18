@@ -3,7 +3,7 @@
 - **Status**: Aceita, 2026-12-18
 - **Data**: 2026-12-18
 - **Issue**: #559
-- **Relaciona-se a**: [Proposta visual](../design/559-proposta-visual.md) (tokens, seções 5 e 7); [brand guide](../brand/brand-guide.md). Código: `frontend/src/lib/theme/light-theme-flag.ts` (`themeColorSchemeManager`), `frontend/src/app/layout.tsx`, `frontend/src/app/providers.tsx`, `frontend/src/theme.ts` (`THEME_COLOR`).
+- **Relaciona-se a**: [Proposta visual](../design/559-proposta-visual.md) (tokens, seções 5 e 7); [brand guide](../brand/brand-guide.md). Código: `frontend/src/lib/theme/color-scheme-manager.ts` (`themeColorSchemeManager`), `frontend/src/app/layout.tsx`, `frontend/src/app/providers.tsx`, `frontend/src/theme.ts` (`THEME_COLOR`).
 
 ## Contexto
 

@@ -32,6 +32,8 @@ export function syncThemeColor(scheme: MantineColorScheme): void {
 /** `localStorageColorSchemeManager` que também sincroniza o `theme-color`. */
 export function themeColorSchemeManager(): MantineColorSchemeManager {
   const inner = localStorageColorSchemeManager({ key: COLOR_SCHEME_STORAGE_KEY });
+  let mql: MediaQueryList | undefined;
+  const onSystem = () => syncThemeColor(inner.get('light'));
   return {
     ...inner,
     get: (defaultValue) => {
@@ -40,11 +42,25 @@ export function themeColorSchemeManager(): MantineColorSchemeManager {
       return scheme;
     },
     // Mudança vinda de outra aba também atualiza o theme-color.
-    subscribe: (onUpdate) =>
+    subscribe: (onUpdate) => {
       inner.subscribe((scheme) => {
         syncThemeColor(scheme);
         onUpdate(scheme);
-      }),
+      });
+      // Com `auto`, a troca de tema do sistema com o app aberto muda a meta.
+      mql?.removeEventListener('change', onSystem);
+      try {
+        mql = window.matchMedia('(prefers-color-scheme: dark)');
+        mql.addEventListener('change', onSystem);
+      } catch {
+        mql = undefined;
+      }
+    },
+    unsubscribe: () => {
+      inner.unsubscribe();
+      mql?.removeEventListener('change', onSystem);
+      mql = undefined;
+    },
     set: (value) => {
       inner.set(value);
       syncThemeColor(value);

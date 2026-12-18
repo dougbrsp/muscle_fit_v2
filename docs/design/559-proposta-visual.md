@@ -170,7 +170,7 @@ Nota: recalculada em 18/12 sobre os tokens atuais (`bg` `#F2F3F5`, `surface-sunk
 
 Mínimo por fundo: branco 5,18 (`orange-700`); `bg` 4,66 (`orange-700`); vidro efetivo 4,53 (`orange-700`); `surface-sunken` 4,37 (`orange-700`, já proibido ali). Nenhuma combinação em uso fica abaixo de 4,5; as linhas FALHA são combinações proibidas.
 
-Cabeçalho e navegação (`glass-strong`, 0,58): o vidro é translúcido, então a razão de `ink-3` depende do que rola atrás. Sobre `bg` ou mancha B passa (5,84 / 5,49); com um cartão branco atrás, 6,09. Com a cor primária (#C2410C) sob o vidro, o fundo composto é #E5AF99 e `ink-3` cai para 3,18 (`ink` 8,82); com superfície escura (`ink`) atrás, 2,33 (`ink` 6,46). O blur de 24 px dilui esses casos (um bloco pequeno não domina a média), mas `ink-3` não tem garantia sobre conteúdo saturado ou escuro rolando atrás; por isso `glass-strong` não desce de 0,58 e rótulos de navegação usam `ink-2` ou `ink`.
+Cabeçalho e navegação (`glass-strong`, 0,58): o vidro é translúcido, então a razão de `ink-3` depende do que rola atrás. Sobre `bg` ou mancha B passa (5,84 / 5,49); com um cartão branco atrás, 6,09. Com a cor primária (#C2410C) sob o vidro, o fundo composto é #E5AF99 e `ink-3` cai para 3,18 (`ink` 8,82); com superfície escura (`ink`) atrás, 2,33 (`ink` 6,46). O blur dilui esses casos (24 px no desktop; o shell mobile usa 18 px, dentro do orçamento de 24 px) (um bloco pequeno não domina a média), mas `ink-3` não tem garantia sobre conteúdo saturado ou escuro rolando atrás; por isso `glass-strong` não desce de 0,58 e rótulos de navegação usam `ink-2` ou `ink`.
 
 Não texto (3:1): `border-input` #828A92 sobre `bg` 3,15; anel de foco `orange-700` sobre `bg` 4,66; traço de gráfico `#E8451C` sobre `bg` 3,57. O `#FF9500` como traço fino (1,98) só entra com marcador e rótulo direto, nunca como única distinção. Os estados antigos do Modo Treino (`#FFCA28`, `#32D483`) foram feitos para fundo escuro e não servem no claro.
 
@@ -207,7 +207,7 @@ Versão instalada: `@mantine/core` 7.17, `ColorSchemeScript defaultColorScheme="
 - Ajuste 1: o seletor "Tema claro (prévia)" fica atrás de uma flag (como `useMobileUi`), visível só para quem testa, até todas as telas da fase em curso estarem migradas. Motivo: 243 arquivos usam `BRAND.`/`WORKOUT_MODE_TOKENS` e 25 arquivos têm 132 hex soltos; uma tela não migrada ficaria escura dentro do tema claro.
 - Ajuste 2: a preferência é por aparelho na fase 2 (sem backend). Levar para o perfil do usuário só depois da paridade, se o usuário quiser, porque exigiria coluna nova e migração.
 - `themeColor`: implementado diferente do previsto. Um par com `media: (prefers-color-scheme)` seguiria o sistema, não o esquema do app (sistema claro daria barra clara sobre o app escuro). O `layout.tsx` mantém o valor escuro estático e o manager de esquema troca o `<meta name="theme-color">` no cliente (`THEME_COLOR` no `theme.ts`). O `manifest` do PWA segue escuro até a virada do padrão.
-- Flag (histórico da fase 1; removida pelo [ADR 0080](../adr/0080-tema-claro-padrao.md)): `lib/theme/light-theme-flag.ts`, no padrão de `lib/mobile/flags.ts`. Precedência: query `?tema-claro=1|0` (persistida), `localStorage['musclefit.flag.light-theme']` (`on`/`off`), `NEXT_PUBLIC_LIGHT_THEME`. Com a flag desligada o app fica escuro mesmo com preferência `light` salva: um script inline logo depois do `ColorSchemeScript` força `dark` antes da primeira pintura, e o `colorSchemeManager` do `MantineProvider` (sobre o `localStorageColorSchemeManager`) devolve `dark`. A preferência salva é preservada.
+- Flag (histórico da fase 1; removida pelo [ADR 0080](../adr/0080-tema-claro-padrao.md)): `lib/theme/light-theme-flag.ts` (hoje `color-scheme-manager.ts`), no padrão de `lib/mobile/flags.ts`. Precedência: query `?tema-claro=1|0` (persistida), `localStorage['musclefit.flag.light-theme']` (`on`/`off`), `NEXT_PUBLIC_LIGHT_THEME`. Com a flag desligada o app fica escuro mesmo com preferência `light` salva: um script inline logo depois do `ColorSchemeScript` força `dark` antes da primeira pintura, e o `colorSchemeManager` do `MantineProvider` (sobre o `localStorageColorSchemeManager`) devolve `dark`. A preferência salva é preservada.
 
 ### 5.1 Decisões do usuário (17/12, registradas na #559)
 
@@ -217,7 +217,7 @@ Versão instalada: `@mantine/core` 7.17, `ColorSchemeScript defaultColorScheme="
 
 ### 5.2 Como escolher o tema (a prévia deixou de existir)
 
-A chave de prévia (`light-theme`, `?tema-claro` e `NEXT_PUBLIC_LIGHT_THEME`) foi removida na fase 2.8 (18/12). As descrições da flag e do `light-theme-flag.ts` na seção 5 são histórico da fase 2.0; hoje esse arquivo guarda só o `themeColorSchemeManager`.
+A chave de prévia (`light-theme`, `?tema-claro` e `NEXT_PUBLIC_LIGHT_THEME`) foi removida na fase 2.8 (18/12). As descrições da flag e do `light-theme-flag.ts` na seção 5 são histórico da fase 2.0; o arquivo foi renomeado para `color-scheme-manager.ts` (#582) e guarda só o `themeColorSchemeManager`, que também acompanha a troca de tema do sistema com `auto`. O `theme-color` do escuro salvo (ou `auto` com sistema escuro) é ajustado antes da pintura por um script inline em `app/layout.tsx`.
 
 1. Sem preferência salva, o app abre no claro.
 2. Para usar o escuro, vá em Perfil e ligue "Tema escuro". A escolha fica salva no aparelho (`mantine-color-scheme-value`) e vence o padrão.
@@ -228,7 +228,7 @@ Mecanismo e consequências: [ADR 0080](../adr/0080-tema-claro-padrao.md).
 ## 6. Regra de desempenho do blur
 
 Permitido (`backdrop-filter`):
-- cabeçalho e sidebar desktop, barra inferior e cabeçalho mobile (o shell mobile já usa `saturate(160%) blur(18px)` hoje);
+- cabeçalho e sidebar desktop, barra inferior e cabeçalho mobile (o shell mobile usa `saturate(160%) blur(18px)`, abaixo do teto de 24 px; rótulos do cabeçalho e da barra usam `ink-2`);
 - modal e folha fora do Modo Treino (ficam paradas sobre o conteúdo);
 - até 2 cartões de destaque estáticos por viewport (Início: treino de hoje; Nutrição: meta do dia).
 

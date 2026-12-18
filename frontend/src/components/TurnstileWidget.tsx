@@ -1,5 +1,6 @@
 'use client';
 
+import { useComputedColorScheme } from '@mantine/core';
 import { useEffect, useRef } from 'react';
 
 const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
@@ -67,6 +68,7 @@ interface TurnstileWidgetProps {
  * script aqui exige atualizar a política lá.
  */
 export function TurnstileWidget({ siteKey, onToken, resetKey = 0 }: TurnstileWidgetProps) {
+  const scheme = useComputedColorScheme('light');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const onTokenRef = useRef(onToken);
   onTokenRef.current = onToken;
@@ -86,7 +88,7 @@ export function TurnstileWidget({ siteKey, onToken, resetKey = 0 }: TurnstileWid
         widgetId = turnstile.render(container, {
           sitekey: siteKey,
           // Segue o esquema do app (não o do sistema, como faria 'auto').
-          theme: document.documentElement.dataset.mantineColorScheme === 'light' ? 'light' : 'dark',
+          theme: scheme,
           callback: (token) => onTokenRef.current(token),
           'expired-callback': () => onTokenRef.current(null),
           'error-callback': () => onTokenRef.current(null),
@@ -107,7 +109,7 @@ export function TurnstileWidget({ siteKey, onToken, resetKey = 0 }: TurnstileWid
       }
       onTokenRef.current(null);
     };
-  }, [siteKey, resetKey]);
+  }, [siteKey, resetKey, scheme]);
 
   return <div ref={containerRef} style={{ minHeight: 65 }} />;
 }

@@ -300,7 +300,7 @@ describe('vidro efetivo', () => {
       const out = [0, 1, 2].map((i) => Number(m[i + 1]) * a + base[i] * (1 - a));
       // o efetivo documentado precisa ser o mais escuro (pior caso) dos dois: contraste não pode piorar
       expect(luminance('#' + out.map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''))).toBeGreaterThanOrEqual(
-        luminance(LIGHT_TOKENS.glassEffective) - 0.02,
+        luminance(LIGHT_TOKENS.glassEffective),
       );
     }
     expect(eff).toHaveLength(3);
