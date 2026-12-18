@@ -26,7 +26,7 @@ O tema claro é o padrão do app. O escuro continua como opção do usuário em 
 
 ### Tokens do claro (valores atuais)
 
-`bg #F2F3F5`; superfícies `#F8F9FA`, `#F5F6F8`, `#E9ECEF`; hairline, overlay e sombras com base `rgba(17,24,39)`; `border-input #828A92`; tinta `#1A1D21`, `#495057`, `#5C636A`; vidro `glass` 0,50, `glassStrong` 0,68, `glassSolid` `#F8F9FA` e `glassEffective` `#F0F1F3`. Fonte da verdade: `LIGHT_TOKENS` em `frontend/src/theme.ts`. Detalhe na proposta visual, seção 2.
+`bg #F2F3F5`; superfícies `#F8F9FA`, `#F5F6F8`, `#E9ECEF`; hairline, overlay e sombras com base `rgba(17,24,39)`; `border-input #828A92`; tinta `#1A1D21`, `#495057`, `#5C636A`; vidro `glass` 0,45, `glassStrong` 0,58, `glassSolid` `#F8F9FA` e `glassEffective` `#EEF0F2`. Fonte única: `LIGHT_TOKENS` em `frontend/src/theme.ts`; os valores do vidro foram ajustados no #576, em 18/12. Detalhe na proposta visual, seção 2.
 
 ## Alternativas consideradas
 
