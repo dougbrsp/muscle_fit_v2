@@ -540,7 +540,7 @@ export function TreinoDetalheScreen() {
                 <ListBlock>
                   <Group justify="space-between" mb="xs" wrap="nowrap">
                     <Stack gap={2}>
-                      <Badge variant="light" color={display?.isApplication ? 'green' : display != null && isWorkingSetType(display.setType) ? 'brand' : 'gray'}>
+                      <Badge variant="light" color={display?.isApplication ? 'green' : display != null && isWorkingSetType(display.setType) ? 'mf' : 'gray'}>
                         {display?.isApplication ? '↳ ' : ''}
                         {display?.label ?? `Série ${index + 1}`}
                       </Badge>
@@ -767,7 +767,7 @@ export function TreinoDetalheScreen() {
           <Button
             fullWidth
             size="lg"
-            color="brand"
+            color="mf"
             mih={48}
             loading={saveExerciseMutation.isPending}
             onClick={requestSaveExercise}
@@ -924,7 +924,7 @@ export function TreinoDetalheScreen() {
       />
 
       <StickyAction>
-        <Button fullWidth size="lg" color="brand" mih={48} leftSection={<IconPlus size={20} />} onClick={startNewExercise}>
+        <Button fullWidth size="lg" color="mf" mih={48} leftSection={<IconPlus size={20} />} onClick={startNewExercise}>
           Lançar exercício
         </Button>
       </StickyAction>
@@ -953,7 +953,7 @@ export function TreinoDetalheScreen() {
                 <SheetButton variant="default" color="red" onClick={() => setConfirmDelete(true)}>
                   Excluir
                 </SheetButton>
-                <SheetButton color="brand" onClick={() => loadForEdit(selectedRow)}>
+                <SheetButton color="mf" onClick={() => loadForEdit(selectedRow)}>
                   Editar
                 </SheetButton>
               </>
@@ -987,7 +987,7 @@ export function TreinoDetalheScreen() {
             <SheetButton variant="default" disabled={caloriesMutation.isPending} onClick={() => setCaloriesOpen(false)}>
               Cancelar
             </SheetButton>
-            <SheetButton color="brand" loading={caloriesMutation.isPending} onClick={() => void saveCalories()}>
+            <SheetButton color="mf" loading={caloriesMutation.isPending} onClick={() => void saveCalories()}>
               Salvar
             </SheetButton>
           </>

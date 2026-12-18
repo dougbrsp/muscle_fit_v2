@@ -4,7 +4,6 @@ import { Alert, Table, Text, ThemeIcon, Tooltip } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import type { MuscleActivationAssessment, MuscleActivationRow } from '@/lib/analytics-types';
 import { plannedSeverityVisual, statusVisual, type StatusVisual } from '@/lib/dashboard-status';
-import { BRAND } from '@/theme';
 import { formatNumberOrDash } from '@/lib/format';
 
 // Tabela "Ativação muscular" de `/registro-exercicios/[activityId]`.
@@ -145,7 +144,7 @@ export function MuscleActivationTable({
           {!isLoading && rows.length === 0 && (
             <Table.Tr>
               <Table.Td colSpan={columnCount}>
-                <Text c={BRAND.textMuted} ta="center" py="md">
+                <Text c="var(--mf-ink-2)" ta="center" py="md">
                   {emptyMessage}
                 </Text>
               </Table.Td>

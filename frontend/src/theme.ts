@@ -195,6 +195,20 @@ export const MF_VARS_LIGHT = {
   '--mf-warning-bg': LIGHT_TOKENS.warningBg,
   '--mf-info': LIGHT_TOKENS.info,
   '--mf-info-bg': LIGHT_TOKENS.infoBg,
+  // #559 fase 2.1 (shell). Fundo de página transparente: as manchas do body aparecem.
+  '--mf-canvas': 'transparent',
+  '--mf-auth-bg': 'transparent',
+  '--mf-card': LIGHT_TOKENS.surface,
+  '--mf-on-accent': LIGHT_TOKENS.onAction,
+  '--mf-m-glass-head': LIGHT_TOKENS.glassStrong,
+  '--mf-m-glass-nav': LIGHT_TOKENS.glassStrong,
+  '--mf-segment-pill': LIGHT_TOKENS.surface,
+  '--mf-segment-shadow': LIGHT_TOKENS.shadow.sm,
+  // Tokens combinados entre as frentes da #559 (tokens559-extra).
+  '--mf-text-danger': LIGHT_TOKENS.error,
+  '--mf-text-warning': LIGHT_TOKENS.warning,
+  '--mf-text-success': LIGHT_TOKENS.success,
+  '--mf-selected-bg': brandLight[0],
 } as const;
 
 export const MF_VARS_DARK: Record<keyof typeof MF_VARS_LIGHT, string> = {
@@ -236,7 +250,48 @@ export const MF_VARS_DARK: Record<keyof typeof MF_VARS_LIGHT, string> = {
   '--mf-warning-bg': BRAND.bgElevated,
   '--mf-info': 'var(--mantine-color-blue-4)',
   '--mf-info-bg': BRAND.bgElevated,
+  '--mf-canvas': BRAND.bg,
+  '--mf-auth-bg': `radial-gradient(circle at 50% 0%, rgba(255,149,0,0.12), transparent 55%), ${BRAND.bg}`,
+  '--mf-card': BRAND.bgElevated,
+  '--mf-on-accent': BRAND.bg,
+  '--mf-m-glass-head': 'rgba(10, 10, 10, 0.82)',
+  '--mf-m-glass-nav': 'rgba(20, 20, 20, 0.86)',
+  '--mf-segment-pill': BRAND.bg,
+  '--mf-segment-shadow': '0 1px 2px rgba(0, 0, 0, 0.4)',
+  '--mf-text-danger': BRAND.red,
+  '--mf-text-warning': '#FFD43B', // yellow.4 do Mantine
+  '--mf-text-success': '#69DB7C', // green.4 do Mantine
+  '--mf-selected-bg': '#2e2e2e', // dark.6 do Mantine 7.17
 };
+
+/**
+ * Texto das cores nomeadas do Mantine no claro (`c="red"`, variante `light`).
+ * O padrão (shade 7) não passa AA sobre branco nem sobre `LIGHT_TOKENS.bg`.
+ * Usa o primeiro shade da escala do Mantine que passa; quando nem o 9 passa,
+ * o 9 escurecido com `darken` até passar. `theme.test.ts` confere o AA.
+ */
+export const NAMED_TEXT_LIGHT = {
+  orange: '#AE3A0C', // darken(orange.9, 0.20)
+  red: '#BF2828', // darken(red.9, 0.05)
+  yellow: '#A15300', // darken(yellow.9, 0.30)
+  green: '#257535', // darken(green.9, 0.15)
+  teal: '#077252', // darken(teal.9, 0.10)
+  blue: '#1864ab', // blue.9
+  grape: '#862e9c', // grape.9
+  cyan: '#0A6C7E', // darken(cyan.9, 0.05)
+  violet: '#6741d9', // violet.8
+  gray: '#495057', // gray.7
+  lime: '#456F0A', // darken(lime.9, 0.25)
+  indigo: '#364fc7', // indigo.9
+  pink: '#a61e4d', // pink.9
+} as const;
+
+const NAMED_TEXT_VARS_LIGHT = Object.fromEntries(
+  Object.entries(NAMED_TEXT_LIGHT).flatMap(([name, c]) => [
+    [`--mantine-color-${name}-text`, c],
+    [`--mantine-color-${name}-light-color`, c],
+  ]),
+);
 
 /**
  * Aliases claros do shell mobile. Só existem no claro: `mobile/css-vars.ts`
@@ -272,6 +327,9 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
   light: {
     ...MF_VARS_LIGHT,
     ...MF_MOBILE_VARS_LIGHT,
+    ...NAMED_TEXT_VARS_LIGHT,
+    // Texto da variante `light` da primária: brandLight[7] sobre a própria tinta (10%) dá 4,48:1.
+    '--mantine-color-mf-light-color': brandLight[8],
     '--mantine-color-body': LIGHT_TOKENS.bg,
     '--mantine-color-text': LIGHT_TOKENS.ink,
     '--mantine-color-white': LIGHT_TOKENS.onAction,

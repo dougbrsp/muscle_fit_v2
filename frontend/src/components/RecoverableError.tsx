@@ -31,7 +31,7 @@ export function RecoverableError({
     >
       <Stack gap="sm" align="flex-start">
         <Text size="sm">{description}</Text>
-        <Button color="brand" leftSection={<IconRefresh size={16} />} onClick={onRetry}>
+        <Button leftSection={<IconRefresh size={16} />} onClick={onRetry}>
           Tentar de novo
         </Button>
       </Stack>

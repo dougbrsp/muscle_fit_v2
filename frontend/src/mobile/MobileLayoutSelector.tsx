@@ -4,7 +4,6 @@ import { Center, Loader } from '@mantine/core';
 import dynamic from 'next/dynamic';
 import type { ReactNode } from 'react';
 import { useLayoutMode } from '@/lib/mobile/layout-mode';
-import { MOBILE_TOKENS } from '@/mobile/tokens';
 
 // O shell mobile só é baixado quando a flag está ligada E a largura é de
 // celular: o bundle desktop não paga por ele.
@@ -15,8 +14,8 @@ const MobileShell = dynamic(() => import('@/mobile/layout/MobileShell'), {
 
 function NeutralScreen() {
   return (
-    <Center style={{ minHeight: '100dvh', background: MOBILE_TOKENS.bg }}>
-      <Loader color="brand" aria-label="Carregando" />
+    <Center style={{ minHeight: '100dvh', background: 'var(--mf-bg)' }}>
+      <Loader color="mf" aria-label="Carregando" />
     </Center>
   );
 }

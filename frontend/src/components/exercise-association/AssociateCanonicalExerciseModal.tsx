@@ -13,7 +13,6 @@ import type {
   MappingCanonicalOptionsResponse,
 } from '@/lib/mappings-types';
 import { ASSOCIATION_INVALIDATED_QUERY_KEYS, canonicalOptionMatches } from '@/lib/unmapped-exercises';
-import { BRAND } from '@/theme';
 
 const MAX_VISIBLE_OPTIONS = 50;
 
@@ -118,7 +117,7 @@ export function AssociateCanonicalExerciseModal({ aliasName, onClose, onAssociat
                 <Text size="sm" fw={600}>
                   {item?.exercise_name || 'Sem nome'}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {item?.primary_group || 'Sem grupo'} · Amazfit: {item?.amazfit_name || '—'}
                 </Text>
               </Stack>

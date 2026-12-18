@@ -1,7 +1,6 @@
 'use client';
 
 import { IconPhoto } from '@tabler/icons-react';
-import { BRAND } from '@/theme';
 
 /**
  * Miniatura de foto de equipamento do catálogo, servida como arquivo
@@ -34,5 +33,5 @@ export function EquipmentPhoto({ photoUrl, alt, size = 32 }: Props) {
     );
   }
 
-  return <IconPhoto size={size - 4} color={BRAND.textMuted} />;
+  return <IconPhoto size={size - 4} color="var(--mf-ink-2)" />;
 }

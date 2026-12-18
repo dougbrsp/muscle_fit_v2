@@ -85,7 +85,8 @@ export function TurnstileWidget({ siteKey, onToken, resetKey = 0 }: TurnstileWid
         api = turnstile;
         widgetId = turnstile.render(container, {
           sitekey: siteKey,
-          theme: 'dark',
+          // Segue o esquema do app (não o do sistema, como faria 'auto').
+          theme: document.documentElement.dataset.mantineColorScheme === 'light' ? 'light' : 'dark',
           callback: (token) => onTokenRef.current(token),
           'expired-callback': () => onTokenRef.current(null),
           'error-callback': () => onTokenRef.current(null),

@@ -24,8 +24,8 @@ const ACTION_STYLE = { minHeight: MOBILE_TOKENS.touchTarget } as const;
 export function LoadingState({ label = 'Carregando…' }: { label?: string }) {
   return (
     <Stack align="center" justify="center" gap="sm" py="xl" role="status" aria-live="polite" style={CENTER_STYLE}>
-      <Loader color="brand" />
-      <Text size="sm" c={MOBILE_TOKENS.textMuted}>
+      <Loader color="mf" />
+      <Text size="sm" c="var(--mf-ink-2)">
         {label}
       </Text>
     </Stack>
@@ -52,11 +52,11 @@ function StateBase({
       <ThemeIcon size={48} radius="xl" variant="light" color={color}>
         <Icon size={26} aria-hidden />
       </ThemeIcon>
-      <Text fw={700} c={MOBILE_TOKENS.text}>
+      <Text fw={700} c="var(--mf-ink)">
         {title}
       </Text>
       {description ? (
-        <Text size="sm" c={MOBILE_TOKENS.textMuted} maw={420}>
+        <Text size="sm" c="var(--mf-ink-2)" maw={420}>
           {description}
         </Text>
       ) : null}
@@ -95,7 +95,7 @@ export function ErrorState({
       description={description}
       action={
         onRetry ? (
-          <Button color="brand" style={ACTION_STYLE} leftSection={<IconRefresh size={16} />} onClick={onRetry}>
+          <Button color="mf" style={ACTION_STYLE} leftSection={<IconRefresh size={16} />} onClick={onRetry}>
             Tentar de novo
           </Button>
         ) : undefined
@@ -114,7 +114,7 @@ export function OfflineState({ onRetry }: { onRetry?: () => void }) {
       description="Você continua conectado. Assim que a rede voltar, tente de novo."
       action={
         onRetry ? (
-          <Button variant="light" color="brand" style={ACTION_STYLE} onClick={onRetry}>
+          <Button variant="light" color="mf" style={ACTION_STYLE} onClick={onRetry}>
             Tentar de novo
           </Button>
         ) : undefined
@@ -136,13 +136,13 @@ export function OfflineBanner() {
         alignItems: 'center',
         gap: 8,
         padding: '8px 16px',
-        background: MOBILE_TOKENS.surfaceRaised,
-        borderBottom: `1px solid ${MOBILE_TOKENS.warning}`,
-        color: MOBILE_TOKENS.text,
+        background: 'var(--mf-surface)',
+        borderBottom: '1px solid var(--mf-warning)',
+        color: 'var(--mf-ink)',
         fontSize: 13,
       }}
     >
-      <IconWifiOff size={16} color={MOBILE_TOKENS.warning} aria-hidden />
+      <IconWifiOff size={16} color="var(--mf-warning)" aria-hidden />
       <span>Sem conexão. Alguns dados podem estar desatualizados.</span>
     </div>
   );

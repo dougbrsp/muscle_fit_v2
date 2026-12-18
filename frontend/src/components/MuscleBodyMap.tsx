@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 import type { MuscleGroupBodyMapResponse } from '@/lib/analytics-types';
-import { BRAND } from '@/theme';
 import { BodyMapFigure } from './bodymap/BodyMapFigure';
 import { BODYMAP_BASE_IMAGES, pickBaseImage, resolveRegions } from './bodymap/bodymap';
 import type { BodyMapSlug } from './bodymap/regions.v1';
@@ -78,7 +77,7 @@ export function MuscleBodyMap({
   );
 
   if (groupToSlugsQuery.isLoading) {
-    return <Loader size="sm" color="brand" />;
+    return <Loader size="sm" color="mf" />;
   }
 
   const selected = regions.find((region) => region.slug === selectedSlug);
@@ -96,7 +95,7 @@ export function MuscleBodyMap({
         {selected && (
           <Stack gap={2}>
             {selected.entries.map((entry, index) => (
-              <Text key={`${entry.muscle_group}-${index}`} ta="center" size="xs" c={BRAND.textPrimary}>
+              <Text key={`${entry.muscle_group}-${index}`} ta="center" size="xs" c="var(--mf-ink)">
                 <strong>{entry.tooltip}</strong>
               </Text>
             ))}
@@ -108,7 +107,7 @@ export function MuscleBodyMap({
         {legend.map((entry) => (
           <Group key={entry.label} gap={6}>
             <div style={{ width: 14, height: 14, borderRadius: 4, background: entry.color }} />
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               {entry.label}
             </Text>
           </Group>
