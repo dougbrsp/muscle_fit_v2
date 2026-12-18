@@ -7,6 +7,10 @@ Entrada: o formato canonico de `set_plan.normalize_set_plan`.
 
 Serie ancora: a primeira `top_set`; sem ela, na piramide, a serie de maior carga
 (`load_kg`, senao `load_pct`; empate = a primeira). Sem nenhuma das duas, nao ha ancora.
+
+Progressao da ancora (#508, entrega 5a): a ancora em % da PROPRIA ancora (ex.: top set
+100% `anchor`) sai do e1RM atual pela regra RPE x reps da propria serie (`_from_rpe`),
+arredondada ao passo; o `load_pct` dela nao entra. Sem e1RM (ou sem RPE), fica `None`.
 """
 
 from __future__ import annotations
@@ -36,16 +40,21 @@ def _round(value: float, increment: LoadIncrement) -> Optional[Decimal]:
     return None if rounded is None else Decimal(str(rounded))
 
 
+def _from_rpe(s: dict[str, Any], e1rm: Optional[Decimal]) -> Optional[float]:
+    """Carga SEM arredondar pela regra RPE x reps (topo da faixa) sobre o e1RM; `None` sem RPE/e1RM."""
+    rpe, reps = s.get("rpe"), s.get("reps_max")
+    if rpe is not None and reps and e1rm is not None:
+        return float(e1rm) / epley_multiplier(reps, rir_from_rpe(rpe))
+    return None
+
+
 def _from_reference(s: dict[str, Any], anchor: Optional[Decimal], e1rm: Optional[Decimal]) -> Optional[float]:
     """Carga SEM arredondar por pct/RPE; `None` sem referencia."""
     pct, basis = s.get("load_pct"), s.get("load_basis")
     if pct is not None:
         base = anchor if basis == BASIS_ANCHOR else e1rm if basis == BASIS_E1RM else None
         return None if base is None else float(pct) / 100.0 * float(base)
-    rpe, reps = s.get("rpe"), s.get("reps_max")
-    if rpe is not None and reps and e1rm is not None:
-        return float(e1rm) / epley_multiplier(reps, rir_from_rpe(rpe))
-    return None
+    return _from_rpe(s, e1rm)
 
 
 def resolve_set_loads(
@@ -59,7 +68,8 @@ def resolve_set_loads(
 
     `load_kg` vale como absoluto (sem arredondar); % e RPE saem arredondados ao
     passo de `increment`. A serie ancora recebe o proprio `anchor_kg`; sem ele, a
-    ancora sai das demais regras e as series `anchor` partem dela."""
+    ancora sai das demais regras (em % de si mesma: RPE x reps sobre `e1rm_kg`) e as
+    series `anchor` partem dela."""
     idx = anchor_index(set_plan)
     anchor = Decimal(str(anchor_kg)) if anchor_kg is not None else None
     e1rm = Decimal(str(e1rm_kg)) if e1rm_kg is not None else None
@@ -72,7 +82,8 @@ def resolve_set_loads(
             out[idx] = Decimal(str(a["load_kg"]))
             anchor = out[idx]
         else:
-            ref = _from_reference(a, None, e1rm)
+            # Ancora em % de si mesma nao tem referencia: sai do e1RM pelo RPE x reps dela.
+            ref = _from_rpe(a, e1rm) if a.get("load_basis") == BASIS_ANCHOR else _from_reference(a, None, e1rm)
             out[idx] = None if ref is None else _round(ref, increment)
             anchor = out[idx]
     for i, s in enumerate(set_plan):

@@ -8,9 +8,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { showFormPracticeAction } from '@/lib/form-practice';
 import { MEASURE_VALUES } from '@/lib/set-measures';
-import { theme } from '@/theme';
+import { BRAND, MF_VARS_DARK, WORKOUT_MODE_TOKENS, theme } from '@/theme';
 import { SetLoggerCard } from './SetLoggerCard';
 import { WorkoutActionBar } from './ui/WorkoutActionBar';
+import { WM_COLOR, WORKOUT_MODE_CSS_VARS } from './ui/workout-mode-css-vars';
 
 type CardProps = Parameters<typeof SetLoggerCard>[0];
 
@@ -443,5 +444,72 @@ describe('WorkoutActionBar publica --wm-action-bar-h no pai (#404)', () => {
     parent.style.setProperty(VAR, '77px');
     await unmount();
     expect(parent.style.getPropertyValue(VAR)).toBe('77px');
+  });
+});
+
+// #559: as `--wm-*` passaram a apontar para `--mf-*`/`--wmx-*`; no escuro (chave
+// desligada) cada uma tem de resolver exatamente para o token de antes.
+describe('variáveis do Modo Treino no escuro (#559)', () => {
+  const darkVars: Record<string, string> = MF_VARS_DARK;
+  // Resolve `var(--x, fallback)` só com as `--mf-*` do escuro (as `--wmx-*` não existem lá).
+  const resolveDark = (value: string): string => {
+    const match = /^var\((--[\w-]+)(?:,\s*(.+))?\)$/.exec(value);
+    if (!match) return value;
+    const [, name, fallback] = match;
+    if (name in darkVars) return resolveDark(darkVars[name]);
+    expect(name.startsWith('--wmx-')).toBe(true);
+    expect(fallback).toBeDefined();
+    return resolveDark(fallback as string);
+  };
+
+  it('cada --wm-* resolve no escuro para o mesmo valor de BRAND/WORKOUT_MODE_TOKENS', () => {
+    const before: Record<string, string> = {
+      '--wm-bg': BRAND.bg,
+      '--wm-surface': BRAND.bgElevated,
+      '--wm-raised': WORKOUT_MODE_TOKENS.bgRaised,
+      '--wm-border': BRAND.border,
+      '--wm-orange': BRAND.orange,
+      '--wm-orange-soft': WORKOUT_MODE_TOKENS.orangeSoft,
+      '--wm-orange-border': `${BRAND.orange}99`,
+      '--wm-orange-glow': `${BRAND.orange}66`,
+      '--wm-orange-glow-inner': `${BRAND.orange}26`,
+      '--wm-text': BRAND.textPrimary,
+      '--wm-text-muted': BRAND.textMuted,
+      '--wm-success': WORKOUT_MODE_TOKENS.success,
+      '--wm-danger': WORKOUT_MODE_TOKENS.danger,
+      '--wm-warning': WORKOUT_MODE_TOKENS.warning,
+    };
+    const now = WORKOUT_MODE_CSS_VARS as Record<string, string>;
+    expect(Object.keys(now).sort()).toEqual(Object.keys(before).sort());
+    for (const [name, value] of Object.entries(before)) expect([name, resolveDark(now[name])]).toEqual([name, value]);
+  });
+
+  it('WM_COLOR (estilo inline das telas) resolve no escuro para os tokens de antes', () => {
+    const { orangeSoft, ...rest } = WM_COLOR;
+    expect(orangeSoft).toBe('var(--wm-orange-soft)');
+    expect(Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, resolveDark(v)]))).toEqual({
+      bg: BRAND.bg,
+      surface: BRAND.bgElevated,
+      surfaceAlt: BRAND.bgSurface,
+      raised: WORKOUT_MODE_TOKENS.bgRaised,
+      border: BRAND.border,
+      orange: BRAND.orange,
+      text: BRAND.textPrimary,
+      textMuted: BRAND.textMuted,
+      success: WORKOUT_MODE_TOKENS.success,
+      danger: WORKOUT_MODE_TOKENS.danger,
+      warning: WORKOUT_MODE_TOKENS.warning,
+    });
+  });
+
+  it('as --wmx-* do claro e o fim do blur ficam escopados ao claro', () => {
+    const css = readFileSync(join(__dirname, 'workout-mode.module.css'), 'utf-8');
+    for (const cls of ['.root', '.wmScope', '.shellHeader', '.noBlurSheet.noBlurSheet.noBlurSheet']) {
+      const start = css.indexOf(`\n${cls} {`);
+      expect(start, cls).toBeGreaterThan(-1);
+      expect(css.slice(start, css.indexOf('\n}', start))).toMatch(/@mixin light \{/);
+    }
+    // `--wmx-*` só dentro de `@mixin light` (lista de seletores não é escopada pelo mixin).
+    expect(css).not.toMatch(/^\.root,\s*$/m);
   });
 });

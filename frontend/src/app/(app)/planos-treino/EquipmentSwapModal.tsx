@@ -20,7 +20,6 @@ import {
   type SubstituteEquipmentResponse,
   type WorkoutPlanExercise,
 } from '@/lib/workout-plans-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   opened: boolean;
@@ -109,19 +108,19 @@ export function EquipmentSwapModal({ opened, onClose, planId, exercise, onApplie
       radius={isMobile ? 0 : 'xl'}
     >
       <Stack gap="md">
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Só o equipamento muda: o exercício e o grupo muscular continuam os mesmos. A prescrição desta linha é
           recalculada e congelada de novo pelo servidor com o equipamento escolhido: a carga e a progressão passam a
           vir do seu histórico nesse equipamento (sem histórico, a carga fica em branco).
         </Text>
 
         {techniqueName && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Técnica prescrita nesta linha: <b>{techniqueName}</b> — equipamentos incompatíveis ficam indisponíveis.
           </Text>
         )}
 
-        {optionsQuery.isLoading && <Loader size="sm" color="brand" />}
+        {optionsQuery.isLoading && <Loader size="sm" color="mf" />}
         {optionsQuery.isError && (
           <Alert color="red" variant="light" icon={<IconAlertTriangle size={16} />}>
             <Text size="sm">
@@ -145,8 +144,8 @@ export function EquipmentSwapModal({ opened, onClose, planId, exercise, onApplie
 
         {swapMutation.isPending && (
           <Group gap="xs">
-            <Loader size="xs" color="brand" />
-            <Text size="sm" c={BRAND.textMuted}>
+            <Loader size="xs" color="mf" />
+            <Text size="sm" c="var(--mf-ink-2)">
               Recalculando a prescrição com o novo equipamento...
             </Text>
           </Group>
@@ -164,7 +163,7 @@ export function EquipmentSwapModal({ opened, onClose, planId, exercise, onApplie
                 aria-label={`Trocar para ${item.equipment_name ?? 'equipamento'}`}
                 style={{
                   borderRadius: 'var(--mantine-radius-xl)',
-                  border: `1px solid ${item.is_current ? BRAND.orange : BRAND.border}`,
+                  border: `1px solid ${item.is_current ? 'var(--mf-accent)' : 'var(--mf-border-input)'}`,
                   opacity: disabled && !item.is_current ? 0.5 : 1,
                   width: '100%',
                 }}
@@ -174,7 +173,7 @@ export function EquipmentSwapModal({ opened, onClose, planId, exercise, onApplie
                   <EquipmentPhoto photoUrl={item.photo_url} alt={item.equipment_name ?? ''} size={56} />
                   <div style={{ flex: 1 }}>
                     <Group gap={6}>
-                      <Text fw={700} c={BRAND.textPrimary}>
+                      <Text fw={700} c="var(--mf-ink)">
                         {item.equipment_name}
                       </Text>
                       {item.is_current && (
@@ -190,7 +189,7 @@ export function EquipmentSwapModal({ opened, onClose, planId, exercise, onApplie
                     </Group>
                     <Group gap={8} mt={2}>
                       {item.max_safe_rpe != null && (
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           Teto RPE {item.max_safe_rpe}
                           {item.failure_allowed ? ' (falha permitida)' : ''}
                         </Text>
@@ -219,7 +218,7 @@ export function EquipmentSwapModal({ opened, onClose, planId, exercise, onApplie
             );
           })}
           {optionsQuery.isSuccess && items.length === 0 && (
-            <Text size="sm" c={BRAND.textMuted} ta="center" py="md">
+            <Text size="sm" c="var(--mf-ink-2)" ta="center" py="md">
               Nenhum equipamento compatível com este exercício nesta academia.
             </Text>
           )}

@@ -7,7 +7,6 @@ import {
   type RedundancyDiagnostic,
   type RedundancyDiagnosticPair,
 } from '@/lib/exercise-redundancy-api';
-import { BRAND } from '@/theme';
 
 export type DiagnosticState =
   | { status: 'loading' }
@@ -59,7 +58,7 @@ function PairRow({ pair }: { pair: RedundancyDiagnosticPair }) {
           </Text>
         </Group>
         {pair.reasons.length > 0 && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {pair.reasons.map((r) => r.label).join(' · ')}
           </Text>
         )}
@@ -90,7 +89,7 @@ export function RedundancyDiagnosticView({ state }: { state: DiagnosticState }) 
   const slots = state.data.slots.filter((s) => s.pairs.length > 0);
   if (slots.length === 0) {
     return (
-      <Text size="sm" c={BRAND.textMuted} role="status">
+      <Text size="sm" c="var(--mf-ink-2)" role="status">
         Nenhum par redundante encontrado. Aparecem os pares de redundância moderada ou maior. Moderada e alta exigem perfis de resistência revisados; exercícios repetidos no mesmo dia aparecem sempre.
       </Text>
     );
@@ -129,7 +128,7 @@ export function RedundancyDiagnosticPanel({
     <Paper withBorder p="md">
       <Stack gap="sm">
         <Text fw={600}>Diagnóstico de redundância</Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Mostra a versão salva do Modelo; alterações ainda não salvas não entram.
         </Text>
         <RedundancyDiagnosticView state={state} />

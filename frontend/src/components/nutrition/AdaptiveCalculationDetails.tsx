@@ -4,7 +4,6 @@ import { Card, Stack, Text, Title } from '@mantine/core';
 import { fmtDecimal, fmtInt } from '@/lib/dashboard-format';
 import { adaptiveLabel, type AdaptiveEnergy, type AdaptiveEnergyState, type AverageTarget } from '@/lib/nutrition-dashboard';
 import { formatKcal, formatShareAsPercent } from '@/lib/nutrition-format';
-import { BRAND } from '@/theme';
 
 const SEM_DADO = 'sem dado suficiente';
 const DETALHE_FUTURO = 'detalhe disponível a partir da próxima atualização do gasto';
@@ -12,7 +11,7 @@ const DETALHE_FUTURO = 'detalhe disponível a partir da próxima atualização d
 function Passo({ titulo, testId, children }: { titulo: string; testId: string; children: React.ReactNode }) {
   return (
     <li data-testid={testId} style={{ marginBottom: 10 }}>
-      <Text size="sm" fw={600} c={BRAND.textPrimary}>
+      <Text size="sm" fw={600} c="var(--mf-ink)">
         {titulo}
       </Text>
       {children}
@@ -127,9 +126,9 @@ export function AdaptiveCalculationDetails({ energy, bare = false, averageTarget
   );
   if (bare) return corpo;
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="calculo-cartao">
+    <Card withBorder radius="md" bg="var(--mf-surface)" data-testid="calculo-cartao">
       <Stack gap={6}>
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Como o seu gasto adaptativo é calculado
         </Title>
         {corpo}

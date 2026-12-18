@@ -3,7 +3,7 @@
 import { Button, Modal, Stack, Text } from '@mantine/core';
 import { IconArrowRight, IconRepeat } from '@tabler/icons-react';
 import { SWAP_REMAINING_NOTE } from '@/lib/equipment-change-confirm';
-import { BRAND } from '@/theme';
+import { WM_COLOR, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 
 type Props = {
   opened: boolean;
@@ -25,9 +25,9 @@ type Props = {
  */
 export function FinishExerciseModal({ opened, onClose, remainingSets, hasLoggedSets = false, onGoToNext, onSwapEquipment }: Props) {
   return (
-    <Modal opened={opened} onClose={onClose} title="Encerrar exercício" radius="xl" centered>
+    <Modal classNames={WORKOUT_MODE_SHEET_CLASS_NAMES} opened={opened} onClose={onClose} title="Encerrar exercício" radius="xl" centered>
       <Stack gap="md">
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c={WM_COLOR.textMuted}>
           {remainingSets > 0
             ? `Ainda restam ${remainingSets} série(s) planejada(s) para este exercício. O que você quer fazer?`
             : 'O que você quer fazer?'}
@@ -47,7 +47,7 @@ export function FinishExerciseModal({ opened, onClose, remainingSets, hasLoggedS
           Trocar de equipamento (séries restantes)
         </Button>
         {hasLoggedSets && (
-          <Text size="xs" c={BRAND.textMuted} data-testid="swap-remaining-note">
+          <Text size="xs" c={WM_COLOR.textMuted} data-testid="swap-remaining-note">
             {SWAP_REMAINING_NOTE}
           </Text>
         )}

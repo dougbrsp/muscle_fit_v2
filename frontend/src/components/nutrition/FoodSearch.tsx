@@ -35,7 +35,6 @@ import { FoodOriginBadge } from './FoodOriginBadge';
 import type { FoodSearchItem, FoodSearchScope } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
 import { invalidateFoodQueries } from '@/lib/nutrition-food-queries';
-import { BRAND } from '@/theme';
 
 // Colunas resumidas da tabela de resultados: os campos que o dono exige no
 // cadastro (energia e os três macros, `catalog.REQUIRED_PER_100_FIELDS`), com o
@@ -140,7 +139,7 @@ export function FoodSearch({ isAdmin, selectedId, onSelect, onRegister, register
             {onQuickEntry && (
               <Button
                 variant="filled"
-                color="brand"
+                color="mf"
                 leftSection={<IconBolt size={16} />}
                 onClick={onQuickEntry}
                 disabled={registerDisabled}
@@ -152,7 +151,7 @@ export function FoodSearch({ isAdmin, selectedId, onSelect, onRegister, register
             {onRegister && (
               <Button
                 variant="light"
-                color="brand"
+                color="mf"
                 leftSection={<IconPlus size={16} />}
                 onClick={() => onRegister(texto.trim())}
                 disabled={registerDisabled}
@@ -163,7 +162,7 @@ export function FoodSearch({ isAdmin, selectedId, onSelect, onRegister, register
             )}
           </Group>
           {onQuickEntry && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Já sabe os macros? Use o lançamento rápido: não salva alimento nem pede peso. Cadastrar cria um alimento
               reutilizável no catálogo.
             </Text>
@@ -186,7 +185,7 @@ export function FoodSearch({ isAdmin, selectedId, onSelect, onRegister, register
         </Alert>
       )}
       {busca.length > 0 && query.isSuccess && itens.length === 0 && (
-        <Text c={BRAND.textMuted} size="sm">
+        <Text c="var(--mf-ink-2)" size="sm">
           Nenhum alimento encontrado. Você pode cadastrar um alimento novo.
         </Text>
       )}
@@ -203,7 +202,7 @@ export function FoodSearch({ isAdmin, selectedId, onSelect, onRegister, register
       )}
 
       {itens.length > 0 && !Alternative && (
-        <Paper withBorder radius="md" bg={BRAND.bgElevated} style={{ overflowX: 'auto' }}>
+        <Paper withBorder radius="md" bg="var(--mf-card)" style={{ overflowX: 'auto' }}>
           <Table highlightOnHover verticalSpacing="xs" miw={640}>
             <Table.Thead>
               <Table.Tr>
@@ -221,7 +220,8 @@ export function FoodSearch({ isAdmin, selectedId, onSelect, onRegister, register
               {itens.map((item) => (
                 <Table.Tr
                   key={item.id}
-                  bg={item.id === selectedId ? 'var(--mantine-color-brand-light)' : undefined}
+                  bg={item.id === selectedId ? 'var(--mantine-color-mf-light)' : undefined}
+                  aria-current={item.id === selectedId ? 'true' : undefined}
                   style={{ cursor: 'pointer' }}
                   onClick={() => onSelect(item)}
                 >
@@ -246,10 +246,10 @@ export function FoodSearch({ isAdmin, selectedId, onSelect, onRegister, register
                   <Table.Td>
                     {/* O clique sobe para a linha; o botão dá foco e Enter pelo teclado. */}
                     <UnstyledButton aria-label={`Ver ${item.name}`}>
-                      <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                      <Text size="sm" fw={600} c="var(--mf-ink)">
                         {item.name}
                       </Text>
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         {[item.brand, item.category].filter(Boolean).join(' · ') || ' '}
                       </Text>
                     </UnstyledButton>

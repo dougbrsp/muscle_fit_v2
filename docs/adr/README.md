@@ -98,5 +98,7 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0076](0076-adaptive-v5-sem-ancora-da-formula.md) | Mistura da base do adaptativo sem âncora na fórmula: `mix_weight` sai de 0 só com evidência, sobe até 1 e não recua; incerteza que cresce em suspensão; `adaptive-v5.1` (issue #547) | Aceita | 2026-12-17 |
 | [0077](0077-incerteza-com-consequencia-na-meta.md) | Contexto da pesagem (WLS com fator de variância), incerteza com salto de kcal/kg e faixa do balanço real na meta, sem aviso: `adaptive-v5.2`; v6 abandonada, com o limite estatístico registrado (issue #547) | Aceita | 2026-12-17 |
 | [0078](0078-ciclo-pelo-tempo-planejado.md) | Proposta de ciclo de carbo pelo botão "puxar do Modelo" com o tempo planejado por dia: desvio de 10% da média dos 7 dias, sem gravação e sem mudar meta (issue #552) | Aceita | 2026-12-17 |
+| [0079](0079-progressao-do-motor-de-forca.md) | Progressão do motor de força: carga da âncora pelo e1RM da top set (RPE × reps), recalculada no início da sessão; sessões de força fora da progressão de hipertrofia; `strength_v1.2` (issue #508, E5a) | Aceita | 2026-12-17 |
+| [0080](0080-tema-claro-padrao.md) | Tema claro (fundo cinza neutro) como padrão do app, sem chave de prévia; o escuro é opção do usuário no Perfil, salva no aparelho (issue #559, fase 2.8) | Aceita | 2026-12-18 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

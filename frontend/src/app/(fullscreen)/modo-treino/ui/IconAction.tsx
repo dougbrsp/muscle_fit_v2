@@ -42,7 +42,7 @@ export function IconAction({ action }: { action: WorkoutIconAction }) {
       data-testid={action.testId}
     >
       <span className={styles.iconActionIcon} aria-hidden="true">
-        {action.loading ? <Loader size={16} color="brand" /> : action.icon}
+        {action.loading ? <Loader size={16} color="mf" /> : action.icon}
       </span>
       <span className={styles.iconActionCaption} aria-hidden="true">
         {action.caption}

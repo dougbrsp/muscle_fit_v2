@@ -347,3 +347,34 @@ def test_payload_cabe_no_limite_da_data_api(seed, raw, db_backend):
     resposta = _body(seed["dono"], window="90d")
     assert resposta.status_code == 200
     assert len(json.dumps(resposta.json(), ensure_ascii=False).encode("utf-8")) < 1_000_000
+
+
+def test_indicadores_rcq_e_marinha_pareados_por_data(seed, raw, db_backend):
+    """#572: o payload traz as duas series do dono; sem altura, a Marinha diz o motivo."""
+    with raw.cursor() as cur:
+        # HOJE-35 fica ANTES da janela de 28 dias: so entra como historico (previous/media).
+        for dias, (pescoco, cintura, quadril) in ((35, (None, 90.0, 100.0)), (7, (38.0, 86.0, 101.0)), (0, (38.0, 85.0, 100.0))):
+            for site, cm in (("neck", pescoco), ("waist", cintura), ("hip", quadril)):
+                if cm is None:
+                    continue
+                cur.execute(
+                    "INSERT INTO body_measurements (user_id, local_date, site, value_cm, protocol_ok) VALUES (%s, %s, %s, %s, 1)",
+                    (seed["dono"], HOJE - _dt.timedelta(days=dias), site, f"{cm:.1f}"),
+                )
+    raw.commit()
+    sem_altura = _body(seed["dono"], window="28d").json()["indicators"]
+    assert [p["value"] for p in sem_altura["waist_hip"]["points"]] == [round(86 / 101, 3), 0.85], db_backend
+    assert sem_altura["waist_hip"]["delta_previous"] == round(0.85 - round(86 / 101, 3), 3)
+    # o par de HOJE-35 (fora da janela) nao aparece nos pontos, mas entra na media anterior
+    assert sem_altura["waist_hip"]["mean_previous_count"] == 2
+    assert sem_altura["waist_hip"]["mean_previous"] == round((0.9 + round(86 / 101, 3)) / 2, 3)
+    assert sem_altura["navy_body_fat"]["missing_reason"] == "missing_height"
+    assert sem_altura["navy_body_fat"]["points"] == []
+
+    with raw.cursor() as cur:
+        cur.execute("UPDATE users SET height_cm = %s, sex = %s WHERE id = %s", ("178.00", "male", seed["dono"]))
+    raw.commit()
+    com_perfil = _body(seed["dono"], window="28d").json()["indicators"]["navy_body_fat"]
+    assert com_perfil["missing_reason"] is None
+    assert com_perfil["latest"]["value"] == 16.4  # calculo manual, forma metrica (H 178/38/85: 16,436)
+    assert com_perfil["points"][1]["abrupt"] is False  # 1 cm em 7 dias

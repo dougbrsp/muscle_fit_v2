@@ -17,18 +17,17 @@ import { dashboardKeys, fetchDataQuality } from '@/lib/dashboard-api';
 import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { fmtDate, fmtInt } from '@/lib/dashboard-format';
 import type { DataQualityItem, Severity } from '@/lib/dashboard-v3-types';
-import { BRAND } from '@/theme';
 
 function ItemCard({ item }: { item: DataQualityItem }) {
   return (
-    <Paper withBorder radius="md" p="md" style={{ background: BRAND.bgSurface, borderColor: BRAND.border }}>
+    <Paper withBorder radius="md" p="md" style={{ background: 'var(--mf-surface)', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
         <div style={{ flex: '1 1 220px' }}>
           <Group gap="xs" wrap="wrap">
-            <Text fw={700} c={BRAND.textPrimary}>
+            <Text fw={700} c="var(--mf-ink)">
               {item.label}
             </Text>
-            <Badge color="brand" variant="light" radius="sm">
+            <Badge color="mf" variant="light" radius="sm">
               {fmtInt(item.count)}
             </Badge>
             {item.scope === 'catalog' && (
@@ -37,7 +36,7 @@ function ItemCard({ item }: { item: DataQualityItem }) {
               </Badge>
             )}
           </Group>
-          <Text size="sm" c={BRAND.textMuted} mt={4}>
+          <Text size="sm" c="var(--mf-ink-2)" mt={4}>
             {item.description}
           </Text>
         </div>
@@ -46,7 +45,7 @@ function ItemCard({ item }: { item: DataQualityItem }) {
           href={item.fix_link}
           size="xs"
           variant="light"
-          color="brand"
+          color="mf"
           rightSection={<IconArrowRight size={14} />}
         >
           Corrigir
@@ -54,7 +53,7 @@ function ItemCard({ item }: { item: DataQualityItem }) {
       </Group>
 
       {item.examples.length > 0 && (
-        <List size="sm" mt="sm" spacing={2} c={BRAND.textMuted}>
+        <List size="sm" mt="sm" spacing={2} c="var(--mf-ink-2)">
           {item.examples.map((exemplo, indice) => (
             <List.Item key={`${item.code}-${exemplo.id ?? indice}`}>
               {exemplo.label}
@@ -123,10 +122,10 @@ export function DataQualityClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Qualidade dos dados
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             O que está faltando ou inconsistente no que foi registrado — e o que isso impede de concluir.
           </Text>
         </div>
@@ -156,7 +155,7 @@ export function DataQualityClient() {
         <Stack key={severidade} gap="xs">
           <Group gap="xs">
             <SeverityBadge severity={severidade} />
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               {SEVERITY_DESCRIPTIONS[severidade]}
             </Text>
           </Group>

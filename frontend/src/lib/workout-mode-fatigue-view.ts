@@ -13,7 +13,7 @@
 // Puro e sem React: o ícone é uma chave que o componente
 // (`modo-treino/ui/MuscleFatigueChip.tsx`) traduz para o ícone Tabler.
 
-import { BRAND, WORKOUT_MODE_TOKENS } from '@/theme';
+import { WORKOUT_MODE_TOKENS } from '@/theme';
 import type { GroupFatigueBand, GroupFatigueReading } from './workout-mode-types';
 
 export type FatigueTone = 'success' | 'attention' | 'warning' | 'danger' | 'neutral';
@@ -39,12 +39,14 @@ const BAND_VISUAL: Record<GroupFatigueBand, { tone: FatigueTone; icon: FatigueIc
   heavily_fatigued: { tone: 'danger', icon: 'battery-1' },
 };
 
+// #559: variáveis por esquema; no escuro cada uma vale o token de antes
+// (comentário à direita), então o escuro não muda.
 export const FATIGUE_TONE_COLOR: Record<FatigueTone, string> = {
-  success: WORKOUT_MODE_TOKENS.success,
-  attention: WORKOUT_MODE_TOKENS.orangeSoft,
-  warning: BRAND.orange,
-  danger: WORKOUT_MODE_TOKENS.danger,
-  neutral: BRAND.textMuted,
+  success: 'var(--mf-success)', // WORKOUT_MODE_TOKENS.success
+  attention: `var(--wm-orange-soft, ${WORKOUT_MODE_TOKENS.orangeSoft})`, // fora da raiz do Modo Treino vale o escuro
+  warning: 'var(--mf-accent)', // BRAND.orange
+  danger: 'var(--mf-error)', // WORKOUT_MODE_TOKENS.danger
+  neutral: 'var(--mf-ink-2)', // BRAND.textMuted
 };
 
 function isKnownBand(value: unknown): value is GroupFatigueBand {

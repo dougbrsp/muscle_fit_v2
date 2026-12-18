@@ -5,7 +5,6 @@ import { IconAlertTriangle } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { nutritionErrorInfo } from '@/lib/nutrition-api';
 import { checkinKeys, fetchCheckinSettings, saveCheckinWeekday } from '@/lib/nutrition-checkin';
-import { BRAND } from '@/theme';
 
 /**
  * Dia da semana do check-in semanal (D8: o usuário escolhe; padrão segunda). Mora ao lado do formulário do plano,
@@ -34,7 +33,7 @@ export function CheckinDayField({ userId }: { userId: number | null }) {
         onChange={(valor) => valor !== null && salvar.mutate(Number(valor))}
       />
       {atual?.is_default && !salvar.data && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Padrão: {atual.weekday_label}.
         </Text>
       )}

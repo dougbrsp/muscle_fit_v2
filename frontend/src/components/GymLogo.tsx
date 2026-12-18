@@ -1,7 +1,6 @@
 'use client';
 
 import { IconBuildingWarehouse } from '@tabler/icons-react';
-import { BRAND } from '@/theme';
 
 /**
  * Miniatura de logo de academia, servida como arquivo estático via
@@ -24,5 +23,5 @@ export function GymLogo({ logoUrl, alt, size = 32 }: Props) {
     );
   }
 
-  return <IconBuildingWarehouse size={size - 4} color={BRAND.textMuted} />;
+  return <IconBuildingWarehouse size={size - 4} color="var(--mf-ink-2)" />;
 }

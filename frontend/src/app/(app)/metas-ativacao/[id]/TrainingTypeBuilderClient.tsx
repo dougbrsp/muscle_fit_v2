@@ -31,7 +31,6 @@ import type {
   TrainingTypeDetail,
   TrainingTypePayload,
 } from '@/lib/training-types-types';
-import { BRAND } from '@/theme';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -213,7 +212,7 @@ export function TrainingTypeBuilderClient() {
   if (!isNew && trainingTypeQuery.isError) {
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Meta de Ativação
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
@@ -226,7 +225,7 @@ export function TrainingTypeBuilderClient() {
         </Alert>
         <Button
           variant="light"
-          color="brand"
+          color="mf"
           leftSection={<IconArrowLeft size={16} />}
           onClick={() => router.push('/metas-ativacao')}
         >
@@ -239,7 +238,7 @@ export function TrainingTypeBuilderClient() {
   if (!initialized) {
     return (
       <Group justify="center" py="xl">
-        <Loader color="brand" />
+        <Loader color="mf" />
       </Group>
     );
   }
@@ -250,32 +249,32 @@ export function TrainingTypeBuilderClient() {
         <Group gap="sm">
           <ActionIcon
             variant="light"
-            color="brand"
+            color="mf"
             onClick={() => router.push('/metas-ativacao')}
             aria-label="Voltar"
           >
             <IconArrowLeft size={18} />
           </ActionIcon>
           <div>
-            <Title order={1} c={BRAND.textPrimary}>
+            <Title order={1} c="var(--mf-ink)">
               {isNew ? 'Nova meta de ativação' : `Editando: ${name}`}
             </Title>
-            <Text c={BRAND.textMuted} size="md">
+            <Text c="var(--mf-ink-2)" size="md">
               Defina metas de ativação semanais (mínimo/alvo/máximo de séries) por grupo muscular. Só grupos com pelo menos um
               valor maior que zero são salvos.
             </Text>
           </div>
         </Group>
-        <Button color="brand" onClick={handleSave} loading={saveMutation.isPending}>
+        <Button color="mf" onClick={handleSave} loading={saveMutation.isPending}>
           Salvar meta de ativação
         </Button>
       </Group>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group grow align="flex-start">
           <TextInput label="Nome" value={name} onChange={(e) => setName(e.currentTarget.value)} required />
           <Switch
-            color="brand"
+            color="mf"
             label={isActive ? 'Ativo' : 'Inativo'}
             checked={isActive}
             onChange={(e) => setIsActive(e.currentTarget.checked)}
@@ -292,9 +291,9 @@ export function TrainingTypeBuilderClient() {
         />
       </Paper>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="sm" align="flex-end" wrap="wrap">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Metas de ativação semanais por grupo muscular
           </Title>
           <Select
@@ -310,7 +309,7 @@ export function TrainingTypeBuilderClient() {
           />
         </Group>
 
-        {muscleGroupsQuery.isLoading && <Loader size="sm" color="brand" />}
+        {muscleGroupsQuery.isLoading && <Loader size="sm" color="mf" />}
         {muscleGroupsQuery.isError && (
           <Alert color="red" icon={<IconAlertTriangle size={16} />} mb="sm">
             {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
@@ -331,7 +330,7 @@ export function TrainingTypeBuilderClient() {
             <Table.Tbody>
               {targets.map((row) => (
                 <Table.Tr key={row.muscle_group_id}>
-                  <Table.Td c={BRAND.textPrimary}>{row.muscle_group_name}</Table.Td>
+                  <Table.Td c="var(--mf-ink)">{row.muscle_group_name}</Table.Td>
                   <Table.Td>
                     <NumberInput
                       size="xs"
@@ -377,7 +376,7 @@ export function TrainingTypeBuilderClient() {
               {targets.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={5}>
-                    <Text c={BRAND.textMuted} ta="center" py="md">
+                    <Text c="var(--mf-ink-2)" ta="center" py="md">
                       Nenhuma meta configurada ainda. Use o seletor acima para adicionar um grupo muscular.
                     </Text>
                   </Table.Td>
@@ -387,7 +386,7 @@ export function TrainingTypeBuilderClient() {
           </Table>
         </Table.ScrollContainer>
         <Tooltip label="Grupos com mínimo, alvo e máximo iguais a 0 não são salvos" position="top-start">
-          <Text size="xs" c={BRAND.textMuted} mt="xs">
+          <Text size="xs" c="var(--mf-ink-2)" mt="xs">
             <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> Dica: adicione só os grupos que esta
             meta de ativação realmente prioriza.
           </Text>

@@ -3,7 +3,6 @@
 import { Button, Group, NumberInput, Text, Tooltip } from '@mantine/core';
 import { useState } from 'react';
 import { EMPTY_BATCH_PCT_DRAFT, hasPendingBatchPct, type BatchPctDraft } from '@/lib/slot-batch-pct';
-import { BRAND } from '@/theme';
 
 // ---------------------------------------------------------------------------
 // Atalho "Min %/Max % em lote" do header do slot (modo volume_mode=
@@ -63,11 +62,11 @@ export function SlotBatchPctShortcut({ onApply }: SlotBatchPctShortcutProps) {
           />
         </Group>
       </Tooltip>
-      <Button size="xs" variant={pending ? 'filled' : 'light'} color="brand" disabled={!pending} onClick={handleApply}>
+      <Button size="xs" variant={pending ? 'filled' : 'light'} color="mf" disabled={!pending} onClick={handleApply}>
         Aplicar
       </Button>
       {pending && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Alteração pendente
         </Text>
       )}

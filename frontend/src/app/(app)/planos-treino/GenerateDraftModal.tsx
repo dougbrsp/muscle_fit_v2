@@ -54,7 +54,6 @@ import {
   REST_SECONDS_SANITY_MAX,
   REST_SECONDS_SANITY_MIN,
 } from '@/lib/prescription-defaults';
-import { BRAND } from '@/theme';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -223,8 +222,8 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
           <Stack gap="sm" py="md">
             {templatesLoading ? (
               <Group>
-                <Loader size="sm" color="brand" />
-                <Text c={BRAND.textMuted}>Carregando seus modelos de treino...</Text>
+                <Loader size="sm" color="mf" />
+                <Text c="var(--mf-ink-2)">Carregando seus modelos de treino...</Text>
               </Group>
             ) : assignedTemplatesQuery.isError ? (
               <Alert color="red" icon={<IconAlertTriangle />} title="Erro ao carregar seus modelos">
@@ -329,8 +328,8 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
             )}
             {isGenerating && (
               <Group>
-                <Loader size="sm" color="brand" />
-                <Text c={BRAND.textMuted}>Gerando ficha de treino...</Text>
+                <Loader size="sm" color="mf" />
+                <Text c="var(--mf-ink-2)">Gerando ficha de treino...</Text>
               </Group>
             )}
 
@@ -340,7 +339,7 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
               </Button>
               <Button
                 leftSection={<IconSparkles size={16} />}
-                color="brand"
+                color="mf"
                 loading={isGenerating}
                 onClick={handleGenerate}
                 disabled={!canGenerate}
@@ -356,7 +355,7 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
             <Group justify="space-between" align="flex-end" wrap="wrap">
               <TextInput label="Nome da ficha" value={draftName} onChange={(e) => setDraftName(e.currentTarget.value)} w={320} />
               <Group>
-                {draft.split_day && <Badge color="brand">Treino {draft.split_day}</Badge>}
+                {draft.split_day && <Badge color="mf">Treino {draft.split_day}</Badge>}
                 <Select
                   label="Status"
                   data={WORKOUT_PLAN_STATUS_OPTIONS as unknown as { value: string; label: string }[]}
@@ -405,7 +404,7 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
               <Button variant="default" onClick={resetForm}>
                 Gerar outro rascunho
               </Button>
-              <Button color="brand" loading={createMutation.isPending} onClick={handleSave} disabled={!draftName.trim()}>
+              <Button color="mf" loading={createMutation.isPending} onClick={handleSave} disabled={!draftName.trim()}>
                 Salvar ficha
               </Button>
             </Group>

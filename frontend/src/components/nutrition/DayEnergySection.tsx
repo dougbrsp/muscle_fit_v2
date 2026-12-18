@@ -7,7 +7,6 @@ import { ActivityDayList } from './ActivityDayList';
 import { AdaptiveEnergyStatus } from './AdaptiveEnergyCard';
 import { TdeeBreakdownLines } from './TdeeBreakdown';
 import type { NutritionDayEnergyDetail } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 /**
  * "Gasto do dia" do diário: composição do gasto (parcelas, notas e total do motor), atividades importadas do dia
@@ -22,9 +21,9 @@ export function DayEnergySection({ detail }: { detail: NutritionDayEnergyDetail 
   const energia = detail?.energy ?? null;
   if (!breakdown && !atividades && !energia) return null;
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="gasto-do-dia">
+    <Card withBorder radius="md" bg="var(--mf-surface)" data-testid="gasto-do-dia">
       <Stack gap="xs">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Gasto do dia
         </Title>
         <Button
@@ -49,7 +48,7 @@ export function DayEnergySection({ detail }: { detail: NutritionDayEnergyDetail 
               )}
               {atividades && (
                 <Stack gap={4} data-testid="gasto-do-dia-atividades">
-                  <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                  <Text size="sm" fw={600} c="var(--mf-ink)">
                     Atividades do dia
                   </Text>
                   <ActivityDayList day={atividades} showDate={false} editable />

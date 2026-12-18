@@ -2,7 +2,6 @@ import { Alert, Button, Card, PasswordInput, Stack, Text, Title } from '@mantine
 import { IconAlertTriangle, IconCheck } from '@tabler/icons-react';
 import type { FormEvent, Ref } from 'react';
 import { passwordChangeErrorMessage } from '@/lib/password-change';
-import { BRAND } from '@/theme';
 
 export interface PasswordChangeCardProps {
   /** Troca obrigatória (`must_change_password`): a "senha atual" é a temporária recebida. */
@@ -51,12 +50,12 @@ export function PasswordChangeCard({
       radius="lg"
       p="lg"
       style={{
-        background: BRAND.bgElevated,
-        borderColor: highlight ? '#F5A623' : BRAND.border,
+        background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))',
+        borderColor: highlight ? 'light-dark(var(--mf-warning), #F5A623)' : 'var(--mf-hairline)',
       }}
     >
       <Stack gap="md">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Trocar senha
         </Title>
         <form onSubmit={onSubmit}>
@@ -101,7 +100,7 @@ export function PasswordChangeCard({
               </Alert>
             )}
 
-            <Button type="submit" color="brand" loading={pending}>
+            <Button type="submit" color="mf" loading={pending}>
               Trocar senha
             </Button>
           </Stack>

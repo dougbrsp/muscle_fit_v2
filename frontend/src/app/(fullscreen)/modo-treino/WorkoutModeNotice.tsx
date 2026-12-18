@@ -1,7 +1,7 @@
 'use client';
 
 import { IconBolt } from '@tabler/icons-react';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 import styles from './workout-mode.module.css';
 
 /**
@@ -9,7 +9,7 @@ import styles from './workout-mode.module.css';
  * o PR B4 da Evolução ZEPP o modo vem da ficha (`resolveWorkoutModeFromPlan`
  * no núcleo do Modo Treino), sem escolha "normal/avançado" antes de começar.
  * No modo normal não mostra nada. Novo visual (PR1/3): faixa compacta, com
- * estilo inline a partir de `BRAND` porque também aparece na seleção de
+ * estilo inline a partir de `WM_COLOR` porque também aparece na seleção de
  * modo (`ModeSelectScreen`), fora da raiz que define as variáveis `--wm-*`.
  */
 export const ADVANCED_MODE_NOTICE = 'Treino avançado: aquecimento, ajuste e técnica da ficha';
@@ -36,12 +36,12 @@ export function WorkoutModeNotice({ advanced, compact = false }: { advanced: boo
         minHeight: 44,
         padding: '10px 14px',
         borderRadius: 16,
-        border: `1px solid ${BRAND.border}`,
-        background: BRAND.bgElevated,
+        border: `1px solid ${WM_COLOR.border}`,
+        background: WM_COLOR.surface,
       }}
     >
-      <IconBolt size={18} color={BRAND.orange} aria-hidden="true" style={{ flexShrink: 0 }} />
-      <span style={{ color: BRAND.textPrimary, fontSize: 14, minWidth: 0, overflowWrap: 'anywhere' }}>
+      <IconBolt size={18} aria-hidden="true" style={{ color: WM_COLOR.orange, flexShrink: 0 }} />
+      <span style={{ color: WM_COLOR.text, fontSize: 14, minWidth: 0, overflowWrap: 'anywhere' }}>
         {ADVANCED_MODE_NOTICE}
       </span>
     </div>

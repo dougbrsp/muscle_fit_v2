@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ItemActivationSummary } from '@/lib/item-activation-summary';
-import { BRAND, theme } from '@/theme';
+import { BRAND, MF_VARS_DARK, theme } from '@/theme';
 import { priorFatigueColor } from '@/lib/prior-fatigue';
 import type { PriorFatigue } from '@/lib/workout-plan-templates-types';
 import { MIN_SETS_COUNT } from '@/lib/prescription-defaults';
@@ -122,14 +122,20 @@ describe('ItemCollapsedSummary (SSR)', () => {
 });
 
 describe('fundo alternado dos cards', () => {
-  it('alterna pelo índice entre bgElevated e bgSurface, com a borda da marca', () => {
+  it('alterna pelo índice entre surface-muted e surface, com a borda hairline', () => {
     expect([0, 1, 2, 3].map(itemCardBackground)).toEqual([
-      BRAND.bgElevated,
-      BRAND.bgSurface,
-      BRAND.bgElevated,
-      BRAND.bgSurface,
+      'var(--mf-surface-muted)',
+      'var(--mf-surface)',
+      'var(--mf-surface-muted)',
+      'var(--mf-surface)',
     ]);
-    expect(itemCardStyle(1)).toEqual({ borderColor: BRAND.border, background: BRAND.bgSurface, position: 'relative' });
+    expect(itemCardStyle(1)).toEqual({ borderColor: 'var(--mf-hairline)', background: 'var(--mf-surface)', position: 'relative' });
+  });
+
+  it('no escuro as variáveis resolvem para as cores de antes (bgElevated, bgSurface, border)', () => {
+    expect(MF_VARS_DARK['--mf-surface-muted']).toBe(BRAND.bgElevated);
+    expect(MF_VARS_DARK['--mf-surface']).toBe(BRAND.bgSurface);
+    expect(MF_VARS_DARK['--mf-hairline']).toBe(BRAND.border);
   });
 });
 

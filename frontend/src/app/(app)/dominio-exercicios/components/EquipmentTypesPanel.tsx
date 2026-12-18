@@ -13,7 +13,6 @@ import type {
   EquipmentTypeUpsertPayload,
   EquipmentTypeUpsertResponse,
 } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -102,24 +101,24 @@ export function EquipmentTypesPanel({ isAdmin }: { isAdmin: boolean }) {
   });
 
   return (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" align="flex-end" mb="md" wrap="wrap">
         <div>
-          <Text fw={600} c={BRAND.textPrimary}>
+          <Text fw={600} c="var(--mf-ink)">
             Tipos de equipamento
           </Text>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Catálogo fixo (<code>equipment_types</code>) usado para classificar cada equipamento cadastrado em
             Academias.
           </Text>
         </div>
         {isAdmin ? (
-          <Button color="brand" leftSection={<IconPlus size={16} />} onClick={startCreate}>
+          <Button color="mf" leftSection={<IconPlus size={16} />} onClick={startCreate}>
             Novo tipo
           </Button>
         ) : (
           <Tooltip label="Ação restrita a administradores">
-            <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+            <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
               Novo tipo
             </Button>
           </Tooltip>
@@ -141,8 +140,8 @@ export function EquipmentTypesPanel({ isAdmin }: { isAdmin: boolean }) {
 
       {typesQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando tipos de equipamento...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando tipos de equipamento...</Text>
         </Group>
       )}
 
@@ -160,9 +159,9 @@ export function EquipmentTypesPanel({ isAdmin }: { isAdmin: boolean }) {
             <Table.Tbody>
               {types.map((type) => (
                 <Table.Tr key={type.id}>
-                  <Table.Td c={BRAND.textPrimary}>{type.code}</Table.Td>
-                  <Table.Td c={BRAND.textPrimary}>{type.name}</Table.Td>
-                  <Table.Td c={BRAND.textMuted}>{type.description || '-'}</Table.Td>
+                  <Table.Td c="var(--mf-ink)">{type.code}</Table.Td>
+                  <Table.Td c="var(--mf-ink)">{type.name}</Table.Td>
+                  <Table.Td c="var(--mf-ink-2)">{type.description || '-'}</Table.Td>
                   <Table.Td>
                     <Group gap={4} wrap="nowrap">
                       {isAdmin ? (
@@ -206,7 +205,7 @@ export function EquipmentTypesPanel({ isAdmin }: { isAdmin: boolean }) {
               {types.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={4}>
-                    <Text c={BRAND.textMuted} ta="center">
+                    <Text c="var(--mf-ink-2)" ta="center">
                       Nenhum tipo de equipamento cadastrado.
                     </Text>
                   </Table.Td>
@@ -252,7 +251,7 @@ export function EquipmentTypesPanel({ isAdmin }: { isAdmin: boolean }) {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               loading={saveMutation.isPending}
               disabled={!code.trim() || !name.trim()}
               onClick={submitForm}

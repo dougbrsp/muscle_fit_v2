@@ -65,7 +65,6 @@ import type {
   TrainingTypeListItem,
 } from '@/lib/training-types-types';
 import { VOLUME_MODE_OPTIONS, type VolumeMode } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 
 // Expectativa honesta de duração (§7.1: RAG + chamada à LLM com o teto
 // `periodization_job.llm_timeout_seconds` do espelho gerado). Serve só para a
@@ -250,22 +249,22 @@ export function PeriodizationModal({ opened, onClose }: { opened: boolean; onClo
       <Stack gap="md">
         {phase === 'generating' ? (
           <Stack gap="sm">
-            <Text c={BRAND.textPrimary} fw={600}>
+            <Text c="var(--mf-ink)" fw={600}>
               Gerando o rascunho do modelo...
             </Text>
-            <Progress value={progressValue} animated color="brand" />
-            <Text size="sm" c={BRAND.textMuted}>
+            <Progress value={progressValue} animated color="mf" />
+            <Text size="sm" c="var(--mf-ink-2)">
               {elapsedSeconds}s decorridos. A geração costuma levar algumas dezenas de segundos: o backend lê as
               fontes de RAG, consulta o modelo de linguagem e roda a validação determinística antes de devolver o
               rascunho. Nenhum modelo é criado nesta etapa.
             </Text>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Não feche esta janela: ela é quem abre o rascunho para edição quando a geração terminar.
             </Text>
           </Stack>
         ) : (
           <>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               O resultado é um <b>rascunho não salvo</b>: ele abre no builder pré-preenchido, para você revisar e
               editar. Nada é gravado até você clicar em &quot;Salvar modelo&quot;.
             </Text>
@@ -361,10 +360,10 @@ export function PeriodizationModal({ opened, onClose }: { opened: boolean; onClo
 
             {trainingGoals && (
               <Stack gap={6}>
-                <Text size="sm" fw={500} c={BRAND.textPrimary}>
+                <Text size="sm" fw={500} c="var(--mf-ink)">
                   Objetivo por dia
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Para um modelo híbrido, escolha o objetivo de cada dia. O validador aplica o objetivo do dia item a
                   item (os isoladores podem ficar em faixa moderada) e registra cada ajuste no rascunho.
                 </Text>
@@ -409,7 +408,7 @@ export function PeriodizationModal({ opened, onClose }: { opened: boolean; onClo
             <Text
               size="xs"
               ta="right"
-              c={instructionsLength >= PERIODIZATION_INSTRUCTIONS_MAX_LENGTH ? 'orange' : BRAND.textMuted}
+              c={instructionsLength >= PERIODIZATION_INSTRUCTIONS_MAX_LENGTH ? 'orange' : 'var(--mf-ink-2)'}
             >
               {instructionsLength} / {PERIODIZATION_INSTRUCTIONS_MAX_LENGTH} caracteres
             </Text>
@@ -423,13 +422,13 @@ export function PeriodizationModal({ opened, onClose }: { opened: boolean; onClo
             {phase === 'failed' && failure && (
               <Alert color="red" icon={<IconAlertTriangle size={16} />} title="A geração não foi concluída">
                 <Stack gap="xs">
-                  <Text size="sm" c={BRAND.textPrimary}>
+                  <Text size="sm" c="var(--mf-ink)">
                     {failure.message}
                   </Text>
                   {countPeriodizationReport(failure.validationReport) > 0 && (
                     <>
                       <Divider />
-                      <Text size="xs" fw={600} c={BRAND.textPrimary}>
+                      <Text size="xs" fw={600} c="var(--mf-ink)">
                         O validador determinístico recusou o rascunho por:
                       </Text>
                       <Stack gap={4}>
@@ -438,7 +437,7 @@ export function PeriodizationModal({ opened, onClose }: { opened: boolean; onClo
                             <Badge size="sm" color="red" variant="light">
                               {entry.code}
                             </Badge>
-                            <Text size="xs" c={BRAND.textPrimary}>
+                            <Text size="xs" c="var(--mf-ink)">
                               {describePeriodizationEntry(entry)}
                             </Text>
                           </Group>
@@ -446,7 +445,7 @@ export function PeriodizationModal({ opened, onClose }: { opened: boolean; onClo
                       </Stack>
                     </>
                   )}
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     Nenhum modelo de treino foi criado ou alterado
                     {(failure.generationLogId ?? generationLogId) != null
                       ? ` (geração #${failure.generationLogId ?? generationLogId} registrada na auditoria).`
@@ -461,7 +460,7 @@ export function PeriodizationModal({ opened, onClose }: { opened: boolean; onClo
                 Cancelar
               </Button>
               <Button
-                color="brand"
+                color="mf"
                 leftSection={<IconSparkles size={16} />}
                 onClick={handleGenerate}
                 loading={generateMutation.isPending}

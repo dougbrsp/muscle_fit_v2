@@ -21,7 +21,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { formatDateTimeOrDash } from '@/lib/format';
-import { BRAND } from '@/theme';
 
 /** Linha de `GET /devices?include_revoked=true` (M40). */
 export interface DeviceItem {
@@ -64,7 +63,7 @@ export interface DevicesListProps {
 export function DevicesList({ items, onRevoke }: DevicesListProps) {
   if (items.length === 0) {
     return (
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Nenhum dispositivo pareado.
       </Text>
     );
@@ -75,26 +74,26 @@ export function DevicesList({ items, onRevoke }: DevicesListProps) {
       {items.map((device) => {
         const active = device.status === 'active';
         return (
-          <Card key={device.id} withBorder radius="md" p="sm" style={{ borderColor: BRAND.border }}>
+          <Card key={device.id} withBorder radius="md" p="sm" style={{ borderColor: 'var(--mf-hairline)' }}>
             <Group justify="space-between" align="flex-start" wrap="nowrap">
               <Stack gap={2} style={{ minWidth: 0 }}>
                 <Group gap="xs">
-                  <Text fw={600} c={BRAND.textPrimary} truncate>
+                  <Text fw={600} c="var(--mf-ink)" truncate>
                     {device.device_name}
                   </Text>
                   <Badge size="sm" variant="light" color={active ? 'green' : 'gray'}>
                     {active ? 'Ativo' : 'Revogado'}
                   </Badge>
                 </Group>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {platformLabel(device.platform)}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Pareado em {formatDateTimeOrDash(device.paired_at)} · Último uso{' '}
                   {formatDateTimeOrDash(device.last_seen_at)}
                 </Text>
                 {!active && device.revoked_at && (
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     Revogado em {formatDateTimeOrDash(device.revoked_at)}
                   </Text>
                 )}
@@ -124,7 +123,7 @@ export function DeviceTokenReveal({ device, onDone }: DeviceTokenRevealProps) {
       <Alert color="yellow" icon={<IconAlertTriangle />} title="Copie o token agora">
         Este token aparece só desta vez. Se perder, revogue o dispositivo e gere outro.
       </Alert>
-      <Text size="sm" c={BRAND.textPrimary}>
+      <Text size="sm" c="var(--mf-ink)">
         Token de <b>{device.device_name}</b>:
       </Text>
       <Code block style={{ wordBreak: 'break-all', whiteSpace: 'pre-wrap' }}>
@@ -134,7 +133,7 @@ export function DeviceTokenReveal({ device, onDone }: DeviceTokenRevealProps) {
         {({ copied, copy }) => (
           <Button
             variant="light"
-            color={copied ? 'green' : 'brand'}
+            color={copied ? 'green' : 'mf'}
             leftSection={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
             onClick={copy}
           >
@@ -142,17 +141,17 @@ export function DeviceTokenReveal({ device, onDone }: DeviceTokenRevealProps) {
           </Button>
         )}
       </CopyButton>
-      <Text size="sm" fw={600} c={BRAND.textPrimary}>
+      <Text size="sm" fw={600} c="var(--mf-ink)">
         No celular:
       </Text>
-      <List type="ordered" size="sm" c={BRAND.textMuted}>
+      <List type="ordered" size="sm" c="var(--mf-ink-2)">
         <List.Item>Abra o app Zepp.</List.Item>
         <List.Item>Entre em MuscleFit Treino → Configurações.</List.Item>
         <List.Item>Cole o token.</List.Item>
         <List.Item>Toque em Testar conexão.</List.Item>
       </List>
       <Group justify="flex-end">
-        <Button color="brand" onClick={onDone}>
+        <Button color="mf" onClick={onDone}>
           Já copiei
         </Button>
       </Group>
@@ -217,27 +216,27 @@ export function DevicesCard() {
   }
 
   return (
-    <Card withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="md">
         <Group justify="space-between">
           <Group gap="xs">
-            <IconDeviceWatch size={20} color={BRAND.textPrimary} />
-            <Title order={4} c={BRAND.textPrimary}>
+            <IconDeviceWatch size={20} color="var(--mf-ink)" />
+            <Title order={4} c="var(--mf-ink)">
               Dispositivos
             </Title>
           </Group>
-          <Button size="xs" color="brand" onClick={openPair}>
+          <Button size="xs" color="mf" onClick={openPair}>
             Novo dispositivo
           </Button>
         </Group>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Relógios pareados com a sua conta. Cada um tem o próprio token e registra os treinos em seu nome.
         </Text>
 
         {devicesQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando dispositivos...</Text>
+            <Loader size="sm" color="mf" />
+            <Text c="var(--mf-ink-2)">Carregando dispositivos...</Text>
           </Group>
         )}
         {devicesQuery.isError && (
@@ -271,7 +270,7 @@ export function DevicesCard() {
                 <Button variant="default" onClick={closePair}>
                   Cancelar
                 </Button>
-                <Button type="submit" color="brand" loading={pairMutation.isPending} disabled={!deviceName.trim()}>
+                <Button type="submit" color="mf" loading={pairMutation.isPending} disabled={!deviceName.trim()}>
                   Gerar token
                 </Button>
               </Group>
@@ -282,7 +281,7 @@ export function DevicesCard() {
 
       <Modal opened={revokeTarget !== null} onClose={() => setRevokeTarget(null)} title="Revogar dispositivo" size="sm">
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Revogar &quot;{revokeTarget?.device_name}&quot;? O relógio deixa de acessar sua conta na hora e precisará de
             um token novo.
           </Text>

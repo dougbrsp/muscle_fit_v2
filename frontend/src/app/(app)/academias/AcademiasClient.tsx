@@ -45,7 +45,6 @@ import {
   toTimeInputValue,
   weekdayLabels,
 } from '@/lib/gyms-types';
-import { BRAND } from '@/theme';
 
 async function fetchCurrentUser(): Promise<SessionUser> {
   return apiFetch<SessionUser>('/auth/me');
@@ -322,7 +321,7 @@ export function AcademiasClient() {
     const label = manufacturerLabel(link.effective_manufacturer, link.manufacturer_source);
     return (
       <Group gap={4} wrap="nowrap">
-        <Text size="sm" c={label ? BRAND.textPrimary : BRAND.textMuted}>
+        <Text size="sm" c={label ? 'var(--mf-ink)' : 'var(--mf-ink-2)'}>
           {label || '—'}
         </Text>
         {link.can_edit_manufacturer && (
@@ -365,10 +364,10 @@ export function AcademiasClient() {
   return (
     <Stack gap="xl">
       <div>
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Academias
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Cadastre academias e marque quais equipamentos cada uma possui. Para cadastrar o catálogo de
           equipamentos (uma vez, com foto) e dizer quais exercícios/grupos musculares cada equipamento atende, use
           a tela Equipamentos x Exercícios.
@@ -376,8 +375,8 @@ export function AcademiasClient() {
       </div>
 
       {controls.canEdit && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} mb="md" c={BRAND.textPrimary}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+          <Title order={3} mb="md" c="var(--mf-ink)">
             Nova academia
           </Title>
           <TextInput
@@ -399,7 +398,7 @@ export function AcademiasClient() {
           </Stack>
           {newGymRecurring && (
             <Stack gap={4} mt="sm">
-              <Text size="sm" fw={600} c={BRAND.textPrimary}>
+              <Text size="sm" fw={600} c="var(--mf-ink)">
                 Frequência normal
               </Text>
               <Group gap="md">
@@ -421,7 +420,7 @@ export function AcademiasClient() {
           )}
           <Group mt="md">
             <Button
-              color="brand"
+              color="mf"
               leftSection={<IconPlus size={16} />}
               disabled={!newGymName.trim()}
               loading={createGymMutation.isPending}
@@ -440,8 +439,8 @@ export function AcademiasClient() {
 
       {gymsQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando academias...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando academias...</Text>
         </Group>
       )}
       {gymsQuery.isError && (
@@ -459,8 +458,8 @@ export function AcademiasClient() {
               radius="lg"
               p="lg"
               style={{
-                background: BRAND.bgElevated,
-                borderColor: activeGymId === gym.id ? BRAND.orange : BRAND.border,
+                background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))',
+                borderColor: activeGymId === gym.id ? 'var(--mf-accent)' : 'var(--mf-border-input)',
                 cursor: 'pointer',
               }}
               onClick={() => setSelectedGymId(gym.id)}
@@ -468,7 +467,7 @@ export function AcademiasClient() {
               <Group justify="space-between" mb="xs" wrap="nowrap">
                 <Group gap="xs" wrap="nowrap">
                   <GymLogo logoUrl={gym.logo_url} alt={gym.name} size={28} />
-                  <Title order={4} c={BRAND.textPrimary}>
+                  <Title order={4} c="var(--mf-ink)">
                     {gym.name}
                   </Title>
                 </Group>
@@ -476,7 +475,7 @@ export function AcademiasClient() {
                   {controls.canEditAdminFields && (
                     <Tooltip label="Editar academia">
                       <ActionIcon
-                        color="brand"
+                        color="mf"
                         variant="subtle"
                         onClick={(event) => {
                           event.stopPropagation();
@@ -505,7 +504,7 @@ export function AcademiasClient() {
               </Group>
               {gym.is_recurring ? (
                 <>
-                  <Text size="sm" c={BRAND.textMuted} mb="sm">
+                  <Text size="sm" c="var(--mf-ink-2)" mb="sm">
                     {weekdayLabels(gym.usual_weekdays)}
                   </Text>
                   <Group gap={6}>
@@ -515,7 +514,7 @@ export function AcademiasClient() {
                         <Badge
                           key={day.value}
                           variant={checked ? 'filled' : 'outline'}
-                          color={checked ? 'brand' : 'gray'}
+                          color={checked ? 'mf' : 'gray'}
                           style={{ cursor: 'pointer' }}
                           onClick={(event) => {
                             event.stopPropagation();
@@ -549,20 +548,20 @@ export function AcademiasClient() {
             </Paper>
           ))}
           {gyms.length === 0 && (
-            <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-              <Text c={BRAND.textMuted}>Nenhuma academia cadastrada ainda.</Text>
+            <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+              <Text c="var(--mf-ink-2)">Nenhuma academia cadastrada ainda.</Text>
             </Paper>
           )}
         </SimpleGrid>
       )}
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="md" wrap="wrap">
           <div>
-            <Title order={3} c={BRAND.textPrimary}>
+            <Title order={3} c="var(--mf-ink)">
               Equipamentos desta academia
             </Title>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               Marque quais equipamentos do catálogo esta academia possui. Para cadastrar um equipamento novo, use a
               tela Equipamentos x Exercícios.
             </Text>
@@ -592,8 +591,8 @@ export function AcademiasClient() {
 
         {(equipmentQuery.isLoading || gymCatalogQuery.isLoading) && (
           <Group>
-            <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando equipamentos...</Text>
+            <Loader size="sm" color="mf" />
+            <Text c="var(--mf-ink-2)">Carregando equipamentos...</Text>
           </Group>
         )}
         {(equipmentQuery.isError || gymCatalogQuery.isError) && (
@@ -632,14 +631,14 @@ export function AcademiasClient() {
                       <Table.Td>
                         <EquipmentPhoto photoUrl={eq.photo_url} alt={eq.name} size={40} />
                       </Table.Td>
-                      <Table.Td c={BRAND.textPrimary}>{eq.name}</Table.Td>
+                      <Table.Td c="var(--mf-ink)">{eq.name}</Table.Td>
                       <Table.Td>{renderManufacturerCell(eq)}</Table.Td>
                     </Table.Tr>
                   ))}
                   {equipmentItems.length === 0 && (
                     <Table.Tr>
                       <Table.Td colSpan={4}>
-                        <Text c={BRAND.textMuted}>
+                        <Text c="var(--mf-ink-2)">
                           Nenhum equipamento no catálogo — cadastre um na tela Equipamentos x Exercícios.
                         </Text>
                       </Table.Td>
@@ -652,11 +651,11 @@ export function AcademiasClient() {
       </Paper>
 
       {activeGymId && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} mb="xs" c={BRAND.textPrimary}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+          <Title order={3} mb="xs" c="var(--mf-ink)">
             Prévia de variação por grupo muscular
           </Title>
-          <Text size="sm" c={BRAND.textMuted} mb="md">
+          <Text size="sm" c="var(--mf-ink-2)" mb="md">
             Somente leitura: mostra, para cada grupo muscular, qual equipamento desta academia entraria na próxima
             ficha (suas estrelas para o exercício naquele equipamento primeiro; na mesma nota, o que você usou há mais tempo) e quais alternativas existem para rotação. Vem do mesmo cálculo usado ao
             montar uma ficha de treino.
@@ -664,8 +663,8 @@ export function AcademiasClient() {
 
           {recommendAllQuery.isLoading && (
             <Group>
-              <Loader size="sm" color="brand" />
-              <Text c={BRAND.textMuted}>Carregando prévia...</Text>
+              <Loader size="sm" color="mf" />
+              <Text c="var(--mf-ink-2)">Carregando prévia...</Text>
             </Group>
           )}
           {recommendAllQuery.isError && (
@@ -689,7 +688,7 @@ export function AcademiasClient() {
                     <Table.Tr key={group}>
                       <Table.Td>
                         <Group gap="xs" wrap="nowrap">
-                          <Text fw={600} c={BRAND.textPrimary}>
+                          <Text fw={600} c="var(--mf-ink)">
                             {group}
                           </Text>
                           {!info.has_equipment_for_group && (
@@ -701,13 +700,13 @@ export function AcademiasClient() {
                       </Table.Td>
                       <Table.Td>
                         {info.recommended ? (
-                          <Text size="sm" c={BRAND.textPrimary}>
+                          <Text size="sm" c="var(--mf-ink)">
                             {info.recommended.equipment_name}
                             {info.recommended.user_preference_stars != null &&
                               ` (${info.recommended.user_preference_stars}★)`}
                           </Text>
                         ) : (
-                          <Text size="sm" c={BRAND.textMuted}>
+                          <Text size="sm" c="var(--mf-ink-2)">
                             —
                           </Text>
                         )}
@@ -722,7 +721,7 @@ export function AcademiasClient() {
                             ))}
                           </Group>
                         ) : (
-                          <Text size="sm" c={BRAND.textMuted}>
+                          <Text size="sm" c="var(--mf-ink-2)">
                             —
                           </Text>
                         )}
@@ -732,7 +731,7 @@ export function AcademiasClient() {
                   {!recommendGroups.length && (
                     <Table.Tr>
                       <Table.Td colSpan={3}>
-                        <Text c={BRAND.textMuted}>Nenhum grupo muscular encontrado no catálogo canônico.</Text>
+                        <Text c="var(--mf-ink-2)">Nenhum grupo muscular encontrado no catálogo canônico.</Text>
                       </Table.Td>
                     </Table.Tr>
                   )}
@@ -760,7 +759,7 @@ export function AcademiasClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Desativar a academia &quot;{deleteGymTarget?.name}&quot;? Ela deixará de aparecer nas listagens, mas
             pode ser reativada depois se necessário.
           </Text>
@@ -801,7 +800,7 @@ export function AcademiasClient() {
           />
 
           <div>
-            <Text size="sm" fw={600} mb={4} c={BRAND.textPrimary}>
+            <Text size="sm" fw={600} mb={4} c="var(--mf-ink)">
               Logo
             </Text>
             <Group gap="sm" align="center">
@@ -810,7 +809,7 @@ export function AcademiasClient() {
               )}
               <Button
                 variant="light"
-                color="brand"
+                color="mf"
                 size="xs"
                 leftSection={<IconUpload size={14} />}
                 loading={uploadGymLogoMutation.isPending}
@@ -857,7 +856,7 @@ export function AcademiasClient() {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               disabled={!editGymName.trim()}
               loading={updateGymDetailsMutation.isPending}
               onClick={saveEditGym}
@@ -877,7 +876,7 @@ export function AcademiasClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir a logo de &quot;{editGymTarget?.name}&quot;? Essa ação não pode ser desfeita.
           </Text>
           {removeGymLogoMutation.isError && (
@@ -909,7 +908,7 @@ export function AcademiasClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Remover o equipamento &quot;{removeEquipmentTarget?.name}&quot; desta academia? Você pode marcá-lo
             novamente a qualquer momento.
           </Text>

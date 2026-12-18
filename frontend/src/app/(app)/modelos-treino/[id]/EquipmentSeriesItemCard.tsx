@@ -53,7 +53,6 @@ import type {
   TemplateSafetyWarning,
   VolumeMode,
 } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { ItemActivationLine } from '../ItemActivationLine';
 import { ItemDirectSetsLine } from '../ItemDirectSetsLine';
 import { BlurCommitNumberInput, BlurCommitTextInput } from './BlurCommitInputs';
@@ -455,7 +454,7 @@ export function EquipmentSeriesItemCard({
               <Button
                 size="xs"
                 variant="subtle"
-                color="brand"
+                color="mf"
                 rightSection={expanded ? <IconChevronUp size={14} /> : <IconChevronDown size={14} />}
                 onClick={onToggleExpanded}
                 styles={{ label: { whiteSpace: 'normal', textAlign: 'left' } }}
@@ -511,7 +510,7 @@ export function EquipmentSeriesItemCard({
               </Alert>
             )}
             {setsOnlyTechnique ? (
-              <Text size="xs" c={BRAND.textMuted} data-testid="sets-only-technique-hint">
+              <Text size="xs" c="var(--mf-ink-2)" data-testid="sets-only-technique-hint">
                 {getAdvancedTechniqueLabel(item.advanced_technique)} define só o número de séries (padrão{' '}
                 {getAdvancedTechniqueDefaultSetsCount(item.advanced_technique)}); não há aplicações nem pausa.
               </Text>
@@ -539,7 +538,7 @@ export function EquipmentSeriesItemCard({
           </Stack>
 
           <Stack gap={4}>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Aquecimento
             </Text>
             <Box style={FIELD_GRID_STYLE}>
@@ -568,7 +567,7 @@ export function EquipmentSeriesItemCard({
           </Stack>
 
           <Stack gap={4}>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Série de ajuste
             </Text>
             <Box style={FIELD_GRID_STYLE}>

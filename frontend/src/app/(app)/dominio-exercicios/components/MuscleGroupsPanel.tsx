@@ -27,7 +27,6 @@ import type {
 } from '@/lib/exercise-catalog-admin-types';
 import { VOLUME_CLASSES_QUERY_KEY, volumeClassLabelForGroup } from '@/lib/volume-classes';
 import type { VolumeClassListResponse } from '@/lib/volume-classes-types';
-import { BRAND } from '@/theme';
 
 const MACRO_GROUP_HINT = 'Editável na aba “Macro-grupos de volume”.';
 
@@ -169,24 +168,24 @@ export function MuscleGroupsPanel({ isAdmin }: { isAdmin: boolean }) {
   }
 
   return (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" align="flex-end" mb="md" wrap="wrap">
         <div>
-          <Text fw={600} c={BRAND.textPrimary}>
+          <Text fw={600} c="var(--mf-ink)">
             Grupos musculares
           </Text>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Catálogo canônico (<code>muscle_groups</code>) usado nas contribuições musculares de cada exercício e na
             recuperação por grupamento.
           </Text>
         </div>
         {isAdmin ? (
-          <Button color="brand" leftSection={<IconPlus size={16} />} onClick={startCreate}>
+          <Button color="mf" leftSection={<IconPlus size={16} />} onClick={startCreate}>
             Novo grupo
           </Button>
         ) : (
           <Tooltip label="Ação restrita a administradores">
-            <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+            <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
               Novo grupo
             </Button>
           </Tooltip>
@@ -201,8 +200,8 @@ export function MuscleGroupsPanel({ isAdmin }: { isAdmin: boolean }) {
 
       {groupsQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando grupos musculares...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando grupos musculares...</Text>
         </Group>
       )}
 
@@ -226,16 +225,16 @@ export function MuscleGroupsPanel({ isAdmin }: { isAdmin: boolean }) {
             <Table.Tbody>
               {groups.map((group) => (
                 <Table.Tr key={group.id}>
-                  <Table.Td c={BRAND.textPrimary}>{group.name}</Table.Td>
-                  <Table.Td c={BRAND.textMuted}>{macroGroupLabel(group)}</Table.Td>
-                  <Table.Td c={BRAND.textMuted}>
+                  <Table.Td c="var(--mf-ink)">{group.name}</Table.Td>
+                  <Table.Td c="var(--mf-ink-2)">{macroGroupLabel(group)}</Table.Td>
+                  <Table.Td c="var(--mf-ink-2)">
                     {group.methodology_parent_group_id == null
                       ? '-'
                       : nameById.get(group.methodology_parent_group_id) ||
                         `#${group.methodology_parent_group_id}`}
                   </Table.Td>
-                  <Table.Td c={BRAND.textMuted}>{group.primary_muscles || '-'}</Table.Td>
-                  <Table.Td c={BRAND.textMuted}>{group.secondary_muscles || '-'}</Table.Td>
+                  <Table.Td c="var(--mf-ink-2)">{group.primary_muscles || '-'}</Table.Td>
+                  <Table.Td c="var(--mf-ink-2)">{group.secondary_muscles || '-'}</Table.Td>
                   <Table.Td>
                     {isAdmin ? (
                       <Tooltip label="Editar grupo">
@@ -256,7 +255,7 @@ export function MuscleGroupsPanel({ isAdmin }: { isAdmin: boolean }) {
               {groups.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={6}>
-                    <Text c={BRAND.textMuted} ta="center">
+                    <Text c="var(--mf-ink-2)" ta="center">
                       Nenhum grupo muscular cadastrado.
                     </Text>
                   </Table.Td>
@@ -318,7 +317,7 @@ export function MuscleGroupsPanel({ isAdmin }: { isAdmin: boolean }) {
             <Button variant="default" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button color="brand" loading={saveMutation.isPending} disabled={!name.trim()} onClick={submitForm}>
+            <Button color="mf" loading={saveMutation.isPending} disabled={!name.trim()} onClick={submitForm}>
               Salvar
             </Button>
           </Group>

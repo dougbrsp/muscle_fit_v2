@@ -168,7 +168,6 @@ function MobileHomeContent() {
           component={Link}
           href="/modo-treino"
           size="lg"
-          color="brand"
           fullWidth
           leftSection={<IconPlayerPlay size={20} />}
           aria-label={slotName ? `Iniciar treino: ${slotName}` : 'Iniciar treino'}

@@ -20,7 +20,6 @@ import {
   planActionLabel,
   templateEditorPath,
 } from '@/lib/cardio-recommendation-apply';
-import { BRAND } from '@/theme';
 
 type MarkdownComponents = ComponentProps<typeof SafeMarkdown>['components'];
 
@@ -54,8 +53,8 @@ export function CardioRecommendationPanel({ recommendationId, markdown, promptVe
   if (detailQuery.isLoading) {
     return (
       <Group>
-        <Loader size="sm" color="brand" />
-        <Text c={BRAND.textMuted}>Carregando sessões...</Text>
+        <Loader size="sm" color="mf" />
+        <Text c="var(--mf-ink-2)">Carregando sessões...</Text>
       </Group>
     );
   }
@@ -93,10 +92,10 @@ export function StructuredRecommendation({
 
   return (
     <Stack gap="md">
-      {view.summary && <Text c={BRAND.textPrimary}>{view.summary}</Text>}
+      {view.summary && <Text c="var(--mf-ink)">{view.summary}</Text>}
       {view.objective && (
-        <Text size="sm" c={BRAND.textMuted}>
-          <Text component="span" fw={700} c={BRAND.textPrimary}>
+        <Text size="sm" c="var(--mf-ink-2)">
+          <Text component="span" fw={700} c="var(--mf-ink)">
             Objetivo:{' '}
           </Text>
           {view.objective}
@@ -104,13 +103,13 @@ export function StructuredRecommendation({
       )}
 
       <Group justify="space-between" wrap="wrap">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Sessões recomendadas
         </Title>
         {!hideApplyToTemplate && view.can_apply && allDates.length > 1 && (
           <Button
             size="xs"
-            color="brand"
+            color="mf"
             variant="light"
             leftSection={<IconTemplate size={14} />}
             loading={applyMutation.isPending}
@@ -122,7 +121,7 @@ export function StructuredRecommendation({
       </Group>
 
       {view.sessions.length === 0 && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Nenhum cardio adicional recomendado para o período.
         </Text>
       )}
@@ -150,9 +149,9 @@ export function StructuredRecommendation({
               </Text>
             ))}
             {result.has_draft && (
-              <Text size="sm" c={BRAND.textPrimary}>
+              <Text size="sm" c="var(--mf-ink)">
                 Nada foi publicado.{' '}
-                <Anchor component={Link} href={templateEditorPath(result.template_id)} c={BRAND.orange}>
+                <Anchor component={Link} href={templateEditorPath(result.template_id)} c="var(--mf-accent)">
                   Abrir o editor do Modelo
                 </Anchor>{' '}
                 para revisar e publicar.
@@ -164,7 +163,7 @@ export function StructuredRecommendation({
 
       {view.notes.length > 0 && (
         <Stack gap={4}>
-          <Title order={5} c={BRAND.textPrimary}>
+          <Title order={5} c="var(--mf-ink)">
             Ajustes do motor
           </Title>
           {view.notes.map((note, index) => (
@@ -172,7 +171,7 @@ export function StructuredRecommendation({
               <Badge size="xs" variant="light" color={note.action === 'rejected' ? 'red' : 'yellow'}>
                 {note.action === 'rejected' ? 'Cortada' : 'Ajustada'}
               </Badge>
-              <Text size="sm" c={BRAND.textPrimary}>
+              <Text size="sm" c="var(--mf-ink)">
                 {note.date_label}: {note.label}
                 {note.detail_label ? ` (${note.detail_label})` : ''}
               </Text>
@@ -182,8 +181,8 @@ export function StructuredRecommendation({
       )}
 
       {view.confidence_label && (
-        <Text size="sm" c={BRAND.textMuted}>
-          <Text component="span" fw={700} c={BRAND.textPrimary}>
+        <Text size="sm" c="var(--mf-ink-2)">
+          <Text component="span" fw={700} c="var(--mf-ink)">
             Grau de confiança:{' '}
           </Text>
           {view.confidence_label}
@@ -207,31 +206,31 @@ function SessionCard({
 }) {
   const link = planActionLabel(session.plan_action, session.slot_name);
   return (
-    <Paper withBorder radius="md" p="md" style={{ background: BRAND.bg, borderColor: BRAND.border }}>
+    <Paper withBorder radius="md" p="md" style={{ background: 'var(--mf-bg)', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap={6}>
         <Group justify="space-between" wrap="wrap" gap="xs">
           <Group gap="xs" wrap="wrap">
-            <Badge color="brand" variant="light">
+            <Badge color="mf" variant="light">
               {session.date_label}
             </Badge>
             <Group gap={4} wrap="nowrap">
-              <IconClock size={14} color={BRAND.textMuted} />
-              <Text size="sm" c={BRAND.textMuted}>
+              <IconClock size={14} color="var(--mf-ink-2)" />
+              <Text size="sm" c="var(--mf-ink-2)">
                 {session.total_minutes_label} no total
               </Text>
             </Group>
           </Group>
           {canApply && session.applicable && (
-            <Button size="xs" variant="subtle" color="brand" loading={applying} onClick={onApply}>
+            <Button size="xs" variant="subtle" color="mf" loading={applying} onClick={onApply}>
               Aplicar no Modelo
             </Button>
           )}
         </Group>
-        <Text fw={700} c={BRAND.textPrimary}>
+        <Text fw={700} c="var(--mf-ink)">
           {session.prescription_text}
         </Text>
         {session.rationale && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {session.rationale}
           </Text>
         )}
@@ -250,7 +249,7 @@ function SessionCard({
           </Group>
         )}
         {link && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {link}
           </Text>
         )}

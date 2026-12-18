@@ -76,7 +76,6 @@ import type {
 import type { Equipment } from '@/lib/gyms-types';
 import type { MappingCanonicalOptionsResponse } from '@/lib/mappings-types';
 import type { ExerciseMappingCatalogListResponse } from '@/lib/muscle-groups-types';
-import { BRAND } from '@/theme';
 import { EquipmentSafetyTab } from './EquipmentSafetyTab';
 import { ResistanceProfilesTab } from './ResistanceProfilesTab';
 
@@ -196,17 +195,17 @@ function ExerciseAliasesPopover({
     <Popover opened={opened} onChange={setOpened} width={300} position="bottom-end" withArrow shadow="md">
       <Popover.Target>
         <Tooltip label="Apelidos deste exercício">
-          <ActionIcon variant="subtle" color="brand" onClick={() => setOpened((current) => !current)}>
+          <ActionIcon variant="subtle" color="mf" onClick={() => setOpened((current) => !current)}>
             <IconTags size={16} />
           </ActionIcon>
         </Tooltip>
       </Popover.Target>
       <Popover.Dropdown>
         <Stack gap="xs">
-          <Text size="sm" fw={600} c={BRAND.textPrimary}>
+          <Text size="sm" fw={600} c="var(--mf-ink)">
             Apelidos — {exerciseName}
           </Text>
-          {aliasesQuery.isLoading && <Loader size="xs" color="brand" />}
+          {aliasesQuery.isLoading && <Loader size="xs" color="mf" />}
           {aliasesQuery.isError && (
             <Text size="xs" c="red">
               {errorMessage(aliasesQuery.error, 'Não foi possível carregar os apelidos.')}
@@ -232,7 +231,7 @@ function ExerciseAliasesPopover({
               </Badge>
             ))}
             {!aliasesQuery.isLoading && aliases.length === 0 && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Nenhum apelido cadastrado.
               </Text>
             )}
@@ -255,7 +254,7 @@ function ExerciseAliasesPopover({
               <ActionIcon
                 size="sm"
                 variant="light"
-                color="brand"
+                color="mf"
                 aria-label="Adicionar apelido"
                 loading={addMutation.isPending}
                 disabled={!newAlias.trim()}
@@ -273,7 +272,7 @@ function ExerciseAliasesPopover({
               )}
             </Text>
           )}
-          <Anchor href="/dominio-exercicios" size="xs" c={BRAND.orange}>
+          <Anchor href="/dominio-exercicios" size="xs" c="var(--mf-accent)">
             Abrir domínio de exercícios
           </Anchor>
         </Stack>
@@ -781,17 +780,17 @@ export function EquipamentosExerciciosClient() {
   return (
     <Stack gap="xl">
       <div>
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Equipamentos x Exercícios
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Gerencie o catálogo global de equipamentos (nome + foto) e a associação GLOBAL (sem academia) entre
           equipamento e exercício canônico: &quot;este equipamento serve este exercício?&quot;. Para dizer quais equipamentos
           uma academia possui, use a tela Academias.
         </Text>
       </div>
 
-      <Tabs defaultValue="associacoes" color="brand" keepMounted={false}>
+      <Tabs defaultValue="associacoes" color="mf" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="associacoes">Associações</Tabs.Tab>
           <Tabs.Tab value="massa">Associação em massa</Tabs.Tab>
@@ -804,19 +803,19 @@ export function EquipamentosExerciciosClient() {
           <Stack gap="md">
             <Group justify="flex-end">
               {isAdmin ? (
-                <Button color="brand" leftSection={<IconLink size={16} />} onClick={openCreate}>
+                <Button color="mf" leftSection={<IconLink size={16} />} onClick={openCreate}>
                   Nova associação
                 </Button>
               ) : (
                 <Tooltip label="Ação restrita a administradores">
-                  <Button color="brand" leftSection={<IconLink size={16} />} disabled>
+                  <Button color="mf" leftSection={<IconLink size={16} />} disabled>
                     Nova associação
                   </Button>
                 </Tooltip>
               )}
             </Group>
 
-            <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
               <Group mb="md" wrap="wrap">
           <Select
             label="Filtrar por equipamento"
@@ -855,8 +854,8 @@ export function EquipamentosExerciciosClient() {
 
         {mappingsQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando associações...</Text>
+            <Loader size="sm" color="mf" />
+            <Text c="var(--mf-ink-2)">Carregando associações...</Text>
           </Group>
         )}
 
@@ -887,12 +886,12 @@ export function EquipamentosExerciciosClient() {
                         onOpen={lightbox.open}
                       />
                     </Table.Td>
-                    <Table.Td c={BRAND.textPrimary}>{link.equipment_name}</Table.Td>
-                    <Table.Td c={BRAND.textPrimary}>{link.exercise_name || '-'}</Table.Td>
-                    <Table.Td c={BRAND.textMuted}>{link.exercise_amazfit_name || '-'}</Table.Td>
+                    <Table.Td c="var(--mf-ink)">{link.equipment_name}</Table.Td>
+                    <Table.Td c="var(--mf-ink)">{link.exercise_name || '-'}</Table.Td>
+                    <Table.Td c="var(--mf-ink-2)">{link.exercise_amazfit_name || '-'}</Table.Td>
                     <Table.Td>
                       {link.primary_group ? (
-                        <Badge variant="light" color="brand">
+                        <Badge variant="light" color="mf">
                           {link.primary_group}
                         </Badge>
                       ) : (
@@ -955,7 +954,7 @@ export function EquipamentosExerciciosClient() {
                 {links.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={9}>
-                      <Text c={BRAND.textMuted} ta="center">
+                      <Text c="var(--mf-ink-2)" ta="center">
                         Nenhuma associação encontrada para os filtros selecionados.
                       </Text>
                     </Table.Td>
@@ -971,7 +970,7 @@ export function EquipamentosExerciciosClient() {
 
         <Tabs.Panel value="massa" pt="lg">
           <Stack gap="md">
-            <Text c={BRAND.textMuted} size="sm">
+            <Text c="var(--mf-ink-2)" size="sm">
               Associe vários exercícios de uma vez a um mesmo equipamento: escolha o grupo muscular, depois o
               equipamento, marque/desmarque os exercícios e confirme. Nada é gravado até você clicar em salvar.
             </Text>
@@ -982,16 +981,16 @@ export function EquipamentosExerciciosClient() {
                 radius="lg"
                 p="md"
                 style={{
-                  background: BRAND.bgElevated,
-                  borderColor: BRAND.border,
+                  background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))',
+                  borderColor: 'var(--mf-hairline)',
                   width: isMobile ? '100%' : 260,
                   flexShrink: isMobile ? undefined : 0,
                 }}
               >
-                <Text fw={600} c={BRAND.textPrimary} mb="sm">
+                <Text fw={600} c="var(--mf-ink)" mb="sm">
                   1. Grupo muscular
                 </Text>
-                {muscleGroupsQuery.isLoading && <Loader size="sm" color="brand" />}
+                {muscleGroupsQuery.isLoading && <Loader size="sm" color="mf" />}
                 {muscleGroupsQuery.isError && (
                   <Alert color="red" icon={<IconAlertTriangle size={16} />}>
                     {errorMessage(muscleGroupsQuery.error, 'Não foi possível carregar os grupos musculares.')}
@@ -1006,21 +1005,21 @@ export function EquipamentosExerciciosClient() {
                       p="xs"
                       style={{
                         cursor: 'pointer',
-                        borderColor: massGroupId === group.id ? BRAND.orange : BRAND.border,
-                        background: massGroupId === group.id ? BRAND.bgSurface : 'transparent',
+                        borderColor: massGroupId === group.id ? 'var(--mf-accent)' : 'var(--mf-border-input)',
+                        background: massGroupId === group.id ? 'var(--mf-surface)' : 'transparent',
                       }}
                       onClick={() => {
                         setMassGroupId(group.id);
                         setMassEquipmentId(null);
                       }}
                     >
-                      <Text size="sm" c={BRAND.textPrimary} fw={massGroupId === group.id ? 700 : 500}>
+                      <Text size="sm" c="var(--mf-ink)" fw={massGroupId === group.id ? 700 : 500}>
                         {group.name}
                       </Text>
                     </Paper>
                   ))}
                   {!muscleGroupsQuery.isLoading && muscleGroups.length === 0 && (
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       Nenhum grupo muscular cadastrado.
                     </Text>
                   )}
@@ -1032,13 +1031,13 @@ export function EquipamentosExerciciosClient() {
                 radius="lg"
                 p="md"
                 style={{
-                  background: BRAND.bgElevated,
-                  borderColor: BRAND.border,
+                  background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))',
+                  borderColor: 'var(--mf-hairline)',
                   width: isMobile ? '100%' : 300,
                   flexShrink: isMobile ? undefined : 0,
                 }}
               >
-                <Text fw={600} c={BRAND.textPrimary} mb="sm">
+                <Text fw={600} c="var(--mf-ink)" mb="sm">
                   2. Equipamento
                 </Text>
                 <TextInput
@@ -1050,7 +1049,7 @@ export function EquipamentosExerciciosClient() {
                   size="xs"
                 />
                 {!massGroupId && (
-                  <Text size="sm" c={BRAND.textMuted} mb="sm">
+                  <Text size="sm" c="var(--mf-ink-2)" mb="sm">
                     Escolha um grupo para ver quais equipamentos já o atendem.
                   </Text>
                 )}
@@ -1062,7 +1061,7 @@ export function EquipamentosExerciciosClient() {
                     )}
                   </Alert>
                 )}
-                {browsableEquipmentLoading && <Loader size="sm" color="brand" />}
+                {browsableEquipmentLoading && <Loader size="sm" color="mf" />}
                 <Stack gap={4}>
                   {browsableEquipmentItems.map((eq) => (
                     <Paper
@@ -1072,15 +1071,15 @@ export function EquipamentosExerciciosClient() {
                       p="xs"
                       style={{
                         cursor: 'pointer',
-                        borderColor: massEquipmentId === eq.id ? BRAND.orange : BRAND.border,
-                        background: massEquipmentId === eq.id ? BRAND.bgSurface : 'transparent',
+                        borderColor: massEquipmentId === eq.id ? 'var(--mf-accent)' : 'var(--mf-border-input)',
+                        background: massEquipmentId === eq.id ? 'var(--mf-surface)' : 'transparent',
                       }}
                       onClick={() => setMassEquipmentId(eq.id)}
                     >
                       <Group gap="xs" wrap="nowrap" justify="space-between">
                         <Group gap="xs" wrap="nowrap">
                           <EquipmentPhotoThumb photoUrl={eq.photo_url} alt={eq.name} size={32} onOpen={lightbox.open} />
-                          <Text size="sm" c={BRAND.textPrimary} fw={massEquipmentId === eq.id ? 700 : 500}>
+                          <Text size="sm" c="var(--mf-ink)" fw={massEquipmentId === eq.id ? 700 : 500}>
                             {eq.name}
                           </Text>
                         </Group>
@@ -1093,7 +1092,7 @@ export function EquipamentosExerciciosClient() {
                     </Paper>
                   ))}
                   {!browsableEquipmentLoading && browsableEquipmentItems.length === 0 && (
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       Nenhum equipamento no catálogo.
                     </Text>
                   )}
@@ -1104,34 +1103,34 @@ export function EquipamentosExerciciosClient() {
                 withBorder
                 radius="lg"
                 p="md"
-                style={{ background: BRAND.bgElevated, borderColor: BRAND.border, flex: 1, minWidth: 0 }}
+                style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)', flex: 1, minWidth: 0 }}
               >
                 <Group justify="space-between" align="flex-start" mb="sm" wrap="wrap">
                   <div>
-                    <Text fw={600} c={BRAND.textPrimary}>
+                    <Text fw={600} c="var(--mf-ink)">
                       3. Exercícios{massGroup ? ` — ${massGroup.name}` : ''}
                       {massEquipment ? ` x ${massEquipment.name}` : ''}
                     </Text>
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       Marque os exercícios que este equipamento atende.
                     </Text>
                   </div>
                   {massEquipment && massGroup && (
-                    <Badge variant="light" color="brand">
+                    <Badge variant="light" color="mf">
                       {massDraft.size} marcado(s)
                     </Badge>
                   )}
                 </Group>
 
-                {!massGroup && <Text c={BRAND.textMuted}>Selecione um grupo muscular para começar.</Text>}
+                {!massGroup && <Text c="var(--mf-ink-2)">Selecione um grupo muscular para começar.</Text>}
                 {massGroup && !massEquipment && (
-                  <Text c={BRAND.textMuted}>Selecione um equipamento para editar as associações.</Text>
+                  <Text c="var(--mf-ink-2)">Selecione um equipamento para editar as associações.</Text>
                 )}
 
                 {massGroup && massEquipment && (massExercisesQuery.isLoading || massEquipmentLinksQuery.isLoading) && (
                   <Group>
-                    <Loader size="sm" color="brand" />
-                    <Text c={BRAND.textMuted}>Carregando exercícios...</Text>
+                    <Loader size="sm" color="mf" />
+                    <Text c="var(--mf-ink-2)">Carregando exercícios...</Text>
                   </Group>
                 )}
 
@@ -1165,7 +1164,7 @@ export function EquipamentosExerciciosClient() {
                               <Table.Tr key={exercise.id}>
                                 <Table.Td>
                                   <Checkbox
-                                    color="brand"
+                                    color="mf"
                                     checked={massDraft.has(exercise.id)}
                                     disabled={!isAdmin || massSaveMutation.isPending}
                                     onChange={(event) =>
@@ -1174,14 +1173,14 @@ export function EquipamentosExerciciosClient() {
                                     aria-label={`Associar ${exercise.exercise_name}`}
                                   />
                                 </Table.Td>
-                                <Table.Td c={BRAND.textPrimary}>{exercise.exercise_name}</Table.Td>
-                                <Table.Td c={BRAND.textMuted}>{exercise.amazfit_name || '-'}</Table.Td>
+                                <Table.Td c="var(--mf-ink)">{exercise.exercise_name}</Table.Td>
+                                <Table.Td c="var(--mf-ink-2)">{exercise.amazfit_name || '-'}</Table.Td>
                               </Table.Tr>
                             ))}
                             {massExercises.length === 0 && (
                               <Table.Tr>
                                 <Table.Td colSpan={3}>
-                                  <Text c={BRAND.textMuted} ta="center">
+                                  <Text c="var(--mf-ink-2)" ta="center">
                                     Nenhum exercício canônico cadastrado para este grupo.
                                   </Text>
                                 </Table.Td>
@@ -1200,7 +1199,7 @@ export function EquipamentosExerciciosClient() {
                       )}
 
                       <Group justify="space-between" wrap="wrap">
-                        <Text size="sm" c={BRAND.textMuted}>
+                        <Text size="sm" c="var(--mf-ink-2)">
                           {massProgress && massSaveMutation.isPending
                             ? `${massProgress.done}/${massProgress.total} salvos...`
                             : massProgress && massSaveMutation.isSuccess
@@ -1219,7 +1218,7 @@ export function EquipamentosExerciciosClient() {
                           </Button>
                           <Tooltip label="Ação restrita a administradores" disabled={isAdmin}>
                             <Button
-                              color="brand"
+                              color="mf"
                               leftSection={<IconDeviceFloppy size={16} />}
                               loading={massSaveMutation.isPending}
                               disabled={!isAdmin || massPendingCount === 0}
@@ -1241,19 +1240,19 @@ export function EquipamentosExerciciosClient() {
           <Stack gap="md">
             <Group justify="flex-end">
               {isAdmin ? (
-                <Button color="brand" leftSection={<IconPlus size={16} />} onClick={openCreateEquipment}>
+                <Button color="mf" leftSection={<IconPlus size={16} />} onClick={openCreateEquipment}>
                   Novo equipamento
                 </Button>
               ) : (
                 <Tooltip label="Ação restrita a administradores">
-                  <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+                  <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
                     Novo equipamento
                   </Button>
                 </Tooltip>
               )}
             </Group>
 
-            <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
               <TextInput
                 label="Buscar equipamento"
                 placeholder="Filtrar por nome..."
@@ -1281,8 +1280,8 @@ export function EquipamentosExerciciosClient() {
 
               {browsableEquipmentLoading && (
                 <Group>
-                  <Loader size="sm" color="brand" />
-                  <Text c={BRAND.textMuted}>Carregando catálogo...</Text>
+                  <Loader size="sm" color="mf" />
+                  <Text c="var(--mf-ink-2)">Carregando catálogo...</Text>
                 </Group>
               )}
 
@@ -1305,20 +1304,20 @@ export function EquipamentosExerciciosClient() {
                           <Table.Td>
                             <EquipmentPhotoThumb photoUrl={eq.photo_url} alt={eq.name} size={40} onOpen={lightbox.open} />
                           </Table.Td>
-                          <Table.Td c={BRAND.textPrimary}>{eq.name}</Table.Td>
-                          <Table.Td c={BRAND.textMuted}>
+                          <Table.Td c="var(--mf-ink)">{eq.name}</Table.Td>
+                          <Table.Td c="var(--mf-ink-2)">
                             {eq.equipment_type_id ? equipmentTypeNameById.get(eq.equipment_type_id) || '-' : '-'}
                           </Table.Td>
-                          <Table.Td c={BRAND.textMuted}>
+                          <Table.Td c="var(--mf-ink-2)">
                             {[eq.manufacturer, eq.model].filter(Boolean).join(' / ') || '-'}
                           </Table.Td>
-                          <Table.Td c={BRAND.textMuted}>{eq.location || '-'}</Table.Td>
+                          <Table.Td c="var(--mf-ink-2)">{eq.location || '-'}</Table.Td>
                           <Table.Td>
                             <Group gap="xs" wrap="nowrap" justify="flex-end">
                               {isAdmin ? (
                                 <>
                                   <Tooltip label="Editar equipamento">
-                                    <ActionIcon color="brand" variant="subtle" onClick={() => openEditEquipment(eq)}>
+                                    <ActionIcon color="mf" variant="subtle" onClick={() => openEditEquipment(eq)}>
                                       <IconPencil size={16} />
                                     </ActionIcon>
                                   </Tooltip>
@@ -1336,7 +1335,7 @@ export function EquipamentosExerciciosClient() {
                                 </>
                               ) : (
                                 <Tooltip label="Ação restrita a administradores">
-                                  <ActionIcon color="brand" variant="subtle" disabled>
+                                  <ActionIcon color="mf" variant="subtle" disabled>
                                     <IconPencil size={16} />
                                   </ActionIcon>
                                 </Tooltip>
@@ -1348,7 +1347,7 @@ export function EquipamentosExerciciosClient() {
                       {browsableEquipmentItems.length === 0 && (
                         <Table.Tr>
                           <Table.Td colSpan={6}>
-                            <Text c={BRAND.textMuted} ta="center">
+                            <Text c="var(--mf-ink-2)" ta="center">
                               Nenhum equipamento cadastrado no catálogo ainda.
                             </Text>
                           </Table.Td>
@@ -1385,7 +1384,7 @@ export function EquipamentosExerciciosClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="sm">
-          <Text c={BRAND.textMuted} size="sm">
+          <Text c="var(--mf-ink-2)" size="sm">
             Diz que o equipamento selecionado atende o exercício canônico escolhido. Se a associação já existir
             (mesmo desativada), ela é reativada em vez de duplicada.
           </Text>
@@ -1427,7 +1426,7 @@ export function EquipamentosExerciciosClient() {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               loading={createMutation.isPending}
               disabled={!canSubmitCreate}
               onClick={() => createMutation.mutate()}
@@ -1448,7 +1447,7 @@ export function EquipamentosExerciciosClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Remover a associação entre &quot;{removeTarget?.equipment_name}&quot; e &quot;
             {removeTarget?.exercise_name}&quot;? Você pode recriá-la a qualquer momento.
           </Text>
@@ -1526,7 +1525,7 @@ export function EquipamentosExerciciosClient() {
 
           {equipmentFormTarget && (
             <div>
-              <Text size="sm" fw={600} mb={4} c={BRAND.textPrimary}>
+              <Text size="sm" fw={600} mb={4} c="var(--mf-ink)">
                 Foto
               </Text>
               <Group gap="sm" align="center">
@@ -1538,7 +1537,7 @@ export function EquipamentosExerciciosClient() {
                 />
                 <Button
                   variant="light"
-                  color="brand"
+                  color="mf"
                   size="xs"
                   leftSection={<IconUpload size={14} />}
                   loading={uploadEquipmentPhotoMutation.isPending}
@@ -1562,7 +1561,7 @@ export function EquipamentosExerciciosClient() {
             </div>
           )}
           {!equipmentFormTarget && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Salve o equipamento primeiro para poder enviar uma foto.
             </Text>
           )}
@@ -1578,7 +1577,7 @@ export function EquipamentosExerciciosClient() {
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               disabled={!equipmentFormName.trim()}
               loading={upsertEquipmentMutation.isPending}
               onClick={() => upsertEquipmentMutation.mutate()}
@@ -1599,7 +1598,7 @@ export function EquipamentosExerciciosClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir a foto de &quot;{equipmentFormTarget?.name}&quot;? Essa ação não pode ser desfeita.
           </Text>
           {removeEquipmentPhotoMutation.isError && (
@@ -1634,7 +1633,7 @@ export function EquipamentosExerciciosClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir o equipamento &quot;{deleteEquipmentTarget?.name}&quot; do catálogo? Ele deixará de aparecer
             nas listas de associação e nas academias, mas pode ser reativado depois recadastrando o mesmo nome.
           </Text>

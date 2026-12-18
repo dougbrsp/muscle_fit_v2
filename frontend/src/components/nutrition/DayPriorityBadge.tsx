@@ -18,7 +18,7 @@ export function DayPriorityBadge({ target }: Props) {
   const badge = (
     <Badge
       size="md"
-      color="brand"
+      color="mf"
       variant="light"
       tt="none"
       data-testid="day-priority-badge"

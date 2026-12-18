@@ -11,7 +11,6 @@ import type {
   ExerciseExternalMappingUpsertResponse,
   ExerciseExternalMappingDeleteResponse,
 } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -210,7 +209,7 @@ export function ExternalMappingsSection({
 
         if (editing && editDraft) {
           return (
-            <Stack key={mapping.id} gap="xs" p="sm" style={{ border: `1px solid ${BRAND.border}`, borderRadius: 8 }}>
+            <Stack key={mapping.id} gap="xs" p="sm" style={{ border: `1px solid var(--mf-hairline)`, borderRadius: 8 }}>
               <Group grow align="start">
                 <TextInput
                   size="xs"
@@ -265,7 +264,7 @@ export function ExternalMappingsSection({
                 </Button>
                 <Button
                   size="xs"
-                  color="brand"
+                  color="mf"
                   leftSection={<IconDeviceFloppy size={14} />}
                   loading={saveMutation.isPending}
                   disabled={!editDraft.external_name.trim()}
@@ -282,10 +281,10 @@ export function ExternalMappingsSection({
           <Group key={mapping.id} justify="space-between" wrap="wrap" opacity={isTruthy(mapping.is_active) ? 1 : 0.55}>
             <Stack gap={2}>
               <Group gap="xs">
-                <Badge size="sm" variant="light" color="brand">
+                <Badge size="sm" variant="light" color="mf">
                   {mapping.provider}
                 </Badge>
-                <Text size="sm" c={BRAND.textPrimary}>
+                <Text size="sm" c="var(--mf-ink)">
                   {mapping.external_name}
                 </Text>
                 <Badge size="xs" color={statusColor(mapping.mapping_status)} variant="light">
@@ -296,7 +295,7 @@ export function ExternalMappingsSection({
                 </Badge>
               </Group>
               {(mapping.external_id || mapping.source || mapping.notes) && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {[
                     mapping.external_id ? `ID: ${mapping.external_id}` : null,
                     mapping.source ? `Fonte: ${mapping.source}` : null,
@@ -310,7 +309,7 @@ export function ExternalMappingsSection({
             {isAdmin ? (
               <Group gap={4} wrap="nowrap">
                 <Tooltip label="Editar">
-                  <ActionIcon variant="subtle" color="brand" onClick={() => startEdit(mapping)}>
+                  <ActionIcon variant="subtle" color="mf" onClick={() => startEdit(mapping)}>
                     <IconPencil size={16} />
                   </ActionIcon>
                 </Tooltip>
@@ -339,19 +338,19 @@ export function ExternalMappingsSection({
         );
       })}
       {mappings.length === 0 && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Nenhum mapeamento externo cadastrado.
         </Text>
       )}
 
       {isAdmin && !createOpen && (
-        <Button variant="light" color="brand" leftSection={<IconPlus size={16} />} onClick={openCreate} style={{ alignSelf: 'flex-start' }}>
+        <Button variant="light" color="mf" leftSection={<IconPlus size={16} />} onClick={openCreate} style={{ alignSelf: 'flex-start' }}>
           Adicionar mapeamento externo
         </Button>
       )}
 
       {isAdmin && createOpen && (
-        <Stack gap="xs" p="sm" style={{ border: `1px dashed ${BRAND.border}`, borderRadius: 8 }}>
+        <Stack gap="xs" p="sm" style={{ border: `1px dashed var(--mf-hairline)`, borderRadius: 8 }}>
           <Group grow align="start">
             <Select
               size="xs"
@@ -416,7 +415,7 @@ export function ExternalMappingsSection({
             </Button>
             <Button
               size="xs"
-              color="brand"
+              color="mf"
               loading={addMutation.isPending}
               disabled={!createDraft.external_name.trim()}
               onClick={() => addMutation.mutate()}

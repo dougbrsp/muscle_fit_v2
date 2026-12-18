@@ -11,7 +11,6 @@ import {
   type TemplateSafetyWarning,
   type WorkoutPlanTemplateSlotType,
 } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { ItemActivationLine } from '../ItemActivationLine';
 import { BlurCommitNumberInput, BlurCommitTextInput } from './BlurCommitInputs';
 import { RpePerSetField } from './RpePerSetField';
@@ -174,7 +173,7 @@ export function PercentBudgetItemCard({
                   multiline
                   w={220}
                 >
-                  <Text size="xs" c={BRAND.textMuted} style={{ cursor: 'help' }} py={6}>
+                  <Text size="xs" c="var(--mf-ink-2)" style={{ cursor: 'help' }} py={6}>
                     —
                   </Text>
                 </Tooltip>

@@ -183,7 +183,7 @@ function EditModal({
           <Button variant="default" onClick={onClose}>
             Cancelar
           </Button>
-          <Button color="brand" loading={save.isPending} onClick={() => save.mutate()}>
+          <Button color="mf" loading={save.isPending} onClick={() => save.mutate()}>
             Salvar
           </Button>
         </Group>
@@ -412,7 +412,7 @@ export function ResistanceProfilesTab({
           />
           <Switch label="Só pendentes" checked={!!filters.pending} onChange={(e) => setFilter({ pending: e.currentTarget.checked })} />
           {canEdit && (
-            <Button color="brand" loading={suggestMut.isPending} disabled={overLimit} onClick={() => suggestMut.mutate()}>
+            <Button color="mf" loading={suggestMut.isPending} disabled={overLimit} onClick={() => suggestMut.mutate()}>
               {selected.size > 0 ? `Sugerir por IA (${selected.size} selecionados)` : 'Sugerir por IA (pendentes)'}
             </Button>
           )}

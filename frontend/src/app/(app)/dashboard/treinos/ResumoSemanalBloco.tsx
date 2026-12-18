@@ -10,7 +10,6 @@ import {
   weeklySummaryTiles,
   type WeeklySummaryTile,
 } from '@/lib/dashboard-training-analytics';
-import { BRAND } from '@/theme';
 import { BlocoCard, TILE_STYLE } from './BlocoCard';
 
 const ICONS: Record<WeeklySummaryTile['key'], typeof IconBarbell> = {
@@ -48,15 +47,15 @@ export function ResumoSemanalBloco() {
             return (
               <Paper key={tile.key} withBorder radius="md" p="sm" style={TILE_STYLE}>
                 <Group gap={6} mb={4} wrap="nowrap">
-                  <Icon size={16} color={BRAND.orange} />
-                  <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+                  <Icon size={16} color="var(--mf-accent)" />
+                  <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
                     {tile.label}
                   </Text>
                 </Group>
-                <Text size="xl" fw={700} c={BRAND.textPrimary}>
+                <Text size="xl" fw={700} c="var(--mf-ink)">
                   {tile.value}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {tile.hint}
                 </Text>
               </Paper>

@@ -5,7 +5,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Suspense, useMemo } from 'react';
 import { Bar, BarChart, Legend, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  CHART_COLORS,
+  chartColors,
+  chartZoneColors,
+  seriesDash,
+  useChartScheme,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
@@ -34,7 +37,6 @@ import type { CardioResponse } from '@/lib/dashboard-cardio-types';
 import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { EM_DASH, fmtDate, fmtDateTime, fmtDecimal, fmtInt, fmtPercent } from '@/lib/dashboard-format';
 import { isDesktopOnlyPath } from '@/lib/nav-items';
-import { BRAND, WORKOUT_MODE_TOKENS } from '@/theme';
 import {
   EmptyState,
   ListBlock,
@@ -53,13 +55,6 @@ import { BlockSkeleton, PartialNote, PeriodFilter, QueryGate, SheetRow } from '.
 import { useIsAdmin } from '@/lib/use-is-admin';
 
 const STALE_TIME = 60_000;
-const ZONE_COLORS: Record<(typeof ZONE_KEYS)[number], string> = {
-  Z1: CHART_COLORS.compare,
-  Z2: CHART_COLORS.positive,
-  Z3: WORKOUT_MODE_TOKENS.warning,
-  Z4: BRAND.orange,
-  Z5: BRAND.red,
-};
 const TOOLTIP = {
   contentStyle: CHART_TOOLTIP_CONTENT_STYLE,
   labelStyle: CHART_TOOLTIP_LABEL_STYLE,
@@ -123,6 +118,8 @@ function SmallLine({
 }
 
 function CardioBody({ payload }: { payload: CardioResponse }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const isAdmin = useIsAdmin();
   const limitacoes = useMemo(() => collectCardioLimitations(payload), [payload]);
   const { totals } = payload;
@@ -213,7 +210,7 @@ function CardioBody({ payload }: { payload: CardioResponse }) {
                   <Tooltip {...TOOLTIP} labelFormatter={(l) => `Semana de ${l}`} formatter={(v, n) => [min(v), String(n)]} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
                   {ZONE_KEYS.map((z) => (
-                    <Bar key={z} dataKey={z} name={z} stackId="zonas" fill={ZONE_COLORS[z]} />
+                    <Bar key={z} dataKey={z} name={z} stackId="zonas" fill={chartZoneColors(scheme)[z]} />
                   ))}
                 </BarChart>
               </MobileChart>
@@ -239,9 +236,9 @@ function CardioBody({ payload }: { payload: CardioResponse }) {
                     }}
                   />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="continuo" name="Contínuo" stackId="modo" fill={CHART_COLORS.positive} />
-                  <Bar dataKey="intensa" name="Intensa (HIIT)" stackId="modo" fill={CHART_COLORS.secondary} />
-                  <Bar dataKey="semClasse" name="Sem tempo em zona" stackId="modo" fill={CHART_COLORS.compare} />
+                  <Bar dataKey="continuo" name="Contínuo" stackId="modo" fill={colors.positive} />
+                  <Bar dataKey="intensa" name="Intensa (HIIT)" stackId="modo" fill={colors.secondary} />
+                  <Bar dataKey="semClasse" name="Sem tempo em zona" stackId="modo" fill={colors.compare} />
                 </BarChart>
               </MobileChart>
             </div>
@@ -274,12 +271,12 @@ function CardioBody({ payload }: { payload: CardioResponse }) {
               <LineChart data={wellness} margin={MOBILE_CHART_MARGIN}>
                 <XAxis dataKey="data" {...MOBILE_CHART_AXIS} />
                 <YAxis {...MOBILE_CHART_AXIS} width={36} />
-                <ReferenceLine y={0} stroke="rgba(255,255,255,0.2)" />
+                <ReferenceLine y={0} stroke={scheme === 'light' ? 'var(--mf-ink-3)' : 'rgba(255,255,255,0.2)'} />
                 <Tooltip {...TOOLTIP} formatter={(v, n) => [fmtDecimal(Number(v), 1), String(n)]} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line type="monotone" dataKey="ctl" name="Aptidão (CTL)" stroke={CHART_COLORS.primary} strokeWidth={2} dot={false} connectNulls />
-                <Line type="monotone" dataKey="atl" name="Fadiga (ATL)" stroke={CHART_COLORS.secondary} strokeWidth={2} dot={false} connectNulls />
-                <Line type="monotone" dataKey="tsb" name="Forma (TSB)" stroke={CHART_COLORS.positive} strokeWidth={2} strokeDasharray="5 3" dot={false} connectNulls />
+                <Line type="monotone" dataKey="ctl" name="Aptidão (CTL)" stroke={colors.primary} strokeWidth={2} dot={false} connectNulls />
+                <Line type="monotone" dataKey="atl" name="Fadiga (ATL)" stroke={colors.secondary} strokeWidth={2} strokeDasharray={seriesDash(1, scheme)} dot={false} connectNulls />
+                <Line type="monotone" dataKey="tsb" name="Forma (TSB)" stroke={colors.positive} strokeWidth={2} strokeDasharray={seriesDash(2, scheme) ?? '5 3'} dot={false} connectNulls />
               </LineChart>
             </MobileChart>
           </div>
@@ -289,7 +286,7 @@ function CardioBody({ payload }: { payload: CardioResponse }) {
             value={num(latest.hrv_ms, 'ms')}
             sheetTitle="HRV por dia"
           >
-            <SmallLine data={wellness} dataKey="hrv" name="HRV" unit="ms" summary={`Último: ${num(latest.hrv_ms, 'ms')}`} color={CHART_COLORS.primary} />
+            <SmallLine data={wellness} dataKey="hrv" name="HRV" unit="ms" summary={`Último: ${num(latest.hrv_ms, 'ms')}`} color={colors.primary} />
           </SheetRow>
           <SheetRow
             title="FC de repouso"
@@ -297,7 +294,7 @@ function CardioBody({ payload }: { payload: CardioResponse }) {
             value={num(latest.resting_hr_bpm, 'bpm')}
             sheetTitle="FC de repouso por dia"
           >
-            <SmallLine data={wellness} dataKey="fcRepouso" name="FC de repouso" unit="bpm" summary={`Último: ${num(latest.resting_hr_bpm, 'bpm')}`} color={CHART_COLORS.secondary} />
+            <SmallLine data={wellness} dataKey="fcRepouso" name="FC de repouso" unit="bpm" summary={`Último: ${num(latest.resting_hr_bpm, 'bpm')}`} color={colors.secondary} />
           </SheetRow>
         </ListGroup>
       ) : null}
@@ -319,8 +316,8 @@ function CardioBody({ payload }: { payload: CardioResponse }) {
                   <XAxis dataKey="data" {...MOBILE_CHART_AXIS} />
                   <YAxis {...MOBILE_CHART_AXIS} width={36} domain={[0, 'auto']} />
                   <Tooltip {...TOOLTIP} formatter={(v, n) => [fmtInt(Number(v)), String(n)]} />
-                  <ReferenceLine y={pai.target_min} stroke={CHART_COLORS.compare} strokeDasharray="4 4" />
-                  <Line type="monotone" dataKey="pai" name="PAI 7 dias (estimado)" stroke={CHART_COLORS.primary} strokeWidth={2} dot={{ r: 2 }} />
+                  <ReferenceLine y={pai.target_min} stroke={colors.compare} strokeDasharray="4 4" />
+                  <Line type="monotone" dataKey="pai" name="PAI 7 dias (estimado)" stroke={colors.primary} strokeWidth={2} dot={{ r: 2 }} />
                 </LineChart>
               </MobileChart>
             </div>

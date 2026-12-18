@@ -7,7 +7,6 @@ import { accessErrorMessage, accessKeys, fetchGroupAudit } from '@/lib/access-ad
 import type { AccessGroup } from '@/lib/access-admin-types';
 import { auditActionLabel } from '@/lib/access-grants';
 import type { UserAdminItem } from '@/lib/users-admin-types';
-import { BRAND } from '@/theme';
 
 type Props = { group: AccessGroup; users: UserAdminItem[] };
 
@@ -27,8 +26,8 @@ export function AuditoriaGrupo({ group, users }: Props) {
   if (query.isLoading) {
     return (
       <Group>
-        <Loader size="sm" color="brand" />
-        <Text c={BRAND.textMuted}>Carregando auditoria...</Text>
+        <Loader size="sm" color="mf" />
+        <Text c="var(--mf-ink-2)">Carregando auditoria...</Text>
       </Group>
     );
   }
@@ -63,7 +62,7 @@ export function AuditoriaGrupo({ group, users }: Props) {
           {entries.length === 0 && (
             <Table.Tr>
               <Table.Td colSpan={3}>
-                <Text c={BRAND.textMuted} ta="center">
+                <Text c="var(--mf-ink-2)" ta="center">
                   Nenhum registro de auditoria.
                 </Text>
               </Table.Td>

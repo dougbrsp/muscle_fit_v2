@@ -2,7 +2,6 @@
 
 import { Text } from '@mantine/core';
 import { Fragment, useId, useState, type KeyboardEvent } from 'react';
-import { BRAND } from '@/theme';
 import {
   BODYMAP_MAX_WIDTH,
   BODYMAP_VIEW_GAP,
@@ -29,7 +28,7 @@ const REGION_OPACITY = 0.9;
 /** Cor que não é hex (ex.: `var(--x)`) não passa pela matriz: vira preenchimento chapado. */
 const FLAT_FALLBACK_OPACITY = 0.6;
 
-const ACTIVE_STROKE = BRAND.textPrimary;
+const ACTIVE_STROKE = 'var(--mf-ink)';
 
 type Layer = {
   color: string;
@@ -114,7 +113,7 @@ export function BodyMapFigure<T extends BodyMapEntryLike>({
 
         return (
           <figure key={view} style={{ margin: 0, minWidth: 0 }}>
-            <Text component="figcaption" ta="center" size="sm" fw={600} c={BRAND.textMuted} mb={4}>
+            <Text component="figcaption" ta="center" size="sm" fw={600} c="var(--mf-ink-2)" mb={4}>
               {VIEW_LABEL[view]}
             </Text>
             <svg

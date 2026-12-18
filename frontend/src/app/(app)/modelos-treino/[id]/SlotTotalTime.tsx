@@ -3,7 +3,6 @@
 import { Stack, Text, Tooltip } from '@mantine/core';
 import { EXEC_SECONDS_PER_REP, estimateSlotTime, formatRestSeconds } from '@/lib/template-time-estimate';
 import type { ItemState } from '@/lib/workout-plan-template-form';
-import { BRAND } from '@/theme';
 import { plannedOptionForWeek } from './weekOverviewModel';
 
 // ---------------------------------------------------------------------------
@@ -42,15 +41,15 @@ export function SlotTotalTime({ items, week }: { items: ItemState[]; week?: numb
   return (
     <Stack gap={0}>
       <Tooltip label={tooltip} multiline w={260}>
-        <Text size="xs" c={BRAND.textMuted} style={{ cursor: 'help' }}>
+        <Text size="xs" c="var(--mf-ink-2)" style={{ cursor: 'help' }}>
           Tempo total de treino:{' '}
-          <Text span fw={700} c={BRAND.textPrimary}>
+          <Text span fw={700} c="var(--mf-ink)">
             {formatRestSeconds(estimate.totalSeconds)}
           </Text>
         </Text>
       </Tooltip>
       {itemsWithoutRest > 0 && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {itemsWithoutRest === 1
             ? '1 exercício sem descanso definido (conta 0 s)'
             : `${itemsWithoutRest} exercícios sem descanso definido (contam 0 s)`}

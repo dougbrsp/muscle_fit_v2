@@ -6,7 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { CartesianGrid, Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  CHART_COLORS,
+  chartSeriesColors,
+  seriesDash,
+  useChartScheme,
   CHART_GRID_STROKE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
@@ -349,10 +351,11 @@ function Ativacao7d() {
 // Tendência por grupo muscular (ranking: top 3 + o resto por toque)
 // ---------------------------------------------------------------------------
 
-const LINE_COLORS = [CHART_COLORS.primary, CHART_COLORS.secondary, '#4DA3FF'];
 const MAX_LINES = 3;
 
 function Tendencia() {
+  const scheme = useChartScheme();
+  const lineColors = chartSeriesColors(scheme);
   const [selected, setSelected] = useState<string[]>([]);
   const [filters, setFilters] = useState<MuscleGroupTrendFilters>(DEFAULT_MUSCLE_GROUP_TREND_FILTERS);
   const [sheet, { open, close }] = useDisclosure(false);
@@ -465,7 +468,8 @@ function Tendencia() {
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       {chosen.map((g, i) => (
-                        <Line key={g} type="monotone" dataKey={g} name={g} stroke={LINE_COLORS[i % LINE_COLORS.length]} strokeWidth={2} dot={false} connectNulls />
+                        <Line key={g} type="monotone" dataKey={g} name={g} stroke={lineColors[i % 3]}
+                          strokeDasharray={seriesDash(i, scheme)} strokeWidth={2} dot={false} connectNulls />
                       ))}
                     </LineChart>
                   </MobileChart>

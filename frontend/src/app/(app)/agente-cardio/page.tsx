@@ -38,7 +38,6 @@ import type {
 import { readinessColor, readinessIcon, readinessLabel } from '@/lib/muscle-readiness';
 import { statusVisual } from '@/lib/dashboard-status';
 import { useIaControls } from '@/lib/screen-permissions';
-import { BRAND } from '@/theme';
 import { formatDateOrDash, formatDateTimeOrDash } from '@/lib/format';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
@@ -76,37 +75,37 @@ function fmt(v: number | null | undefined, decimals = 1): string {
 // links, imagens e HTML seguem a política única de SafeMarkdown (IA-15).
 const markdownComponents = {
   h1: ({ children }: { children?: ReactNode }) => (
-    <Title order={3} mt="md" mb="xs" c={BRAND.textPrimary}>
+    <Title order={3} mt="md" mb="xs" c="var(--mf-ink)">
       {children}
     </Title>
   ),
   h2: ({ children }: { children?: ReactNode }) => (
-    <Title order={4} mt="md" mb="xs" c={BRAND.textPrimary}>
+    <Title order={4} mt="md" mb="xs" c="var(--mf-ink)">
       {children}
     </Title>
   ),
   h3: ({ children }: { children?: ReactNode }) => (
-    <Title order={5} mt="sm" mb="xs" c={BRAND.textPrimary}>
+    <Title order={5} mt="sm" mb="xs" c="var(--mf-ink)">
       {children}
     </Title>
   ),
   p: ({ children }: { children?: ReactNode }) => (
-    <Text mb="xs" c={BRAND.textPrimary} style={{ whiteSpace: 'pre-wrap' }}>
+    <Text mb="xs" c="var(--mf-ink)" style={{ whiteSpace: 'pre-wrap' }}>
       {children}
     </Text>
   ),
   strong: ({ children }: { children?: ReactNode }) => (
-    <Text component="strong" fw={700} c={BRAND.textPrimary}>
+    <Text component="strong" fw={700} c="var(--mf-ink)">
       {children}
     </Text>
   ),
   ul: ({ children }: { children?: ReactNode }) => (
-    <Text component="ul" mb="xs" c={BRAND.textPrimary} style={{ paddingLeft: 20 }}>
+    <Text component="ul" mb="xs" c="var(--mf-ink)" style={{ paddingLeft: 20 }}>
       {children}
     </Text>
   ),
   ol: ({ children }: { children?: ReactNode }) => (
-    <Text component="ol" mb="xs" c={BRAND.textPrimary} style={{ paddingLeft: 20 }}>
+    <Text component="ol" mb="xs" c="var(--mf-ink)" style={{ paddingLeft: 20 }}>
       {children}
     </Text>
   ),
@@ -257,10 +256,10 @@ export default function AgenteCardioPage() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Agente de Cardio
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Gera uma recomendação de cardio com base no seu contexto recente (recuperação, sono, esforço e carga).
           </Text>
         </div>
@@ -269,7 +268,7 @@ export default function AgenteCardioPage() {
             <Select label="Janela de contexto" value={days} onChange={(value) => setDays(value || '14')} data={dayOptions} w={170} />
             <Button
               leftSection={<IconSparkles size={16} />}
-              color="brand"
+              color="mf"
               loading={isGenerating}
               onClick={handleGenerate}
             >
@@ -281,8 +280,8 @@ export default function AgenteCardioPage() {
 
       {contextQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando contexto...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando contexto...</Text>
         </Group>
       )}
 
@@ -293,17 +292,17 @@ export default function AgenteCardioPage() {
       )}
 
       {/* ── Carga cardiovascular (Intervals.icu) ── */}
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="sm" wrap="wrap">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Carga cardiovascular (Intervals.icu) — {days} dias
           </Title>
           {latestWellness && (
             <Group gap="md">
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Rampa: <strong>{fmt(latestWellness.ramp_rate)}</strong>
               </Text>
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 PAI 7 dias (estimado): <strong>{fmt(ctx?.effort_metrics_estimated?.[0]?.pai_7d_estimated, 0)}</strong>
               </Text>
             </Group>
@@ -312,7 +311,7 @@ export default function AgenteCardioPage() {
         {wellnessChartData.length > 0 ? (
           <WellnessChart wellnessChartData={wellnessChartData} />
         ) : (
-          <Text c={BRAND.textMuted} size="sm">
+          <Text c="var(--mf-ink-2)" size="sm">
             Sem dados de Intervals.icu no período — conecte sua conta em Intervals.icu para ver esta seção.
           </Text>
         )}
@@ -320,31 +319,31 @@ export default function AgenteCardioPage() {
 
       <Group grow align="stretch" wrap="wrap">
         {/* ── Sono ── */}
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border, minWidth: 280 }}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)', minWidth: 280 }}>
           <Group gap={6} mb="sm">
-            <IconMoonStars size={16} color={BRAND.orange} />
-            <Title order={4} c={BRAND.textPrimary}>
+            <IconMoonStars size={16} color="var(--mf-accent)" />
+            <Title order={4} c="var(--mf-ink)">
               Sono — {days} dias
             </Title>
           </Group>
           {sleepChartData.length > 0 ? (
             <SleepChart sleepChartData={sleepChartData} />
           ) : (
-            <Text c={BRAND.textMuted} size="sm">
+            <Text c="var(--mf-ink-2)" size="sm">
               Sem registros manuais de sono no período — cadastre em Indicadores físicos.
             </Text>
           )}
         </Paper>
 
         {/* ── Esforço (EPOC/PAI de 7 dias, estimado) ── */}
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border, minWidth: 280 }}>
-          <Title order={4} mb="sm" c={BRAND.textPrimary}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)', minWidth: 280 }}>
+          <Title order={4} mb="sm" c="var(--mf-ink)">
             Esforço (EPOC/PAI de 7 dias, estimado) — {days} dias
           </Title>
           {effortChartData.length > 0 ? (
             <EffortChart effortChartData={effortChartData} />
           ) : (
-            <Text c={BRAND.textMuted} size="sm">
+            <Text c="var(--mf-ink-2)" size="sm">
               Sem atividades do Intervals.icu com tempo em zona de FC no período.
             </Text>
           )}
@@ -352,8 +351,8 @@ export default function AgenteCardioPage() {
       </Group>
 
       {/* ── Recuperação muscular (14 dias, fixo) ── */}
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-        <Title order={4} mb="sm" c={BRAND.textPrimary}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+        <Title order={4} mb="sm" c="var(--mf-ink)">
           Recuperação muscular (14 dias)
         </Title>
         {recoveryItems.length > 0 ? (
@@ -374,7 +373,7 @@ export default function AgenteCardioPage() {
                     <Table.Td>
                       <Group gap={6} wrap="nowrap">
                         <Progress value={item.recovery_pct} color={colorForStatus(item.status)} radius="xl" w={90} />
-                        <Text size="xs" c={BRAND.textPrimary}>
+                        <Text size="xs" c="var(--mf-ink)">
                           {fmt(item.recovery_pct, 0)}%
                         </Text>
                       </Group>
@@ -400,7 +399,7 @@ export default function AgenteCardioPage() {
             </Table>
           </Table.ScrollContainer>
         ) : (
-          <Text c={BRAND.textMuted} size="sm">
+          <Text c="var(--mf-ink-2)" size="sm">
             Sem dados de recuperação muscular nos últimos 14 dias.
           </Text>
         )}
@@ -420,18 +419,18 @@ export default function AgenteCardioPage() {
 
       {isGenerating && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Gerando recomendação com o Agente de Cardio...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Gerando recomendação com o Agente de Cardio...</Text>
         </Group>
       )}
 
       {generatedResult && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
           <Group justify="space-between" mb="sm">
-            <Title order={3} c={BRAND.textPrimary}>
+            <Title order={3} c="var(--mf-ink)">
               Recomendação gerada
             </Title>
-            <Badge color="brand" variant="light">
+            <Badge color="mf" variant="light">
               {formatDateOrDash(generatedResult.reference_date)}
             </Badge>
           </Group>
@@ -444,14 +443,14 @@ export default function AgenteCardioPage() {
         </Paper>
       )}
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="sm">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Histórico de recomendações
           </Title>
           <Button
             variant="subtle"
-            color="brand"
+            color="mf"
             size="xs"
             leftSection={<IconRefresh size={14} />}
             onClick={() => historyQuery.refetch()}
@@ -462,8 +461,8 @@ export default function AgenteCardioPage() {
 
         {historyQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando histórico...</Text>
+            <Loader size="sm" color="mf" />
+            <Text c="var(--mf-ink-2)">Carregando histórico...</Text>
           </Group>
         )}
 
@@ -474,7 +473,7 @@ export default function AgenteCardioPage() {
         )}
 
         {!historyQuery.isLoading && !historyQuery.isError && items.length === 0 && (
-          <Text c={BRAND.textMuted} size="sm">
+          <Text c="var(--mf-ink-2)" size="sm">
             Nenhuma recomendação gerada ainda.
           </Text>
         )}
@@ -485,11 +484,11 @@ export default function AgenteCardioPage() {
               <Accordion.Item key={rec.id} value={String(rec.id)}>
                 <Accordion.Control>
                   <Group justify="space-between" wrap="wrap" pr="xs">
-                    <Text fw={600} c={BRAND.textPrimary}>
+                    <Text fw={600} c="var(--mf-ink)">
                       {formatDateOrDash(rec.reference_date)}
                     </Text>
                     <Group gap="xs" wrap="nowrap">
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         Gerado em {formatDateTimeOrDash(rec.generated_at)}
                         {rec.model ? ` · ${rec.model}` : ''}
                       </Text>
@@ -524,7 +523,7 @@ export default function AgenteCardioPage() {
 
         {historyTotalPages > 1 && (
           <Group justify="center" mt="md">
-            <Pagination total={historyTotalPages} value={historyPage} onChange={setHistoryPage} color="brand" />
+            <Pagination total={historyTotalPages} value={historyPage} onChange={setHistoryPage} color="mf" />
           </Group>
         )}
       </Paper>
@@ -535,7 +534,7 @@ export default function AgenteCardioPage() {
           nativo do navegador. */}
       <Modal opened={deleteOpened} onClose={closeDelete} title="Confirmar exclusão" centered>
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir a recomendação de{' '}
             <Text component="span" fw={700}>
               {deleteTarget ? formatDateOrDash(deleteTarget.reference_date) : ''}

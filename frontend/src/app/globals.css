@@ -2,8 +2,9 @@ html,
 body {
   padding: 0;
   margin: 0;
-  background: #0a0a0a;
-  color: #f5f5f5;
+  /* `--mf-*` vêm do `cssVariablesResolver` (theme.ts); fallback = escuro de hoje. */
+  background: var(--mf-bg, #0a0a0a);
+  color: var(--mf-ink, #f5f5f5);
 }
 
 * {
@@ -49,4 +50,199 @@ body {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+/* -------------------------------------------------------------------------
+   #559 tema claro "Porcelana e Brasa" (fase 2.0). Tudo abaixo vale só no
+   esquema claro, que é o padrão; o escuro é opção do usuário e não muda.
+   Valores só por `var(--mf-*)` (theme.ts), nunca hex solto.
+   ------------------------------------------------------------------------- */
+
+/* Manchas de fundo: fixas, sem animação e fora do alvo de clique. O fundo vai
+   para o `html` e o `body` fica transparente para a camada aparecer. */
+[data-mantine-color-scheme='light'] body {
+  background: transparent;
+}
+[data-mantine-color-scheme='light'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--mf-blob-a), var(--mf-blob-b);
+}
+
+/* Ação primária (Button filled na cor primária): gradiente brasa, rótulo branco. */
+[data-mantine-color-scheme='light'] .mf-button-primary:not(:disabled):not([data-disabled]):not([data-loading]) {
+  background: var(--mf-grad-action);
+  color: var(--mf-on-action);
+  box-shadow: var(--mf-shadow-glow);
+}
+@media (hover: hover) {
+  [data-mantine-color-scheme='light'] .mf-button-primary:not(:disabled):not([data-disabled]):not([data-loading]):hover {
+    background: var(--mantine-color-mf-8);
+  }
+}
+[data-mantine-color-scheme='light'] .mf-button:focus-visible,
+[data-mantine-color-scheme='light'] .mf-input:focus-visible {
+  outline: none;
+  box-shadow: var(--mf-ring-focus);
+}
+[data-mantine-color-scheme='light'] .mf-button:not(:disabled):not([data-disabled]):active {
+  transform: translateY(1px);
+  box-shadow: var(--mf-shadow-sm);
+}
+[data-mantine-color-scheme='light'] .mf-button-primary:disabled,
+[data-mantine-color-scheme='light'] .mf-button-primary[data-disabled] {
+  background: var(--mf-surface-sunken);
+  color: var(--mf-ink-3);
+}
+
+/* Cartão opaco: raio lg, contorno fino e sombra leve. */
+[data-mantine-color-scheme='light'] .mf-card,
+[data-mantine-color-scheme='light'] .mf-paper {
+  background-color: var(--mf-surface);
+}
+/* Via variáveis do Paper: as props `radius`/`shadow` (inline) continuam vencendo. */
+[data-mantine-color-scheme='light'] .mf-card {
+  --paper-radius: var(--mantine-radius-lg);
+  --paper-shadow: var(--mf-shadow-sm);
+  border: 1px solid var(--mf-hairline);
+}
+
+/* Campos: altura 44, superfície branca e borda de 3:1. */
+[data-mantine-color-scheme='light'] .mf-input-wrapper {
+  --input-height-sm: 44px;
+}
+/* O Mantine fixa --input-bd (gray-4) com especificidade 0,3,0; o dobro da classe vence. Erro mantém o vermelho. */
+[data-mantine-color-scheme='light'] .mf-input-wrapper.mf-input-wrapper[data-variant='default']:not([data-error]) {
+  --input-bd: var(--mf-border-input);
+}
+/* `unstyled` e `filled` têm fundo próprio (ou nenhum): não pintar. */
+[data-mantine-color-scheme='light'] .mf-input:not([data-variant='unstyled']):not([data-variant='filled']) {
+  background-color: var(--mf-surface);
+}
+[data-mantine-color-scheme='light'] .mf-input:not([data-variant='unstyled']):not([data-variant='filled']):disabled,
+[data-mantine-color-scheme='light'] .mf-input:not([data-variant='unstyled']):not([data-variant='filled'])[data-disabled] {
+  background-color: var(--mf-surface-sunken);
+  color: var(--mf-ink-3);
+}
+
+/* Segmentado: trilho afundado, pílula branca com sombra (forma, não só cor). */
+[data-mantine-color-scheme='light'] .mf-segmented {
+  background-color: var(--mf-surface-sunken);
+  border-radius: 999px;
+}
+[data-mantine-color-scheme='light'] .mf-segmented-indicator {
+  background-color: var(--mf-surface);
+  border-radius: 999px;
+  box-shadow: var(--mf-shadow-sm);
+}
+
+/* Aba ativa: peso 600 além da cor. */
+[data-mantine-color-scheme='light'] .mf-tab[data-active] {
+  font-weight: 600;
+}
+
+/* Modal e folha: vidro forte sobre véu quente. */
+[data-mantine-color-scheme='light'] .mf-overlay {
+  background: var(--mf-overlay);
+}
+[data-mantine-color-scheme='light'] .mf-sheet {
+  background: var(--mf-glass-strong);
+  border: 1px solid var(--mf-border-glass);
+  box-shadow: var(--mf-highlight-top), var(--mf-shadow-lg);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-mantine-color-scheme='light'] .mf-sheet {
+    -webkit-backdrop-filter: var(--mf-blur-strong);
+    backdrop-filter: var(--mf-blur-strong);
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-mantine-color-scheme='light'] .mf-sheet {
+    background: var(--mf-glass-solid);
+  }
+}
+
+/* Modal/Drawer sem blur (Modo Treino, folhas opacas): `classNames={{ content: 'mf-no-blur' }}`
+   ou `className="mf-no-blur"` na raiz. Vem depois das regras do .mf-sheet para vencer. */
+[data-mantine-color-scheme='light'] .mf-no-blur.mf-sheet,
+[data-mantine-color-scheme='light'] .mf-no-blur .mf-sheet {
+  background: var(--mf-glass-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Cabeçalho e sidebar desktop: vidro forte (proposta 6). O fundo vem inline
+   (var(--mf-glass-strong)); os substitutos opacos trocam a variável. */
+[data-mantine-color-scheme='light'] .mf-glass-nav {
+  -webkit-backdrop-filter: var(--mf-blur-strong);
+  backdrop-filter: var(--mf-blur-strong);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-mantine-color-scheme='light'] .mf-glass-nav {
+    --mf-glass-strong: var(--mf-glass-solid);
+  }
+}
+
+/* Abaixo de sm a sidebar vira drawer animado (transform): opaca e sem blur (proposta 6).
+   47.99em = abaixo do breakpoint sm (48em) do Mantine. */
+@media (max-width: 47.99em) {
+  [data-mantine-color-scheme='light'] .mf-glass-nav-drawer {
+    --mf-glass-strong: var(--mf-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Texto em gradiente: o laranja puro não é texto no claro (2,2:1). */
+[data-mantine-color-scheme='light'] .brand-gradient-text {
+  background: none;
+  color: var(--mf-accent);
+}
+
+[data-mantine-color-scheme='light'] .mf-badge {
+  font-weight: 600;
+}
+
+[data-mantine-color-scheme='light'] .mf-tooltip {
+  background: var(--mf-ink);
+  color: var(--mf-on-action);
+  border-radius: var(--mantine-radius-sm);
+}
+
+[data-mantine-color-scheme='light'] .mf-notification {
+  background-color: var(--mf-surface);
+  border: 1px solid var(--mf-hairline);
+  border-radius: var(--mantine-radius-lg);
+  box-shadow: var(--mf-shadow-lg);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-mantine-color-scheme='light'] .mf-sheet {
+    background: var(--mf-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  [data-mantine-color-scheme='light'] body::before {
+    display: none;
+  }
+  [data-mantine-color-scheme='light'] .mf-glass-nav {
+    --mf-glass-strong: var(--mf-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* `html:root` vence o `:root` que o Mantine injeta depois desta folha. */
+  html:root {
+    --mf-dur-fast: 0.01ms;
+    --mf-dur-base: 0.01ms;
+    --mf-dur-slow: 0.01ms;
+  }
+  [data-mantine-color-scheme='light'] .mf-button:active {
+    transform: none;
+  }
 }

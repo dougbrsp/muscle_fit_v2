@@ -14,36 +14,40 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
+  chartColors,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
+  seriesDash,
+  useChartScheme,
   type ChartRows,
 } from '@/components/charts/chartTheme';
-import { BRAND } from '@/theme';
 
 // ─── Séries dos gráficos de contexto (mesma paleta semântica de
-// evolucao-corporal/recuperacao-muscular — CHART_COLORS não cobre 3 séries
-// simultâneas, então usamos cores fixas dedicadas por bloco). ───────────────
+// evolucao-corporal/recuperacao-muscular), resolvida por `chartColors(scheme)` para seguir o
+// esquema de cor do tema. ─────────────────────────────────────────────────────
 
 const WELLNESS_SERIES = [
-  { key: 'fitness_ctl', label: 'Aptidão (CTL)', color: BRAND.orange },
-  { key: 'fatigue_atl', label: 'Fadiga (ATL)', color: BRAND.red },
-  { key: 'form_tsb', label: 'Forma (TSB)', color: '#2f9e44' },
+  { key: 'fitness_ctl', label: 'Aptidão (CTL)', tone: 'primary' },
+  { key: 'fatigue_atl', label: 'Fadiga (ATL)', tone: 'secondary' },
+  { key: 'form_tsb', label: 'Forma (TSB)', tone: 'positive' },
 ] as const;
 
 const SLEEP_SERIES = [
-  { key: 'duration_hours', label: 'Duração (h)', color: BRAND.orange },
-  { key: 'deep_sleep_hours', label: 'Sono profundo (h)', color: '#8B93A6' },
+  { key: 'duration_hours', label: 'Duração (h)', tone: 'primary' },
+  { key: 'deep_sleep_hours', label: 'Sono profundo (h)', tone: 'compare' },
 ] as const;
 
 const EFFORT_SERIES = [
-  { key: 'epoc_7d_estimated', label: 'EPOC 7 dias (estimado)', color: BRAND.orange },
-  { key: 'pai_7d_estimated', label: 'PAI 7 dias (estimado)', color: '#8B93A6' },
+  { key: 'epoc_7d_estimated', label: 'EPOC 7 dias (estimado)', tone: 'primary' },
+  { key: 'pai_7d_estimated', label: 'PAI 7 dias (estimado)', tone: 'compare' },
 ] as const;
 
 export function WellnessChart({ wellnessChartData }: { wellnessChartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={260}>
       <LineChart data={wellnessChartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -60,8 +64,8 @@ export function WellnessChart({ wellnessChartData }: { wellnessChartData: ChartR
           }}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} formatter={(value) => WELLNESS_SERIES.find((s) => s.key === value)?.label ?? value} />
-        {WELLNESS_SERIES.map((s) => (
-          <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={s.color} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
+        {WELLNESS_SERIES.map((s, i) => (
+          <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={colors[s.tone]} strokeDasharray={seriesDash(i, scheme)} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
         ))}
       </LineChart>
     </ResponsiveContainer>
@@ -69,6 +73,8 @@ export function WellnessChart({ wellnessChartData }: { wellnessChartData: ChartR
 }
 
 export function SleepChart({ sleepChartData }: { sleepChartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={220}>
       <LineChart data={sleepChartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -85,8 +91,8 @@ export function SleepChart({ sleepChartData }: { sleepChartData: ChartRows }) {
           }}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} formatter={(value) => SLEEP_SERIES.find((s) => s.key === value)?.label ?? value} />
-        {SLEEP_SERIES.map((s) => (
-          <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={s.color} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
+        {SLEEP_SERIES.map((s, i) => (
+          <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={colors[s.tone]} strokeDasharray={seriesDash(i, scheme)} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
         ))}
       </LineChart>
     </ResponsiveContainer>
@@ -94,6 +100,8 @@ export function SleepChart({ sleepChartData }: { sleepChartData: ChartRows }) {
 }
 
 export function EffortChart({ effortChartData }: { effortChartData: ChartRows }) {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={220}>
       <LineChart data={effortChartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -110,8 +118,8 @@ export function EffortChart({ effortChartData }: { effortChartData: ChartRows })
           }}
         />
         <Legend wrapperStyle={CHART_LEGEND_STYLE} formatter={(value) => EFFORT_SERIES.find((s) => s.key === value)?.label ?? value} />
-        {EFFORT_SERIES.map((s) => (
-          <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={s.color} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
+        {EFFORT_SERIES.map((s, i) => (
+          <Line key={s.key} type="monotone" dataKey={s.key} name={s.key} stroke={colors[s.tone]} strokeDasharray={seriesDash(i, scheme)} strokeWidth={2} dot={false} activeDot={{ r: 5 }} connectNulls />
         ))}
       </LineChart>
     </ResponsiveContainer>

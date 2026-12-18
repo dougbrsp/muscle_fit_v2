@@ -3,7 +3,7 @@
 import { IconFlag, IconFlagOff, IconPlayerSkipForward, IconPlayerStop } from '@tabler/icons-react';
 import { measureTargetText, setMeasureOf } from '@/lib/workout-mode-measures';
 import type { GroupFatigueReading, WorkoutModePlanExercise } from '@/lib/workout-mode-types';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 import { ExerciseThumbnail } from './ui/ExerciseThumbnail';
 import { IconAction, type WorkoutIconAction } from './ui/IconAction';
 import { MuscleFatigueChip } from './ui/MuscleFatigueChip';
@@ -89,7 +89,7 @@ export function NextExercisePreviewCard({ planExercise, equipmentPhotoUrl, equip
         {(planExercise.muscle_primary || fatigue) && (
           <div className={styles.nextCardChips}>
             {planExercise.muscle_primary && (
-              <StatusChip label={planExercise.muscle_primary} color={BRAND.orange} size="sm" />
+              <StatusChip label={planExercise.muscle_primary} color={WM_COLOR.orange} size="sm" />
             )}
             {fatigue && <MuscleFatigueChip reading={fatigue} hideWhenUnavailable />}
           </div>

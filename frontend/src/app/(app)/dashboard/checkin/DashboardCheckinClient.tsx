@@ -53,7 +53,6 @@ import {
   type CheckinScoreField,
 } from '@/lib/dashboard-checkin-types';
 import { EM_DASH, fmtDate, fmtInt } from '@/lib/dashboard-format';
-import { BRAND } from '@/theme';
 
 /**
  * `/dashboard/checkin` — "como você está hoje?" (plano §5, §6 `recovery_signals`,
@@ -170,10 +169,10 @@ export function DashboardCheckinClient() {
   return (
     <Stack gap="lg">
       <div>
-        <Title order={2} c={BRAND.textPrimary}>
+        <Title order={2} c="var(--mf-ink)">
           Check-in diário
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Como você está hoje: disposição, dor muscular, estresse, humor e libido, de 1 a 5. Leva dez segundos e é
           o único jeito de o hub saber o que nenhum sensor mede.
         </Text>
@@ -196,15 +195,15 @@ export function DashboardCheckinClient() {
             withBorder
             radius="lg"
             p="md"
-            style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+            style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
           >
             <Stack gap="sm">
               <Group justify="space-between" align="flex-end" wrap="wrap">
                 <div>
-                  <Title order={3} size="h4" c={BRAND.textPrimary}>
+                  <Title order={3} size="h4" c="var(--mf-ink)">
                     {doDia ? 'Corrigir o check-in do dia' : 'Registrar o check-in do dia'}
                   </Title>
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Text size="sm" c="var(--mf-ink-2)">
                     Nenhum item é obrigatório. O que você deixar em branco fica em branco — não entra em
                     conta nenhuma.
                   </Text>
@@ -246,7 +245,7 @@ export function DashboardCheckinClient() {
               <Group justify="flex-end">
                 <Button
                   leftSection={<IconCheck size={16} />}
-                  color="brand"
+                  color="mf"
                   onClick={submit}
                   loading={salvar.isPending}
                   disabled={!tabelaDisponivel}
@@ -268,7 +267,7 @@ export function DashboardCheckinClient() {
 
           <Alert color="gray" variant="light" icon={<IconInfoCircle size={18} />}>
             Os quatro escores (libido não entra) aparecem como sinais em{' '}
-            <Text component={Link} href="/dashboard/recovery" fw={600} c={BRAND.orange} span>
+            <Text component={Link} href="/dashboard/recovery" fw={600} c="var(--mf-accent)" span>
               Recuperação
             </Text>
             , comparados com a SUA mediana dos 28 dias anteriores. Eles contam uma vez na concordância:
@@ -301,10 +300,10 @@ function EscalaCampo({
   return (
     <Stack gap={4}>
       <Group gap="xs" align="baseline">
-        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" fw={600} c="var(--mf-ink)">
           {CHECKIN_ALL_LABELS[field]}
         </Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {scaleHint(field)}
         </Text>
       </Group>
@@ -313,7 +312,7 @@ function EscalaCampo({
           value={value === '' ? SEM_RESPOSTA : String(value)}
           onChange={(valor) => onChange(valor === SEM_RESPOSTA ? '' : Number(valor))}
           data={OPCOES_ESCALA}
-          color="brand"
+          color="mf"
           size="sm"
           disabled={disabled}
           style={{ flex: 1 }}
@@ -366,13 +365,13 @@ function UltimosDias({
   }
 
   return (
-    <Card withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="sm">
         <div>
-          <Title order={3} size="h4" c={BRAND.textPrimary}>
+          <Title order={3} size="h4" c="var(--mf-ink)">
             Últimos dias
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Clique numa data para corrigir aquele dia. Um traço é um item não respondido, nunca um zero.
           </Text>
         </div>
@@ -404,7 +403,7 @@ function UltimosDias({
                     <Text
                       size="sm"
                       fw={600}
-                      c={BRAND.orange}
+                      c="var(--mf-accent)"
                       style={{ cursor: 'pointer' }}
                       onClick={() => onSelecionar(item.local_date)}
                     >
@@ -413,13 +412,13 @@ function UltimosDias({
                   </Table.Td>
                   {[...CHECKIN_SCORE_FIELDS, ...CHECKIN_INFO_FIELDS].map((field) => (
                     <Table.Td key={field}>
-                      <Text size="sm" c={item[field] == null ? BRAND.textMuted : BRAND.textPrimary}>
+                      <Text size="sm" c={item[field] == null ? 'var(--mf-ink-2)' : 'var(--mf-ink)'}>
                         {item[field] ?? EM_DASH}
                       </Text>
                     </Table.Td>
                   ))}
                   <Table.Td>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {item.notes || EM_DASH}
                     </Text>
                   </Table.Td>

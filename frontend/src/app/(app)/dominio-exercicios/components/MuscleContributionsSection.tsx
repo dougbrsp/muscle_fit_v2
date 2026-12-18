@@ -16,7 +16,6 @@ import type {
   MuscleGroupOption,
 } from '@/lib/exercise-catalog-admin-types';
 import { MUSCLE_CONTRIBUTION_ROLE_OPTIONS, MUSCLE_CONTRIBUTION_WEIGHT_INPUT } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -150,7 +149,7 @@ export function MuscleContributionsSection({
         {contributions.map((contribution) => (
           <Group key={contribution.id} gap="xs" justify="space-between" wrap="wrap">
             <Group gap="xs">
-              <Text size="sm" c={BRAND.textPrimary}>
+              <Text size="sm" c="var(--mf-ink)">
                 {contribution.muscle_group_name}
               </Text>
               {editingGroupId === contribution.muscle_group_id ? (
@@ -163,7 +162,7 @@ export function MuscleContributionsSection({
                     allowDeselect={false}
                     w={140}
                   />
-                  <Button size="xs" color="brand" loading={upsertMutation.isPending} onClick={() => confirmRoleEdit(contribution)}>
+                  <Button size="xs" color="mf" loading={upsertMutation.isPending} onClick={() => confirmRoleEdit(contribution)}>
                     Confirmar
                   </Button>
                   <Button size="xs" variant="default" onClick={() => setEditingGroupId(null)}>
@@ -175,7 +174,7 @@ export function MuscleContributionsSection({
                   {roleLabel(contribution.role)}
                 </Badge>
               )}
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 estímulo {contribution.stimulus_weight} · fadiga {contribution.fatigue_weight}
               </Text>
             </Group>
@@ -183,7 +182,7 @@ export function MuscleContributionsSection({
               <Group gap={4}>
                 <ActionIcon
                   variant="subtle"
-                  color="brand"
+                  color="mf"
                   onClick={() => {
                     setEditingGroupId(contribution.muscle_group_id);
                     setEditingRole(contribution.role);
@@ -207,7 +206,7 @@ export function MuscleContributionsSection({
           </Group>
         ))}
         {contributions.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Nenhuma contribuição muscular cadastrada.
           </Text>
         )}
@@ -255,7 +254,7 @@ export function MuscleContributionsSection({
                 {...MUSCLE_CONTRIBUTION_WEIGHT_INPUT}
                 w={100}
               />
-              <Button color="brand" onClick={confirmAdd} disabled={!newGroupId} loading={upsertMutation.isPending}>
+              <Button color="mf" onClick={confirmAdd} disabled={!newGroupId} loading={upsertMutation.isPending}>
                 Confirmar
               </Button>
               <Button
@@ -270,11 +269,11 @@ export function MuscleContributionsSection({
             </Group>
           ) : (
             <Group>
-              <Button variant="light" color="brand" onClick={openAdd} disabled={availableGroups.length === 0}>
+              <Button variant="light" color="mf" onClick={openAdd} disabled={availableGroups.length === 0}>
                 Adicionar
               </Button>
               {availableGroups.length === 0 && muscleGroupsQuery.isSuccess && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Todos os grupos musculares já estão atribuídos.
                 </Text>
               )}
@@ -286,7 +285,7 @@ export function MuscleContributionsSection({
       {!isAdmin && (
         <Tooltip label="Ação restrita a administradores">
           <Group>
-            <Button variant="light" color="brand" disabled>
+            <Button variant="light" color="mf" disabled>
               Adicionar
             </Button>
           </Group>

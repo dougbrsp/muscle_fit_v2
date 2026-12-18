@@ -4,7 +4,6 @@ import { Alert, Button, Group, Modal, Stack, Text, Textarea } from '@mantine/cor
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { useState } from 'react';
 import { EXERCISE_CARD_INSTRUCTION_MAX_CHARS, exerciseCardErrorText } from '@/lib/exercise-cards';
-import { BRAND } from '@/theme';
 
 type RegenerateCardFormProps = {
   description?: React.ReactNode;
@@ -28,7 +27,7 @@ export function RegenerateCardForm({ description, confirmLabel, onCancel, onConf
   return (
     <Stack gap="sm">
       {description && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           {description}
         </Text>
       )}
@@ -45,7 +44,7 @@ export function RegenerateCardForm({ description, confirmLabel, onCancel, onConf
         disabled={loading}
         data-autofocus
       />
-      <Text size="xs" ta="right" c={tooLong ? 'red' : BRAND.textMuted} data-instruction-counter>
+      <Text size="xs" ta="right" c={tooLong ? 'red' : 'var(--mf-ink-2)'} data-instruction-counter>
         {length}/{EXERCISE_CARD_INSTRUCTION_MAX_CHARS}
       </Text>
       {Boolean(error) && (
@@ -58,7 +57,7 @@ export function RegenerateCardForm({ description, confirmLabel, onCancel, onConf
           Cancelar
         </Button>
         <Button
-          color="brand"
+          color="mf"
           leftSection={<IconRefresh size={16} />}
           loading={loading}
           disabled={tooLong}

@@ -5,7 +5,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { RECOVERY_BODY_MAP_COLORS } from '@/lib/dashboard-recovery';
 import { statusLegend, statusVisual } from '@/lib/dashboard-status';
-import { buildMuscleMapItems, MUSCLE_MAP_COLORS, MUSCLE_MAP_LEGEND } from '@/lib/workout-mode-types';
+import {
+  buildMuscleMapItems,
+  MUSCLE_MAP_COLORS,
+  MUSCLE_MAP_LEGEND,
+  muscleMapColors,
+  muscleMapLegend,
+} from '@/lib/workout-mode-types';
 import { theme } from '@/theme';
 import { BODYMAP_BASE_IMAGES, parseHexColor, tintMatrixValues } from './bodymap/bodymap';
 import { MUSCLE_GROUP_BODY_MAP_QUERY_KEY, MuscleBodyMap, type MuscleMapEntry } from './MuscleBodyMap';
@@ -143,6 +149,41 @@ describe('MuscleBodyMap (recovery: escala de prontidão)', () => {
 
   it('legenda do domínio de prontidão', () => {
     for (const entry of statusLegend('readiness')) expect(html).toContain(entry.label);
+  });
+});
+
+describe('cores do mapa do Modo Treino por esquema', () => {
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it('escuro mantém os valores de antes', () => {
+    expect(muscleMapColors()).toEqual(['#facc15', '#ef4444']);
+    expect(muscleMapColors('dark')).toEqual(MUSCLE_MAP_COLORS);
+    expect(muscleMapLegend('dark')).toEqual(MUSCLE_MAP_LEGEND);
+    expect(MUSCLE_MAP_LEGEND).toEqual([
+      { color: '#ef4444', label: 'Principal' },
+      { color: '#facc15', label: 'Secundário' },
+    ]);
+  });
+
+  it('claro: cada nível tem >= 3:1 sobre as superfícies claras e a legenda usa as mesmas cores', () => {
+    const colors = muscleMapColors('light');
+    for (const color of colors) {
+      for (const surface of ['#FFFFFF', '#F2F3F5']) {
+        expect(contrast(color, surface), `${color} sobre ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    expect(contrast(colors[0], colors[1]), 'secundário x principal').toBeGreaterThanOrEqual(1.8);
+    expect(muscleMapLegend('light').map((e) => e.color).sort()).toEqual([...colors].sort());
   });
 });
 

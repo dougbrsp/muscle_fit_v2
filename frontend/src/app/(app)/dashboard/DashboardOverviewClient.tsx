@@ -1,6 +1,6 @@
 'use client';
 
-import { Anchor, Group, List, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Group, List, SimpleGrid, Stack, Text, Title, useComputedColorScheme } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -22,7 +22,7 @@ import {
   progressionLegend,
   reassessHoursLabel,
 } from '@/lib/dashboard-overview';
-import { volumeStatusDomain } from '@/lib/dashboard-status';
+import { statusVisual, volumeStatusDomain } from '@/lib/dashboard-status';
 import type {
   BodyBlock,
   ConsistencyBlock,
@@ -36,7 +36,6 @@ import type {
 } from '@/lib/dashboard-overview-types';
 import { exerciseProgressHref, fatigueContextLabel, statusWithContextLabel } from '@/lib/exercise-progress';
 import { scopeFootnote } from '@/lib/progression-scope';
-import { BRAND } from '@/theme';
 import { useIsAdmin } from '@/lib/use-is-admin';
 
 /**
@@ -73,10 +72,10 @@ export function DashboardOverviewClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Visão geral
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Estou evoluindo? E qual é a próxima ação? Seis blocos, cada um com a pergunta que responde.
           </Text>
         </div>
@@ -117,7 +116,7 @@ export function DashboardOverviewClient() {
             title="Qualidade dos dados"
           />
 
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Período {fmtDate(payload.window.date_from)} – {fmtDate(payload.window.date_to)} ({payload.window.days}{' '}
             dias, fuso {payload.timezone}). Versões: {Object.values(payload.metric_versions).join(', ')}.
           </Text>
@@ -167,6 +166,7 @@ function NextActionsCard({ block, filters }: { block: NextActionsBlock; filters:
 // ---------------------------------------------------------------------------
 
 function ProgressionCard({ block, filters }: { block: ProgressionBlock; filters: DashboardFilters }) {
+  const scheme = useComputedColorScheme('dark');
   const bars = useMemo(() => progressionBars(block), [block]);
   const legend = progressionLegend(bars);
   const destaque = block.counts.filter(
@@ -190,7 +190,7 @@ function ProgressionCard({ block, filters }: { block: ProgressionBlock; filters:
           style={{ display: 'flex', height: 12, borderRadius: 6, overflow: 'hidden', gap: 2 }}
         >
           {bars.map((bar) => (
-            <div key={bar.status} style={{ flexGrow: bar.share, flexBasis: 0, background: bar.hex }} title={`${bar.label}: ${bar.count}`} />
+            <div key={bar.status} style={{ flexGrow: bar.share, flexBasis: 0, background: statusVisual('exerciseProgression', bar.status, scheme).hex }} title={`${bar.label}: ${bar.count}`} />
           ))}
         </div>
       )}
@@ -201,11 +201,11 @@ function ProgressionCard({ block, filters }: { block: ProgressionBlock; filters:
       </Group>
       <ScopeCaption scope={block.status_scope} />
       {scopeFootnote(block.window, block.rule_version) && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {scopeFootnote(block.window, block.rule_version)}
         </Text>
       )}
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {fmtInt(block.comparable_total)} de {fmtInt(block.exercises_total)} exercícios com histórico comparável.
       </Text>
       {destaque.map((count) => (
@@ -225,7 +225,7 @@ function ProgressionStatusList({ count, filters }: { count: ProgressionStatusCou
 
   return (
     <div>
-      <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+      <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
         {count.label}
       </Text>
       <Group gap={6} wrap="wrap">
@@ -237,7 +237,7 @@ function ProgressionStatusList({ count, filters }: { count: ProgressionStatusCou
             component="button"
             type="button"
             size="xs"
-            c={BRAND.textMuted}
+            c="var(--mf-ink-2)"
             onClick={() => setExpanded((value) => !value)}
             aria-expanded={expanded}
             aria-label={expanded ? 'Mostrar menos exercícios' : `Mostrar mais ${hidden} exercícios`}
@@ -295,7 +295,7 @@ function ConsistencyCard({ block, filters }: { block: ConsistencyBlock; filters:
       <NumberRow label="Sessões com ficha / esperadas">
         <Group gap={4} wrap="nowrap">
           <MetricValue metric={block.planned_sessions} digits={0} showNature={false} />
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             /
           </Text>
           <MetricValue metric={block.expected_sessions} digits={0} />
@@ -345,14 +345,14 @@ function PriorityMusclesCard({ block, filters }: { block: PriorityMusclesBlock; 
       drilldownLabel="Ver grupos musculares"
     >
       <Group gap={6} wrap="wrap">
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {fmtInt(block.groups_with_target)} de {fmtInt(block.groups_total)} grupos com meta
         </Text>
         <StatusBadge domain="targetSource" code={block.target_source} size="xs" />
       </Group>
       {grupos.map((grupo) => (
         <div key={grupo.titulo}>
-          <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+          <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
             {grupo.titulo}
           </Text>
           <List size="sm" spacing={2} listStyleType="none">
@@ -404,7 +404,7 @@ function RecoveryCard({ block, filters }: { block: RecoveryBlock; filters: Dashb
         <StatusBadge domain="severity" code={block.level} size="xs" />
         {isAdmin && <StatusBadge domain="dataQuality" code={block.uncertainty} size="xs" />}
         {!block.allow_intensification && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Intensificação não recomendada{block.intensification_blocked_reason ? `: ${block.intensification_blocked_reason}` : ''}
           </Text>
         )}
@@ -419,7 +419,7 @@ function RecoveryCard({ block, filters }: { block: RecoveryBlock; filters: Dashb
           {fmtInt(block.signals_agreeing)} / {fmtInt(block.signals_diverging)} / {fmtInt(block.signals_unavailable)}
         </Text>
       </NumberRow>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         Janela própria de {block.window.days} dias{reavaliar ? ` · reavaliar em ${reavaliar}` : ''}.
       </Text>
     </OverviewBlockCard>
@@ -491,7 +491,7 @@ function WeightSparkline({ points }: { points: number[] }) {
       role="img"
       aria-label={`Média de 7 dias do peso: de ${fmtDecimal(points[0], 1)} a ${fmtDecimal(points[points.length - 1], 1)} kg`}
     >
-      <polyline points={path} fill="none" stroke={BRAND.orange} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      <polyline points={path} fill="none" stroke="var(--mf-accent)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
@@ -503,7 +503,7 @@ function WeightSparkline({ points }: { points: number[] }) {
 function NumberRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {label}
       </Text>
       {children}

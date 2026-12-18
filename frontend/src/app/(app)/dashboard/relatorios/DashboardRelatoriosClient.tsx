@@ -17,7 +17,6 @@ import {
   validateCustomRange,
   type ReportPeriod,
 } from '@/lib/report-markdown';
-import { BRAND } from '@/theme';
 
 /**
  * `/dashboard/relatorios` — baixa um relatório em Markdown (`.md`) com os
@@ -71,20 +70,20 @@ export function DashboardRelatoriosView({
   return (
     <Stack gap="lg">
       <div>
-        <Title order={2} c={BRAND.textPrimary}>
+        <Title order={2} c="var(--mf-ink)">
           Relatórios
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Baixe um relatório em Markdown com os seus dados do período, para guardar, imprimir ou levar ao seu treinador.
         </Text>
       </div>
 
       <Card withBorder radius="md" padding="lg">
         <Stack gap="md">
-          <Title order={4} c={BRAND.textPrimary}>
+          <Title order={4} c="var(--mf-ink)">
             O que vem no relatório
           </Title>
-          <List size="sm" spacing={4} c={BRAND.textPrimary}>
+          <List size="sm" spacing={4} c="var(--mf-ink)">
             {CONTEUDO.map((item) => (
               <List.Item key={item}>{item}</List.Item>
             ))}
@@ -127,14 +126,14 @@ export function DashboardRelatoriosView({
             )}
           </SimpleGrid>
           {period === 'custom' && (
-            <Text size="xs" c={rangeError ? 'red' : BRAND.textMuted}>
+            <Text size="xs" c={rangeError ? 'red' : 'var(--mf-ink-2)'}>
               {rangeError ?? `Entre ${MIN_REPORT_DAYS} e ${MAX_REPORT_DAYS} dias.`}
             </Text>
           )}
           <Group>
             <Button
               leftSection={<IconDownload size={18} />}
-              color="brand"
+              color="mf"
               onClick={onDownload}
               loading={downloading}
               disabled={period === 'custom' && rangeError !== null}
@@ -142,7 +141,7 @@ export function DashboardRelatoriosView({
               Baixar relatório (.md)
             </Button>
             {downloading && (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Gerando o relatório… pode levar alguns segundos.
               </Text>
             )}

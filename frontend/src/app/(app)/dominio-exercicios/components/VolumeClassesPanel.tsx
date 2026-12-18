@@ -60,7 +60,6 @@ import type {
   VolumeClassResponse,
   VolumeClassUpsertPayload,
 } from '@/lib/volume-classes-types';
-import { BRAND } from '@/theme';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 /** Mesma chave do `MuscleGroupsPanel` — o React Query dedupa a leitura. */
@@ -114,7 +113,7 @@ function capitalize(text: string): string {
 }
 
 function SourceBadge({ source, evidence }: { source: MethodologyRangeSource | null; evidence: string | null }) {
-  if (!source) return <Text size="xs" c={BRAND.textMuted}>—</Text>;
+  if (!source) return <Text size="xs" c="var(--mf-ink-2)">—</Text>;
   const visual = statusVisual('methodologyRangeSource', source);
   const Icon = visual.Icon;
   return (
@@ -249,7 +248,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
   const hasGroups = item.muscle_group_ids.length > 0;
 
   return (
-    <Paper withBorder radius="md" p="md" data-volume-class={item.id} style={{ borderColor: BRAND.border }}>
+    <Paper withBorder radius="md" p="md" data-volume-class={item.id} style={{ borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="sm">
         <Group justify="space-between" align="flex-start" wrap="wrap">
           <Stack gap={4} style={{ flex: 1, minWidth: 240 }}>
@@ -272,7 +271,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
           </Stack>
           <Stack gap={4}>
             <Group gap={6}>
-              <Text size="sm" fw={500} c={BRAND.textPrimary}>
+              <Text size="sm" fw={500} c="var(--mf-ink)">
                 Meta semanal ({setsUnit} por semana)
               </Text>
               <UncalibratedBadge show={!isDefaultMode && item.weekly_uncalibrated} />
@@ -290,7 +289,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
                 w={80}
                 size="xs"
               />
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 a
               </Text>
               <NumberInput
@@ -307,7 +306,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
               />
               <SourceBadge source={item.weekly_source} evidence={item.weekly_evidence} />
             </Group>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Atual: {formatDecimalRange(item.weekly_sets_min, item.weekly_sets_max)} — vazio = sem meta semanal.
             </Text>
           </Stack>
@@ -331,11 +330,11 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
                 return (
                   <Table.Tr key={row.frequency_bucket} data-frequency-bucket={row.frequency_bucket}>
                     <Table.Td>
-                      <Text size="sm" c={BRAND.textPrimary}>
+                      <Text size="sm" c="var(--mf-ink)">
                         {FREQUENCY_BUCKET_LABEL[row.frequency_bucket]}
                       </Text>
                       {!saved && (
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           sem faixa (não avalia por treino)
                         </Text>
                       )}
@@ -350,7 +349,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
                           decimalSeparator=","
                           decimalScale={1}
                         />
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           a
                         </Text>
                         <NumberInput
@@ -378,7 +377,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
                           onChange={(value) => updateRange(index, 'exercises_min', value)}
                           allowDecimal={false}
                         />
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           a
                         </Text>
                         <NumberInput
@@ -402,7 +401,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
             </Table.Tbody>
           </Table>
         </Table.ScrollContainer>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Deixe uma frequência toda em branco para removê-la: grupos nessa frequência ficam sem avaliação por treino
           (a meta semanal continua). Número alterado passa a ter origem “Admin”; número mantido conserva a origem.
         </Text>
@@ -421,7 +420,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
 
         {!isDefaultMode && (missing.buckets > 0 || missing.weekly) && (
           <Group gap="xs" align="center" wrap="wrap" data-copy-from-default>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Neste modo faltam{' '}
               {[
                 missing.buckets > 0 ? `${missing.buckets} ${missing.buckets === 1 ? 'faixa' : 'faixas'}` : null,
@@ -435,7 +434,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
               isAdmin={isAdmin}
               disabledReason={dirty ? 'Salve ou desfaça as alterações antes de copiar.' : null}
               variant="light"
-              color="brand"
+              color="mf"
               size="xs"
               leftSection={<IconCopy size={14} />}
               loading={copyMutation.isPending}
@@ -472,7 +471,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
           <AdminButton
             isAdmin={isAdmin}
             disabledReason={dirty ? null : 'Nenhuma alteração para salvar.'}
-            color="brand"
+            color="mf"
             size="xs"
             leftSection={<IconDeviceFloppy size={14} />}
             loading={saveMutation.isPending}
@@ -574,25 +573,25 @@ export function VolumeClassesPanel({
   const loadError = classesQuery.error ?? groupsQuery.error;
 
   return (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" align="flex-end" mb="md" wrap="wrap">
         <div>
-          <Text fw={600} c={BRAND.textPrimary}>
+          <Text fw={600} c="var(--mf-ink)">
             Macro-grupos de volume
           </Text>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Grupos musculares que dividem as mesmas metas da metodologia de volume: séries (e exercícios) por treino
             conforme a frequência semanal do grupo, e a meta de séries por semana. É daqui que o diagnóstico de volume
             e a geração de Modelos por IA leem as faixas.
           </Text>
         </div>
-        <AdminButton isAdmin={isAdmin} color="brand" leftSection={<IconPlus size={16} />} onClick={startCreate}>
+        <AdminButton isAdmin={isAdmin} color="mf" leftSection={<IconPlus size={16} />} onClick={startCreate}>
           Novo macro-grupo
         </AdminButton>
       </Group>
 
       <Stack gap={4} mb="md" data-counting-mode-switch>
-        <Text size="sm" fw={500} c={BRAND.textPrimary}>
+        <Text size="sm" fw={500} c="var(--mf-ink)">
           Contagem do volume
         </Text>
         <SegmentedControl
@@ -602,7 +601,7 @@ export function VolumeClassesPanel({
           size="xs"
           w="fit-content"
         />
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {counting.description} Cada modo tem as próprias faixas e metas; o Modelo escolhe o modo no editor.
         </Text>
       </Stack>
@@ -615,8 +614,8 @@ export function VolumeClassesPanel({
 
       {loading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando macro-grupos...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando macro-grupos...</Text>
         </Group>
       )}
 
@@ -638,21 +637,21 @@ export function VolumeClassesPanel({
             />
           ))}
           {classes.length === 0 && (
-            <Text c={BRAND.textMuted} ta="center">
+            <Text c="var(--mf-ink-2)" ta="center">
               Nenhum macro-grupo cadastrado — nenhum grupo é avaliado pela metodologia.
             </Text>
           )}
 
-          <Paper withBorder radius="md" p="md" data-unassigned-groups style={{ borderColor: BRAND.border }}>
-            <Text fw={600} c={BRAND.textPrimary}>
+          <Paper withBorder radius="md" p="md" data-unassigned-groups style={{ borderColor: 'var(--mf-hairline)' }}>
+            <Text fw={600} c="var(--mf-ink)">
               {UNCLASSIFIED_VOLUME_CLASS_LABEL} ({unassigned.length})
             </Text>
-            <Text size="xs" c={BRAND.textMuted} mb="xs">
+            <Text size="xs" c="var(--mf-ink-2)" mb="xs">
               Grupos que não são fatia e não estão em nenhum macro-grupo: a metodologia não os avalia (aparecem como
               “Grupo sem macro-grupo”). Associe-os em um dos cards acima.
             </Text>
             {unassigned.length === 0 ? (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Todos os grupos estão em algum macro-grupo.
               </Text>
             ) : (
@@ -686,7 +685,7 @@ export function VolumeClassesPanel({
             minRows={2}
             maxLength={500}
           />
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             O macro-grupo nasce sem faixas nem meta semanal: preencha-as no card depois de criar.
           </Text>
           {createMutation.isError && (
@@ -699,7 +698,7 @@ export function VolumeClassesPanel({
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               loading={createMutation.isPending}
               disabled={!newName.trim()}
               onClick={() => createMutation.mutate()}

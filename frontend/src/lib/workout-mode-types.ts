@@ -607,11 +607,19 @@ export function buildMuscleMapItems(
   return items;
 }
 
-export const MUSCLE_MAP_COLORS = ['#facc15', '#ef4444'];
-export const MUSCLE_MAP_LEGEND = [
-  { color: '#ef4444', label: 'Principal' },
-  { color: '#facc15', label: 'Secundário' },
-];
+// [secundário, principal] por esquema; o claro tem >= 3:1 sobre #FFFFFF/#F2F3F5.
+export function muscleMapColors(scheme: 'light' | 'dark' = 'dark'): string[] {
+  return scheme === 'light' ? ['#B45309', '#7F1D1D'] : ['#facc15', '#ef4444'];
+}
+export function muscleMapLegend(scheme: 'light' | 'dark' = 'dark'): Array<{ color: string; label: string }> {
+  const [secondary, primary] = muscleMapColors(scheme);
+  return [
+    { color: primary, label: 'Principal' },
+    { color: secondary, label: 'Secundário' },
+  ];
+}
+export const MUSCLE_MAP_COLORS = muscleMapColors('dark');
+export const MUSCLE_MAP_LEGEND = muscleMapLegend('dark');
 
 // Reexport de conveniência — telas de execução (Parte B) consultam fichas
 // planejadas com os mesmos tipos já usados em `/planos-treino`.

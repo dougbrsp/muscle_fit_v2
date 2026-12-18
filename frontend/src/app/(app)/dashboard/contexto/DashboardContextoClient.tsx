@@ -56,7 +56,6 @@ import type {
 } from '@/lib/dashboard-context-types';
 import { useDashboardFilters } from '@/lib/dashboard-filters';
 import { EM_DASH, fmtDate, fmtInt } from '@/lib/dashboard-format';
-import { BRAND } from '@/theme';
 import { useIsAdmin } from '@/lib/use-is-admin';
 
 /**
@@ -106,10 +105,10 @@ export function DashboardContextoClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Contexto
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             O que estava acontecendo em volta dos números: álcool, viagem, doença, lesão, troca de ficha
             ou de academia.
           </Text>
@@ -135,7 +134,7 @@ export function DashboardContextoClient() {
           <Alert color="gray" variant="light" icon={<IconInfoCircle size={18} />}>
             Um evento nunca explica um número. Quando ele coincide no tempo com uma queda de desempenho,
             a associação (com confiança baixa e a ressalva declarada) aparece em{' '}
-            <Text component={Link} href="/dashboard/insights" fw={600} c={BRAND.orange} span>
+            <Text component={Link} href="/dashboard/insights" fw={600} c="var(--mf-accent)" span>
               Insights
             </Text>
             .
@@ -152,14 +151,14 @@ export function DashboardContextoClient() {
 
 function CardBase({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <Card withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Stack gap="sm">
         <div>
-          <Title order={3} size="h4" c={BRAND.textPrimary}>
+          <Title order={3} size="h4" c="var(--mf-ink)">
             {title}
           </Title>
           {hint && (
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               {hint}
             </Text>
           )}
@@ -197,14 +196,14 @@ function ResumoCard({ payload }: { payload: ContextResponse }) {
       </Group>
 
       <Group gap="xs" wrap="wrap">
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Última sessão registrada:
         </Text>
-        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" fw={600} c="var(--mf-ink)">
           {payload.last_session_local_date ? fmtDate(payload.last_session_local_date) : EM_DASH}
         </Text>
         {dias != null && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             ({fmtInt(dias)} dia(s) atrás)
           </Text>
         )}
@@ -234,7 +233,7 @@ function EventoItem({ evento, onApagar, apagando }: {
     <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
       <Stack gap={2} style={{ flex: 1 }}>
         <Group gap="xs" wrap="wrap">
-          <Text size="sm" fw={600} c={BRAND.textPrimary}>
+          <Text size="sm" fw={600} c="var(--mf-ink)">
             {contextEventLabel(evento)}
           </Text>
           <Badge size="xs" color={origem.color} variant="light">
@@ -251,11 +250,11 @@ function EventoItem({ evento, onApagar, apagando }: {
             </Badge>
           )}
         </Group>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {eventPeriodLabel(evento)}
         </Text>
         {evento.notes && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {evento.notes}
           </Text>
         )}
@@ -307,7 +306,7 @@ function TimelineCard({ payload }: { payload: ContextResponse }) {
           description="Ausência de evento não é ausência de contexto: só quer dizer que nada foi registrado. Use o formulário abaixo."
         />
       ) : (
-        <Timeline active={dias.length} bulletSize={16} lineWidth={2} color="brand">
+        <Timeline active={dias.length} bulletSize={16} lineWidth={2} color="mf">
           {dias.map((dia) => (
             <Timeline.Item key={dia.local_date} title={fmtDate(dia.local_date)}>
               <Stack gap="sm" mt={6}>
@@ -424,7 +423,7 @@ function RegistroDeEvento({ tabelaDisponivel }: { tabelaDisponivel: boolean }) {
       <Group justify="flex-end">
         <Button
           leftSection={<IconPlus size={16} />}
-          color="brand"
+          color="mf"
           onClick={submit}
           loading={salvar.isPending}
           disabled={!tabelaDisponivel}

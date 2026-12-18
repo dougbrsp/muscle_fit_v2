@@ -41,7 +41,6 @@ import {
 } from '@/lib/workout-plan-template-form';
 import { priorFatigueLabel } from '@/lib/prior-fatigue';
 import { ITEM_KIND_OPTIONS, type PriorFatigue, type TemplateSafetyWarning } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { ItemActivationLine } from '../ItemActivationLine';
 import { ItemDirectSetsLine } from '../ItemDirectSetsLine';
 import { BlurCommitNumberInput, BlurCommitTextInput } from './BlurCommitInputs';
@@ -135,10 +134,10 @@ function FormHeader({
     <Group wrap="nowrap" gap="sm" align="center">
       {photo}
       <Box style={{ flex: 1, minWidth: 0 }}>
-        <Text fw={700} size="md" c={text.muted ? BRAND.textMuted : undefined} data-testid="item-edit-title" style={{ overflowWrap: 'anywhere' }}>
+        <Text fw={700} size="md" c={text.muted ? 'var(--mf-ink-2)' : undefined} data-testid="item-edit-title" style={{ overflowWrap: 'anywhere' }}>
           {text.title}
         </Text>
-        <Text size="xs" c={BRAND.textMuted} data-testid="item-edit-subtitle">
+        <Text size="xs" c="var(--mf-ink-2)" data-testid="item-edit-subtitle">
           {text.subtitle}
         </Text>
       </Box>
@@ -154,7 +153,7 @@ function FormHeader({
 function SummaryLine({ item }: { item: ItemState }) {
   const line = prescriptionLine(item);
   return (
-    <Text size="sm" fw={600} data-testid="item-edit-summary" c={line ? undefined : BRAND.textMuted}>
+    <Text size="sm" fw={600} data-testid="item-edit-summary" c={line ? undefined : 'var(--mf-ink-2)'}>
       {line ?? 'Prescrição não definida'}
     </Text>
   );
@@ -164,7 +163,7 @@ function FormSectionBlock({ title, children }: { title: string; children: ReactN
   const id = useId();
   return (
     <Box role="group" aria-labelledby={id}>
-      <Text component="h5" id={id} size="xs" fw={700} tt="uppercase" c={BRAND.textMuted} style={{ margin: 0, marginBottom: 4 }}>
+      <Text component="h5" id={id} size="xs" fw={700} tt="uppercase" c="var(--mf-ink-2)" style={{ margin: 0, marginBottom: 4 }}>
         {title}
       </Text>
       {children}
@@ -399,7 +398,7 @@ function EquipmentForm({
                 pending={ctx.methodologyPending && ctx.volumeMode === 'equipment_series' && (ctx.activation?.primary.length ?? 0) > 0}
               />
               {!ctx.activation && directSetsLines.length === 0 && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Sem ativação calculada para este exercício ainda.
                 </Text>
               )}
@@ -487,7 +486,7 @@ function SimpleForm({
                     multiline
                     w={220}
                   >
-                    <Text size="xs" c={BRAND.textMuted} style={{ cursor: 'help' }} py={6} tabIndex={0}>
+                    <Text size="xs" c="var(--mf-ink-2)" style={{ cursor: 'help' }} py={6} tabIndex={0}>
                       —
                     </Text>
                   </Tooltip>
@@ -674,7 +673,7 @@ export function TechniqueFields({ item, onUpdate, warnings, goal }: FieldProps &
         </Alert>
       )}
       {setsOnlyTechnique ? (
-        <Text size="xs" c={BRAND.textMuted} data-testid="sets-only-technique-hint">
+        <Text size="xs" c="var(--mf-ink-2)" data-testid="sets-only-technique-hint">
           {getAdvancedTechniqueLabel(item.advanced_technique)} define só o número de séries (padrão{' '}
           {getAdvancedTechniqueDefaultSetsCount(item.advanced_technique)}); não há aplicações nem pausa.
         </Text>
@@ -727,7 +726,7 @@ export function WarmupFields({ item, onUpdate, repsNotice, advanced }: PrepField
         inputWrapperOrder={['label', 'input', 'description', 'error']}
         description={
           repsNotice ? (
-            <Text span size="xs" c="orange.4" role="status" data-testid="advanced-block-notice">
+            <Text span size="xs" c="light-dark(var(--mantine-color-orange-text), var(--mantine-color-orange-4))" role="status" data-testid="advanced-block-notice">
               {repsNotice}
             </Text>
           ) : undefined
@@ -767,7 +766,7 @@ export function FeelerFields({ item, onUpdate, repsNotice, advanced }: PrepField
         inputWrapperOrder={['label', 'input', 'description', 'error']}
         description={
           repsNotice ? (
-            <Text span size="xs" c="orange.4" role="status" data-testid="advanced-block-notice">
+            <Text span size="xs" c="light-dark(var(--mantine-color-orange-text), var(--mantine-color-orange-4))" role="status" data-testid="advanced-block-notice">
               {repsNotice}
             </Text>
           ) : undefined

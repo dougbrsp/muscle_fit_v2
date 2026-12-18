@@ -49,6 +49,7 @@ from ...domain.prior_fatigue import PriorFatigue, band_label, context_band
 from ...domain.set_measures import format_set_measure, has_non_rep_based, is_rep_based, normalize_measure
 from ...domain.deload import deload_source_label, deload_source_value, sql_is_deload, sql_not_deload
 from ...domain.form_practice import sql_counts_for_progression
+from ...domain.strength.history import sql_counts_for_hypertrophy_progression
 from ...domain.progression_reset import sql_latest_reset_at
 from ...domain.training_goal import goal_value, sql_goal_is
 from ...domain.training_history import parse_decimal, parse_int, parse_reps_range
@@ -128,7 +129,12 @@ _EXPOSURE_ORDER = "COALESCE({alias}.started_at, {alias}.local_date)"
 # intervalo (`before_range`) e numerado a parte: o intervalo ate o teto `%s`, e
 # antes dele ate `context` (literal do dono, nunca entrada do usuario).
 # Parametros: user_id, exercise_id, [goal], date_from, date_to, teto.
-def _exposures_sql_template(goal_filter: str, context: int) -> str:
+def _exposures_sql_template(goal_filter: str, context: int, *, hypertrophy_progression: bool) -> str:
+    """`hypertrophy_progression=True`: leitura da progressao, sem o historico do
+    motor de forca (#508 E5); e1RM e recorde (`False`) leem tudo."""
+    strength_filter = (
+        f"\n        AND {sql_counts_for_hypertrophy_progression('e2')}" if hypertrophy_progression else ""
+    )
     return f"""
 SELECT
   sel.exercise_row_id,
@@ -175,7 +181,7 @@ FROM (
       WHERE a2.user_id = %s
         AND COALESCE(elm2.canonical_exercise_id, e2.mapping_id) = %s{goal_filter}
         AND {sql_not_deload("a2")}
-        AND {sql_counts_for_progression("e2")}
+        AND {sql_counts_for_progression("e2")}{strength_filter}
         AND EXISTS (
           SELECT 1 FROM exercise_sets es2
           WHERE es2.exercise_id = e2.id AND {sql_is_working("es2.set_type")} AND {sql_set_confirmed("es2.reps_pending")}
@@ -202,10 +208,17 @@ ORDER BY sel.occurred_at ASC, a.id ASC, e.sequence ASC, e.id ASC, es.set_number 
 """
 
 
-EXPOSURES_SQL_TEMPLATE = _exposures_sql_template(f"\n    AND {sql_goal_is('e2')}", VERDICT_LOOKBACK_EXPOSURES)
+# #508 E5: so a leitura da PROGRESSAO deixa de fora o historico do motor de forca.
+EXPOSURES_SQL_TEMPLATE = _exposures_sql_template(
+    f"\n    AND {sql_goal_is('e2')}", VERDICT_LOOKBACK_EXPOSURES, hypertrophy_progression=True
+)
 # Recorde (M97 F4): todos os objetivos, sem o parametro do objetivo (o contexto
 # do veredito, quando nao pedido, sai em `get_exposures_between`).
-EXPOSURES_ALL_GOALS_SQL_TEMPLATE = _exposures_sql_template("", VERDICT_LOOKBACK_EXPOSURES)
+EXPOSURES_ALL_GOALS_SQL_TEMPLATE = _exposures_sql_template("", VERDICT_LOOKBACK_EXPOSURES, hypertrophy_progression=False)
+# Veredito de item de FORCA (#508 E5): o objetivo, com o historico de forca.
+EXPOSURES_STRENGTH_ITEM_SQL_TEMPLATE = _exposures_sql_template(
+    f"\n    AND {sql_goal_is('e2')}", VERDICT_LOOKBACK_EXPOSURES, hypertrophy_progression=False
+)
 
 # Nome canonico + nome AMAZFIT do exercicio (o mesmo subselect de
 # `equipment_exercises.list_equipment_exercises`).
@@ -537,6 +550,7 @@ def get_exposures_between(
     all_goals: bool = False,
     with_fatigue_context: bool = True,
     verdict_context: Optional[bool] = None,
+    strength_item: bool = False,
 ) -> list[dict[str, Any]]:
     """Mesma leitura de `get_exercise_exposures` (mesma query, mesma montagem),
     recebendo as datas locais `[date_from, date_to]` em vez de uma `WindowInfo`
@@ -554,14 +568,20 @@ def get_exposures_between(
     `VERDICT_LOOKBACK_EXPOSURES` exposicoes ANTERIORES a `date_from`, marcadas
     com `VERDICT_CONTEXT_FLAG` (`in_requested_range` = False): o veredito usa a
     lista inteira; quem EXIBE filtra por `in_requested_range`. O recorde/e1RM
-    (`all_goals=True`) nao le contexto."""
+    (`all_goals=True`) nao le contexto.
+
+    `strength_item=True` (#508 E5, so o briefing de item de forca): a leitura
+    do objetivo mantem o historico do motor de forca."""
     owner = require_user_id(user_id)
     canonical = int(exercise_id)
     capped = max(1, min(int(limit), MAX_TABLE_EXPOSURES))
     with_context = (not all_goals) if verdict_context is None else bool(verdict_context)
 
     with conn.cursor() as cursor:
-        template = EXPOSURES_ALL_GOALS_SQL_TEMPLATE if all_goals else EXPOSURES_SQL_TEMPLATE
+        if all_goals:
+            template = EXPOSURES_ALL_GOALS_SQL_TEMPLATE
+        else:
+            template = EXPOSURES_STRENGTH_ITEM_SQL_TEMPLATE if strength_item else EXPOSURES_SQL_TEMPLATE
         sql = template.format(load_convention=load_convention_select_expr(cursor))
         goal_params = () if all_goals else (goal_value(training_goal),)
         cursor.execute(sql, (owner, canonical, *goal_params, date_from, date_to, capped))
@@ -1481,6 +1501,7 @@ _BATCH_SELECTION_SQL = f"""
         AND {sql_goal_is("e2")}
         AND {sql_not_deload("a2")}
         AND {sql_counts_for_progression("e2")}
+        AND {sql_counts_for_hypertrophy_progression("e2")}
         AND EXISTS (
           SELECT 1 FROM exercise_sets es2
           WHERE es2.exercise_id = e2.id AND {sql_is_working("es2.set_type")} AND {sql_set_confirmed("es2.reps_pending")}
@@ -1557,6 +1578,7 @@ SESSION_PROGRESSION_SQL_TEMPLATE = (
     WHERE a2.user_id = %s
       AND {sql_not_deload("a2")}
       AND {sql_counts_for_progression("e2")}
+      AND {sql_counts_for_hypertrophy_progression("e2")}
       AND a2.local_date <= %s
       AND COALESCE(elm2.canonical_exercise_id, e2.mapping_id) IN ({{placeholders}})
       AND EXISTS (
@@ -1754,6 +1776,7 @@ WHERE a2.user_id = %s
   AND {sql_goal_is("e2")}
   AND {sql_not_deload("a2")}
   AND {sql_counts_for_progression("e2")}
+  AND {sql_counts_for_hypertrophy_progression("e2")}
   AND a2.local_date <= %s
   AND EXISTS (
     SELECT 1 FROM exercise_sets es2

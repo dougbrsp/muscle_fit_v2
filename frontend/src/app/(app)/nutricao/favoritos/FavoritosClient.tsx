@@ -3,7 +3,6 @@
 import { Stack, Text, Title } from '@mantine/core';
 import { FavoritesManager } from '@/components/nutrition/FavoritesManager';
 import { NutritionSubnav } from '@/components/nutrition/NutritionSubnav';
-import { BRAND } from '@/theme';
 
 /**
  * `/nutricao/favoritos` — edição da lista de alimentos preferidos (N3). A lista é pessoal: os
@@ -15,10 +14,10 @@ export function FavoritosClient() {
     <Stack gap="xl">
       <Stack gap="xs">
         <NutritionSubnav active="/nutricao/favoritos" />
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Preferidos
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Os alimentos que você mais usa. Eles ganham um atalho ao montar a refeição, já com a porção que você costuma
           comer.
         </Text>

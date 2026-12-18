@@ -13,7 +13,6 @@ import { exerciseProgressHref } from '@/lib/exercise-progress';
 import { performanceTooltip } from '@/lib/dashboard-muscle-performance';
 import type { MuscleGroupProgressionItem, MuscleGroupProgressionResponse } from '@/lib/dashboard-v2-types';
 import { groupCompositionText } from '@/lib/progression-scope';
-import { BRAND } from '@/theme';
 
 /**
  * Progressão de TODOS os grupos musculares de uma vez (M7). Dado 100% do
@@ -57,15 +56,15 @@ export function MuscleGroupProgressionPanel({ window }: { window: DashboardWindo
   return (
     <Stack gap="lg">
       <ExerciseProgressionSummaryCard summary={data?.degraded ? null : data?.exercise_progression} scope={data?.exercise_status_scope} />
-      <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-        <Text fw={700} c={BRAND.textPrimary}>
+      <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+        <Text fw={700} c="var(--mf-ink)">
           Tendência por grupo muscular
         </Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           <b>Status do grupo</b> = agregação ponderada dos status dos exercícios do grupo (mesma regra da home), na
           janela atual.
         </Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Volume e variação de e1RM (informativos) comparam a janela atual com a anterior de mesmo tamanho
           {data
             ? ` (${fmtDate(data.current_from)}–${fmtDate(data.current_to)} × ${fmtDate(data.previous_from)}–${fmtDate(
@@ -74,13 +73,13 @@ export function MuscleGroupProgressionPanel({ window }: { window: DashboardWindo
             : ''}
           .
         </Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           <b>Volume</b> — tonelagem (carga × reps das séries de trabalho e das técnicas, sem aquecimento/ajuste,
           ponderada pela ativação muscular), comparada pela média por sessão. Menos volume pode ser planejado e não
           quer dizer regressão.
           {data ? ` Com menos de ${data.min_sessions_per_window} sessões numa das janelas, não há leitura.` : ''}
         </Text>
-        <Text size="xs" c={BRAND.textMuted} mb="sm">
+        <Text size="xs" c="var(--mf-ink-2)" mb="sm">
           <b>Desempenho</b> — o status vem dos exercícios do grupo. O percentual de e1RM ao lado é só informativo
           (melhor e1RM de cada exercício feito nas duas janelas, no mesmo equipamento) e não define o status.
         </Text>
@@ -141,7 +140,7 @@ export function MuscleGroupProgressionPanel({ window }: { window: DashboardWindo
                       <PerformanceCell item={item} degraded={data?.degraded === true} scopes={data} filters={filters} />
                     </Table.Td>
                     <Table.Td>
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         {item.phase ?? '-'}
                       </Text>
                     </Table.Td>
@@ -170,11 +169,11 @@ function PeriodCell({
   return (
     <>
       {fmtKgTotal(tonnage)}{' '}
-      <Text span size="xs" c={BRAND.textMuted}>
+      <Text span size="xs" c="var(--mf-ink-2)">
         ({fmtInt(sets)} séries, {fmtInt(sessions ?? 0)} sessões)
       </Text>
       {perSession != null && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {fmtKgTotal(perSession)} por sessão
         </Text>
       )}
@@ -221,7 +220,7 @@ function PerformanceCell({
     <Stack gap={4} align="flex-start">
       {item.performance_change_pct != null && tooltip && (
         <Tooltip withArrow multiline w={340} style={{ whiteSpace: 'pre-line' }} label={tooltip}>
-          <Text span size="sm" c={BRAND.textMuted} fw={600} style={{ cursor: 'help' }}>
+          <Text span size="sm" c="var(--mf-ink-2)" fw={600} style={{ cursor: 'help' }}>
             {fmtSignedPercent(item.performance_change_pct)}
           </Text>
         </Tooltip>
@@ -239,7 +238,7 @@ function PerformanceCell({
         badge
       )}
       {composicao && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Exercícios do grupo: {composicao}
         </Text>
       )}
@@ -253,7 +252,7 @@ function PerformanceCell({
                   {ex.exercise_name ?? `Exercício ${ex.exercise_id}`}
                 </Anchor>
               ) : (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {ex.exercise_name ?? `Exercício ${ex.exercise_id}`}
                 </Text>
               )}
@@ -263,7 +262,7 @@ function PerformanceCell({
         </Stack>
       )}
       {item.performance_exercises_excluded > 0 && item.performance_change_pct != null && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {fmtInt(item.performance_exercises_excluded)} atípico(s) fora do cálculo
         </Text>
       )}

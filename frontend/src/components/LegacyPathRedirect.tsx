@@ -37,7 +37,7 @@ export function LegacyPathRedirect({ from, to }: LegacyPathRedirectProps) {
 
   return (
     <Group justify="center" py="xl">
-      <Loader color="brand" />
+      <Loader color="mf" />
     </Group>
   );
 }

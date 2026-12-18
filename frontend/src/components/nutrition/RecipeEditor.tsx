@@ -21,7 +21,6 @@ import type {
   RecipeVersion,
 } from '@/lib/nutrition-types';
 import { ApiError, isLoggingOut } from '@/lib/api';
-import { BRAND } from '@/theme';
 
 type Row = { key: number; food_id: number; label: string; quantity: string; unit: string; portion_id: number | null; status?: RecipeCatalogStatus };
 
@@ -413,9 +412,9 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
   const fields = preview ? RDC429_FIELDS.filter((f) => f.code in preview.per_100_effective) : [];
 
   return (
-    <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated}>
+    <Paper withBorder radius="md" p="md" bg="var(--mf-card)">
       <Stack gap="md">
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c="var(--mf-ink)">
           {permissionReadOnly ? 'Receita pública' : readOnly ? 'Visualizar receita' : recipe ? 'Editar receita' : 'Nova receita'}
         </Title>
 
@@ -452,7 +451,7 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
               Publicar
             </Button>
             {dirty && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Salve as alterações antes de publicar.
               </Text>
             )}
@@ -502,10 +501,10 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
         />
 
         <Stack gap="xs">
-          <Text fw={600} c={BRAND.textPrimary}>
+          <Text fw={600} c="var(--mf-ink)">
             Ingredientes
           </Text>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Informe a quantidade do ingrediente cru, como vem da embalagem. Uma receita não pode ser ingrediente de outra receita.
           </Text>
           {!readOnly && (
@@ -559,14 +558,14 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
             </Alert>
           )}
           {rows.length === 0 && (
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               Nenhum ingrediente. Busque um alimento acima para adicionar.
             </Text>
           )}
           {rows.map((r, i) => (
             <Stack key={r.key} gap={2} data-testid="ingrediente">
               <Group gap="xs" align="flex-end" wrap="wrap">
-                <Text size="sm" fw={600} c={BRAND.textPrimary} style={{ flex: '1 1 200px' }}>
+                <Text size="sm" fw={600} c="var(--mf-ink)" style={{ flex: '1 1 200px' }}>
                   {r.label}
                 </Text>
                 <TextInput
@@ -751,11 +750,11 @@ export function RecipeEditor({ recipe, onSaved, onCancel, userId, onDuplicate, d
 
         {recipe && versions.data && versions.data.items.length > 0 && (
           <Stack gap={4} data-testid="historico-versoes">
-            <Text fw={600} c={BRAND.textPrimary}>
+            <Text fw={600} c="var(--mf-ink)">
               Histórico de versões
             </Text>
             {versions.data.items.map((v) => (
-              <Text key={v.version} size="sm" c={BRAND.textMuted}>
+              <Text key={v.version} size="sm" c="var(--mf-ink-2)">
                 Versão {v.version}
                 {v.created_at ? ` · ${new Date(v.created_at).toLocaleDateString('pt-BR')}` : ''} · peso final {fmt(v.final_weight_g)} g ·{' '}
                 {fmt(v.energy_kcal_per_100g)} kcal por 100 g

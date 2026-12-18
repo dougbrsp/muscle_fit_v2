@@ -121,7 +121,7 @@ export function RelatoriosScreen() {
         <Button
           fullWidth
           size="lg"
-          color="brand"
+          color="mf"
           mih={48}
           leftSection={<IconDownload size={18} />}
           loading={downloading}

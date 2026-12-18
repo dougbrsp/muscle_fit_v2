@@ -6,7 +6,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { closeNutritionDay, diaryKeys, nutritionErrorInfo, reopenNutritionDay } from '@/lib/nutrition-api';
 import { adaptiveLabel, ADAPTIVE_CODES, dashboardKeys } from '@/lib/nutrition-dashboard';
 import type { DayClosure } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 /** Rótulo pronto do backend (JSON gerado); sem o grupo/código no JSON, não há selo. */
 export function completenessText(source: string | null | undefined): string | null {
@@ -49,7 +48,7 @@ export function DayClosureControl({
           <Badge
             size="sm"
             variant="light"
-            color={completenessSource === ADAPTIVE_CODES.manualClose ? 'brand' : 'green'}
+            color={completenessSource === ADAPTIVE_CODES.manualClose ? 'mf' : 'green'}
             data-testid="fechar-dia-origem"
           >
             {origem}
@@ -59,7 +58,7 @@ export function DayClosureControl({
           <Button
             size="xs"
             variant={fechado ? 'default' : 'light'}
-            color="brand"
+            color="mf"
             mih={minHeight}
             loading={mutation.isPending}
             onClick={() => mutation.mutate()}
@@ -70,7 +69,7 @@ export function DayClosureControl({
         )}
       </Group>
       {podeFechar && !fechado && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Fechar o dia o conta como completo para o gasto adaptativo; você pode reabrir quando quiser.
         </Text>
       )}

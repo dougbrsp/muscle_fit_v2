@@ -40,7 +40,6 @@ import {
 } from '@/lib/muscle-group-trend';
 import { DEFAULT_VISIBLE_GROUPS, keepAvailableGroups, resolveVisibleGroups } from '@/lib/muscle-groups-selection';
 import type { MuscleGroupsMappedPayload } from '@/lib/muscle-groups-types';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico (300).
 const MuscleGroupTrendChart = dynamic(() => import('./MuscleGroupTrendChart').then((m) => m.MuscleGroupTrendChart), {
@@ -115,13 +114,13 @@ export function MuscleGroupTrend({
       withBorder
       radius="lg"
       p="md"
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
       aria-label="Tendência por grupo muscular"
     >
-      <Title order={4} c={BRAND.textPrimary}>
+      <Title order={4} c="var(--mf-ink)">
         Tendência por grupo muscular
       </Title>
-      <Text size="sm" c={BRAND.textMuted} mb="sm">
+      <Text size="sm" c="var(--mf-ink-2)" mb="sm">
         Agregado por {TREND_PERIOD_DESCRIPTION[period] || 'período'} e grupo muscular canônico. Janela e
         granularidade próprias deste bloco — não seguem o período do topo da página.
       </Text>
@@ -198,14 +197,14 @@ export function MuscleGroupTrend({
 
           <Group justify="space-between" mt="lg" mb="xs" wrap="wrap">
             <div>
-              <Text fw={700} c={BRAND.textPrimary}>
+              <Text fw={700} c="var(--mf-ink)">
                 Pressão no período mais recente
               </Text>
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Ranking dos grupos exibidos e variação contra o período anterior.
               </Text>
             </div>
-            <Badge variant="light" color="brand">
+            <Badge variant="light" color="mf">
               {trendQuery.data?.latest_period || 'Sem período'}
             </Badge>
           </Group>
@@ -226,7 +225,7 @@ export function MuscleGroupTrend({
                 {ranking.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={6}>
-                      <Text size="sm" c={BRAND.textMuted}>
+                      <Text size="sm" c="var(--mf-ink-2)">
                         Sem dados de pressão para os grupos exibidos.
                       </Text>
                     </Table.Td>

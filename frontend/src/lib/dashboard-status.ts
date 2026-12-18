@@ -965,21 +965,63 @@ export const STATUS_DOMAIN_ORDER: Record<StatusDomain, readonly string[]> = {
  * tela: devolve `UNKNOWN_STATUS` com o próprio código como rótulo, para o
  * problema ficar visível sem derrubar a renderização.
  */
-export function statusVisual(domain: StatusDomain, code: string | null | undefined): StatusVisual {
+export function statusVisual(
+  domain: StatusDomain,
+  code: string | null | undefined,
+  scheme: 'light' | 'dark' = 'dark',
+): StatusVisual {
+  const visual = statusVisualDark(domain, code);
+  return scheme === 'light' ? { ...visual, hex: lightStatusHex(visual.hex) } : visual;
+}
+
+function statusVisualDark(domain: StatusDomain, code: string | null | undefined): StatusVisual {
   if (!code) return UNKNOWN_STATUS;
   const entry = (STATUS_REGISTRY[domain] as Record<string, StatusVisual | undefined>)[code];
   return entry ?? { ...UNKNOWN_STATUS, label: code };
 }
 
+/**
+ * Variante do `hex` para o tema claro (#559): os hex do registro foram feitos
+ * para fundo escuro e vários ficam abaixo de 4,5:1 sobre branco. Cada um tem
+ * aqui um par AA sobre #FFFFFF e LIGHT_TOKENS.bg; o escuro não muda.
+ */
+const LIGHT_STATUS_HEX: Readonly<Record<string, string>> = {
+  '#e03131': '#B42318',
+  [BRAND.red.toLowerCase()]: '#9F1239',
+  [YELLOW]: '#8A5A00',
+  [GREEN]: '#167A45',
+  [TEAL]: '#0B6B66',
+  [GRAY]: '#5F6670',
+  [DEEP_ORANGE]: '#B04E08',
+  [BRAND.orange.toLowerCase()]: '#C2410C',
+  '#1971c2': '#1864AB',
+  '#1c7ed6': '#1D5FBF',
+  '#4263eb': '#364FC7',
+  '#7048e8': '#5F3DC4',
+  '#9c36b5': '#862E9C',
+  '#343a40': '#343A40',
+  '#4dabf7': '#1864AB',
+  '#22b8cf': '#0B7285',
+  '#e8590c': '#A33A0A',
+};
+
+/** `hex` do escuro → par do claro. Hex sem par volta igual. */
+export function lightStatusHex(hex: string): string {
+  return LIGHT_STATUS_HEX[hex.toLowerCase()] ?? hex;
+}
+
 /** Legenda `{ color, label }` de um domínio (mapa corporal, gráficos). */
-export function statusLegend(domain: StatusDomain): Array<{ color: string; label: string }> {
+export function statusLegend(
+  domain: StatusDomain,
+  scheme: 'light' | 'dark' = 'dark',
+): Array<{ color: string; label: string }> {
   return STATUS_DOMAIN_ORDER[domain].map((code) => {
-    const visual = statusVisual(domain, code);
+    const visual = statusVisual(domain, code, scheme);
     return { color: visual.hex, label: visual.label };
   });
 }
 
 /** Paleta hex na ordem canônica (o mapa corporal tinge a arte a partir do hex). */
-export function statusHexScale(domain: StatusDomain): string[] {
-  return STATUS_DOMAIN_ORDER[domain].map((code) => statusVisual(domain, code).hex);
+export function statusHexScale(domain: StatusDomain, scheme: 'light' | 'dark' = 'dark'): string[] {
+  return STATUS_DOMAIN_ORDER[domain].map((code) => statusVisual(domain, code, scheme).hex);
 }

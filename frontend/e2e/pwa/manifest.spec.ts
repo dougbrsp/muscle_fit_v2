@@ -14,8 +14,9 @@ test.describe('manifest', () => {
     expect(m.start_url).toBe('/');
     expect(m.scope).toBe('/');
     expect(m.display).toBe('standalone');
-    expect(m.background_color).toBe('#0a0a0a');
-    expect(m.theme_color).toBe('#0a0a0a');
+    // e2e não resolve o alias `@/theme`: literal de THEME_COLOR.light.
+    expect(m.background_color).toBe('#F2F3F5');
+    expect(m.theme_color).toBe('#F2F3F5');
     expect(m.orientation).toBeUndefined();
     expect(JSON.stringify(m)).not.toMatch(/slogan/i);
 

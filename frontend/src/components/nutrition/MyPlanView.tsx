@@ -10,14 +10,13 @@ import { SubjectCard } from './SubjectCard';
 import { WeekTargetsTable } from './WeekTargetsTable';
 import { fetchMyNutritionPlan, isNoPublishedPlan, nutritionErrorInfo, nutritionKeys } from '@/lib/nutrition-api';
 import { formatGrams, formatKcal } from '@/lib/nutrition-format';
-import { BRAND } from '@/theme';
 
 /** O próprio plano vigente, só leitura (`GET /nutrition/me/plan`). */
 export function MyPlanView() {
   const myPlanQuery = useQuery({ queryKey: nutritionKeys.myPlan, queryFn: fetchMyNutritionPlan, retry: false });
 
   if (myPlanQuery.isLoading) {
-    return <Text c={BRAND.textMuted}>Carregando...</Text>;
+    return <Text c="var(--mf-ink-2)">Carregando...</Text>;
   }
   if (myPlanQuery.isError) {
     if (isNoPublishedPlan(myPlanQuery.error)) {
@@ -48,17 +47,17 @@ export function MyPlanView() {
         <PlanSummary plan={dados.plan} goal={dados.goal} title="Seu plano" energy={dados.energy} />
         <SubjectCard subject={dados.subject} title="Você hoje" />
         <Stack gap="md">
-          <Card withBorder radius="md" bg={BRAND.bgSurface}>
+          <Card withBorder radius="md" bg="var(--mf-surface)">
             <Stack gap={4}>
-              <Title order={4} c={BRAND.textPrimary}>
+              <Title order={4} c="var(--mf-ink)">
                 Meta de hoje
               </Title>
               {hoje ? (
                 <>
-                  <Text size="xl" fw={700} c={BRAND.textPrimary}>
+                  <Text size="xl" fw={700} c="var(--mf-ink)">
                     {formatKcal(hoje.kcal)}
                   </Text>
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Text size="sm" c="var(--mf-ink-2)">
                     Proteína {formatGrams(hoje.protein_g)} · Carboidrato {formatGrams(hoje.carbs_g)} · Gordura{' '}
                     {formatGrams(hoje.fat_g)}
                   </Text>
@@ -73,7 +72,7 @@ export function MyPlanView() {
           <GoalCard goal={dados.goal} />
         </Stack>
       </SimpleGrid>
-      <Title order={4} c={BRAND.textPrimary}>
+      <Title order={4} c="var(--mf-ink)">
         Semana atual
       </Title>
       <WeekTargetsTable rows={dados.week} today={dados.today} />

@@ -62,6 +62,7 @@ def test_sem_bioimpedancia_a_marinha_entra_com_a_medida_mais_antiga():
     r = resolve_subject(leituras, DIA)
     assert r.body_fat.method == BodyFatMethod.NAVY
     assert r.subject.body_fat_percent == pytest.approx(navy_body_fat(Sex.MALE, 180, 40, 85))
+    assert r.subject.body_fat_percent == pytest.approx(14.531, abs=1e-3)  # forma métrica, cálculo manual
     assert r.subject.fat_free_mass_kg is None  # o motor deriva peso × (1 − %G)
     assert r.body_fat_date == date(2026, 8, 1)
     assert r.ffm_age_days == (DIA - date(2026, 8, 1)).days

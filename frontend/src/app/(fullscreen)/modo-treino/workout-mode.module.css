@@ -1,7 +1,7 @@
 /*
  * Novo visual do Modo Treino. CSS module ISOLADO: nada aqui vaza para outras
  * telas (sem seletor global). As cores chegam como variáveis `--wm-*`,
- * definidas no elemento raiz a partir de `BRAND` (`theme.ts`) por
+ * definidas no elemento raiz a partir das `--mf-*` (`theme.ts`) por
  * `ui/workout-mode-css-vars.ts` — este arquivo não repete hexadecimal da marca.
  *
  * PR4 ("uma tela"): Briefing, Execução e Descanso cabem numa viewport de
@@ -11,9 +11,66 @@
  * (sticky, com safe-area), sem cobrir o conteúdo.
  */
 
+/* #559 claro: valores das `--wmx-*` (ver `ui/workout-mode-css-vars.ts`). No
+   escuro elas não existem e as `--wm-*` usam o fallback de hoje. */
 .root {
   font-variant-numeric: tabular-nums;
   min-width: 0;
+
+  @mixin light {
+    --wmx-orange-soft: var(--mantine-color-brandLight-8);
+    --wmx-orange-border: var(--mf-accent);
+    --wmx-orange-glow: var(--mantine-color-brandLight-2);
+    --wmx-orange-glow-inner: var(--mantine-color-brandLight-1);
+  }
+}
+
+/* Mesmo bloco de `.root`: o mixin não escopa listas de seletores (só o último). */
+.wmScope {
+  @mixin light {
+    --wmx-orange-soft: var(--mantine-color-brandLight-8);
+    --wmx-orange-border: var(--mf-accent);
+    --wmx-orange-glow: var(--mantine-color-brandLight-2);
+    --wmx-orange-glow-inner: var(--mantine-color-brandLight-1);
+  }
+}
+
+/* Cabeçalho fixo do shell: vidro com blur só no escuro (como hoje); no claro,
+   opaco e sem `backdrop-filter` (proposta 559, seção 6). */
+.shellHeader {
+  background: rgba(10, 10, 10, 0.92); /* escuro de hoje */
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--wm-border);
+
+  @mixin light {
+    background: var(--mf-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Modal/Drawer do treino: o `.mf-sheet` do claro é vidro com blur; aqui fica
+   opaco. Classe triplicada para vencer `[data-mantine-color-scheme] .mf-sheet`. */
+.noBlurSheet.noBlurSheet.noBlurSheet {
+  @mixin light {
+    background: var(--mf-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Estados que no escuro usam a escala do Mantine (sem `--mf-*` igual). Classe dobrada:
+   vence a cor padrão do `Text` do Mantine sem depender da ordem do CSS. */
+.toneSuccess.toneSuccess {
+  color: light-dark(var(--mf-success), var(--mantine-color-green-6));
+}
+
+.toneCapped.toneCapped {
+  color: light-dark(var(--mf-accent), var(--mantine-color-orange-6));
+}
+
+.toneUncapped.toneUncapped {
+  color: light-dark(var(--mf-success), var(--mantine-color-teal-6));
 }
 
 /* Tela que ocupa a altura útil (header fora): o rodapé de ação desce até o
@@ -1443,11 +1500,11 @@
 /* Seletor de equipamento (modal em portal: fora do escopo das variáveis --wm-*, por isso as cores do tema). */
 .substituteOption {
   border-radius: var(--mantine-radius-xl);
-  border: 1px solid #2a2a2a;
+  border: 1px solid var(--mf-hairline);
 }
 
 .substituteOptionRecommended {
-  border-color: #ff9500;
+  border-color: var(--mf-accent);
 }
 
 .substituteOption:disabled {
@@ -1457,7 +1514,7 @@
 .substituteCatalogItem {
   padding: var(--mantine-spacing-sm);
   border-radius: var(--mantine-radius-xl);
-  border: 1px solid #2a2a2a;
+  border: 1px solid var(--mf-hairline);
 }
 
 .substituteCatalogItem[aria-disabled='true'] {

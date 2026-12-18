@@ -12,7 +12,6 @@ import {
   setChild,
   type GroupDraft,
 } from '@/lib/next-set-load-rules';
-import { BRAND } from '@/theme';
 import { ConditionLeaf } from './ConditionLeaf';
 
 /**
@@ -45,7 +44,7 @@ export function ConditionGroup({
     <Box
       data-condition-group
       pl={isRoot ? 0 : 'xs'}
-      style={isRoot ? undefined : { borderLeft: `3px solid ${BRAND.textMuted}`, borderRadius: 2 }}
+      style={isRoot ? undefined : { borderLeft: `3px solid var(--mf-ink-2)`, borderRadius: 2 }}
     >
       <Stack gap="xs">
         <Group gap="xs" wrap="wrap" justify="space-between">
@@ -123,7 +122,7 @@ export function ConditionGroup({
           <Button
             size="compact-xs"
             variant="light"
-            color="brand"
+            color="mf"
             leftSection={<IconPlus size={12} />}
             disabled={!canAddLeaf}
             onClick={() => onChange(addLeafChild(group))}

@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge } from '@mantine/core';
+import { Badge, useComputedColorScheme } from '@mantine/core';
 import { IconLock } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, useEffect, useMemo, useState } from 'react';
@@ -20,7 +20,7 @@ import {
   readyAtLabel,
   reassessLabel,
   recommendationLabel,
-  RECOVERY_BODY_MAP_COLORS,
+  recoveryBodyMapColors,
   SIGNAL_BUCKET_HINTS,
   SIGNAL_BUCKET_LABELS,
   SIGNAL_BUCKET_ORDER,
@@ -45,7 +45,6 @@ import { BlockSkeleton, LimitationsNote, metricLimitations, metricText, PartialN
 import { useIsAdmin } from '@/lib/use-is-admin';
 
 const RECOVERY_WINDOWS = ['7d', 'cycle', '28d', 'custom'] as const satisfies readonly DashboardWindow[];
-const BODY_MAP_LEGEND = statusLegend('readiness');
 
 export function RecoveryScreen() {
   return (
@@ -71,6 +70,9 @@ function RecoveryContent() {
   const limitacoes = useMemo(() => (payload ? collectLimitations(payload) : []), [payload]);
   const contagem = useMemo(() => countByReadiness(grupos), [grupos]);
   const itens = useMemo(() => bodyMapEntries(grupos), [grupos]);
+  const scheme = useComputedColorScheme('dark');
+  const colors = useMemo(() => recoveryBodyMapColors(scheme), [scheme]);
+  const legend = useMemo(() => statusLegend('readiness', scheme), [scheme]);
 
   return (
     <>
@@ -145,7 +147,7 @@ function RecoveryContent() {
             {grupos.length > 0 ? (
               <ListGroup title="Mapa corporal" footer="Toque em um grupo para ver o detalhe.">
                 <div className={styles.chartBlock}>
-                  <MuscleBodyMap items={itens} colors={RECOVERY_BODY_MAP_COLORS} legend={BODY_MAP_LEGEND} />
+                  <MuscleBodyMap items={itens} colors={colors} legend={legend} />
                 </div>
               </ListGroup>
             ) : null}

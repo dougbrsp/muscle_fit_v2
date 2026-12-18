@@ -9,7 +9,6 @@ import {
   uncalibratedWarning,
 } from '@/lib/counting-mode-comparison';
 import type { CountingModeComparison } from '@/lib/methodology-volume-types';
-import { BRAND } from '@/theme';
 import { UNCALIBRATED_BADGE_LABEL, UNCALIBRATED_HINT } from '../../modelos-treino/MethodologyVolumeTable';
 
 export type CountingModeComparisonSectionProps = {
@@ -34,24 +33,24 @@ export function CountingModeComparisonSection({ comparison, isPending, error }: 
   return (
     <Stack gap="xs" data-counting-mode-comparison>
       <Group justify="space-between" align="flex-end" wrap="wrap">
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c="var(--mf-ink)">
           Contagem do volume: modos lado a lado
         </Title>
         {comparison && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {transitions === 0
               ? 'Nenhum grupo muda de status ou de frequência entre os modos.'
               : `${transitions} ${transitions === 1 ? 'grupo muda' : 'grupos mudam'} de status ou de frequência entre os modos.`}
           </Text>
         )}
       </Group>
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         O Modelo salvo avaliado em cada modo, sem gravar nada. O modo do Modelo se troca no editor.
       </Text>
       {headers.length > 0 && (
         <Stack gap={2}>
           {headers.map((header) => (
-            <Text key={header.mode} size="xs" c={BRAND.textMuted}>
+            <Text key={header.mode} size="xs" c="var(--mf-ink-2)">
               <b>{header.label}</b>
               {header.isCurrent ? ' (modo do Modelo)' : ''}: {header.description}
             </Text>
@@ -65,14 +64,14 @@ export function CountingModeComparisonSection({ comparison, isPending, error }: 
       )}
       {isPending && !comparison ? (
         <Group justify="center" py="xs">
-          <Loader size="xs" color="brand" />
+          <Loader size="xs" color="mf" />
         </Group>
       ) : error && !comparison ? (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           <IconAlertTriangle size={12} style={{ verticalAlign: 'middle' }} /> Não foi possível comparar os modos ({error}).
         </Text>
       ) : rows.length === 0 ? (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Nenhum grupo com trabalho contado em nenhum dos modos.
         </Text>
       ) : (
@@ -94,10 +93,10 @@ export function CountingModeComparisonSection({ comparison, isPending, error }: 
               {rows.map((row) => (
                 <Table.Tr key={row.key} data-comparison-row={row.key} data-transition={row.statusChanged || row.bucketChanged}>
                   <Table.Td>
-                    <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                    <Text size="sm" fw={600} c="var(--mf-ink)">
                       {row.groupName}
                     </Text>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {row.className}
                     </Text>
                   </Table.Td>
@@ -106,16 +105,16 @@ export function CountingModeComparisonSection({ comparison, isPending, error }: 
                     return (
                       <Table.Td key={cell.mode}>
                         <Stack gap={2}>
-                          <Text size="sm" c={BRAND.textPrimary}>
+                          <Text size="sm" c="var(--mf-ink)">
                             {cell.weeklyText}
                             {cell.weeklyRangeText && (
-                              <Text component="span" size="xs" c={BRAND.textMuted}>
+                              <Text component="span" size="xs" c="var(--mf-ink-2)">
                                 {' · '}
                                 {cell.weeklyRangeText}
                               </Text>
                             )}
                           </Text>
-                          <Text size="xs" c={BRAND.textMuted}>
+                          <Text size="xs" c="var(--mf-ink-2)">
                             {cell.bucketText}
                           </Text>
                           <Group gap={4} wrap="nowrap">
@@ -125,7 +124,7 @@ export function CountingModeComparisonSection({ comparison, isPending, error }: 
                               aria-label={`${row.groupName} em ${cell.modeLabel}: ${cell.statusLabel}`}
                               style={{ color: `var(--mantine-color-${cell.status.color}-6)`, flexShrink: 0 }}
                             />
-                            <Text size="xs" c={BRAND.textPrimary}>
+                            <Text size="xs" c="var(--mf-ink)">
                               {cell.statusLabel}
                             </Text>
                           </Group>
@@ -153,18 +152,18 @@ export function CountingModeComparisonSection({ comparison, isPending, error }: 
                           {row.statusChanged ? 'muda o status' : 'muda a frequência'}
                         </Badge>
                         {row.transitionText && (
-                          <Text size="xs" c={BRAND.textMuted}>
+                          <Text size="xs" c="var(--mf-ink-2)">
                             {row.transitionText}
                           </Text>
                         )}
                         {row.statusChanged && row.bucketChanged && (
-                          <Text size="xs" c={BRAND.textMuted}>
+                          <Text size="xs" c="var(--mf-ink-2)">
                             e a frequência
                           </Text>
                         )}
                       </Stack>
                     ) : (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         igual
                       </Text>
                     )}

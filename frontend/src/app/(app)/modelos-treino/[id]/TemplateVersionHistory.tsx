@@ -20,7 +20,6 @@ import {
 import { REVERT_DISCARDS_DRAFT_WARNING } from '@/lib/template-drafts';
 import type { WorkoutPlanTemplateDetail, WorkoutPlanTemplateVersionDetail } from '@/lib/workout-plan-templates-types';
 import { goalBadgeColor, goalOption, isDefaultGoal, useTrainingGoals, type TrainingGoalsResponse } from '@/lib/training-goals';
-import { BRAND } from '@/theme';
 import { TemplateVersionSummary } from './TemplateVersionSummary';
 
 /**
@@ -60,7 +59,7 @@ export function TemplateVersionHistoryList({
 }: ListProps) {
   if (rows.length === 0) {
     return (
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Nenhuma versão registrada ainda.
       </Text>
     );
@@ -73,13 +72,13 @@ export function TemplateVersionHistoryList({
           withBorder
           radius="md"
           p="sm"
-          style={row.isCurrent ? { borderColor: BRAND.orange, borderWidth: 2 } : row.archived ? { opacity: 0.6 } : undefined}
+          style={row.isCurrent ? { borderColor: 'var(--mf-accent)', borderWidth: 2 } : row.archived ? { opacity: 0.6 } : undefined}
           data-current={row.isCurrent ? 'true' : undefined}
           data-archived={row.archived ? 'true' : undefined}
         >
           <Stack gap={6}>
             <Group gap={8} wrap="wrap">
-              <Badge variant={row.isCurrent ? 'filled' : 'light'} color="brand" size="lg">
+              <Badge variant={row.isCurrent ? 'filled' : 'light'} color="mf" size="lg">
                 {row.label}
               </Badge>
               {row.isCurrent && (
@@ -107,7 +106,7 @@ export function TemplateVersionHistoryList({
                 </Badge>
               )}
             </Group>
-            <Text size="sm" c={BRAND.textMuted} style={{ overflowWrap: 'anywhere' }}>
+            <Text size="sm" c="var(--mf-ink-2)" style={{ overflowWrap: 'anywhere' }}>
               {row.when} · {row.author}
             </Text>
             {row.summary && (
@@ -119,7 +118,7 @@ export function TemplateVersionHistoryList({
               <Button
                 size="xs"
                 variant="light"
-                color="brand"
+                color="mf"
                 leftSection={<IconEye size={14} />}
                 onClick={() => onView(row.id)}
               >
@@ -255,11 +254,11 @@ export function TemplateVersionHistoryPanel({ templateId, canManage, hasDraft = 
       <Stack gap="sm">
         <Group gap={8}>
           <IconHistory size={18} />
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Histórico de versões
           </Title>
         </Group>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Cada mudança estrutural (slots, itens, modo, tipo de treino, grade ou intenção) gera uma versão nova; as
           anteriores ficam guardadas e o histórico do aluno continua sendo lido com a versão da época.
         </Text>

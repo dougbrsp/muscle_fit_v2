@@ -8,7 +8,6 @@ import type { DashboardFilters } from '@/lib/dashboard-filters';
 import { fmtDateTime } from '@/lib/dashboard-format';
 import { insightHref, insightSections } from '@/lib/dashboard-overview';
 import type { Insight } from '@/lib/dashboard-overview-types';
-import { BRAND } from '@/theme';
 import { useIsAdmin } from '@/lib/use-is-admin';
 import { StatusBadge } from './StatusBadge';
 
@@ -50,11 +49,11 @@ export function InsightCard({
       p="md"
       component="article"
       aria-label={insight.question}
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
     >
       <Stack gap="xs">
         <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
-          <Text size="sm" c={BRAND.textMuted} fw={600}>
+          <Text size="sm" c="var(--mf-ink-2)" fw={600}>
             {insight.question}
           </Text>
           <Group gap={6}>
@@ -85,7 +84,7 @@ export function InsightCard({
 
         {sections.map((section) => (
           <div key={section.key}>
-            <Text size="xs" c={BRAND.textMuted} tt="uppercase" fw={600}>
+            <Text size="xs" c="var(--mf-ink-2)" tt="uppercase" fw={600}>
               {section.label}
             </Text>
             {section.lines.length === 1 ? (
@@ -102,7 +101,7 @@ export function InsightCard({
           </div>
         ))}
 
-        <Anchor component={Link} href={href} size="sm" fw={600} c={BRAND.orange}>
+        <Anchor component={Link} href={href} size="sm" fw={600} c="var(--mf-accent)">
           <Group gap={4} wrap="nowrap">
             {compact ? 'Ver na tela de origem' : `Abrir ${insight.source_screen}`}
             <IconArrowRight size={14} aria-hidden />

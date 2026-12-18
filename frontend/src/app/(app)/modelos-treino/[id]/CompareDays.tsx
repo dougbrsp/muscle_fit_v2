@@ -19,7 +19,6 @@ import { IconPencil } from '@tabler/icons-react';
 import type { MethodologyVolumeEvaluation } from '@/lib/methodology-volume-types';
 import type { SlotState } from '@/lib/workout-plan-template-form';
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 
 import {
   buildCompare,
@@ -114,7 +113,7 @@ function MovementCell({ entries }: { entries: MovementEntry[] }) {
   return (
     <Stack gap={2}>
       {entries.map((e) => (
-        <Text key={e.key} size="sm" c={BRAND.textPrimary} style={{ overflowWrap: 'anywhere' }}>
+        <Text key={e.key} size="sm" c="var(--mf-ink)" style={{ overflowWrap: 'anywhere' }}>
           {e.title}
           {e.note && (
             <Text span size="xs" c="dimmed" fs="italic">
@@ -123,7 +122,7 @@ function MovementCell({ entries }: { entries: MovementEntry[] }) {
             </Text>
           )}
           {e.summary && (
-            <Text span size="sm" c={BRAND.textMuted}>
+            <Text span size="sm" c="var(--mf-ink-2)">
               {' '}
               · {e.summary}
             </Text>
@@ -146,7 +145,7 @@ function EditDayButton({ sequence, name, onEditDay }: { sequence: number; name: 
     <Button
       size="compact-xs"
       variant="subtle"
-      color="brand"
+      color="mf"
       leftSection={<IconPencil size={12} />}
       aria-label={`Editar este dia: ${name}`}
       onClick={() => onEditDay(sequence)}
@@ -172,7 +171,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
   return (
     <Group align="flex-start" wrap="wrap" gap="lg" data-testid="compare-days">
       <Stack gap={6} w={{ base: '100%', sm: 200 }} role="group" aria-label="Dias a comparar">
-        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" fw={600} c="var(--mf-ink)">
           Escolha 2 dias
         </Text>
         {slots.map((s, i) => {
@@ -186,13 +185,13 @@ function CompareBetweenDays(props: CompareDaysProps) {
               disabled={slots.length < 2}
               onClick={() => onSelectedPairChange(togglePair(selected, s.sequence))}
               p="xs"
-              style={{ border: `1px solid ${on ? BRAND.orange : BRAND.border}`, borderRadius: 6 }}
+              style={{ border: `1px solid ${on ? 'var(--mf-accent)' : 'var(--mf-border-input)'}`, borderRadius: 6 }}
             >
               <Group gap="xs" wrap="nowrap">
-                <Text span aria-hidden c={BRAND.orange} w={14}>
+                <Text span aria-hidden c={'var(--mf-accent)'} w={14}>
                   {on ? '✓' : ''}
                 </Text>
-                <Text size="sm" c={BRAND.textPrimary}>
+                <Text size="sm" c="var(--mf-ink)">
                   D{i + 1} {s.name}
                 </Text>
                 {on && (
@@ -221,7 +220,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
               </Pill>
             ))}
             {chips.length < 2 && (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 {chips.length === 0 ? 'Escolha 2 dias na lista para comparar.' : 'Escolha mais um dia na lista para comparar.'}
               </Text>
             )}
@@ -229,7 +228,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
         )}
         <Group justify="space-between" wrap="wrap" gap="sm">
           {shown && (
-            <Title order={4} c={BRAND.textPrimary}>
+            <Title order={4} c="var(--mf-ink)">
               {nameOf(shown[0])} × {nameOf(shown[1])}
             </Title>
           )}
@@ -245,7 +244,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
             ]}
           />
         </Group>
-        <Text size="xs" c={BRAND.textMuted} data-testid="compare-view-help">
+        <Text size="xs" c="var(--mf-ink-2)" data-testid="compare-view-help">
           Por movimento: os exercícios dos dois dias lado a lado, agrupados pelo padrão de movimento. Por músculo: a
           lista de exercícios de cada dia e as séries diretas por grupo muscular, como a metodologia calcula.
         </Text>
@@ -268,7 +267,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
           });
           if (rows.length === 0)
             return (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Os dois dias estão sem exercícios.
               </Text>
             );
@@ -295,7 +294,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
                         key={r.key}
                         data-testid={`compare-movement-row-${r.key}`}
                         data-both={r.both || undefined}
-                        style={r.both ? { background: 'rgba(255,149,0,0.12)' } : undefined}
+                        style={r.both ? { background: 'color-mix(in srgb, var(--mf-accent) 12%, transparent)' } : undefined}
                       >
                         <Table.Th scope="row" style={{ fontWeight: 500 }}>
                           <Group gap="xs">
@@ -318,7 +317,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
                   </Table.Tbody>
                 </Table>
               </Table.ScrollContainer>
-              <Text size="xs" c={BRAND.textMuted} id="compare-movement-legend" data-testid="compare-movement-legend">
+              <Text size="xs" c="var(--mf-ink-2)" id="compare-movement-legend" data-testid="compare-movement-legend">
                 Exercício da opção deste ciclo e séries planejadas. Laranja e selo &quot;nos dois dias&quot; = padrão
                 presente nos dois dias (é informação, não erro nem redundância). &quot;—&quot; = padrão ausente no dia.
               </Text>
@@ -337,13 +336,13 @@ function CompareBetweenDays(props: CompareDaysProps) {
               return (
                 <Stack key={seq} gap={4} style={{ flex: '1 1 260px', minWidth: 0 }}>
                   <Group gap={4} wrap="wrap">
-                    <Text size="sm" fw={600} c={BRAND.textPrimary} id={`compare-list-${seq}`}>
+                    <Text size="sm" fw={600} c="var(--mf-ink)" id={`compare-list-${seq}`}>
                       {nameOf(seq)}
                     </Text>
                     <EditDayButton sequence={seq} name={nameOf(seq)} onEditDay={onEditDay} />
                   </Group>
                   {rows.length === 0 ? (
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       Dia sem exercícios.
                     </Text>
                   ) : (
@@ -353,10 +352,10 @@ function CompareBetweenDays(props: CompareDaysProps) {
                     >
                       {rows.map((r) => (
                         <li key={r.key} style={{ display: 'flex', gap: 8, minWidth: 0 }}>
-                          <Text size="sm" c={BRAND.textMuted} w={18} style={{ flexShrink: 0 }}>
+                          <Text size="sm" c="var(--mf-ink-2)" w={18} style={{ flexShrink: 0 }}>
                             {r.number}
                           </Text>
-                          <Text size="sm" c={BRAND.textPrimary} style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                          <Text size="sm" c="var(--mf-ink)" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                             {r.title}
                             {r.note && (
                               <Text span size="xs" c="dimmed" fs="italic">
@@ -372,7 +371,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
                             )}
                           </Text>
                           {r.summary && (
-                            <Text size="sm" c={BRAND.textMuted} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+                            <Text size="sm" c="var(--mf-ink-2)" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
                               {r.summary}
                             </Text>
                           )}
@@ -402,15 +401,15 @@ function CompareBetweenDays(props: CompareDaysProps) {
         )}
         {state?.kind === 'ready' && shown && props.view === 'movimento' && (
           <Stack gap={2} data-testid="compare-muscle-summary">
-            <Text size="xs" fw={600} c={BRAND.textPrimary}>
+            <Text size="xs" fw={600} c="var(--mf-ink)">
               Séries diretas por músculo ({nameOf(shown[0])} | {nameOf(shown[1])})
             </Text>
             {state.rows.length === 0 ? (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Nenhum grupo com séries diretas nestes dois dias.
               </Text>
             ) : (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 {state.rows.map((r) => `${r.groupName} ${r.a ?? '—'} | ${r.b ?? '—'}`).join(' · ')}
                 {(!state.evaluatedA || !state.evaluatedB) && ' ("—" = dia fora do ciclo avaliado, sem dado)'}
               </Text>
@@ -420,7 +419,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
         {state?.kind === 'ready' && shown && props.view === 'musculo' && (
           <>
             {state.rows.length === 0 ? (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Nenhum grupo com séries diretas nestes dois dias.
               </Text>
             ) : (
@@ -435,7 +434,7 @@ function CompareBetweenDays(props: CompareDaysProps) {
                   </Table.Thead>
                   <Table.Tbody>
                     {state.rows.map((r) => (
-                      <Table.Tr key={r.groupId} style={r.both ? { background: 'rgba(255,149,0,0.12)' } : undefined}>
+                      <Table.Tr key={r.groupId} style={r.both ? { background: 'color-mix(in srgb, var(--mf-accent) 12%, transparent)' } : undefined}>
                         <Table.Td>
                           <Group gap="xs">
                             {r.groupName}
@@ -454,13 +453,13 @@ function CompareBetweenDays(props: CompareDaysProps) {
                 </Table>
               </Table.ScrollContainer>
             )}
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Séries diretas por dia, como calculadas pela metodologia. Laranja = grupo trabalhado nos dois dias (é
               informação, não erro).
               {(!state.evaluatedA || !state.evaluatedB) &&
                 ' "—" = dia fora do ciclo avaliado pela metodologia (sem dado).'}
             </Text>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Séries indiretas por dia não fornecidas pela metodologia.
             </Text>
           </>

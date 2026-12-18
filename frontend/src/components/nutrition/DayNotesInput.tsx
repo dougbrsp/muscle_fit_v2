@@ -6,7 +6,6 @@ import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { nutritionErrorInfo, saveNutritionDayLog } from '@/lib/nutrition-api';
 import type { DayLog } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   date: string;
@@ -25,9 +24,9 @@ export function DayNotesInput({ date, dayLog, onSaved }: Props) {
   const erro = mutation.isError ? nutritionErrorInfo(mutation.error, 'Não foi possível salvar o dia.') : null;
 
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap="sm">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Anotação do dia
         </Title>
         <Textarea
@@ -49,7 +48,7 @@ export function DayNotesInput({ date, dayLog, onSaved }: Props) {
           </Alert>
         )}
         <Group>
-          <Button color="brand" size="sm" loading={mutation.isPending} onClick={() => mutation.mutate()}>
+          <Button color="mf" size="sm" loading={mutation.isPending} onClick={() => mutation.mutate()}>
             Salvar dia
           </Button>
           {mutation.isSuccess && (

@@ -10,7 +10,6 @@ import { apiFetch, ApiError } from '@/lib/api';
 import type { SessionUser } from '@/lib/auth';
 import { tiposTreinoControls } from '@/lib/screen-permissions';
 import type { ApiListResponse, TrainingTypeDetail, TrainingTypeListItem } from '@/lib/training-types-types';
-import { BRAND } from '@/theme';
 
 async function fetchCurrentUser(): Promise<SessionUser> {
   return apiFetch<SessionUser>('/auth/me');
@@ -86,7 +85,7 @@ export function TrainingTypesListClient() {
   if (currentUserQuery.isSuccess && !canManage) {
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Metas de Ativação
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />} radius="md">
@@ -99,7 +98,7 @@ export function TrainingTypesListClient() {
   if (forbidden) {
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Metas de Ativação
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />} radius="md">
@@ -115,17 +114,17 @@ export function TrainingTypesListClient() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Metas de Ativação
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Defina metas de ativação semanais de séries por grupo muscular. Associe uma meta de ativação a um modelo de treino
             para o motor de geração de ficha considerar o orçamento de volume automaticamente.
           </Text>
         </div>
         {ctrl.canEdit && (
           <Button
-            color="brand"
+            color="mf"
             leftSection={<IconPlus size={16} />}
             onClick={() => router.push('/metas-ativacao/novo')}
           >
@@ -135,7 +134,7 @@ export function TrainingTypesListClient() {
       </Group>
 
       {(currentUserQuery.isLoading || trainingTypesQuery.isLoading) && (
-        <Text c={BRAND.textMuted}>Carregando...</Text>
+        <Text c="var(--mf-ink-2)">Carregando...</Text>
       )}
       {trainingTypesQuery.isError && !forbidden && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
@@ -160,26 +159,26 @@ export function TrainingTypesListClient() {
                   <Table.Td>
                     <Text
                       fw={600}
-                      c={BRAND.textPrimary}
+                      c="var(--mf-ink)"
                       style={{ cursor: 'pointer' }}
                       onClick={() => router.push(`/metas-ativacao/${trainingType.id}`)}
                     >
                       {trainingType.name}
                     </Text>
                     {trainingType.description && (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         {trainingType.description}
                       </Text>
                     )}
                   </Table.Td>
                   <Table.Td>
-                    <Badge variant="light" color="brand">
+                    <Badge variant="light" color="mf">
                       {trainingType.muscle_groups_count}
                     </Badge>
                   </Table.Td>
                   <Table.Td>
                     <Switch
-                      color="brand"
+                      color="mf"
                       checked={trainingType.is_active}
                       disabled={!ctrl.canEdit}
                       label={trainingType.is_active ? 'Ativo' : 'Inativo'}
@@ -194,7 +193,7 @@ export function TrainingTypesListClient() {
                         <Button
                           size="xs"
                           variant="light"
-                          color="brand"
+                          color="mf"
                           onClick={() => router.push(`/metas-ativacao/${trainingType.id}`)}
                         >
                           Editar
@@ -204,7 +203,7 @@ export function TrainingTypesListClient() {
                         <Button
                           size="xs"
                           variant="light"
-                          color="brand"
+                          color="mf"
                           leftSection={<IconCopy size={14} />}
                           loading={duplicateMutation.isPending && duplicateMutation.variables === trainingType.id}
                           onClick={() => duplicateMutation.mutate(trainingType.id)}
@@ -230,7 +229,7 @@ export function TrainingTypesListClient() {
               {items.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={4}>
-                    <Text c={BRAND.textMuted} ta="center" py="md">
+                    <Text c="var(--mf-ink-2)" ta="center" py="md">
                       Nenhuma meta de ativação cadastrada ainda.
                     </Text>
                   </Table.Td>
@@ -250,7 +249,7 @@ export function TrainingTypesListClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir a meta de ativação &quot;{deleteTarget?.name}&quot;? Essa ação não pode ser desfeita. Modelos
             de treino associados a ela perdem a associação (ficam sem meta de ativação), mas não são excluídos.
           </Text>

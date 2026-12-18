@@ -103,8 +103,7 @@ export function LoginClient() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background:
-          'radial-gradient(circle at 50% 0%, rgba(255,149,0,0.12), transparent 55%), #0A0A0A',
+        background: 'var(--mf-auth-bg)',
         padding: '24px',
       }}
     >
@@ -115,7 +114,8 @@ export function LoginClient() {
             aria-label="MuscleFit - ir para a pagina inicial"
             style={{ display: 'inline-flex' }}
           >
-            <Image src="/logo.svg" alt="MuscleFit" w={240} h={198} fit="contain" />
+            <Image src="/logo.svg" alt="MuscleFit" w={240} h={198} fit="contain" lightHidden />
+            <Image src="/logo-light.svg" alt="MuscleFit" w={240} h={198} fit="contain" darkHidden />
           </Link>
         </Center>
 
@@ -125,8 +125,8 @@ export function LoginClient() {
           p="xl"
           style={{
             width: '100%',
-            background: '#141414',
-            borderColor: '#2A2A2A',
+            background: 'var(--mf-card)',
+            borderColor: 'var(--mf-hairline)',
           }}
         >
           <Stack gap="md">

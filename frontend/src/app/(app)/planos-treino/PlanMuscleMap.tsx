@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Center, Text } from '@mantine/core';
 import { IconVectorTriangle } from '@tabler/icons-react';
 import { fetchPlanMuscleMapUrl } from '@/lib/plan-muscle-map';
-import { BRAND } from '@/theme';
 
 type Props = {
   planId: number;
@@ -31,8 +30,8 @@ export function PlanMuscleMap({ planId }: Props) {
   if (!mapQuery.data) {
     return (
       <Center style={{ flexDirection: 'column', gap: 8, minHeight: 160 }}>
-        <IconVectorTriangle size={32} color={BRAND.textMuted} />
-        <Text size="sm" c={BRAND.textMuted}>
+        <IconVectorTriangle size={32} color="var(--mf-ink-2)" />
+        <Text size="sm" c="var(--mf-ink-2)">
           Mapa muscular indisponível para esta ficha.
         </Text>
       </Center>

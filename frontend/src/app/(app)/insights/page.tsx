@@ -19,7 +19,6 @@ import { ApiError } from '@/lib/api';
 import { dispatchAndPollJob } from '@/lib/async-job-poll';
 import type { InsightsGenerateRequest, InsightsGenerateResponse } from '@/lib/insights-types';
 import { useIaControls } from '@/lib/screen-permissions';
-import { BRAND } from '@/theme';
 
 // F3.2: as janelas agora são as do hub (`WindowKind`), não um número de dias
 // solto. O backend resolve a janela no fuso do usuário e monta o pacote de
@@ -70,10 +69,10 @@ export default function InsightsPage() {
   return (
     <Stack gap="xl">
       <div>
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Insights
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Faça uma pergunta livre. A resposta é montada a partir do pacote de dados da janela
           escolhida (os mesmos números da visão geral, com a confiança declarada) e do método
           (RAG), filtrado pelos grupos musculares que aparecem no período.
@@ -81,13 +80,13 @@ export default function InsightsPage() {
       </div>
 
       {!ia.canInsights && (
-        <Text c={BRAND.textMuted} size="sm">
+        <Text c="var(--mf-ink-2)" size="sm">
           Seu perfil não tem acesso à geração de insights.
         </Text>
       )}
 
       {ia.canInsights && (
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Stack>
           <Group align="flex-end" wrap="wrap">
             <Select
@@ -108,7 +107,7 @@ export default function InsightsPage() {
 
           <Button
             leftSection={<IconBrain size={16} />}
-            color="brand"
+            color="mf"
             loading={generateMutation.isPending}
             disabled={!question.trim()}
             onClick={handleGenerate}
@@ -117,7 +116,7 @@ export default function InsightsPage() {
           </Button>
 
           {generateMutation.isPending && (
-            <Text c={BRAND.textMuted} size="sm">
+            <Text c="var(--mf-ink-2)" size="sm">
               Consultando a IA — pode levar alguns segundos...
             </Text>
           )}
@@ -136,8 +135,8 @@ export default function InsightsPage() {
       )}
 
       {generateMutation.data && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-          <Title order={3} mb="sm" c={BRAND.textPrimary}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
+          <Title order={3} mb="sm" c="var(--mf-ink)">
             Resultado
           </Title>
           <AiMarkdown>{generateMutation.data.insight}</AiMarkdown>

@@ -3,7 +3,7 @@
 import { Button, Modal } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import type { ExerciseCardSummary } from '@/lib/workout-plans-types';
-import { BRAND } from '@/theme';
+import { WM_COLOR, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 
 type Props = {
   // Card PUBLICADO do exercício efetivo. `null` não abre nada (quem chama só
@@ -41,7 +41,7 @@ export function ExerciseCardViewer({ card, opened, onClose, exerciseName, within
   const fullScreen = Boolean(isMobile);
 
   return (
-    <Modal
+    <Modal classNames={WORKOUT_MODE_SHEET_CLASS_NAMES}
       opened={opened && card != null}
       onClose={onClose}
       title="Como executar"
@@ -52,12 +52,12 @@ export function ExerciseCardViewer({ card, opened, onClose, exerciseName, within
       withinPortal={withinPortal}
       styles={{
         content: {
-          background: BRAND.bg,
+          background: WM_COLOR.bg,
           display: 'flex',
           flexDirection: 'column',
           ...(fullScreen ? { height: '100dvh' } : {}),
         },
-        header: { background: BRAND.bg },
+        header: { background: WM_COLOR.bg },
         body: {
           flex: 1,
           minHeight: 0,

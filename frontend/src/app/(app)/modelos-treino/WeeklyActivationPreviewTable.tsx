@@ -5,7 +5,6 @@ import { IconAlertTriangle } from '@tabler/icons-react';
 import { memo } from 'react';
 import { ApiError } from '@/lib/api';
 import type { VolumeMode, WorkoutPlanTemplateSlotPayload } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { useActivationPreviewQuery } from './useActivationPreviewQuery';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -62,7 +61,7 @@ function WeeklyActivationPreviewTableImpl({
 
   if (!hasAnyFilledSlot) {
     return (
-      <Text c={BRAND.textMuted} size="sm">
+      <Text c="var(--mf-ink-2)" size="sm">
         Preencha ao menos um slot para ver o preview de ativação.
       </Text>
     );
@@ -71,7 +70,7 @@ function WeeklyActivationPreviewTableImpl({
   if (previewQuery.isPending) {
     return (
       <Stack align="center" py="md">
-        <Loader size="sm" color="brand" />
+        <Loader size="sm" color="mf" />
       </Stack>
     );
   }
@@ -97,7 +96,7 @@ function WeeklyActivationPreviewTableImpl({
 
   if (days.length === 0) {
     return (
-      <Text c={BRAND.textMuted} size="sm">
+      <Text c="var(--mf-ink-2)" size="sm">
         {previewQuery.data?.message || 'Preencha ao menos um slot para ver o preview de ativação.'}
       </Text>
     );
@@ -120,10 +119,10 @@ function WeeklyActivationPreviewTableImpl({
   return (
     <Stack gap="xs">
       <Group gap="xs">
-        <Badge size="sm" variant="light" color="brand">
+        <Badge size="sm" variant="light" color="mf">
           Janela de {windowDays} dias
         </Badge>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Ciclo de {cycleLength} slot{cycleLength === 1 ? '' : 's'}
           {cycleIsLonger
             ? ' — maior que a semana: a janela começa no primeiro treino e os slots além do 7º dia ficam de fora.'
@@ -137,16 +136,16 @@ function WeeklyActivationPreviewTableImpl({
             <Table.Th>Grupo muscular</Table.Th>
             {days.map((day) => (
               <Table.Th key={day.day}>
-                <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                <Text size="sm" fw={600} c="var(--mf-ink)">
                   Dia {day.day}
                 </Text>
-                <Badge size="xs" variant="light" color={day.slot_type === 'descanso' ? 'gray' : 'brand'}>
+                <Badge size="xs" variant="light" color={day.slot_type === 'descanso' ? 'gray' : 'mf'}>
                   {slotNameBySequence.get(day.slot_sequence) || day.slot_name}
                 </Badge>
               </Table.Th>
             ))}
             <Table.Th>
-              <Text size="sm" fw={700} c={BRAND.textPrimary}>
+              <Text size="sm" fw={700} c="var(--mf-ink)">
                 {totalColumnLabel}
               </Text>
             </Table.Th>
@@ -155,13 +154,13 @@ function WeeklyActivationPreviewTableImpl({
         <Table.Tbody>
           {muscleGroupNames.map((groupName) => (
             <Table.Tr key={groupName}>
-              <Table.Td c={BRAND.textPrimary}>{groupName}</Table.Td>
+              <Table.Td c="var(--mf-ink)">{groupName}</Table.Td>
               {days.map((day) => {
                 const group = day.groups.find((g) => g.muscle_group === groupName);
                 return <Table.Td key={day.day}>{formatSets(group?.[metric])}</Table.Td>;
               })}
               <Table.Td>
-                <Text fw={700} c={BRAND.textPrimary}>
+                <Text fw={700} c="var(--mf-ink)">
                   {formatSets(weeklyTotalsByGroup[groupName])}
                 </Text>
               </Table.Td>
@@ -170,7 +169,7 @@ function WeeklyActivationPreviewTableImpl({
           {muscleGroupNames.length === 0 && (
             <Table.Tr>
               <Table.Td colSpan={days.length + 2}>
-                <Text c={BRAND.textMuted} ta="center" py="sm">
+                <Text c="var(--mf-ink-2)" ta="center" py="sm">
                   Nenhuma ativação muscular calculada ainda para os slots preenchidos.
                 </Text>
               </Table.Td>

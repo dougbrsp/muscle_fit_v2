@@ -5,7 +5,6 @@ import { AppShellLayout } from '@/components/AppShellLayout';
 import { RecoverableError } from '@/components/RecoverableError';
 import { TRANSIENT_ERROR_MESSAGE } from '@/lib/api';
 import { useSessionGuard } from '@/lib/use-session-guard';
-import { BRAND } from '@/theme';
 
 /**
  * Layout de rotas autenticadas (route group `(app)`, não aparece na URL).
@@ -24,7 +23,7 @@ export default function AuthenticatedLayout({ children }: { children: React.Reac
 
   if (state === 'unavailable') {
     return (
-      <Center style={{ minHeight: '100vh', background: BRAND.bg }} p="md">
+      <Center style={{ minHeight: '100vh', background: 'var(--mf-bg)' }} p="md">
         <RecoverableError
           title="Não foi possível confirmar sua sessão"
           description={`${TRANSIENT_ERROR_MESSAGE} Você continua conectado.`}
@@ -36,8 +35,8 @@ export default function AuthenticatedLayout({ children }: { children: React.Reac
 
   if (state !== 'ok') {
     return (
-      <Center style={{ minHeight: '100vh', background: BRAND.bg }}>
-        <Loader color="brand" />
+      <Center style={{ minHeight: '100vh', background: 'var(--mf-bg)' }}>
+        <Loader color="mf" />
       </Center>
     );
   }

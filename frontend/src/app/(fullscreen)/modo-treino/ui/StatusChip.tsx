@@ -4,7 +4,7 @@ import styles from '../workout-mode.module.css';
 /**
  * Chip de estado compacto (ícone + rótulo, contorno na cor do estado). A cor
  * nunca é o único sinal: o rótulo é sempre texto visível. `color` é uma cor
- * CSS pronta (token de `BRAND` ou variável do Mantine) escolhida por quem
+ * CSS pronta (`WM_COLOR` ou variável do Mantine) escolhida por quem
  * chama a partir de um mapeamento existente.
  */
 export function StatusChip({

@@ -5,7 +5,6 @@ import { IconArrowRight } from '@tabler/icons-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { DataQuality } from '@/lib/dashboard-v3-types';
-import { BRAND } from '@/theme';
 import { PartialState } from './states';
 import { StatusBadge } from './StatusBadge';
 import { useIsAdmin } from '@/lib/use-is-admin';
@@ -48,16 +47,16 @@ export function OverviewBlockCard({
       p="md"
       component="section"
       aria-label={title}
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border, height: '100%' }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)', height: '100%' }}
     >
       <Stack gap="sm" justify="space-between" style={{ height: '100%' }}>
         <Stack gap="xs">
           <Group justify="space-between" align="flex-start" wrap="nowrap">
             <div>
-              <Title order={3} size="h5" c={BRAND.textPrimary}>
+              <Title order={3} size="h5" c="var(--mf-ink)">
                 {title}
               </Title>
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 {question}
               </Text>
             </div>
@@ -75,7 +74,7 @@ export function OverviewBlockCard({
           )}
         </Stack>
 
-        <Anchor component={Link} href={drilldownHref} size="sm" fw={600} c={BRAND.orange}>
+        <Anchor component={Link} href={drilldownHref} size="sm" fw={600} c="var(--mf-accent)">
           <Group gap={4} wrap="nowrap">
             {drilldownLabel}
             <IconArrowRight size={14} aria-hidden />

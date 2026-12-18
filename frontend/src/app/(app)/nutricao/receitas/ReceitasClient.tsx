@@ -22,7 +22,6 @@ const VAZIO: Record<RecipeScope, string> = {
   public: 'Ainda não há receitas públicas no catálogo.',
   favorites: 'Você ainda não favoritou receitas.',
 };
-import { BRAND } from '@/theme';
 
 const DESCRICAO =
   'Receita é um alimento composto: você lista os ingredientes crus e o peso final pronto, e o app calcula os valores por 100 g. Depois ela entra no diário como qualquer alimento.';
@@ -92,10 +91,10 @@ export function ReceitasClient() {
       ) : (
         <Stack gap="xs">
           <NutritionSubnav active="/nutricao/receitas" />
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Receitas
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             {DESCRICAO}
           </Text>
         </Stack>
@@ -166,13 +165,13 @@ export function ReceitasClient() {
               {nutritionErrorInfo(list.error, 'Não foi possível carregar as receitas.').message}
             </Alert>
           )}
-          {list.data && list.data.items.length === 0 && <Text c={BRAND.textMuted}>{VAZIO[scope]}</Text>}
+          {list.data && list.data.items.length === 0 && <Text c="var(--mf-ink-2)">{VAZIO[scope]}</Text>}
           {list.data?.items.map((r) => (
-            <Paper key={r.id} withBorder radius="md" p="md" bg={BRAND.bgElevated} data-testid="receita">
+            <Paper key={r.id} withBorder radius="md" p="md" bg="var(--mf-card)" data-testid="receita">
               <Group justify="space-between" wrap="wrap">
                 <Stack gap={2}>
                   <Group gap="xs">
-                    <Text fw={600} c={BRAND.textPrimary}>
+                    <Text fw={600} c="var(--mf-ink)">
                       {r.name}
                     </Text>
                     {r.is_public && (
@@ -184,7 +183,7 @@ export function ReceitasClient() {
                       {r.is_own ? 'Sua' : 'Catálogo'}
                     </Badge>
                   </Group>
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Text size="sm" c="var(--mf-ink-2)">
                     {r.per_100.energy_kcal != null ? `${formatNumberOrDash(r.per_100.energy_kcal, 1)} kcal por 100 g` : 'Energia não calculada'}
                     {r.version != null && ` · versão ${r.version}`}
                   </Text>

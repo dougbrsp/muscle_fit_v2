@@ -29,7 +29,6 @@ import {
 import { targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import type { NutritionLimitation, NutritionPlan, NutritionPlanSaved } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 async function fetchCurrentUser(): Promise<SessionUser> {
   return apiFetch<SessionUser>('/auth/me');
@@ -133,7 +132,7 @@ function PlanManager({
             )
           ) : (
             <Button
-              color="brand"
+              color="mf"
               leftSection={<IconPlus size={16} />}
               onClick={() => {
                 setEditing({ mode: 'new' });
@@ -166,7 +165,7 @@ function PlanManager({
         </Alert>
       )}
 
-      {userId !== null && plansQuery.isLoading && <Text c={BRAND.textMuted}>Carregando...</Text>}
+      {userId !== null && plansQuery.isLoading && <Text c="var(--mf-ink-2)">Carregando...</Text>}
       {plansQuery.isError && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
           {nutritionErrorInfo(plansQuery.error, 'Não foi possível carregar os planos.').message}
@@ -174,9 +173,9 @@ function PlanManager({
       )}
 
       {editing && userId !== null && (
-        <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated}>
+        <Paper withBorder radius="md" p="md" bg="var(--mf-card)">
           <Stack gap="sm">
-            <Title order={3} c={BRAND.textPrimary}>
+            <Title order={3} c="var(--mf-ink)">
               {editing.mode === 'new' ? 'Novo rascunho' : 'Editar rascunho'}
             </Title>
             <PlanForm
@@ -193,7 +192,7 @@ function PlanManager({
 
       {plansQuery.isSuccess && (
         <Stack gap="xs">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             {fixedUserId === undefined
               ? `Planos de ${plansQuery.data.user.full_name || plansQuery.data.user.username}`
               : 'Seus planos'}
@@ -280,17 +279,17 @@ export function PlanoClient() {
       ) : (
       <div>
         <NutritionSubnav active="/nutricao/plano" />
-        <Title order={1} c={BRAND.textPrimary} mt="xs">
+        <Title order={1} c="var(--mf-ink)" mt="xs">
           Plano nutricional
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           {canManage
             ? 'Defina a estratégia e os parâmetros, confira a semana calculada pelo motor e publique.'
             : 'Escolha sua estratégia, seu alvo e como distribuir as calorias; o motor calcula suas metas.'}
         </Text>
       </div>
       )}
-      {currentUserQuery.isLoading && <Text c={BRAND.textMuted}>Carregando...</Text>}
+      {currentUserQuery.isLoading && <Text c="var(--mf-ink-2)">Carregando...</Text>}
       {currentUserQuery.isSuccess &&
         (canManage ? (
           <PlanManager initialUser={planoInicial(currentUserQuery.data)} studentsOnly={studentsOnly} />

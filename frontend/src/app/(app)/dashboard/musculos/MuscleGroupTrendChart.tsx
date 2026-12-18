@@ -2,6 +2,7 @@
 
 // Gráfico de linhas da "Tendência por grupo muscular", em módulo próprio para
 // ser carregado sob demanda (`next/dynamic`, COD-14).
+import { useComputedColorScheme } from '@mantine/core';
 import {
   CartesianGrid,
   Legend,
@@ -14,25 +15,15 @@ import {
 } from 'recharts';
 import {
   CHART_AXIS_TICK,
-  CHART_COLORS,
+  chartSeriesColors,
   CHART_GRID_STROKE,
   CHART_LEGEND_STYLE,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
+  seriesDash,
 } from '@/components/charts/chartTheme';
 import { formatTrendMetric, type MuscleGroupTrendFilters, type pivotTrend } from '@/lib/muscle-group-trend';
-
-// Ordem categórica fixa (marca primeiro, depois acentos neutros distintos) —
-// herdada da antiga /grupos-musculares.
-const MUSCLE_GROUP_LINE_COLORS = [
-  CHART_COLORS.primary,
-  CHART_COLORS.secondary,
-  '#4DA3FF',
-  '#8B93A6',
-  '#2f9e44',
-  '#B98CFF',
-];
 
 export function MuscleGroupTrendChart({
   chartPoints,
@@ -43,6 +34,9 @@ export function MuscleGroupTrendChart({
   visibleGroups: string[];
   metric: MuscleGroupTrendFilters['metric'];
 }) {
+  const scheme = useComputedColorScheme('dark');
+  // Ordem categórica fixa (marca primeiro), herdada da antiga /grupos-musculares.
+  const lineColors = chartSeriesColors(scheme);
   return (
     <ResponsiveContainer width="100%" height={300}>
       <LineChart data={chartPoints} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
@@ -62,8 +56,9 @@ export function MuscleGroupTrendChart({
             type="monotone"
             dataKey={group}
             name={group}
-            stroke={MUSCLE_GROUP_LINE_COLORS[index % MUSCLE_GROUP_LINE_COLORS.length]}
+            stroke={lineColors[index % lineColors.length]}
             strokeWidth={2}
+            strokeDasharray={seriesDash(index, scheme)}
             dot={false}
             activeDot={{ r: 5 }}
             connectNulls

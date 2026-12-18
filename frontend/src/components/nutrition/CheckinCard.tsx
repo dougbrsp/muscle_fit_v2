@@ -44,8 +44,9 @@ export function CheckinCardView({ checkin, busy = false, error = null, onAccept,
     <section
       aria-label="Check-in semanal"
       style={{
-        border: `1px solid ${MOBILE_TOKENS.accent}`,
+        border: '1px solid var(--mf-accent)',
         borderRadius: 12,
+        // Tinta laranja a 10%: translúcida, serve nos dois esquemas (sem token --mf-* equivalente no escuro).
         background: MOBILE_TOKENS.accentSoft + '1A',
         padding: 12,
         marginBottom: 12,
@@ -54,8 +55,8 @@ export function CheckinCardView({ checkin, busy = false, error = null, onAccept,
       <Stack gap={8}>
         <Group justify="space-between" wrap="nowrap" gap="xs">
           <Group gap={6} wrap="nowrap">
-            <IconCalendarCheck size={18} color={MOBILE_TOKENS.accent} aria-hidden />
-            <Text size="sm" fw={700} c={MOBILE_TOKENS.text}>
+            <IconCalendarCheck size={18} style={{ color: 'var(--mf-accent)' }} aria-hidden />
+            <Text size="sm" fw={700} c="var(--mf-ink)">
               Check-in semanal
             </Text>
           </Group>
@@ -63,10 +64,10 @@ export function CheckinCardView({ checkin, busy = false, error = null, onAccept,
             {checkin.verdict_label}
           </Badge>
         </Group>
-        <Text size="xs" c={MOBILE_TOKENS.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Semana de {weekRangeLabel(checkin)}
         </Text>
-        <Text size="sm" c={MOBILE_TOKENS.text}>
+        <Text size="sm" c="var(--mf-ink)">
           {summaryLine(checkin)}
         </Text>
         {error && (
@@ -76,7 +77,7 @@ export function CheckinCardView({ checkin, busy = false, error = null, onAccept,
         )}
         {checkin.can_respond ? (
           <Stack gap={6}>
-            <Button color="brand" fullWidth loading={busy} onClick={onAccept} style={{ minHeight: MOBILE_TOKENS.touchTarget }}>
+            <Button color="mf" fullWidth loading={busy} onClick={onAccept} style={{ minHeight: MOBILE_TOKENS.touchTarget }}>
               Aceitar as novas metas
             </Button>
             <Group grow gap="xs">
@@ -84,7 +85,7 @@ export function CheckinCardView({ checkin, busy = false, error = null, onAccept,
                 component={Link}
                 href="/nutricao/checkin"
                 variant="light"
-                color="brand"
+                color="mf"
                 style={{ minHeight: MOBILE_TOKENS.touchTarget }}
               >
                 Ver a semana
@@ -99,7 +100,7 @@ export function CheckinCardView({ checkin, busy = false, error = null, onAccept,
             component={Link}
             href="/nutricao/checkin"
             variant="light"
-            color="brand"
+            color="mf"
             fullWidth
             style={{ minHeight: MOBILE_TOKENS.touchTarget }}
           >

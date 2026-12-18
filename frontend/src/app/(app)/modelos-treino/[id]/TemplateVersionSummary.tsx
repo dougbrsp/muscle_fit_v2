@@ -3,7 +3,6 @@
 import { Badge, Group, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
 import { buildVersionSummary } from '@/lib/template-version-summary';
 import type { WorkoutPlanTemplateVersionDetail } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 
 /**
  * Resumo SOMENTE LEITURA de uma versão do Modelo: o que cada slot pedia, sem
@@ -22,7 +21,7 @@ export function TemplateVersionSummary({ detail }: { detail: WorkoutPlanTemplate
           {summary.title}
         </Text>
         <Group gap={6} wrap="wrap">
-          <Badge variant="light" color="brand">
+          <Badge variant="light" color="mf">
             {summary.modeLabel}
           </Badge>
           {detail.version.is_current && (
@@ -31,7 +30,7 @@ export function TemplateVersionSummary({ detail }: { detail: WorkoutPlanTemplate
             </Badge>
           )}
         </Group>
-        <Text size="sm" c={BRAND.textMuted} style={wrap}>
+        <Text size="sm" c="var(--mf-ink-2)" style={wrap}>
           Início: {summary.startLabel} · Autor: {summary.authorLabel}
         </Text>
         <Text size="sm" style={wrap}>
@@ -40,7 +39,7 @@ export function TemplateVersionSummary({ detail }: { detail: WorkoutPlanTemplate
       </Stack>
 
       {summary.slots.length === 0 ? (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Esta versão não tem slots.
         </Text>
       ) : (
@@ -52,22 +51,22 @@ export function TemplateVersionSummary({ detail }: { detail: WorkoutPlanTemplate
                   <Text fw={600} style={wrap}>
                     {slot.title}
                   </Text>
-                  <Badge variant="light" color={slot.isRest ? 'gray' : 'brand'}>
+                  <Badge variant="light" color={slot.isRest ? 'gray' : 'mf'}>
                     {slot.kindLabel}
                   </Badge>
                 </Group>
                 {slot.weekdayLabel && (
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     {slot.weekdayLabel}
                   </Text>
                 )}
                 {slot.isRest && slot.items.length === 0 && (
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Text size="sm" c="var(--mf-ink-2)">
                     Descanso
                   </Text>
                 )}
                 {!slot.isRest && slot.items.length === 0 && (
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Text size="sm" c="var(--mf-ink-2)">
                     Sem itens
                   </Text>
                 )}
@@ -77,7 +76,7 @@ export function TemplateVersionSummary({ detail }: { detail: WorkoutPlanTemplate
                       {item.title}
                     </Text>
                     {item.subtitle && (
-                      <Text size="xs" c={BRAND.textMuted} style={wrap}>
+                      <Text size="xs" c="var(--mf-ink-2)" style={wrap}>
                         {item.subtitle}
                       </Text>
                     )}

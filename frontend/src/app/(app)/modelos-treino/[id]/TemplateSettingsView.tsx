@@ -2,7 +2,6 @@
 
 import { SegmentedControl, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
-import { BRAND } from '@/theme';
 
 export type TemplateSettingsSubview = 'geral' | 'grade' | 'diagnosticos' | 'historico';
 
@@ -34,7 +33,7 @@ export function TemplateSettingsView({ view, onViewChange, metadata, grid, diagn
             { value: 'historico', label: 'Histórico de versões' },
           ]}
         />
-        <Text c={BRAND.textMuted} size="sm">
+        <Text c="var(--mf-ink-2)" size="sm">
           Monte os slots cíclicos (grupo muscular/cardio) que o motor de geração de ficha usará para este modelo.
         </Text>
       </Stack>

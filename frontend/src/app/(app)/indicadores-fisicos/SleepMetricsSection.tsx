@@ -36,7 +36,6 @@ import {
   SleepMetricsEntry,
 } from '@/lib/physical-indicators-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 function SleepForm({
   initial,
@@ -105,7 +104,7 @@ function SleepForm({
         }}
       />
 
-      <Button mt="sm" color="brand" loading={loading} onClick={() => onSubmit(form)}>
+      <Button mt="sm" color="mf" loading={loading} onClick={() => onSubmit(form)}>
         Salvar
       </Button>
     </Stack>
@@ -175,22 +174,22 @@ export function SleepMetricsSection() {
     <Stack gap="md">
       <Group justify="space-between" align="center">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Sono
           </Title>
-          <Text c={BRAND.textMuted} size="sm">
+          <Text c="var(--mf-ink-2)" size="sm">
             Lançamento manual — duração, regularidade, sono profundo/REM e despertares.
           </Text>
         </div>
-        <Button leftSection={<IconPlus size={16} />} color="brand" onClick={handleOpenCreate} fullWidth={!!RecordList}>
+        <Button leftSection={<IconPlus size={16} />} color="mf" onClick={handleOpenCreate} fullWidth={!!RecordList}>
           Novo lançamento
         </Button>
       </Group>
 
       {listQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando dados de sono...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando dados de sono...</Text>
         </Group>
       )}
 
@@ -201,7 +200,7 @@ export function SleepMetricsSection() {
       )}
 
       {!listQuery.isLoading && !listQuery.isError && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
           {RecordList ? (
             <RecordList
               label="Lançamentos de sono"
@@ -254,7 +253,7 @@ export function SleepMetricsSection() {
                     <Table.Td>
                       <Group gap="xs" wrap="nowrap">
                         <Tooltip label="Editar">
-                          <ActionIcon variant="subtle" color="brand" onClick={() => handleOpenEdit(entry)}>
+                          <ActionIcon variant="subtle" color="mf" onClick={() => handleOpenEdit(entry)}>
                             <IconEdit size={16} />
                           </ActionIcon>
                         </Tooltip>
@@ -270,7 +269,7 @@ export function SleepMetricsSection() {
                 {items.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={9}>
-                      <Text c={BRAND.textMuted} ta="center" py="md">
+                      <Text c="var(--mf-ink-2)" ta="center" py="md">
                         Nenhum lançamento encontrado. Clique em &quot;Novo lançamento&quot; para começar.
                       </Text>
                     </Table.Td>
@@ -319,7 +318,7 @@ export function SleepMetricsSection() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir o lançamento de sono de{' '}
             <Text component="span" fw={700}>
               {deleteTarget ? formatDateBR(deleteTarget.local_date) : ''}

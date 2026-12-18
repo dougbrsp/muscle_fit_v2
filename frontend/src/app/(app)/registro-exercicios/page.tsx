@@ -36,7 +36,6 @@ import {
   WorkoutHeaderForm,
   WorkoutListItem,
 } from '@/lib/workout-log-types';
-import { BRAND } from '@/theme';
 import { formatNumberOrDash } from '@/lib/format';
 
 const PAGE_SIZE = 20;
@@ -145,10 +144,10 @@ export default function RegistroExerciciosPage() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-start">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Registro de exercícios
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Treinos lançados, carga total e RPE médio por sessão.
           </Text>
         </div>
@@ -157,12 +156,12 @@ export default function RegistroExerciciosPage() {
         </Button>
       </Group>
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" mb="md">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Treinos lançados
           </Title>
-          <Badge color="brand" variant="light">
+          <Badge color="mf" variant="light">
             {items.length} itens
           </Badge>
         </Group>
@@ -196,8 +195,8 @@ export default function RegistroExerciciosPage() {
 
         {listQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando treinos...</Text>
+            <Loader size="sm" color="mf" />
+            <Text c="var(--mf-ink-2)">Carregando treinos...</Text>
           </Group>
         )}
 
@@ -262,7 +261,7 @@ export default function RegistroExerciciosPage() {
                       <Table.Td>
                         <Group gap="xs" wrap="nowrap">
                           <Tooltip label="Abrir treino">
-                            <ActionIcon variant="light" color="brand" onClick={() => router.push(`/registro-exercicios/${workout.id}`)}>
+                            <ActionIcon variant="light" color="mf" onClick={() => router.push(`/registro-exercicios/${workout.id}`)}>
                               <IconArrowRight size={16} />
                             </ActionIcon>
                           </Tooltip>
@@ -284,7 +283,7 @@ export default function RegistroExerciciosPage() {
                 {paginatedItems.length === 0 && (
                   <Table.Tr>
                     <Table.Td colSpan={9}>
-                      <Text c={BRAND.textMuted} ta="center" py="md">
+                      <Text c="var(--mf-ink-2)" ta="center" py="md">
                         Nenhum treino encontrado com os filtros atuais.
                       </Text>
                     </Table.Td>
@@ -297,7 +296,7 @@ export default function RegistroExerciciosPage() {
 
         {items.length > PAGE_SIZE && (
           <Group justify="center" mt="md">
-            <Pagination total={totalPages} value={currentPage} onChange={setCurrentPage} color="brand" />
+            <Pagination total={totalPages} value={currentPage} onChange={setCurrentPage} color="mf" />
           </Group>
         )}
       </Paper>

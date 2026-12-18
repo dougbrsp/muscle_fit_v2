@@ -25,7 +25,6 @@ import { exerciseCardsControls } from '@/lib/screen-permissions';
 import { fetchCurrentUser } from '@/lib/use-is-admin';
 import { NO_MOVEMENT_LABEL, movementSelectData } from '@/lib/movement-patterns';
 import { MEASURE_OPTIONS, parseMeasure } from '@/lib/set-measures';
-import { BRAND } from '@/theme';
 import { AliasesSection } from './AliasesSection';
 import { EquipmentLinksSection } from './EquipmentLinksSection';
 import { ExecutionDescriptionSection } from './ExecutionDescriptionSection';
@@ -203,12 +202,12 @@ export function ExerciseDetailDrawer({
       title={detail ? detail.exercise.name : 'Exercício'}
       position="right"
       size="lg"
-      styles={{ header: { background: BRAND.bgElevated }, body: { background: BRAND.bgElevated } }}
+      styles={{ header: { background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))' }, body: { background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))' } }}
     >
       {exerciseId == null ? null : detailQuery.isLoading || !form ? (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando exercício...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando exercício...</Text>
         </Group>
       ) : detailQuery.isError ? (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
@@ -358,14 +357,14 @@ export function ExerciseDetailDrawer({
                     Duplicar
                   </Button>
                 ) : null}
-                <Button color="brand" onClick={submitForm} loading={saveMutation.isPending} disabled={!form.name.trim()}>
+                <Button color="mf" onClick={submitForm} loading={saveMutation.isPending} disabled={!form.name.trim()}>
                   Salvar
                 </Button>
               </Group>
             ) : (
               <Tooltip label="Ação restrita a administradores">
                 <Group justify="flex-end">
-                  <Button color="brand" disabled>
+                  <Button color="mf" disabled>
                     Salvar
                   </Button>
                 </Group>

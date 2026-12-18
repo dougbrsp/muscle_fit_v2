@@ -44,7 +44,6 @@ import {
   StickyAction,
   useOnlineStatus,
 } from '../../ui';
-import { MOBILE_TOKENS } from '../../tokens';
 import styles from './evolucao.module.css';
 import { plural } from './pure';
 import { OfflineNote, QueryGate } from './shared';
@@ -273,7 +272,7 @@ export function CheckinScreen() {
         <Button
           fullWidth
           size="lg"
-          color="brand"
+          color="mf"
           mih={48}
           leftSection={<IconCheck size={18} />}
           loading={salvar.isPending}
@@ -322,9 +321,9 @@ function Escala({
                 flex: 1,
                 minHeight: 44,
                 borderRadius: 10,
-                border: `1px solid ${on ? MOBILE_TOKENS.accent : MOBILE_TOKENS.separator}`,
-                background: on ? MOBILE_TOKENS.accent : 'transparent',
-                color: on ? '#fff' : MOBILE_TOKENS.text,
+                border: `1px solid ${on ? 'var(--mf-accent)' : 'var(--m-sep)'}`,
+                background: on ? 'var(--mf-accent)' : 'transparent',
+                color: on ? '#fff' : 'var(--mf-ink)',
                 font: 'inherit',
                 fontSize: 17,
                 fontWeight: 600,

@@ -71,7 +71,7 @@ const SLOTS: Partial<PresentationSlots> = {
     return (
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ActionIcon variant="light" color="brand" size={44} aria-label="Dia anterior" disabled={!date} onClick={() => date && onDateChange(shiftIsoDate(date, -1))}>
+          <ActionIcon variant="light" color="mf" size={44} aria-label="Dia anterior" disabled={!date} onClick={() => date && onDateChange(shiftIsoDate(date, -1))}>
             <IconChevronLeft size={20} />
           </ActionIcon>
           <TextInput
@@ -85,14 +85,14 @@ const SLOTS: Partial<PresentationSlots> = {
               if (valor) onDateChange(valor);
             }}
           />
-          <ActionIcon variant="light" color="brand" size={44} aria-label="Dia seguinte" disabled={!date} onClick={() => date && onDateChange(shiftIsoDate(date, 1))}>
+          <ActionIcon variant="light" color="mf" size={44} aria-label="Dia seguinte" disabled={!date} onClick={() => date && onDateChange(shiftIsoDate(date, 1))}>
             <IconChevronRight size={20} />
           </ActionIcon>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{weekday.charAt(0).toUpperCase() + weekday.slice(1)}</h3>
           {today && date !== today ? (
-            <Button variant="subtle" color="brand" mih={44} onClick={() => onDateChange(today)}>
+            <Button variant="subtle" color="mf" mih={44} onClick={() => onDateChange(today)}>
               Hoje
             </Button>
           ) : null}
@@ -103,7 +103,7 @@ const SLOTS: Partial<PresentationSlots> = {
 
   primaryAction: ({ label, onClick }) => (
     <StickyAction>
-      <Button fullWidth size="lg" color="brand" mih={48} leftSection={<IconPlus size={20} />} onClick={onClick}>
+      <Button fullWidth size="lg" color="mf" mih={48} leftSection={<IconPlus size={20} />} onClick={onClick}>
         {label}
       </Button>
     </StickyAction>
@@ -124,15 +124,15 @@ const SLOTS: Partial<PresentationSlots> = {
               minHeight: 56,
               padding: 0,
               borderRadius: 10,
-              border: dia.local_date === today ? '1px solid var(--mantine-color-brand-5)' : '1px solid transparent',
-              background: ativo ? 'var(--mantine-color-brand-light)' : 'transparent',
+              border: dia.local_date === today ? '1px solid var(--mantine-color-mf-5)' : '1px solid transparent',
+              background: ativo ? 'var(--mantine-color-mf-light)' : 'transparent',
               color: 'inherit',
               cursor: 'pointer',
             }}
           >
             <span style={{ display: 'block', fontSize: 11, textTransform: 'capitalize' }}>{weekdayShort(dia.local_date).slice(0, 3)}</span>
             <span style={{ display: 'block', fontSize: 16, fontWeight: 700 }}>{formatDateBR(dia.local_date).slice(0, 2)}</span>
-            <span aria-hidden style={{ display: 'block', fontSize: 10, color: dia.logged ? '#51cf66' : 'transparent' }}>●</span>
+            <span aria-hidden style={{ display: 'block', fontSize: 10, color: dia.logged ? 'light-dark(var(--mantine-color-green-text), #51cf66)' : 'transparent' }}>●</span>
           </button>
         );
       })}
@@ -219,7 +219,7 @@ const SLOTS: Partial<PresentationSlots> = {
               aria-pressed={item.is_favorite}
               disabled={togglingId === item.id}
               onClick={() => onToggleFavorite(item)}
-              style={{ minWidth: 48, minHeight: 48, background: 'none', border: 0, color: item.is_favorite ? '#fab005' : 'inherit', cursor: 'pointer' }}
+              style={{ minWidth: 48, minHeight: 48, background: 'none', border: 0, color: item.is_favorite ? 'light-dark(var(--mantine-color-yellow-text), #fab005)' : 'inherit', cursor: 'pointer' }}
             >
               {item.is_favorite ? <IconStarFilled size={22} /> : <IconStar size={22} />}
             </button>
@@ -249,7 +249,7 @@ const SLOTS: Partial<PresentationSlots> = {
           </Text>
           <Button
             variant="light"
-            color="brand"
+            color="mf"
             fullWidth
             mih={44}
             leftSection={<IconDownload size={14} />}

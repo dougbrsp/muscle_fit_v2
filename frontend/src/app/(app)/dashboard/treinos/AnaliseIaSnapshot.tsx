@@ -9,7 +9,6 @@ import type {
   ExerciseProgressionExposure,
   WorkoutsAnalysisTraining,
 } from '@/lib/workouts-analysis-types';
-import { BRAND } from '@/theme';
 
 /**
  * Tabelas do SNAPSHOT que a IA recebeu junto com a análise (`training` da
@@ -226,11 +225,11 @@ export function recordeResumo(weightKg: number | null | undefined, reps: number 
 function Secao({ titulo, descricao, children }: { titulo: string; descricao?: string; children: ReactNode }) {
   return (
     <Stack gap={6}>
-      <Title order={5} c={BRAND.textPrimary}>
+      <Title order={5} c="var(--mf-ink)">
         {titulo}
       </Title>
       {descricao && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {descricao}
         </Text>
       )}

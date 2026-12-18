@@ -61,7 +61,6 @@ import {
   StatTile,
   useOnlineStatus,
 } from '../../ui';
-import { MOBILE_TOKENS } from '../../tokens';
 import { AnaliseIaSnapshotMobile } from './AnaliseIaSnapshotMobile';
 import styles from './evolucao.module.css';
 import { plural } from './pure';
@@ -296,7 +295,7 @@ function EvolucaoSemanal({ days }: { days: number }) {
                   <XAxis dataKey="periodo" {...MOBILE_CHART_AXIS} />
                   <YAxis {...MOBILE_CHART_AXIS} width={52} />
                   <Tooltip {...TOOLTIP} formatter={(v) => [fmtKgTotal(Number(v)), 'Volume']} />
-                  <Line type="monotone" dataKey="volume" stroke={MOBILE_TOKENS.accent} strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="volume" stroke="var(--m-accent)" strokeWidth={2} dot={{ r: 3 }} />
                 </LineChart>
               </MobileChart>
             )}
@@ -328,7 +327,7 @@ function DistribuicaoRpe({ days }: { days: number }) {
                   <XAxis dataKey="rpe" {...MOBILE_CHART_AXIS} />
                   <YAxis {...MOBILE_CHART_AXIS} width={36} allowDecimals={false} />
                   <Tooltip {...TOOLTIP} formatter={(v) => [fmtInt(Number(v)), 'Séries']} labelFormatter={(l) => `RPE ${l}`} />
-                  <Bar dataKey="sets" fill={MOBILE_TOKENS.accent} radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="sets" fill="var(--m-accent)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </MobileChart>
             )}
@@ -354,7 +353,7 @@ function AnaliseIa({ days }: { days: number }) {
         <Button
           fullWidth
           mih={48}
-          color="brand"
+          color="mf"
           leftSection={<IconBrain size={18} />}
           loading={geracao.isPending}
           disabled={!online}
@@ -481,7 +480,7 @@ function ItemBloco({ item, href }: { item: PlanItem; href: string | null }) {
         ) : null}
       </div>
       {href ? (
-        <Link href={href} className={styles.headline} style={{ color: MOBILE_TOKENS.accent, textDecoration: 'none' }}>
+        <Link href={href} className={styles.headline} style={{ color: 'var(--m-accent)', textDecoration: 'none' }}>
           {nome}
         </Link>
       ) : (

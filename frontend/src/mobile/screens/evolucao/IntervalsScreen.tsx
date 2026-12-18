@@ -6,7 +6,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, Legend, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 import {
-  CHART_COLORS,
+  chartColors,
+  seriesDash,
+  useChartScheme,
   CHART_TOOLTIP_CONTENT_STYLE,
   CHART_TOOLTIP_ITEM_STYLE,
   CHART_TOOLTIP_LABEL_STYLE,
@@ -52,6 +54,8 @@ const TOOLTIP = {
  * Sem Intervals configurado, a tela explica e leva ao Perfil (mesma condição do desktop).
  */
 export function IntervalsScreen() {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   const [days, setDays] = useState('90');
   const [picker, { open: openPicker, close: closePicker }] = useDisclosure(false);
   const [limits, setLimits] = useState({ daily: PAGE, wellness: PAGE, recent: PAGE });
@@ -159,7 +163,7 @@ export function IntervalsScreen() {
                       <XAxis dataKey="data" {...MOBILE_CHART_AXIS} />
                       <YAxis {...MOBILE_CHART_AXIS} width={36} />
                       <Tooltip {...TOOLTIP} formatter={(v) => [`${v} min`, 'Minutos']} />
-                      <Bar dataKey="minutos" name="Minutos" fill={CHART_COLORS.primary} radius={[3, 3, 0, 0]} />
+                      <Bar dataKey="minutos" name="Minutos" fill={colors.primary} radius={[3, 3, 0, 0]} />
                     </BarChart>
                   </MobileChart>
                 </div>
@@ -170,7 +174,7 @@ export function IntervalsScreen() {
                         <XAxis dataKey="data" {...MOBILE_CHART_AXIS} />
                         <YAxis {...MOBILE_CHART_AXIS} width={36} />
                         <Tooltip {...TOOLTIP} formatter={(v) => [fmtDecimal(Number(v), 0), 'Carga']} />
-                        <Bar dataKey="carga" name="Carga" fill={CHART_COLORS.secondary} radius={[3, 3, 0, 0]} />
+                        <Bar dataKey="carga" name="Carga" fill={colors.secondary} radius={[3, 3, 0, 0]} />
                       </BarChart>
                     </MobileChart>
                   </div>
@@ -188,12 +192,12 @@ export function IntervalsScreen() {
                     <LineChart data={wellnessChartData} margin={MOBILE_CHART_MARGIN}>
                       <XAxis dataKey="data" {...MOBILE_CHART_AXIS} />
                       <YAxis {...MOBILE_CHART_AXIS} width={36} />
-                      <ReferenceLine y={0} stroke="rgba(255,255,255,0.2)" />
+                      <ReferenceLine y={0} stroke={scheme === 'light' ? 'var(--mf-ink-3)' : 'rgba(255,255,255,0.2)'} />
                       <Tooltip {...TOOLTIP} formatter={(v, n) => [fmtDecimal(Number(v), 1), String(n)]} />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Line type="monotone" dataKey="fitness" name="Fitness" stroke={CHART_COLORS.primary} strokeWidth={2} dot={false} connectNulls />
-                      <Line type="monotone" dataKey="fatigue" name="Fadiga" stroke={CHART_COLORS.secondary} strokeWidth={2} dot={false} connectNulls />
-                      <Line type="monotone" dataKey="form" name="Forma" stroke={CHART_COLORS.positive} strokeWidth={2} strokeDasharray="5 3" dot={false} connectNulls />
+                      <Line type="monotone" dataKey="fitness" name="Fitness" stroke={colors.primary} strokeWidth={2} dot={false} connectNulls />
+                      <Line type="monotone" dataKey="fatigue" name="Fadiga" stroke={colors.secondary} strokeWidth={2} strokeDasharray={seriesDash(1, scheme)} dot={false} connectNulls />
+                      <Line type="monotone" dataKey="form" name="Forma" stroke={colors.positive} strokeWidth={2} strokeDasharray={seriesDash(2, scheme) ?? '5 3'} dot={false} connectNulls />
                     </LineChart>
                   </MobileChart>
                 </div>
@@ -204,7 +208,7 @@ export function IntervalsScreen() {
                         <XAxis dataKey="data" {...MOBILE_CHART_AXIS} />
                         <YAxis {...MOBILE_CHART_AXIS} width={36} />
                         <Tooltip {...TOOLTIP} formatter={(v) => [fmtDecimal(Number(v), 1), 'Ramp rate']} />
-                        <Line type="monotone" dataKey="rampa" name="Ramp rate" stroke={CHART_COLORS.primary} strokeWidth={2} dot={false} connectNulls />
+                        <Line type="monotone" dataKey="rampa" name="Ramp rate" stroke={colors.primary} strokeWidth={2} dot={false} connectNulls />
                       </LineChart>
                     </MobileChart>
                   </div>
@@ -366,7 +370,7 @@ function EditorWellness({ ponto, onDone }: { ponto: IntervalsWellnessTrendPoint;
         <input id="mob-int-hrv" type="number" inputMode="decimal" className={styles.dateInput} value={hrv} onChange={(e) => setHrv(e.currentTarget.value)} disabled={mutation.isPending} />
       </div>
       {erro ? <p className={styles.err} role="alert">{erro}</p> : null}
-      <Button color="brand" fullWidth mih={44} loading={mutation.isPending} disabled={!online} onClick={salvar}>
+      <Button color="mf" fullWidth mih={44} loading={mutation.isPending} disabled={!online} onClick={salvar}>
         Salvar
       </Button>
       {ponto.restingHrSource === 'manual' ? (

@@ -10,7 +10,7 @@ Módulos (um dono por regra):
 - `anthropometrics`: sexo, idade, IMC, nível/fatores de atividade, `Subject`.
 - `bmr`: Mifflin-St Jeor, Katch-McArdle, Cunningham, Harris-Benedict; seleção.
 - `energy_expenditure`: kcal do treino (informada > MET; sem Keytel, D-K), TDEE.
-- `body_composition`: %G Marinha dos EUA, MLG, FFMI, cintura/altura, peso-alvo.
+- `body_composition`: %G Marinha dos EUA (forma métrica em cm), MLG, FFMI, cintura/altura, peso-alvo.
 - `energy_density`: Hall 2008 / Forbes (kcal por kg de variação de peso).
 - `strategy`: cutting / bulking / manutenção, faixas, defaults, alvo calórico.
 - `macros`: Atwater, fibra, divisão em gramas, proteína por refeição.

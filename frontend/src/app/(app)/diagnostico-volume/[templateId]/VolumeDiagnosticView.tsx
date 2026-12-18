@@ -20,7 +20,6 @@ import type {
   MethodologyVolumeEvaluation,
 } from '@/lib/methodology-volume-types';
 import { countingModeOption } from '@/lib/volume-counting-mode';
-import { BRAND } from '@/theme';
 import { MethodologyVolumeTable } from '../../modelos-treino/MethodologyVolumeTable';
 import { CountingModeComparisonSection } from './CountingModeComparisonSection';
 
@@ -107,11 +106,11 @@ export function VolumeDiagnosticView({
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Anchor component={Link} href={templateId ? `/modelos-treino/${templateId}` : '/modelos-treino'} size="sm" c={BRAND.orange}>
+          <Anchor component={Link} href={templateId ? `/modelos-treino/${templateId}` : '/modelos-treino'} size="sm" c="var(--mf-accent)">
             <IconArrowLeft size={14} style={{ verticalAlign: 'middle' }} />{' '}
             {templateId ? 'Abrir o Modelo no builder' : 'Voltar para modelos de treino'}
           </Anchor>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Diagnóstico de volume — {templateName}
           </Title>
           <Group gap="xs" mt={4} wrap="wrap">
@@ -119,7 +118,7 @@ export function VolumeDiagnosticView({
               {modeText}
             </Badge>
             {isModeB && (
-              <Badge variant="light" color="brand" data-counting-mode={counting.value}>
+              <Badge variant="light" color="mf" data-counting-mode={counting.value}>
                 Contagem: {counting.label}
               </Badge>
             )}
@@ -128,14 +127,14 @@ export function VolumeDiagnosticView({
               {evaluation.training_sessions === 1 ? 'sessão' : 'sessões'} de treino
             </Badge>
           </Group>
-          <Text c={BRAND.textMuted} size="sm" mt={6}>
+          <Text c="var(--mf-ink-2)" size="sm" mt={6}>
             {counting.sets_unit_label.charAt(0).toUpperCase()}
             {counting.sets_unit_label.slice(1)} e exercícios por sessão de cada grupo/bloco, comparados com a faixa do
             macro-grupo × frequência, e {counting.sets_unit_label} por semana contra a meta semanal do macro-grupo. É
             outra unidade da ativação ponderada do builder.
             {isModeB ? ` ${counting.description}` : ''}
           </Text>
-          <Text c={BRAND.textMuted} size="xs" mt={2} data-frequency-note>
+          <Text c="var(--mf-ink-2)" size="xs" mt={2} data-frequency-note>
             {evaluation.frequency_is_normalized
               ? `Ciclo de ${evaluation.cycle_days} dias: frequência e volume são contados em 7 dias a partir do primeiro slot de treino (o ciclo dá a volta se for mais curto; slots depois do 7º dia ficam de fora), porque as faixas da metodologia são semanais.`
               : 'Ciclo de 7 dias: a frequência no ciclo já é a frequência semanal (sem normalização).'}
@@ -147,14 +146,14 @@ export function VolumeDiagnosticView({
         <CountingModeComparisonSection comparison={comparison} isPending={comparisonPending} error={comparisonError} />
       )}
 
-      <Paper withBorder p="md" radius="md" style={{ background: BRAND.bgElevated }}>
+      <Paper withBorder p="md" radius="md" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))' }}>
         <Stack gap="sm">
           <Group justify="space-between" align="flex-start" wrap="wrap">
             <div>
-              <Title order={3} c={BRAND.textPrimary}>
+              <Title order={3} c="var(--mf-ink)">
                 Intenção declarada
               </Title>
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 A intenção não muda o status; só marca como esperado o desvio que ela prevê.
               </Text>
             </div>
@@ -169,19 +168,19 @@ export function VolumeDiagnosticView({
             )}
           </Group>
 
-          <Text size="sm" c={BRAND.textPrimary} data-persisted-intent>
+          <Text size="sm" c="var(--mf-ink)" data-persisted-intent>
             <b>Salvo no Modelo:</b>{' '}
             {persistedIntent ? (
               describeIntentDeclaration(persistedIntent, groupNameById)
             ) : (
-              <Text component="span" size="sm" c={BRAND.textMuted}>
+              <Text component="span" size="sm" c="var(--mf-ink-2)">
                 não foi possível ler ({persistedIntentError ?? 'erro desconhecido'}); o servidor avalia com a intenção
                 gravada ou, sem gravação, com &quot;Padrão&quot;.
               </Text>
             )}
           </Text>
           {isSimulating && (
-            <Text size="sm" c={BRAND.textPrimary} data-simulated-intent>
+            <Text size="sm" c="var(--mf-ink)" data-simulated-intent>
               <b>Simulando com:</b> {describeIntentDeclaration(draft, groupNameById)} — a tabela abaixo usa esta intenção;
               nada foi gravado.
             </Text>
@@ -217,7 +216,7 @@ export function VolumeDiagnosticView({
             )}
             <Button
               size="xs"
-              color="brand"
+              color="mf"
               leftSection={<IconDeviceFloppy size={14} />}
               onClick={onSave}
               loading={isSaving}
@@ -232,11 +231,11 @@ export function VolumeDiagnosticView({
             )}
           </Group>
           {saveError && (
-            <Text size="xs" c={BRAND.red}>
+            <Text size="xs" c="light-dark(var(--mf-error), #E8451C)">
               <IconAlertTriangle size={12} style={{ verticalAlign: 'middle' }} /> {saveError}
             </Text>
           )}
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> Trocar a intenção recalcula a tabela na hora
             (consulta com <code>intent=</code>), sem gravar. Só &quot;Salvar intenção no Modelo&quot; persiste — e passa a
             valer também para os avisos do builder.
@@ -246,20 +245,20 @@ export function VolumeDiagnosticView({
 
       <Stack gap="xs">
         <Group justify="space-between" align="flex-end" wrap="wrap">
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Por grupo / bloco
           </Title>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Expanda uma linha para ver o que cada sessão do ciclo contribui.
           </Text>
         </Group>
         {isRefreshing && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Recalculando com a intenção selecionada… (mostrando a avaliação anterior)
           </Text>
         )}
         {refreshError && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             <IconAlertTriangle size={12} style={{ verticalAlign: 'middle' }} /> A avaliação mais recente falhou (
             {refreshError}); mostrando a última válida.
           </Text>
@@ -273,11 +272,11 @@ export function VolumeDiagnosticView({
       </Stack>
 
       <Stack gap="xs" data-data-quality>
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c="var(--mf-ink)">
           Qualidade do dado
         </Title>
         {qualityItems.length === 0 ? (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Nenhum item invisível para a metodologia: todos os itens têm mapeamento, exercício canônico, contribuição
             PRIMARY e número de séries.
           </Text>
@@ -295,7 +294,7 @@ export function VolumeDiagnosticView({
                   {item.fixHref && item.fixLabel && (
                     <>
                       {' '}
-                      <Anchor component={Link} href={item.fixHref} size="xs" fw={600} c={BRAND.orange}>
+                      <Anchor component={Link} href={item.fixHref} size="xs" fw={600} c="var(--mf-accent)">
                         {item.fixLabel}
                       </Anchor>
                     </>

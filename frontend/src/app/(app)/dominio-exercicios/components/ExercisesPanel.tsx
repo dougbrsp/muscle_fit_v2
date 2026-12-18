@@ -9,7 +9,6 @@ import { apiFetch, ApiError } from '@/lib/api';
 import type { ExerciseListResponse, ExerciseUpsertResponse } from '@/lib/exercise-catalog-admin-types';
 import { MOVEMENT_OPTIONS, NO_MOVEMENT_LABEL } from '@/lib/movement-patterns';
 import { isRepBased, measureLabel } from '@/lib/set-measures';
-import { BRAND } from '@/theme';
 import { ExecutionDescriptionBackfillPanel } from './ExecutionDescriptionBackfillPanel';
 import { DuplicateExerciseModal } from './DuplicateExerciseModal';
 import { ExerciseDetailDrawer } from './ExerciseDetailDrawer';
@@ -124,7 +123,7 @@ export function ExercisesPanel({
           admin precisa ver ao chegar na tela. */}
       <ExecutionDescriptionBackfillPanel isAdmin={isAdmin} />
 
-      <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="lg" style={{ background: 'light-dark(var(--mf-surface), var(--mf-surface-hover))', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" align="flex-end" mb="md" wrap="wrap">
           <Group align="flex-end" wrap="wrap" gap="sm">
             <TextInput
@@ -158,12 +157,12 @@ export function ExercisesPanel({
             />
           </Group>
           {isAdmin ? (
-            <Button color="brand" leftSection={<IconPlus size={16} />} onClick={openCreate}>
+            <Button color="mf" leftSection={<IconPlus size={16} />} onClick={openCreate}>
               Novo exercício
             </Button>
           ) : (
             <Tooltip label="Ação restrita a administradores">
-              <Button color="brand" leftSection={<IconPlus size={16} />} disabled>
+              <Button color="mf" leftSection={<IconPlus size={16} />} disabled>
                 Novo exercício
               </Button>
             </Tooltip>
@@ -178,17 +177,17 @@ export function ExercisesPanel({
 
         {exercisesQuery.isLoading && (
           <Group>
-            <Loader size="sm" color="brand" />
-            <Text c={BRAND.textMuted}>Carregando exercícios...</Text>
+            <Loader size="sm" color="mf" />
+            <Text c="var(--mf-ink-2)">Carregando exercícios...</Text>
           </Group>
         )}
 
         {!exercisesQuery.isLoading && !exercisesQuery.isError && (
           <>
-            <Text size="sm" c={BRAND.textMuted} mb="sm">
+            <Text size="sm" c="var(--mf-ink-2)" mb="sm">
               {exercisesQuery.data?.total?.toLocaleString('pt-BR') ?? 0} exercício(s) encontrado(s).
             </Text>
-            <Table.ScrollContainer minWidth={700}>
+            <Table.ScrollContainer minWidth={900}>
               <Table striped highlightOnHover withTableBorder verticalSpacing="sm">
                 <Table.Thead>
                   <Table.Tr>
@@ -196,16 +195,16 @@ export function ExercisesPanel({
                     <Table.Th>Movimento</Table.Th>
                     <Table.Th>Padrão biomecânico</Table.Th>
                     <Table.Th>Flags</Table.Th>
-                    <Table.Th>Status</Table.Th>
+                    <Table.Th miw={90}>Status</Table.Th>
                     <Table.Th />
                   </Table.Tr>
                 </Table.Thead>
                 <Table.Tbody>
                   {items.map((exercise) => (
                     <Table.Tr key={exercise.id}>
-                      <Table.Td c={BRAND.textPrimary}>{exercise.name}</Table.Td>
-                      <Table.Td c={BRAND.textMuted}>{exercise.movement || '-'}</Table.Td>
-                      <Table.Td c={BRAND.textMuted}>{exercise.biomechanical_pattern || '-'}</Table.Td>
+                      <Table.Td c="var(--mf-ink)">{exercise.name}</Table.Td>
+                      <Table.Td c="var(--mf-ink-2)">{exercise.movement || '-'}</Table.Td>
+                      <Table.Td c="var(--mf-ink-2)">{exercise.biomechanical_pattern || '-'}</Table.Td>
                       <Table.Td>
                         <Group gap={4}>
                           {exercise.is_compound ? (
@@ -230,36 +229,37 @@ export function ExercisesPanel({
                           ) : null}
                         </Group>
                       </Table.Td>
-                      <Table.Td>
-                        <Badge color={exercise.is_active ? 'green' : 'gray'} variant="light">
+                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                        <Badge color={exercise.is_active ? 'green' : 'gray'} variant="light" styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}>
                           {exercise.is_active ? 'Ativo' : 'Inativo'}
                         </Badge>
                       </Table.Td>
-                      <Table.Td>
-                        <Tooltip label={isAdmin ? 'Editar exercício' : 'Ver detalhe (somente leitura)'}>
-                          <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => startEdit(exercise.id)}>
-                            {isAdmin ? 'Editar' : 'Ver'}
-                          </Button>
-                        </Tooltip>
-                        {isAdmin ? (
-                          <Button
-                            size="xs"
-                            variant="default"
-                            ml="xs"
-                            leftSection={<IconCopy size={14} />}
-                            aria-label={`Duplicar ${exercise.name}`}
-                            onClick={() => setDuplicateId(exercise.id)}
-                          >
-                            Duplicar
-                          </Button>
-                        ) : null}
+                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                        <Group gap="xs" wrap="nowrap">
+                          <Tooltip label={isAdmin ? 'Editar exercício' : 'Ver detalhe (somente leitura)'}>
+                            <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => startEdit(exercise.id)}>
+                              {isAdmin ? 'Editar' : 'Ver'}
+                            </Button>
+                          </Tooltip>
+                          {isAdmin ? (
+                            <Button
+                              size="xs"
+                              variant="default"
+                              leftSection={<IconCopy size={14} />}
+                              aria-label={`Duplicar ${exercise.name}`}
+                              onClick={() => setDuplicateId(exercise.id)}
+                            >
+                              Duplicar
+                            </Button>
+                          ) : null}
+                        </Group>
                       </Table.Td>
                     </Table.Tr>
                   ))}
                   {items.length === 0 && (
                     <Table.Tr>
                       <Table.Td colSpan={6}>
-                        <Text c={BRAND.textMuted} ta="center">
+                        <Text c="var(--mf-ink-2)" ta="center">
                           Nenhum exercício encontrado.
                         </Text>
                       </Table.Td>
@@ -275,7 +275,7 @@ export function ExercisesPanel({
       {/* ---- Modal: novo exercício (POST /exercises) ------------------------ */}
       <Modal opened={createOpen} onClose={closeCreate} title="Novo exercício" centered>
         <Stack gap="sm">
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Informe o nome para criar o registro; os demais campos (movimento, padrão biomecânico, apelidos,
             mapeamentos externos...) são preenchidos na tela de edição, aberta automaticamente após criar.
           </Text>
@@ -301,7 +301,7 @@ export function ExercisesPanel({
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               loading={createMutation.isPending}
               disabled={!newName.trim()}
               onClick={() => createMutation.mutate()}

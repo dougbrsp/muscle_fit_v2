@@ -159,7 +159,6 @@ import {
   toTechniqueApplication,
 } from '@/lib/workout-mode-technique';
 import { finishWorkoutSession } from '@/lib/workout-session-finish';
-import { BRAND } from '@/theme';
 import { EquipmentSubstituteModal, type EquipmentSubstituteChoice } from './EquipmentSubstituteModal';
 import { FinishExerciseModal } from './FinishExerciseModal';
 import { FreeformScreen } from './FreeformScreen';
@@ -260,7 +259,7 @@ import { RestEquipmentSwap } from './ui/ExerciseTitleRow';
 import type { WorkoutIconAction } from './ui/IconAction';
 import { NextExerciseLine } from './ui/NextExerciseLine';
 import { WorkoutOverallProgress } from './ui/WorkoutOverallProgress';
-import { WORKOUT_MODE_CSS_VARS } from './ui/workout-mode-css-vars';
+import { WM_COLOR, WORKOUT_MODE_CSS_VARS } from './ui/workout-mode-css-vars';
 import workoutModeStyles from './workout-mode.module.css';
 import {
   GENERIC_WARMUP_REPS,
@@ -385,7 +384,7 @@ function WarmupCard({
   ];
 
   return (
-    <Card withBorder radius="xl" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="xl" p="lg" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.border }}>
       <Stack gap="md">
         <Group gap="sm" wrap="nowrap" align="flex-start">
           {equipmentPhotoUrl ? (
@@ -398,13 +397,13 @@ function WarmupCard({
               style={{ objectFit: 'cover', borderRadius: 12, flexShrink: 0 }}
             />
           ) : (
-            <IconPhoto size={56} color={BRAND.textMuted} style={{ flexShrink: 0 }} />
+            <IconPhoto size={56} style={{ color: WM_COLOR.textMuted, flexShrink: 0 }} />
           )}
           <div>
-            <Text fw={800} c={BRAND.textPrimary}>
+            <Text fw={800} c={WM_COLOR.text}>
               Aquecimento — {exerciseName}
             </Text>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c={WM_COLOR.textMuted}>
               Grupo muscular ainda não ativado nesta sessão. 2 séries de {GENERIC_WARMUP_REPS} repetições, opcionais.
               As concluídas são registradas como aquecimento e não contam como série de trabalho.
             </Text>
@@ -416,10 +415,10 @@ function WarmupCard({
           return (
             <Group key={row.key} justify="space-between" wrap="nowrap">
               <div>
-                <Text size="sm" fw={700} c={BRAND.textPrimary}>
+                <Text size="sm" fw={700} c={WM_COLOR.text}>
                   {row.label}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c={WM_COLOR.textMuted}>
                   {formatWeight(row.weight, weightUnit, { space: false })} × {GENERIC_WARMUP_REPS} reps
                 </Text>
               </div>
@@ -2709,7 +2708,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   if (closedOnServer || activityQuery.isLoading || planQuery.isLoading) {
     return (
       <Group justify="center" py="xl">
-        <Loader size="md" color="brand" />
+        <Loader size="md" color="mf" />
       </Group>
     );
   }
@@ -2780,10 +2779,10 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     return (
       <Stack gap="md" py="xl" align="center">
         <IconCheck size={48} color="var(--mantine-color-green-6)" />
-        <Title order={2} c={BRAND.textPrimary}>
+        <Title order={2} c={WM_COLOR.text}>
           Ficha concluída!
         </Title>
-        <Text c={BRAND.textMuted} ta="center">
+        <Text c={WM_COLOR.textMuted} ta="center">
           Todos os {orderedExercises.length} exercícios desta ficha foram registrados.
         </Text>
         <Button
@@ -3459,16 +3458,16 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         // mesmo `EquipmentSubstituteModal` da troca de equipamento — nenhum
         // endpoint novo: ela vira um override local da sessão, que já é
         // persistido em `persistSession`.
-        <Card withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+        <Card withBorder radius="lg" p="lg" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.border }}>
           <Stack gap="sm">
-            <Title order={3} c={BRAND.textPrimary}>
+            <Title order={3} c={WM_COLOR.text}>
               {effectiveExerciseName}
             </Title>
             <Alert color="orange" variant="light" icon={<IconAlertTriangle size={16} />}>
               <Text size="sm" fw={700} mb={4}>
                 Escolha o equipamento antes de iniciar este exercício.
               </Text>
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c={WM_COLOR.textMuted}>
                 A ficha não conseguiu definir um equipamento desta academia para ele, então a carga e as séries só
                 podem ser registradas depois da sua escolha.
               </Text>

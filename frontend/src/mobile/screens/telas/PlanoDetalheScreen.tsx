@@ -251,7 +251,7 @@ export function PlanoDetalheScreen() {
               </Alert>
             ) : null}
           </Stack>
-              <Button variant="light" color="brand" fullWidth mih={48} mb="md" onClick={() => setEditingHeader(false)}>
+              <Button variant="light" color="mf" fullWidth mih={48} mb="md" onClick={() => setEditingHeader(false)}>
                 Concluir edição dos dados
               </Button>
             </>
@@ -310,7 +310,7 @@ export function PlanoDetalheScreen() {
             ) : null}
             {cardioRecommendation ? (
               <ListBlock>
-                <Badge color="brand" variant="light" mb="xs">
+                <Badge color="mf" variant="light" mb="xs">
                   {formatDateOrDash(cardioRecommendation.reference_date)}
                 </Badge>
                 <CardioRecommendationPanel
@@ -355,7 +355,7 @@ export function PlanoDetalheScreen() {
           </ListGroup>
 
           <StickyAction>
-            <Button fullWidth size="lg" color="brand" mih={48} loading={updateMutation.isPending} disabled={!name.trim()} onClick={handleSave}>
+            <Button fullWidth size="lg" color="mf" mih={48} loading={updateMutation.isPending} disabled={!name.trim()} onClick={handleSave}>
               Salvar alterações
             </Button>
           </StickyAction>

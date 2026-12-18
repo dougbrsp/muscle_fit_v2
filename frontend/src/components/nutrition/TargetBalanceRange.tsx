@@ -1,7 +1,6 @@
 import { Alert, Text, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconInfoCircle } from '@tabler/icons-react';
 import type { TargetBalanceRangeData, TargetBalanceRangeStatus } from '@/lib/nutrition-dashboard';
-import { MOBILE_TOKENS } from '@/mobile/tokens';
 
 /** Só apresentação: status vindo do motor -> cor Mantine e se mostra aviso. Nenhum limiar aqui. */
 export function balanceRangeTone(status: TargetBalanceRangeStatus): { color: string; alert: boolean } {
@@ -17,7 +16,7 @@ export function TargetBalanceRange({ range }: { range: TargetBalanceRangeData | 
   if (!alert) {
     return (
       <Tooltip label={range.detail} multiline w={300} withArrow events={{ hover: true, focus: true, touch: true }}>
-        <Text size="xs" c={MOBILE_TOKENS.textMuted} tabIndex={0} data-testid="target-balance-range">
+        <Text size="xs" c="var(--mf-ink-2)" tabIndex={0} data-testid="target-balance-range">
           {range.label}
         </Text>
       </Tooltip>

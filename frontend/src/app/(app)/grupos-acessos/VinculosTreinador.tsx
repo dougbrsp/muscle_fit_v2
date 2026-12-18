@@ -27,7 +27,6 @@ import {
   type LinkStatusFilter,
 } from '@/lib/access-links';
 import type { UserAdminItem } from '@/lib/users-admin-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   groups: AccessGroup[];
@@ -125,7 +124,7 @@ export function VinculosTreinador({ groups, users, currentUserId, canEdit, canDe
           data={LINK_STATUS_FILTER_OPTIONS}
         />
         {canEdit && (
-          <Button color="brand" leftSection={<IconPlus size={16} />} onClick={openCreate}>
+          <Button color="mf" leftSection={<IconPlus size={16} />} onClick={openCreate}>
             Novo vínculo
           </Button>
         )}
@@ -133,8 +132,8 @@ export function VinculosTreinador({ groups, users, currentUserId, canEdit, canDe
 
       {linksQuery.isLoading && (
         <Group>
-          <Loader size="sm" color="brand" />
-          <Text c={BRAND.textMuted}>Carregando vínculos...</Text>
+          <Loader size="sm" color="mf" />
+          <Text c="var(--mf-ink-2)">Carregando vínculos...</Text>
         </Group>
       )}
       {linksQuery.isError && (
@@ -149,7 +148,7 @@ export function VinculosTreinador({ groups, users, currentUserId, canEdit, canDe
       )}
 
       {linksQuery.isSuccess && links.length === 0 && (
-        <Text c={BRAND.textMuted}>Nenhum vínculo {filter === 'todos' ? 'cadastrado' : filter === 'ativo' ? 'ativo' : 'encerrado'}.</Text>
+        <Text c="var(--mf-ink-2)">Nenhum vínculo {filter === 'todos' ? 'cadastrado' : filter === 'ativo' ? 'ativo' : 'encerrado'}.</Text>
       )}
 
       {linksQuery.isSuccess && links.length > 0 && (
@@ -278,7 +277,7 @@ export function VinculosTreinador({ groups, users, currentUserId, canEdit, canDe
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               disabled={!canSubmit || !canListUsers}
               loading={createMutation.isPending}
               onClick={() => createMutation.mutate()}

@@ -6,7 +6,7 @@ import { formatWeight, type WeightUnit } from '@/lib/weight-units';
 import { pendingRepsKey, type PendingRepsSet } from '@/lib/workout-mode-pending-reps';
 import { parseRepsInput } from './IntensiveSetEntry';
 import styles from './intensive.module.css';
-import { WORKOUT_MODE_CSS_VARS } from './ui/workout-mode-css-vars';
+import { WORKOUT_MODE_CSS_VARS, WORKOUT_MODE_SCOPE_CLASS, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 
 type PanelProps = {
   items: ReadonlyArray<PendingRepsSet>;
@@ -129,6 +129,7 @@ export function PendingRepsFinishPanel({
 export function PendingRepsFinishModal({ opened, ...panel }: PanelProps & { opened: boolean }) {
   return (
     <Modal
+      classNames={WORKOUT_MODE_SHEET_CLASS_NAMES}
       opened={opened}
       onClose={panel.onCancel}
       title="Finalizar treino"
@@ -136,7 +137,7 @@ export function PendingRepsFinishModal({ opened, ...panel }: PanelProps & { open
       radius="lg"
       closeButtonProps={{ 'aria-label': 'Fechar' }}
     >
-      <div style={WORKOUT_MODE_CSS_VARS}>
+      <div style={WORKOUT_MODE_CSS_VARS} className={WORKOUT_MODE_SCOPE_CLASS}>
         <PendingRepsFinishPanel {...panel} />
       </div>
     </Modal>

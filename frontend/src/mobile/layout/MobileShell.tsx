@@ -181,7 +181,8 @@ function Shell({ children }: { children: ReactNode }) {
             )
           ) : (
             <Link href="/dashboard/" className={styles.brand} aria-label="MuscleFit - ir para o Início">
-              <Image src="/logo.svg" alt="" w={36} h={30} fit="contain" />
+              <Image src="/logo.svg" alt="" w={36} h={30} fit="contain" lightHidden />
+              <Image src="/logo-light.svg" alt="" w={36} h={30} fit="contain" darkHidden />
               <span className="brand-gradient-text" style={{ fontWeight: 700 }}>
                 MuscleFit
               </span>
@@ -194,7 +195,7 @@ function Shell({ children }: { children: ReactNode }) {
               className={styles.avatarLink}
               aria-label={displayName ? `Perfil de ${displayName}` : 'Perfil'}
             >
-              <Avatar radius="xl" size={32} color="brand">
+              <Avatar radius="xl" size={32} color="mf">
                 {displayName ? displayName.charAt(0).toUpperCase() : <IconUser size={16} />}
               </Avatar>
             </Link>

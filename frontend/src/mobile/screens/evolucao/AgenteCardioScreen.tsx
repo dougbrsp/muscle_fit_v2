@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CardioRecommendationPanel } from '@/components/cardio/CardioRecommendationPanel';
 import { preloadMarkdown } from '@/components/LazyMarkdown';
 import { Legend, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
-import { CHART_COLORS, CHART_TOOLTIP_CONTENT_STYLE, CHART_TOOLTIP_ITEM_STYLE, CHART_TOOLTIP_LABEL_STYLE } from '@/components/charts/chartTheme';
+import { chartColors, CHART_TOOLTIP_CONTENT_STYLE, CHART_TOOLTIP_ITEM_STYLE, CHART_TOOLTIP_LABEL_STYLE, seriesDash, useChartScheme } from '@/components/charts/chartTheme';
 import { EffortChart, WellnessChart } from '@/app/(app)/agente-cardio/AgenteCardioCharts';
 import { apiFetch } from '@/lib/api';
 import type {
@@ -50,6 +50,8 @@ const fmt = (v: number | null | undefined, d = 1) => (v != null && Number.isFini
 
 /** `/agente-cardio`: mesmas consultas, geração assíncrona (job + polling) e exclusão do desktop. */
 export function AgenteCardioScreen() {
+  const scheme = useChartScheme();
+  const colors = chartColors(scheme);
   useEffect(preloadMarkdown, []);
   const online = useOnlineStatus();
   const ia = useIaControls();
@@ -187,8 +189,8 @@ export function AgenteCardioScreen() {
                       <YAxis {...MOBILE_CHART_AXIS} width={36} unit=" h" domain={[0, 'auto']} />
                       <Tooltip contentStyle={CHART_TOOLTIP_CONTENT_STYLE} labelStyle={CHART_TOOLTIP_LABEL_STYLE} itemStyle={CHART_TOOLTIP_ITEM_STYLE} />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Line type="monotone" dataKey="duration_hours" name="Duração" stroke={CHART_COLORS.primary} strokeWidth={2} dot={false} connectNulls />
-                      <Line type="monotone" dataKey="deep_sleep_hours" name="Sono profundo" stroke={CHART_COLORS.secondary} strokeWidth={2} dot={false} connectNulls />
+                      <Line type="monotone" dataKey="duration_hours" name="Duração" stroke={colors.primary} strokeWidth={2} dot={false} connectNulls />
+                      <Line type="monotone" dataKey="deep_sleep_hours" name="Sono profundo" stroke={colors.secondary} strokeWidth={2} dot={false} connectNulls strokeDasharray={seriesDash(1, scheme)} />
                     </LineChart>
                   </MobileChart>
                 </div>
@@ -334,7 +336,7 @@ export function AgenteCardioScreen() {
           <Button
             fullWidth
             size="lg"
-            color="brand"
+            color="mf"
             mih={48}
             leftSection={<IconSparkles size={18} />}
             loading={isGenerating}

@@ -10,7 +10,6 @@ import type {
   ExecutionDescriptionGenerateResponse,
   ExerciseUpsertResponse,
 } from '@/lib/exercise-catalog-admin-types';
-import { BRAND } from '@/theme';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -138,7 +137,7 @@ export function ExecutionDescriptionSection({
           </Button>
         </Tooltip>
         <Button
-          color="brand"
+          color="mf"
           loading={saveMutation.isPending}
           disabled={!isAdmin || !dirty}
           onClick={() => saveMutation.mutate()}
@@ -147,7 +146,7 @@ export function ExecutionDescriptionSection({
         </Button>
       </Group>
 
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         Salvar aqui marca o texto como revisado por você — a geração em lote não sobrescreve textos revisados.
       </Text>
     </Stack>

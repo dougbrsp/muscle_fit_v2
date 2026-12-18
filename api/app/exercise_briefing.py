@@ -45,6 +45,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from . import deload_periods, exercise_card_storage, exercise_description_autogen, services
 from .db import transaction
 from .domain import exercise_briefing as briefing
+from .domain.strength.history import is_strength_item
 from .domain.equipment_context import manufacturer_columns_sql, manufacturer_fields, manufacturer_join_sql
 from .domain.deload import deload_allows_technique, item_deload_prescription
 from .domain.training_goal import goal_value, sql_goal_is
@@ -258,6 +259,7 @@ def _performance(
     equipment_id: Optional[int],
     training_goal: Any = None,
     gym_context: Any = ...,
+    strength_item: bool = False,
 ) -> dict[str, Any]:
     """Status de DESEMPENHO do exercicio pela regra unica do dashboard
     (`comparability`), sobre as exposicoes da janela `exposure_lookback_days`
@@ -287,6 +289,7 @@ def _performance(
             date_to=today,
             limit=MAX_EXPOSURES,
             training_goal=training_goal,
+            strength_item=strength_item,
         )
         # Contexto do veredito (#188): sem exposicao no periodo, sem veredito (so contexto nao decide).
         if not any(in_requested_range(item) for item in exposures):
@@ -374,7 +377,10 @@ def get_exercise_briefing(
             )
             deload = _deload(conn, cursor, identity.user_id, session_id)
         last_execution = _last_execution(conn, identity.user_id, exercise_id, workout_plan_exercise_id, goal)
-        performance = _performance(conn, identity.user_id, exercise_id, equipment_id, goal, gym_context)
+        # #508 E5: item de forca compara com o historico completo (dono `strength.history`).
+        performance = _performance(
+            conn, identity.user_id, exercise_id, equipment_id, goal, gym_context, is_strength_item(item.get("set_plan"))
+        )
 
     # Desempenho (regra do dashboard) e ajuste de hoje (motor) sao coisas
     # diferentes e saem em campos diferentes; `trend` fica so por

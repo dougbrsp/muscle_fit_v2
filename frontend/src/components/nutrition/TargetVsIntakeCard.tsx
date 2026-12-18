@@ -4,7 +4,7 @@ import { Badge, Card, Group, Paper, Progress, SimpleGrid, Stack, Text, Title, To
 import { IconHistory, IconLock } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
 import { ChartPlaceholder } from '@/components/charts/ChartPlaceholder';
-import { CHART_COLORS } from '@/components/charts/chartTheme';
+import { chartColors, useChartScheme } from '@/components/charts/chartTheme';
 import { DayPriorityBadge } from './DayPriorityBadge';
 import { NutritionLimitations } from './NutritionLimitations';
 import { TargetBalanceRange } from './TargetBalanceRange';
@@ -14,7 +14,6 @@ import { formatKcal, formatSignedKcal, formatTotal, formatWithUnit, shareToPerce
 import { macroRows, ringParts, type RingPart } from '@/lib/nutrition-dashboard';
 import type { BalanceRow, MacroTargetAdjustment, NutritionDay, NutritionTargetAdjustment } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura da rosca (`RING_SIZE` de NutritionCharts).
 const RING_HEIGHT = 132;
@@ -24,10 +23,10 @@ const MacroRing = dynamic(() => import('./NutritionCharts').then((m) => m.MacroR
 });
 
 // Mesmas cores das fatias de `NutritionCharts` (consumido, a consumir, acima da meta): legenda do cartão.
-const LEGEND: ReadonlyArray<{ key: RingPart['key']; label: string; color: string }> = [
-  { key: 'within', label: 'Consumido', color: CHART_COLORS.primary },
-  { key: 'to_consume', label: 'Restante', color: CHART_COLORS.compare },
-  { key: 'excess', label: 'Acima da meta', color: CHART_COLORS.secondary },
+const LEGEND: ReadonlyArray<{ key: RingPart['key']; label: string; tone: keyof ReturnType<typeof chartColors> }> = [
+  { key: 'within', label: 'Consumido', tone: 'primary' },
+  { key: 'to_consume', label: 'Restante', tone: 'compare' },
+  { key: 'excess', label: 'Acima da meta', tone: 'secondary' },
 ];
 
 // Largura máxima da barra (100% da meta). Só apresentação: a fração vem do motor
@@ -49,16 +48,16 @@ function BalanceLine({ row }: { row: BalanceRow }) {
   return (
     <Stack gap={2}>
       <Group justify="space-between" wrap="nowrap">
-        <Text size="sm" c={BRAND.textPrimary} fw={600}>
+        <Text size="sm" c="var(--mf-ink)" fw={600}>
           {campo?.label ?? row.field}
         </Text>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           {formatTotal(row.intake, unidade, row.intake_complete)} de {formatWithUnit(row.target, unidade, 0)}
         </Text>
       </Group>
       <Progress
         value={percentual == null ? 0 : Math.min(percentual, BARRA_CHEIA)}
-        color="brand"
+        color="mf"
         size="sm"
         aria-label={`${campo?.label ?? row.field}: ${percentual == null ? 'sem cálculo' : `${percentual}% da meta`}`}
       />
@@ -81,9 +80,9 @@ function MacroTile({ row, ajuste }: { row: BalanceRow; ajuste?: MacroTargetAdjus
   const nome = campo?.label ?? row.field;
   const partes = ringParts(row);
   return (
-    <Paper withBorder radius="md" p="sm" bg={BRAND.bgElevated} aria-label={nome}>
+    <Paper withBorder radius="md" p="sm" bg="var(--mf-card)" aria-label={nome}>
       <Stack gap={4}>
-        <Text size="sm" fw={700} c={BRAND.textPrimary}>
+        <Text size="sm" fw={700} c="var(--mf-ink)">
           {nome}
         </Text>
         {partes ? (
@@ -95,12 +94,12 @@ function MacroTile({ row, ajuste }: { row: BalanceRow; ajuste?: MacroTargetAdjus
             Sem gráfico: falta meta ou o total do dia está incompleto.
           </Text>
         )}
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Consumido: <b>{formatTotal(row.intake ?? row.within_target, unidade, row.intake == null || row.intake_complete)}</b>
         </Text>
         {row.target != null ? (
           <>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Meta: <b>{formatWithUnit(row.target, unidade, 0)}</b>
               {ajuste?.is_adjusted && (
                 <>
@@ -117,11 +116,11 @@ function MacroTile({ row, ajuste }: { row: BalanceRow; ajuste?: MacroTargetAdjus
               </Text>
             )}
             {row.excess != null && row.excess > 0 ? (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Acima da meta: <b>{formatWithUnit(row.excess, unidade, 0)}</b>
               </Text>
             ) : (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Restante: <b>{formatWithUnit(row.to_consume, unidade, 0)}</b>
               </Text>
             )}
@@ -142,14 +141,15 @@ function MacroTile({ row, ajuste }: { row: BalanceRow; ajuste?: MacroTargetAdjus
  * sem refeição, total incompleto) vem nas limitações rotuladas pela API.
  */
 export function TargetVsIntakeCard({ day }: { day: NutritionDay }) {
+  const colors = chartColors(useChartScheme());
   const MobileView = usePresentationSlot('targetVsIntake');
   if (MobileView) return <MobileView day={day} />;
   const meta = day.target;
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap="sm">
         <Group justify="space-between" wrap="wrap">
-          <Title order={4} c={BRAND.textPrimary}>
+          <Title order={4} c="var(--mf-ink)">
             Meta × ingestão
           </Title>
           <Group gap={6}>
@@ -171,7 +171,7 @@ export function TargetVsIntakeCard({ day }: { day: NutritionDay }) {
           </Group>
         </Group>
         {diaryCycleInfo(meta) && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {diaryCycleText(diaryCycleInfo(meta)!)}
           </Text>
         )}
@@ -185,8 +185,8 @@ export function TargetVsIntakeCard({ day }: { day: NutritionDay }) {
         <Group gap="md" wrap="wrap" aria-label="Legenda do gráfico">
           {LEGEND.map((item) => (
             <Group key={item.key} gap={6} wrap="nowrap">
-              <span aria-hidden style={{ width: 10, height: 10, borderRadius: 3, background: item.color, display: 'inline-block' }} />
-              <Text size="xs" c={BRAND.textMuted}>
+              <span aria-hidden style={{ width: 10, height: 10, borderRadius: 3, background: colors[item.tone], display: 'inline-block' }} />
+              <Text size="xs" c="var(--mf-ink-2)">
                 {item.label}
               </Text>
             </Group>
@@ -198,10 +198,10 @@ export function TargetVsIntakeCard({ day }: { day: NutritionDay }) {
             <BalanceLine key={row.field} row={row} />
           ))}
         <Group gap="lg" wrap="wrap">
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Gasto do dia (TDEE): <b>{formatKcal(day.balance.tdee_kcal)}</b>
           </Text>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Balanço (ingestão − gasto): <b>{formatSignedKcal(day.balance.energy_balance_kcal)}</b>
           </Text>
         </Group>

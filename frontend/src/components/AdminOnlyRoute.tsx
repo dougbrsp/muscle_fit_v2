@@ -49,7 +49,7 @@ export function PermissionRoute({
   if (state !== 'allow') {
     return (
       <Group justify="center" py="xl">
-        <Loader color="brand" />
+        <Loader color="mf" />
       </Group>
     );
   }

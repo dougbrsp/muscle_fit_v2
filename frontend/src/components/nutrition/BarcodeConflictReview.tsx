@@ -7,7 +7,6 @@ import { fetchFood, foodKeys, nutritionErrorInfo, updateFood } from '@/lib/nutri
 import { FOOD_PER_100_FIELDS } from '@/lib/nutrition-constants';
 import { formatWithUnit } from '@/lib/nutrition-format';
 import type { FoodItemPayload, FoodSaveResponse } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   existingId: number;
@@ -24,14 +23,14 @@ type Coluna = { titulo: string; nome: string; marca: string | null; base: string
 function ColunaAlimento({ coluna, campos }: { coluna: Coluna; campos: typeof FOOD_PER_100_FIELDS }) {
   return (
     <Stack gap={2} data-testid={`conflito-${coluna.titulo}`}>
-      <Text fw={600} c={BRAND.textPrimary}>
+      <Text fw={600} c="var(--mf-ink)">
         {coluna.titulo}
       </Text>
       <Text size="sm">
         {coluna.nome}
         {coluna.marca ? ` · ${coluna.marca}` : ''}
       </Text>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         Tabela por {coluna.base}
       </Text>
       {campos.map((campo) => (
@@ -105,7 +104,7 @@ export function BarcodeConflictReview({ existingId, payload, onKeep, onReplaced,
         )}
         <Group gap="sm">
           {onKeep && (
-            <Button variant="light" color="brand" onClick={() => onKeep(existingId)} style={{ minHeight: 44 }} disabled={substituir.isPending}>
+            <Button variant="light" color="mf" onClick={() => onKeep(existingId)} style={{ minHeight: 44 }} disabled={substituir.isPending}>
               Manter o existente
             </Button>
           )}

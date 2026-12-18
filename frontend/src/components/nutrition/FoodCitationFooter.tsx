@@ -2,7 +2,6 @@
 
 import { Stack, Text } from '@mantine/core';
 import { FOOD_CITATIONS, FOOD_LICENSES, FOOD_SOURCE_OPTIONS, nutritionLabel } from '@/lib/nutrition-constants';
-import { BRAND } from '@/theme';
 
 /**
  * Rodapé com a citação e a licença de cada tabela/base usada no catálogo (risco
@@ -16,7 +15,7 @@ export function FoodCitationFooter() {
   return (
     <Stack gap={2} component="footer" aria-label="Fontes das tabelas de alimentos">
       {fontes.map(([fonte, citacao]) => (
-        <Text key={fonte} size="xs" c={BRAND.textMuted}>
+        <Text key={fonte} size="xs" c="var(--mf-ink-2)">
           <Text span fw={600} inherit>
             Fonte ({nutritionLabel(FOOD_SOURCE_OPTIONS, fonte)}):
           </Text>{' '}

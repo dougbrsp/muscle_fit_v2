@@ -2,7 +2,7 @@
 
 import { Badge, Group, Modal, Stack, Text, UnstyledButton } from '@mantine/core';
 import { IconPhoto } from '@tabler/icons-react';
-import { BRAND } from '@/theme';
+import { WM_COLOR, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 
 export type SkipExerciseModalItem = {
   workoutPlanExerciseId: number;
@@ -28,10 +28,10 @@ type Props = {
  */
 export function SkipExerciseModal({ opened, onClose, items, onSelect }: Props) {
   return (
-    <Modal opened={opened} onClose={onClose} title="Fazer qual exercício agora?" radius="xl" centered>
+    <Modal classNames={WORKOUT_MODE_SHEET_CLASS_NAMES} opened={opened} onClose={onClose} title="Fazer qual exercício agora?" radius="xl" centered>
       <Stack gap="xs">
         {items.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c={WM_COLOR.textMuted}>
             Não há outro exercício pendente nesta ficha.
           </Text>
         )}
@@ -40,7 +40,7 @@ export function SkipExerciseModal({ opened, onClose, items, onSelect }: Props) {
             key={item.workoutPlanExerciseId}
             onClick={() => onSelect(item.workoutPlanExerciseId)}
             p="sm"
-            style={{ borderRadius: 'var(--mantine-radius-xl)', border: `1px solid ${BRAND.border}` }}
+            style={{ borderRadius: 'var(--mantine-radius-xl)', border: `1px solid ${WM_COLOR.border}` }}
           >
             <Group gap="sm" wrap="nowrap" align="center">
               {item.equipmentPhotoUrl ? (
@@ -53,15 +53,15 @@ export function SkipExerciseModal({ opened, onClose, items, onSelect }: Props) {
                   style={{ objectFit: 'cover', borderRadius: 12, flexShrink: 0 }}
                 />
               ) : (
-                <IconPhoto size={64} color={BRAND.textMuted} style={{ flexShrink: 0 }} />
+                <IconPhoto size={64} style={{ color: WM_COLOR.textMuted, flexShrink: 0 }} />
               )}
               <div>
-                <Text fw={800} fz="md" lh={1.2} c={BRAND.textPrimary}>
+                <Text fw={800} fz="md" lh={1.2} c={WM_COLOR.text}>
                   {item.exerciseName}
                 </Text>
                 <Group gap={6} mt={4}>
                   {item.muscleGroup && (
-                    <Badge size="sm" variant="light" color="brand">
+                    <Badge size="sm" variant="light" color="mf">
                       {item.muscleGroup}
                     </Badge>
                   )}

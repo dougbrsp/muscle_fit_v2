@@ -17,7 +17,6 @@ import {
   presentationLabel,
   warningsForSave,
 } from '@/lib/access-grants';
-import { BRAND } from '@/theme';
 
 type Props = { group: AccessGroup; catalog: AccessCatalog; canEdit: boolean; onDirtyChange?: (dirty: boolean) => void };
 
@@ -102,7 +101,7 @@ export function MatrizConcessoes({ group, catalog, canEdit, onDirtyChange }: Pro
             {sections.length === 0 && (
               <Table.Tr>
                 <Table.Td colSpan={catalog.actions.length + 1}>
-                  <Text c={BRAND.textMuted} ta="center">
+                  <Text c="var(--mf-ink-2)" ta="center">
                     Nenhum recurso disponível para concessão.
                   </Text>
                 </Table.Td>
@@ -193,7 +192,7 @@ export function MatrizConcessoes({ group, catalog, canEdit, onDirtyChange }: Pro
           <Button variant="default" disabled={!dirty} onClick={() => setDraft(grantsToMatrix(group.grants))}>
             Descartar alterações
           </Button>
-          <Button color="brand" disabled={!dirty} loading={saveMutation.isPending} onClick={requestSave}>
+          <Button color="mf" disabled={!dirty} loading={saveMutation.isPending} onClick={requestSave}>
             Salvar concessões
           </Button>
         </Group>
@@ -209,7 +208,7 @@ export function MatrizConcessoes({ group, catalog, canEdit, onDirtyChange }: Pro
                   {w.label} · {presentationLabel(w.action)} · {presentationLabel(w.scope)}
                 </Text>
                 {w.texts.map((text) => (
-                  <Text key={text} size="sm" c={BRAND.textMuted}>
+                  <Text key={text} size="sm" c="var(--mf-ink-2)">
                     {text}
                   </Text>
                 ))}

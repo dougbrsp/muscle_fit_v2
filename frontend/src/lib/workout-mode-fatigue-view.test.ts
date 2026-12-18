@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BRAND, WORKOUT_MODE_TOKENS } from '@/theme';
-import { FATIGUE_UNAVAILABLE_LABEL, fatigueChipView } from './workout-mode-fatigue-view';
+import { BRAND, MF_VARS_DARK, WORKOUT_MODE_TOKENS } from '@/theme';
+import { FATIGUE_TONE_COLOR, FATIGUE_UNAVAILABLE_LABEL, fatigueChipView } from './workout-mode-fatigue-view';
 import type { GroupFatigueBand, GroupFatigueReading } from './workout-mode-types';
 
 const reading = (band: GroupFatigueBand | string, band_label: string): GroupFatigueReading => ({
@@ -15,10 +15,10 @@ const reading = (band: GroupFatigueBand | string, band_label: string): GroupFati
 describe('fatigueChipView (mapa de faixas de fadiga)', () => {
   it('cobre as quatro faixas do backend com cor e ícone próprios e o rótulo do backend', () => {
     const cases: [GroupFatigueBand, string, string, string][] = [
-      ['rested', 'Descansado', WORKOUT_MODE_TOKENS.success, 'battery-4'],
-      ['pre_fatigued', 'Pré-fatigado', WORKOUT_MODE_TOKENS.orangeSoft, 'battery-3'],
-      ['fatigued', 'Fatigado', BRAND.orange, 'battery-2'],
-      ['heavily_fatigued', 'Muito fatigado', WORKOUT_MODE_TOKENS.danger, 'battery-1'],
+      ['rested', 'Descansado', 'var(--mf-success)', 'battery-4'],
+      ['pre_fatigued', 'Pré-fatigado', `var(--wm-orange-soft, ${WORKOUT_MODE_TOKENS.orangeSoft})`, 'battery-3'],
+      ['fatigued', 'Fatigado', 'var(--mf-accent)', 'battery-2'],
+      ['heavily_fatigued', 'Muito fatigado', 'var(--mf-error)', 'battery-1'],
     ];
     for (const [band, label, color, icon] of cases) {
       const view = fatigueChipView(reading(band, label));
@@ -29,6 +29,14 @@ describe('fatigueChipView (mapa de faixas de fadiga)', () => {
       expect(view.icon).toBe(icon);
       expect(view.ariaLabel).toBe(`Fadiga atual do grupo Peito: ${label}`);
     }
+  });
+
+  it('#559: no escuro cada variável vale o token de antes', () => {
+    expect(MF_VARS_DARK['--mf-success']).toBe(WORKOUT_MODE_TOKENS.success);
+    expect(MF_VARS_DARK['--mf-accent']).toBe(BRAND.orange);
+    expect(MF_VARS_DARK['--mf-error']).toBe(WORKOUT_MODE_TOKENS.danger);
+    expect(MF_VARS_DARK['--mf-ink-2']).toBe(BRAND.textMuted);
+    expect(FATIGUE_TONE_COLOR.neutral).toBe('var(--mf-ink-2)');
   });
 
   it('nunca reescreve o rótulo do backend', () => {

@@ -21,7 +21,6 @@ import type {
 } from '@/lib/methodology-volume-types';
 import type { ApiListResponse, MuscleGroupOption } from '@/lib/training-types-types';
 import { useDynamicRouteParam } from '@/lib/use-dynamic-route-param';
-import { BRAND } from '@/theme';
 import { VolumeDiagnosticView } from './VolumeDiagnosticView';
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -144,7 +143,7 @@ export function VolumeDiagnosticClient() {
   if (!isRouteResolved || (templateId !== null && evaluationQuery.isPending)) {
     return (
       <Group justify="center" py="xl">
-        <Loader color="brand" />
+        <Loader color="mf" />
       </Group>
     );
   }
@@ -153,7 +152,7 @@ export function VolumeDiagnosticClient() {
     const forbidden = evaluationQuery.error instanceof ApiError && evaluationQuery.error.status === 403;
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Diagnóstico de volume
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
@@ -165,7 +164,7 @@ export function VolumeDiagnosticClient() {
         </Alert>
         <Button
           variant="light"
-          color="brand"
+          color="mf"
           leftSection={<IconArrowLeft size={16} />}
           onClick={() => router.push('/modelos-treino')}
         >

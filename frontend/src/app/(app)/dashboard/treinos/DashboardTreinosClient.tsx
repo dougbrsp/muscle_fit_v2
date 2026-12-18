@@ -50,7 +50,6 @@ import { textoTecnicaAplicada } from '@/lib/dashboard-technique-indicator';
 import type { PlanItem, WorkoutSession } from '@/lib/dashboard-workouts-types';
 import { exerciseProgressHref } from '@/lib/exercise-progress';
 import { useIaControls } from '@/lib/screen-permissions';
-import { BRAND } from '@/theme';
 import { AnaliseIaBloco } from './AnaliseIaBloco';
 import { DistribuicaoRpeBloco } from './DistribuicaoRpeBloco';
 import { EvolucaoSemanalBloco } from './EvolucaoSemanalBloco';
@@ -112,7 +111,7 @@ const TREINOS_WINDOWS = ['cycle', '28d', '90d', '180d', 'custom'] as const satis
 
 const PAGE_SIZE = 20;
 
-const CARD_STYLE = { background: BRAND.bgElevated, borderColor: BRAND.border };
+const CARD_STYLE = { background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' };
 
 // ---------------------------------------------------------------------------
 // Blocos
@@ -138,10 +137,10 @@ function ConsistenciaBloco() {
     <Paper withBorder radius="lg" p="md" style={CARD_STYLE}>
       <Group justify="space-between" align="flex-start" wrap="wrap" mb="sm">
         <div>
-          <Title order={4} c={BRAND.textPrimary}>
+          <Title order={4} c="var(--mf-ink)">
             Consistência
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {dados.has_template
               ? `Modelo "${dados.template_name ?? 'sem nome'}" · ciclo de ${fmtInt(dados.cycle_length_days)} dias`
               : 'Sem Modelo de Ficha atribuído.'}
@@ -164,7 +163,7 @@ function ConsistenciaBloco() {
       {dados.slots.length > 0 && (
         <>
           <Divider my="sm" />
-          <Text size="xs" c={BRAND.textMuted} mb={6}>
+          <Text size="xs" c="var(--mf-ink-2)" mb={6}>
             Posição no ciclo
           </Text>
           <Group gap="xs" wrap="wrap">
@@ -185,11 +184,11 @@ function ConsistenciaBloco() {
           {/* Decisão de produto (2026-10-02): a aderência NÃO adivinha descanso
               pelo conteúdo do slot. Slot "Normal" sem exercícios conta como
               treino esperado; o editor do Modelo avisa e oferece a troca. */}
-          <Text size="xs" c={BRAND.textMuted} mt={6}>
+          <Text size="xs" c="var(--mf-ink-2)" mt={6}>
             Slots do tipo &quot;Normal&quot; contam como treino esperado, mesmo sem exercícios. Dia de descanso
             precisa estar marcado como &quot;Descanso&quot;{' '}
             {dados.template_id != null ? (
-              <Text component={Link} href={`/modelos-treino/${dados.template_id}`} size="xs" c={BRAND.orange} span>
+              <Text component={Link} href={`/modelos-treino/${dados.template_id}`} size="xs" c="var(--mf-accent)" span>
                 no Modelo
               </Text>
             ) : (
@@ -214,7 +213,7 @@ function ConsistenciaBloco() {
 function Metrica({ titulo, metric }: { titulo: string; metric: Parameters<typeof MetricValue>[0]['metric'] }) {
   return (
     <div>
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         {titulo}
       </Text>
       <MetricValue metric={metric} digits={0} size="md" fw={700} showNature={false} />
@@ -226,7 +225,7 @@ function ContagemDeItens({ session }: { session: WorkoutSession }) {
   const entradas = itemStatusEntries(session.item_status_counts);
   if (entradas.length === 0) {
     return (
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c="var(--mf-ink-2)">
         Sem itens classificados
       </Text>
     );
@@ -260,7 +259,7 @@ function SessaoCard({
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
         <div>
           <Group gap="xs">
-            <Text fw={700} c={BRAND.textPrimary}>
+            <Text fw={700} c="var(--mf-ink)">
               {fmtDate(session.local_date)}
             </Text>
             <StatusBadge domain="sessionStatus" code={session.session_status} size="xs" />
@@ -271,7 +270,7 @@ function SessaoCard({
               </Badge>
             )}
           </Group>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {session.name || 'Sem nome'}
             {session.plan_link?.template_slot_name
               ? ` · ${session.plan_link.template_slot_name}`
@@ -291,7 +290,7 @@ function SessaoCard({
         <Metrica titulo="Recordes" metric={session.records} />
         <Metrica titulo="Progressões" metric={session.progressions} />
         <div>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Duração
           </Text>
           <Text size="md" fw={700}>
@@ -299,7 +298,7 @@ function SessaoCard({
           </Text>
         </div>
         <div>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Exercícios
           </Text>
           <Text size="md" fw={700}>
@@ -310,7 +309,7 @@ function SessaoCard({
 
       <Group mt="sm" gap="xs" wrap="wrap">
         <ContagemDeItens session={session} />
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {fmtInt(totalItems(session.item_status_counts))} item(ns)
         </Text>
       </Group>
@@ -338,7 +337,7 @@ function ItemLinha({ item }: { item: PlanItem }) {
                 href={exerciseProgressHref(exerciseId, filters)}
                 size="sm"
                 fw={600}
-                c={BRAND.orange}
+                c="var(--mf-accent)"
               >
                 {nome}
               </Text>
@@ -362,23 +361,23 @@ function ItemLinha({ item }: { item: PlanItem }) {
           </Group>
 
           {item.status === 'SUBSTITUTED' && item.substitution && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Prescrito: {item.substitution.planned_name ?? EM_DASH} → executado:{' '}
               {item.substitution.performed_name ?? EM_DASH}
             </Text>
           )}
           {item.status === 'INTERRUPTED' && item.missing_sets != null && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Faltaram {fmtInt(item.missing_sets)} série(s) para o prescrito.
             </Text>
           )}
           {item.technique && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               {textoTecnicaAplicada(item.technique)}
             </Text>
           )}
           {item.limitations.map((limitacao) => (
-            <Text key={limitacao} size="xs" c={BRAND.textMuted}>
+            <Text key={limitacao} size="xs" c="var(--mf-ink-2)">
               {limitacao}
             </Text>
           ))}
@@ -390,7 +389,7 @@ function ItemLinha({ item }: { item: PlanItem }) {
             ? `${fmtInt(item.prescribed.sets_count)}× ${item.prescribed.reps_target ?? EM_DASH}`
             : EM_DASH}
         </Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {item.prescribed.load_target ? `${item.prescribed.load_target} · ` : ''}
           {item.prescribed.rpe_target ? `RPE ${item.prescribed.rpe_target}` : ''}
         </Text>
@@ -400,7 +399,7 @@ function ItemLinha({ item }: { item: PlanItem }) {
           {executado ? `${fmtInt(executado.working_sets)} série(s) de trabalho` : EM_DASH}
         </Text>
         {executado && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {executado.sets
               .filter((serie) => serie.is_working)
               .map((serie) => `${serie.reps ?? EM_DASH}×${serie.weight_kg ?? EM_DASH}kg`)
@@ -451,13 +450,13 @@ function DetalheDaSessao({ activityId }: { activityId: number }) {
       )}
 
       {dados.notes && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Observações: {dados.notes}
         </Text>
       )}
 
       {dados.sets_truncated && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Há séries fora desta lista: a resposta é limitada a {fmtInt(dados.sets_limit)} séries.
         </Text>
       )}
@@ -490,10 +489,10 @@ export function DashboardTreinosClient() {
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Treinos
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             O que estava planejado, o que foi executado e o que ficou pelo caminho.
           </Text>
         </div>
@@ -519,7 +518,7 @@ export function DashboardTreinosClient() {
 
       {ia.canAnaliseTreinos && <AnaliseIaBloco days={days} />}
 
-      <Title order={3} c={BRAND.textPrimary}>
+      <Title order={3} c="var(--mf-ink)">
         Sessões
       </Title>
 
@@ -544,10 +543,10 @@ export function DashboardTreinosClient() {
               <Accordion.Item key={grupo.key} value={grupo.key}>
                 <Accordion.Control>
                   <Group gap="xs" wrap="wrap">
-                    <Text fw={700} c={BRAND.textPrimary}>
+                    <Text fw={700} c="var(--mf-ink)">
                       {grupo.label}
                     </Text>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {grupo.kind === 'slot'
                         ? `${grupo.templateName ?? 'Modelo sem nome'} · slot ${grupo.slotSequence} · `
                         : ''}
@@ -578,7 +577,7 @@ export function DashboardTreinosClient() {
           </Accordion>
 
           <Group justify="space-between" wrap="wrap">
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               {fmtInt(offset + sessoes.length)} de {fmtInt(consulta.data?.total)} sessões
             </Text>
             <Grid gutter="xs">

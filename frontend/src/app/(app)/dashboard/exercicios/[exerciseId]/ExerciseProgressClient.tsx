@@ -35,7 +35,7 @@ import {
   ErrorState,
   PartialState,
 } from '@/components/dashboard/states';
-import { CHART_COLORS, CHART_LEGEND_STYLE } from '@/components/charts/chartTheme';
+import { CHART_LEGEND_STYLE, chartColors, useChartScheme } from '@/components/charts/chartTheme';
 import { ApiError } from '@/lib/api';
 import type { ProgressionResetField } from '@/lib/analytics-types';
 import {
@@ -94,7 +94,6 @@ import {
 } from '@/lib/training-goal-filter';
 import { useTrainingGoals } from '@/lib/training-goals';
 import { useDynamicRouteParam } from '@/lib/use-dynamic-route-param';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
 const TrendChart = dynamic(() => import('./ExerciseProgressCharts').then((m) => m.TrendChart), {
@@ -158,7 +157,7 @@ export function ExerciseProgressClient() {
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
-        <Anchor component={Link} href={voltar} size="sm" c={BRAND.orange}>
+        <Anchor component={Link} href={voltar} size="sm" c="var(--mf-accent)">
           <Group gap={4} wrap="nowrap">
             <IconArrowLeft size={14} />
             Voltar para Progressão
@@ -293,14 +292,14 @@ export function ExerciseProgressContent({
 
   return (
     <Stack gap="lg">
-      <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+      <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
           <div style={{ flex: '1 1 260px' }}>
-            <Title order={2} c={BRAND.textPrimary}>
+            <Title order={2} c="var(--mf-ink)">
               {nome}
             </Title>
             {resetAt && (
-              <Text size="xs" c={BRAND.textMuted} data-testid="reset-at">
+              <Text size="xs" c="var(--mf-ink-2)" data-testid="reset-at">
                 {resetAtText(resetAt)}
               </Text>
             )}
@@ -345,7 +344,7 @@ export function ExerciseProgressContent({
             )}
           </div>
           <Stack gap={4} align="flex-end">
-            <Text size="xs" fw={600} c={BRAND.textMuted}>
+            <Text size="xs" fw={600} c="var(--mf-ink-2)">
               Leitura atual
             </Text>
             <StatusBadge domain="exerciseProgression" code={data.status} size="lg" />
@@ -353,7 +352,7 @@ export function ExerciseProgressContent({
             {/* O status vale para o contexto de fadiga da exposição mais
                 recente ("Progresso · pré-fatigado"); rótulo do backend. */}
             {fatigueContextLabel(data.fatigue_context) && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 Condição: {fatigueContextLabel(data.fatigue_context)}
               </Text>
             )}
@@ -362,11 +361,11 @@ export function ExerciseProgressContent({
 
         {reasons.length > 0 && (
           <Stack gap={4} mt="md">
-            <Text size="sm" fw={600} c={BRAND.textPrimary}>
+            <Text size="sm" fw={600} c="var(--mf-ink)">
               Por que este status:
             </Text>
             {reasons.map((reason) => (
-              <Text key={reason.code} size="sm" c={BRAND.textMuted}>
+              <Text key={reason.code} size="sm" c="var(--mf-ink-2)">
                 • {reason.text}
               </Text>
             ))}
@@ -383,7 +382,7 @@ export function ExerciseProgressContent({
                   <Text
                     size="sm"
                     fw={600}
-                    c={BRAND.textPrimary}
+                    c="var(--mf-ink)"
                     data-testid="window-trend-title"
                     tabIndex={description ? 0 : undefined}
                     role={description ? 'note' : undefined}
@@ -402,12 +401,12 @@ export function ExerciseProgressContent({
               <StatusBadge domain="exerciseProgression" code={windowTrend.statusCode} size="md" />
             </Group>
             {windowTrend.changeText && windowTrend.meansText && (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 Variação {windowTrend.changeText} (e1RM médio {windowTrend.meansText})
               </Text>
             )}
             {windowTrendReasons.map((reason) => (
-              <Text key={reason.code} size="sm" c={BRAND.textMuted}>
+              <Text key={reason.code} size="sm" c="var(--mf-ink-2)">
                 • {reason.text}
               </Text>
             ))}
@@ -455,14 +454,13 @@ export function ExerciseProgressContent({
 // Última exposição comparável vs. a anterior
 // ---------------------------------------------------------------------------
 
-const TONE_COLORS = {
-  positive: CHART_COLORS.positive,
-  negative: CHART_COLORS.negative,
-  neutral: BRAND.textMuted,
-} as const;
+function toneColor(tone: ReturnType<typeof outcomeTone>, colors: ReturnType<typeof chartColors>): string {
+  return tone === 'neutral' ? 'var(--mf-ink-2)' : colors[tone];
+}
 
 /** Só pinta o desfecho pronto do motor (`metrics[].outcome`). */
 function DeltaText({ row }: { row: ExposurePairRow }) {
+  const colors = chartColors(useChartScheme());
   const text = pairDeltaText(row);
   if (text == null) {
     return (
@@ -472,7 +470,7 @@ function DeltaText({ row }: { row: ExposurePairRow }) {
     );
   }
   return (
-    <Text size="sm" fw={600} c={TONE_COLORS[outcomeTone(row.outcome)]}>
+    <Text size="sm" fw={600} c={toneColor(outcomeTone(row.outcome), colors)}>
       {text}
     </Text>
   );
@@ -480,16 +478,16 @@ function DeltaText({ row }: { row: ExposurePairRow }) {
 
 function ExposurePairCard({ pair }: { pair: NonNullable<ReturnType<typeof buildExposurePair>> }) {
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Text fw={700} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Text fw={700} c="var(--mf-ink)">
         Última exposição vs. a anterior
       </Text>
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         {fmtDate(pair.previous?.local_date)} → {fmtDate(pair.current.local_date)}
       </Text>
 
       {!pair.comparable && (
-        <Text size="sm" c={BRAND.orange} mt="xs">
+        <Text size="sm" c="var(--mf-accent)" mt="xs">
           {pairNotComparableText(pair)}
         </Text>
       )}
@@ -515,11 +513,11 @@ function ExposurePairCard({ pair }: { pair: NonNullable<ReturnType<typeof buildE
             {pair.rows.map((row) => (
               <Table.Tr key={row.code}>
                 <Table.Td>
-                  <Text size="sm" c={BRAND.textPrimary}>
+                  <Text size="sm" c="var(--mf-ink)">
                     {row.label}
                   </Text>
                   {row.note && (
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {row.note}
                     </Text>
                   )}
@@ -527,7 +525,7 @@ function ExposurePairCard({ pair }: { pair: NonNullable<ReturnType<typeof buildE
                 <Table.Td>
                   <MetricValue metric={row.previous} digits={row.code === 'e1rm' ? 1 : undefined} showNature={false} />
                   {row.previousDetail && (
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {row.previousDetail}
                     </Text>
                   )}
@@ -535,7 +533,7 @@ function ExposurePairCard({ pair }: { pair: NonNullable<ReturnType<typeof buildE
                 <Table.Td>
                   <MetricValue metric={row.current} fw={600} />
                   {row.currentDetail && (
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {row.currentDetail}
                     </Text>
                   )}
@@ -560,11 +558,11 @@ function UnifiedE1rmCard({ chart }: { chart: ReturnType<typeof buildUnifiedE1rmC
   // Sem força nem deload a linha única repete a tendência acima: não duplica.
   if (!chart.hasSeries || (chart.strengthPoints === 0 && chart.deloadSessions === 0)) return null;
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Text fw={700} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Text fw={700} c="var(--mf-ink)">
         1RM estimado — todos os objetivos
       </Text>
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         O 1RM estimado é um só para hipertrofia e força. Pontos destacados: sessões de força. Linhas tracejadas:
         sessões de deload (fora da linha e do recorde).
       </Text>
@@ -583,11 +581,11 @@ function UnifiedE1rmCard({ chart }: { chart: ReturnType<typeof buildUnifiedE1rmC
 
 function TrendCard({ trend }: { trend: ReturnType<typeof buildTrendSeries> }) {
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Text fw={700} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Text fw={700} c="var(--mf-ink)">
         Tendência {trend.metric ? `— ${trend.label}` : ''}
       </Text>
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Somente exposições comparáveis com a chave atual (mesmo equipamento e mesma convenção de carga).
       </Text>
 
@@ -642,13 +640,13 @@ function TrendCard({ trend }: { trend: ReturnType<typeof buildTrendSeries> }) {
  */
 function RpeCard({ rpe }: { rpe: ReturnType<typeof buildRpeSeries> }) {
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
         <div style={{ flex: '1 1 240px' }}>
-          <Text fw={700} c={BRAND.textPrimary}>
+          <Text fw={700} c="var(--mf-ink)">
             RPE médio por sessão
           </Text>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Média das séries de trabalho de cada sessão — aquecimento e série de ajuste ficam fora.
             Só exposições comparáveis com a chave atual.
           </Text>
@@ -658,7 +656,7 @@ function RpeCard({ rpe }: { rpe: ReturnType<typeof buildRpeSeries> }) {
             <Text size="xs" c="dimmed">
               Média do período
             </Text>
-            <Text size="xl" fw={700} c={BRAND.textPrimary}>
+            <Text size="xl" fw={700} c="var(--mf-ink)">
               {fmtDecimal(rpe.average, 1)}
             </Text>
           </Stack>
@@ -709,18 +707,18 @@ function RecordsCard({ data }: { data: ExerciseProgressResponse }) {
     { label: 'Melhor carga', record: data.records.best_load_kg, estimado: false, nota: null },
   ];
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Text fw={700} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Text fw={700} c="var(--mf-ink)">
         Recordes comparáveis
       </Text>
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Melhor marca DENTRO da chave atual: recorde em outro aparelho não é recorde deste. O recorde é um só para
         todos os objetivos; sessões de deload não contam.
       </Text>
       <Stack gap={6} mt="md">
         {linhas.map((linha) => (
           <Group key={linha.label} gap="sm" wrap="nowrap" justify="space-between">
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c="var(--mf-ink)">
               {linha.label}
             </Text>
             <Group gap="xs" wrap="nowrap">
@@ -796,11 +794,11 @@ function HistoryCard({ exposures }: { exposures: Exposure[] }) {
   );
 
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Text fw={700} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Text fw={700} c="var(--mf-ink)">
         Histórico de exposições
       </Text>
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Cada linha é uma execução do exercício numa sessão. As que não são comparáveis com a chave atual estão
         marcadas — elas ficam fora do status e do gráfico.
       </Text>
@@ -863,7 +861,7 @@ function HistoryCard({ exposures }: { exposures: Exposure[] }) {
                         </Stack>
                       </Table.Td>
                       <Table.Td>
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           {setsText(exposure)}
                         </Text>
                       </Table.Td>
@@ -885,10 +883,10 @@ function HistoryCard({ exposures }: { exposures: Exposure[] }) {
                 withBorder
                 radius="md"
                 p="sm"
-                style={{ background: BRAND.bgSurface, borderColor: BRAND.border, opacity: mismatch ? 0.78 : 1 }}
+                style={{ background: 'var(--mf-surface)', borderColor: 'var(--mf-hairline)', opacity: mismatch ? 0.78 : 1 }}
               >
                 <Group justify="space-between" wrap="wrap" gap={4}>
-                  <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                  <Text size="sm" fw={600} c="var(--mf-ink)">
                     {fmtDate(exposure.local_date)}
                   </Text>
                   <Text size="xs" c="dimmed">
@@ -898,26 +896,26 @@ function HistoryCard({ exposures }: { exposures: Exposure[] }) {
                       : ''}
                   </Text>
                 </Group>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {exposure.equipment_name || 'Equipamento não identificado'} ·{' '}
                   {loadConventionLabel(exposure.load_convention)}
                 </Text>
                 <MismatchBadge mismatch={mismatch} />
-                <Divider my={6} color={BRAND.border} />
-                <Text size="xs" c={BRAND.textMuted}>
+                <Divider my={6} color="var(--mf-hairline)" />
+                <Text size="xs" c="var(--mf-ink-2)">
                   {setsText(exposure)}
                 </Text>
                 <Group gap="md" mt={6} wrap="wrap">
-                  <Text size="xs" c={BRAND.textPrimary}>
+                  <Text size="xs" c="var(--mf-ink)">
                     Carga: {fmtKg(exposure.best_load_kg)}
                   </Text>
-                  <Text size="xs" c={BRAND.textPrimary}>
+                  <Text size="xs" c="var(--mf-ink)">
                     RPE: {fmtRpe(exposure.avg_rpe)}
                   </Text>
-                  <Text size="xs" c={BRAND.textPrimary}>
+                  <Text size="xs" c="var(--mf-ink)">
                     1RM est.: {fmtKg(exposure.e1rm)}
                   </Text>
-                  <Text size="xs" c={BRAND.textPrimary}>
+                  <Text size="xs" c="var(--mf-ink)">
                     Tonelagem: {fmtKg(exposure.tonnage)}
                   </Text>
                 </Group>
@@ -936,30 +934,30 @@ function HistoryCard({ exposures }: { exposures: Exposure[] }) {
 
 function DecisionsCard({ decisions }: { decisions: ExerciseProgressResponse['progression_decisions'] }) {
   return (
-    <Paper withBorder radius="lg" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="md" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Group gap="xs">
-        <Text fw={700} c={BRAND.textPrimary}>
+        <Text fw={700} c="var(--mf-ink)">
           Decisões do motor de progressão
         </Text>
         <Badge color="gray" variant="outline" radius="sm" size="sm">
           Evidência secundária
         </Badge>
       </Group>
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         O que o motor determinístico decidiu ao fechar cada sessão. Informa o contexto — o status acima continua
         vindo da regra de comparabilidade, não daqui.
       </Text>
       <Stack gap={6} mt="md">
         {decisions.map((decision) => (
           <Group key={decision.id} gap="xs" wrap="wrap">
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c="var(--mf-ink)">
               {fmtDate(decision.created_at)}
             </Text>
             <Badge variant="light" color="gray" radius="sm" size="sm">
               {progressionDecisionLabel(decision.decision)}
             </Badge>
             {decision.phase_before && decision.phase_after && (
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 fase {decision.phase_before} → {decision.phase_after}
               </Text>
             )}
