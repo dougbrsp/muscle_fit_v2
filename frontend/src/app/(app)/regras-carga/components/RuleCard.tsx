@@ -14,7 +14,6 @@ import {
   toDraftNumber,
   type RuleDraft,
 } from '@/lib/next-set-load-rules';
-import { BRAND } from '@/theme';
 import { ConditionGroup } from './ConditionGroup';
 import { FormulaPreview } from './FormulaPreview';
 
@@ -48,7 +47,7 @@ export function RuleCard({
         <Group justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap">
             {dragHandle}
-            <Badge color="brand" variant="light" style={{ textTransform: 'none' }}>
+            <Badge color="mf" variant="light" style={{ textTransform: 'none' }}>
               Regra {index + 1}
             </Badge>
           </Group>
@@ -67,7 +66,7 @@ export function RuleCard({
         </Group>
 
         <Stack gap={4}>
-          <Text size="xs" fw={700} c={BRAND.textMuted}>
+          <Text size="xs" fw={700} c="var(--mf-ink-2)">
             SE
           </Text>
           <ConditionGroup
@@ -79,7 +78,7 @@ export function RuleCard({
         </Stack>
 
         <Stack gap={4}>
-          <Text size="xs" fw={700} c={BRAND.textMuted}>
+          <Text size="xs" fw={700} c="var(--mf-ink-2)">
             ENTÃO
           </Text>
           <Group gap="xs" wrap="wrap" align="flex-end">

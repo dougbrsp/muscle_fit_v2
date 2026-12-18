@@ -10,7 +10,6 @@ import {
 } from '@/lib/advanced-techniques';
 import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
 import type { WorkoutPlanExercise } from '@/lib/workout-plans-types';
-import { BRAND } from '@/theme';
 
 // Campos editados aqui: técnica avançada, aquecimento, série de ajuste e pico
 // de contração — os mesmos do card do Modelo (`EquipmentSeriesItemCard`).
@@ -109,7 +108,7 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
             }}
           />
           {setsOnly ? (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               {getAdvancedTechniqueLabel(technique)} define só o número de séries; não há aplicações nem pausa.
             </Text>
           ) : (
@@ -134,7 +133,7 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
         </Stack>
 
         <Stack gap={4}>
-          <Text size="sm" fw={600} c={BRAND.textPrimary}>
+          <Text size="sm" fw={600} c="var(--mf-ink)">
             Aquecimento
           </Text>
           <Switch
@@ -165,7 +164,7 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
         </Stack>
 
         <Stack gap={4}>
-          <Text size="sm" fw={600} c={BRAND.textPrimary}>
+          <Text size="sm" fw={600} c="var(--mf-ink)">
             Série de ajuste
           </Text>
           <SimpleGrid cols={{ base: 1, xs: 3 }}>
@@ -198,7 +197,7 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
           min={1}
         />
 
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           As alterações valem depois de &quot;Salvar alterações&quot;. Ao trocar a técnica, o servidor recalcula a
           prescrição desta linha.
         </Text>
@@ -208,7 +207,7 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
             Cancelar
           </Button>
           <Button
-            color="brand"
+            color="mf"
             onClick={() => {
               onApply(draft);
               onClose();

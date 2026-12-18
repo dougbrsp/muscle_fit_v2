@@ -116,7 +116,6 @@ import {
   type ItemState,
   type SlotState,
 } from '@/lib/workout-plan-template-form';
-import { BRAND } from '@/theme';
 import { AssignTemplateModal } from '../AssignTemplateModal';
 import { IntensityDensityCard } from '../IntensityDensityFloatingPanel';
 import { IntensityDensityTable } from '../IntensityDensityTable';
@@ -1256,7 +1255,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   if (!isNew && templateQuery.isError) {
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Modelo de treino
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
@@ -1269,7 +1268,7 @@ export function WorkoutPlanTemplateBuilderClient() {
         </Alert>
         <Button
           variant="light"
-          color="brand"
+          color="mf"
           leftSection={<IconArrowLeft size={16} />}
           onClick={() => leaveTo('/modelos-treino')}
         >
@@ -1282,7 +1281,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   if (!initialized) {
     return (
       <Group justify="center" py="xl">
-        <Loader color="brand" />
+        <Loader color="mf" />
       </Group>
     );
   }
@@ -1315,7 +1314,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           CloudFront Function reescreveria para este mesmo builder. Só Modelo salvo. */}
       <Button
         variant="light"
-        color="brand"
+        color="mf"
         leftSection={<IconChartBar size={16} />}
         onClick={() => numericId && leaveTo(`/diagnostico-volume/${numericId}`)}
         disabled={isNew || !numericId}
@@ -1324,7 +1323,7 @@ export function WorkoutPlanTemplateBuilderClient() {
       </Button>
       <Button
         variant="light"
-        color="brand"
+        color="mf"
         onClick={toggleRedundancy}
         disabled={isNew || !numericId}
         aria-expanded={redundancyOpen}
@@ -1333,7 +1332,7 @@ export function WorkoutPlanTemplateBuilderClient() {
       </Button>
       <Button
         variant="light"
-        color="brand"
+        color="mf"
         leftSection={<IconUsers size={16} />}
         onClick={openAssign}
         disabled={isNew || !itemCtrl.canAssign}
@@ -1353,7 +1352,7 @@ export function WorkoutPlanTemplateBuilderClient() {
       )}
       {!readOnly && (
         <Button
-          color="brand"
+          color="mf"
           onClick={() => requestSave('publish')}
           loading={saveMutation.isPending}
           disabled={saveDraftMutation.isPending}
@@ -1384,7 +1383,7 @@ export function WorkoutPlanTemplateBuilderClient() {
   );
   const periodizationAlert = periodizationSeed && (
     <Alert color="violet" icon={<IconInfoCircle size={16} />} title="Rascunho ainda não salvo">
-      <Text size="sm" c={BRAND.textPrimary}>
+      <Text size="sm" c="var(--mf-ink)">
         Este modelo foi gerado automaticamente e <b>não existe no banco de dados</b>. Revise e edite o que quiser:
         ele só é criado quando você clicar em &quot;Publicar modelo&quot;. &quot;Descartar rascunho&quot; não deixa
         resíduo — não há o que apagar.
@@ -1392,7 +1391,7 @@ export function WorkoutPlanTemplateBuilderClient() {
     </Alert>
   );
   const publishFirstHint = isNew && !periodizationSeed && (
-    <Text size="xs" c={BRAND.textMuted}>
+    <Text size="xs" c="var(--mf-ink-2)">
       Publique o modelo primeiro para poder atribuí-lo a usuários.
     </Text>
   );
@@ -1404,12 +1403,12 @@ export function WorkoutPlanTemplateBuilderClient() {
       radius="lg"
       p="lg"
       h="100%"
-      style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}
     >
       <Group grow align="flex-start">
         <BlurCommitTextInput label="Nome" value={name} onCommit={(v) => setName(v)} required />
         <Switch
-          color="brand"
+          color="mf"
           label={isActive ? 'Ativo' : 'Inativo'}
           checked={isActive}
           onChange={(e) => setIsActive(e.currentTarget.checked)}
@@ -1517,7 +1516,7 @@ export function WorkoutPlanTemplateBuilderClient() {
         safetyItemCount === 1 ? 'item a revisar' : 'itens a revisar'
       } por segurança`}
     >
-      <Text size="sm" c={BRAND.textPrimary}>
+      <Text size="sm" c="var(--mf-ink)">
         Os avisos aparecem no card de cada item. A edição continua liberada: itens antigos que você não alterar
         seguem sendo salvos normalmente — mas um item novo ou alterado com técnica/RPE incompatível será recusado
         ao salvar.
@@ -1532,7 +1531,7 @@ export function WorkoutPlanTemplateBuilderClient() {
             <Badge color={VOLUME_COVERAGE_STATUS_COLOR[w.status]} variant="light">
               {VOLUME_COVERAGE_STATUS_LABEL[w.status]}
             </Badge>
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c="var(--mf-ink)">
               {w.muscle_group_name}: {w.sum_pct_min}%–{w.sum_pct_max}% da meta semanal cobertos pelos slots.
             </Text>
           </Group>
@@ -1566,13 +1565,13 @@ export function WorkoutPlanTemplateBuilderClient() {
     </>
   );
   const slotGridPaper = (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
       <Group justify="space-between" mb="sm" align="flex-end" wrap="wrap">
         <div>
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Slots do ciclo
           </Title>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             A grade é lida linha por linha: a 1ª posição é o Dia 1 do ciclo. Arraste um slot pela alça para mudar a
             ordem.
           </Text>
@@ -1582,7 +1581,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           <Button
             size="xs"
             variant="subtle"
-            color="brand"
+            color="mf"
             leftSection={<IconChevronsUp size={14} />}
             onClick={() => setAllSlotsCollapsed(true)}
             disabled={slots.length === 0}
@@ -1592,7 +1591,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           <Button
             size="xs"
             variant="subtle"
-            color="brand"
+            color="mf"
             leftSection={<IconChevronsDown size={14} />}
             onClick={() => setAllSlotsCollapsed(false)}
             disabled={collapsedSlotIds.size === 0}
@@ -1605,7 +1604,7 @@ export function WorkoutPlanTemplateBuilderClient() {
               <Button
                 size="xs"
                 variant="light"
-                color="brand"
+                color="mf"
                 leftSection={<IconPlus size={14} />}
                 onClick={addSlot}
                 disabled={!slotAddAllowed}
@@ -1688,16 +1687,16 @@ export function WorkoutPlanTemplateBuilderClient() {
                 key={`empty-${i}`}
                 radius="md"
                 p="md"
-                style={{ border: `1px dashed ${BRAND.border}`, background: 'transparent' }}
+                style={{ border: `1px dashed var(--mf-border-input)`, background: 'transparent' }}
               >
                 <Stack gap={4} align="center">
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c="var(--mf-ink-2)">
                     Dia {slots.length + i + 1} (livre)
                   </Text>
                   <Button
                     size="xs"
                     variant="subtle"
-                    color="brand"
+                    color="mf"
                     leftSection={<IconPlus size={12} />}
                     onClick={addSlot}
                     disabled={!slotAddAllowed}
@@ -1728,13 +1727,13 @@ export function WorkoutPlanTemplateBuilderClient() {
       </DndContext>
 
       {slots.length === 0 && (
-        <Text c={BRAND.textMuted} ta="center" py="md">
+        <Text c="var(--mf-ink-2)" ta="center" py="md">
           Nenhum slot configurado ainda. Use &quot;Adicionar slot&quot; para começar o ciclo.
         </Text>
       )}
 
       <Tooltip label="No máximo 3 itens por slot podem ser marcados como priorizados" position="top-start">
-        <Text size="xs" c={BRAND.textMuted} mt="sm">
+        <Text size="xs" c="var(--mf-ink-2)" mt="sm">
           <IconInfoCircle size={12} style={{ verticalAlign: 'middle' }} /> Dica: slots do tipo &quot;descanso&quot;
           só podem ter itens de cardio.
         </Text>
@@ -1742,11 +1741,11 @@ export function WorkoutPlanTemplateBuilderClient() {
     </Paper>
   );
   const methodologyPaper = (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={3} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={3} c="var(--mf-ink)">
         Metodologia de volume por grupo
       </Title>
-      <Text size="sm" c={BRAND.textMuted} mb="sm">
+      <Text size="sm" c="var(--mf-ink-2)" mb="sm">
         Unidade: séries diretas e exercícios por sessão (metodologia) — outra unidade, não compare com a
         ativação ponderada abaixo.
       </Text>
@@ -1762,11 +1761,11 @@ export function WorkoutPlanTemplateBuilderClient() {
     </Paper>
   );
   const intensityPaper = (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={3} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={3} c="var(--mf-ink)">
         Intensidade × Densidade por grupo
       </Title>
-      <Text size="sm" c={BRAND.textMuted} mb="sm">
+      <Text size="sm" c="var(--mf-ink-2)" mb="sm">
         Direção de 0% (Densidade/Volume, vermelho) a 100% (Intensidade, verde), ponderada pelas séries
         equivalentes do grupo (principal + secundário) na janela de 7 dias. Intensidade: RPE 9–10 e técnica
         de falha; Densidade/Volume: reps, pico de contração, descanso curto e séries.
@@ -1781,11 +1780,11 @@ export function WorkoutPlanTemplateBuilderClient() {
     </Paper>
   );
   const previewPrimaryPaper = (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={3} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={3} c="var(--mf-ink)">
         Preview de ativação semanal (grupos primários)
       </Title>
-      <Text size="sm" c={BRAND.textMuted} mb="sm">
+      <Text size="sm" c="var(--mf-ink-2)" mb="sm">
         Unidade: séries equivalentes ponderadas (meta do tipo de treino).
       </Text>
       <WeeklyActivationPreviewTable
@@ -1798,11 +1797,11 @@ export function WorkoutPlanTemplateBuilderClient() {
     </Paper>
   );
   const previewFullPaper = (
-    <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={3} c={BRAND.textPrimary}>
+    <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={3} c="var(--mf-ink)">
         Preview de ativação semanal
       </Title>
-      <Text size="sm" c={BRAND.textMuted} mb="sm">
+      <Text size="sm" c="var(--mf-ink-2)" mb="sm">
         Unidade: séries equivalentes ponderadas (meta do tipo de treino), primário + secundário + estabilizador.
       </Text>
       <WeeklyActivationPreviewTable
@@ -1848,17 +1847,17 @@ export function WorkoutPlanTemplateBuilderClient() {
           <Group gap="sm">
             <ActionIcon
               variant="light"
-              color="brand"
+              color="mf"
               onClick={() => leaveTo('/modelos-treino')}
               aria-label="Voltar"
             >
               <IconArrowLeft size={18} />
             </ActionIcon>
             <div>
-              <Title order={1} c={BRAND.textPrimary}>
+              <Title order={1} c="var(--mf-ink)">
                 {titleContent}
               </Title>
-              <Text c={BRAND.textMuted} size="md">
+              <Text c="var(--mf-ink-2)" size="md">
                 Monte os slots cíclicos (grupo muscular/cardio) que o motor de geração de ficha usará para este modelo.
               </Text>
             </div>
@@ -1945,13 +1944,13 @@ export function WorkoutPlanTemplateBuilderClient() {
         </Button>
       )}
       {!readOnly && (
-        <Button color="brand" onClick={() => requestSave('publish')} loading={saveMutation.isPending} disabled={saveDraftMutation.isPending}>
+        <Button color="mf" onClick={() => requestSave('publish')} loading={saveMutation.isPending} disabled={saveDraftMutation.isPending}>
           {PUBLISH_LABEL}
         </Button>
       )}
       <Menu position="bottom-end" withinPortal>
         <Menu.Target>
-          <Button variant="light" color="brand" leftSection={<IconDots size={16} />}>
+          <Button variant="light" color="mf" leftSection={<IconDots size={16} />}>
             Mais ações
           </Button>
         </Menu.Target>
@@ -2261,7 +2260,7 @@ export function WorkoutPlanTemplateBuilderClient() {
       {desktopTab === 'semana' && weekView}
 
       {desktopTab === 'comparar' && (
-        <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+        <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
           <Box mb="md">{compactWeekSelector}</Box>
           <CompareDays
             evaluation={methodologyVolumeQuery.data}
@@ -2341,7 +2340,7 @@ export function WorkoutPlanTemplateBuilderClient() {
               <Group gap="xs" wrap="wrap">
                 <Button
                   variant="light"
-                  color="brand"
+                  color="mf"
                   leftSection={<IconExternalLink size={16} />}
                   onClick={openVolumeDiagnostic}
                   disabled={isNew || !numericId}
@@ -2350,7 +2349,7 @@ export function WorkoutPlanTemplateBuilderClient() {
                 </Button>
                 <Button
                   variant="light"
-                  color="brand"
+                  color="mf"
                   leftSection={<IconChartBar size={16} />}
                   onClick={toggleRedundancy}
                   disabled={isNew || !numericId}
@@ -2359,7 +2358,7 @@ export function WorkoutPlanTemplateBuilderClient() {
                   {redundancyLabel}
                 </Button>
               </Group>
-              <Text size="xs" c={BRAND.textMuted}>
+              <Text size="xs" c="var(--mf-ink-2)">
                 {isNew
                   ? 'Os diagnósticos ficam disponíveis depois de publicar o modelo.'
                   : 'O diagnóstico de volume abre numa nova aba e lê o modelo salvo no servidor, não as alterações em tela.'}
@@ -2367,7 +2366,7 @@ export function WorkoutPlanTemplateBuilderClient() {
               {safetyAlert}
               {coverageAlert}
               {!safetyAlert && !coverageAlert && (
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c="var(--mf-ink-2)">
                   Nenhum alerta de segurança ou de cobertura de volume.
                 </Text>
               )}
@@ -2376,7 +2375,7 @@ export function WorkoutPlanTemplateBuilderClient() {
           }
           history={
             versionHistory || (
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c="var(--mf-ink-2)">
                 O histórico de versões aparece depois de publicar o modelo.
               </Text>
             )
@@ -2384,11 +2383,11 @@ export function WorkoutPlanTemplateBuilderClient() {
           grid={
             // Só o layout (#494): os dados de cada dia ficam na Semana (Lista ou Grade).
             <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-              <Paper withBorder radius="lg" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-                <Title order={3} c={BRAND.textPrimary}>
+              <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+                <Title order={3} c="var(--mf-ink)">
                   Grade do ciclo
                 </Title>
-                <Text size="xs" c={BRAND.textMuted} mb="sm">
+                <Text size="xs" c="var(--mf-ink-2)" mb="sm">
                   Linhas e colunas da Semana › Grade, lida linha por linha: a 1ª posição é o Dia 1 do ciclo.
                 </Text>
                 {legacyOverflow && (

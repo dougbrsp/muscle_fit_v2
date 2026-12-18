@@ -37,7 +37,6 @@ import { DEFAULT_REPS_TARGET, DEFAULT_RPE_TARGET } from '@/lib/prescription-defa
 import { rpePerSetPatch, rpePerSetView } from '@/lib/plan-rpe-per-set';
 import { RpePerSetField } from '@/app/(app)/modelos-treino/[id]/RpePerSetField';
 import { prepBlockTargetSets } from '@/lib/workout-mode-advanced-counters';
-import { BRAND } from '@/theme';
 import { AdvancedConfigModal, type AdvancedConfigPatch } from './AdvancedConfigModal';
 
 // Larguras mínimas (px) dos inputs curtos da tabela. Aplicadas no input E no
@@ -74,7 +73,7 @@ const TH = {
   fontSize: 'var(--mantine-font-size-xs)',
   textTransform: 'uppercase',
   letterSpacing: '0.03em',
-  color: BRAND.textMuted,
+  color: 'var(--mf-ink-2)',
 } as const;
 
 type Props = {
@@ -527,14 +526,14 @@ export function ExercisesTable({
     <>
       {onRefreshPrescription && !readOnly && (
         <Group justify="space-between" align="center" mb="sm" wrap="wrap">
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             {hasLegacyPrescription
               ? 'Esta ficha tem exercícios com prescrição legada, de antes do congelamento. Atualizar recalcula a prescrição de todos eles.'
               : 'A prescrição desta ficha está congelada. Atualizar recalcula tudo com o histórico e a segurança de hoje.'}
           </Text>
           <Button
             variant="light"
-            color="brand"
+            color="mf"
             size="xs"
             loading={refreshingPrescription}
             onClick={onRefreshPrescription}
@@ -611,7 +610,7 @@ export function ExercisesTable({
                     >
                       <IconGripVertical size={14} />
                     </ActionIcon>
-                    <Text size="sm" c={BRAND.textMuted}>
+                    <Text size="sm" c="var(--mf-ink-2)">
                       {exercise.sequence}
                     </Text>
                     <ActionIcon variant="subtle" size="sm" disabled={readOnly || index === 0} onClick={() => moveExercise(index, index - 1)} aria-label="Mover para cima">
@@ -677,7 +676,7 @@ export function ExercisesTable({
                         <div>
                           <Text size="sm">{item.label}</Text>
                           {(item.amazfitName || item.primaryGroup) && (
-                            <Text size="xs" c={BRAND.textMuted}>
+                            <Text size="xs" c="var(--mf-ink-2)">
                               {[item.amazfitName, item.primaryGroup].filter(Boolean).join(' — ')}
                             </Text>
                           )}
@@ -694,7 +693,7 @@ export function ExercisesTable({
                       <Button
                         size="compact-xs"
                         variant="light"
-                        color="brand"
+                        color="mf"
                         mt={6}
                         maw="100%"
                         leftSection={<IconReplace size={12} />}
@@ -707,8 +706,8 @@ export function ExercisesTable({
                   ) : (
                     exercise.equipment_name && (
                       <Group gap={4} mt={6} wrap="nowrap">
-                        <IconBarbell size={12} color={BRAND.textMuted} />
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <IconBarbell size={12} color="var(--mf-ink-2)" />
+                        <Text size="xs" c="var(--mf-ink-2)">
                           {exercise.equipment_name}
                         </Text>
                       </Group>
@@ -719,8 +718,8 @@ export function ExercisesTable({
                   {isSavedRow(exercise) ? (
                     <Tooltip label="O grupamento muscular não pode ser alterado na edição da ficha" withArrow>
                       <Group gap={4} wrap="nowrap" style={{ cursor: 'help' }}>
-                        <IconLock size={12} color={BRAND.textMuted} />
-                        <Text size="xs" c={BRAND.textPrimary}>
+                        <IconLock size={12} color="var(--mf-ink-2)" />
+                        <Text size="xs" c="var(--mf-ink)">
                           {exercise.muscle_primary || '—'}
                         </Text>
                       </Group>
@@ -814,7 +813,7 @@ export function ExercisesTable({
                       </Tooltip>
                     ))}
                     {configBadges.length === 0 && (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         —
                       </Text>
                     )}
@@ -823,7 +822,7 @@ export function ExercisesTable({
                         <ActionIcon
                           size="sm"
                           variant="subtle"
-                          color="brand"
+                          color="mf"
                           onClick={() => setAdvancedIndex(index)}
                           aria-label="Editar configuração avançada"
                         >
@@ -847,7 +846,7 @@ export function ExercisesTable({
                   {progressionBadge(exercise.progression)}
                   {exercise.progression_note && (
                     <Tooltip label={exercise.progression_note} multiline w={260}>
-                      <Text size="xs" c={BRAND.textMuted} style={{ cursor: 'help' }}>
+                      <Text size="xs" c="var(--mf-ink-2)" style={{ cursor: 'help' }}>
                         nota
                       </Text>
                     </Tooltip>
@@ -863,7 +862,7 @@ export function ExercisesTable({
                       </Tooltip>
                     ))}
                     {prescBadges.length === 0 && (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         —
                       </Text>
                     )}
@@ -884,23 +883,23 @@ export function ExercisesTable({
                   <Table.Td colSpan={13}>
                     <Group gap="xs" wrap="wrap">
                       <IconBarbell size={14} color="var(--mantine-color-green-6)" />
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         Ativação primária: {breakdown.primary_activation.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
                       </Text>
                       {breakdown.secondary.length > 0 && (
                         <>
-                          <Text size="xs" c={BRAND.textMuted}>|</Text>
+                          <Text size="xs" c="var(--mf-ink-2)">|</Text>
                           <IconBarbell size={14} color="var(--mantine-color-yellow-6)" />
-                          <Text size="xs" c={BRAND.textMuted}>
+                          <Text size="xs" c="var(--mf-ink-2)">
                             Secundários: {formatActivationList(breakdown.secondary)}
                           </Text>
                         </>
                       )}
                       {breakdown.stabilizer.length > 0 && (
                         <>
-                          <Text size="xs" c={BRAND.textMuted}>|</Text>
+                          <Text size="xs" c="var(--mf-ink-2)">|</Text>
                           <IconScale size={14} color="var(--mantine-color-blue-6)" />
-                          <Text size="xs" c={BRAND.textMuted}>
+                          <Text size="xs" c="var(--mf-ink-2)">
                             Estabilizadores: {formatActivationList(breakdown.stabilizer)}
                           </Text>
                         </>
@@ -922,7 +921,7 @@ export function ExercisesTable({
             {exercises.length === 0 && (
               <Table.Tr>
                 <Table.Td colSpan={13}>
-                  <Text c={BRAND.textMuted} ta="center">
+                  <Text c="var(--mf-ink-2)" ta="center">
                     Nenhum exercício nesta ficha ainda.
                   </Text>
                 </Table.Td>
@@ -935,7 +934,7 @@ export function ExercisesTable({
         </Table>
       </Table.ScrollContainer>
       {!readOnly && (
-        <Button variant="light" color="brand" size="xs" mt="sm" leftSection={<IconPlus size={14} />} onClick={addExercise}>
+        <Button variant="light" color="mf" size="xs" mt="sm" leftSection={<IconPlus size={14} />} onClick={addExercise}>
           Adicionar exercício
         </Button>
       )}

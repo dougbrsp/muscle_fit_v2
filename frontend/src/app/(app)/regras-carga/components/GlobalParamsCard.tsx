@@ -2,7 +2,6 @@
 
 import { Group, NumberInput, Paper, Stack, Text, Textarea, Title } from '@mantine/core';
 import { RULE_LIMITS, toDraftNumber, type DraftNumber } from '@/lib/next-set-load-rules';
-import { BRAND } from '@/theme';
 
 /** Piso e teto de repetições (resolvem os valores "piso"/"teto" das regras) e notas da versão. */
 export function GlobalParamsCard({
@@ -21,7 +20,7 @@ export function GlobalParamsCard({
       <Stack gap="sm">
         <div>
           <Title order={4}>Parâmetros globais</Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             O piso e o teto de repetições são os valores de &quot;piso&quot; e &quot;teto&quot; nas condições de reps.
           </Text>
         </div>

@@ -9,7 +9,6 @@ import {
 } from '@/lib/exercise-redundancy-api';
 import { MUSCLE_ROLE_LABELS } from '@/lib/exercise-briefing';
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 
 /** Perfil de resistência em linhas; nunca infere valor: não cadastrado/`known: false` = desconhecido. */
 export function resistanceLines(r: RedundancyOption['resistance']): string[] {
@@ -118,18 +117,18 @@ export function OptionComparison({
       <Collapse in={open}>
         <Stack gap="xs">
           {status === 'failed' && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Comparação indisponível no momento.
             </Text>
           )}
           {status === 'loading' && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Carregando comparação…
             </Text>
           )}
           {data?.options?.map((o) => (
             <div key={o.index}>
-              <Text size="xs" fw={600} c={BRAND.textPrimary}>
+              <Text size="xs" fw={600} c="var(--mf-ink)">
                 Opção {o.index + 1}: {names[o.index] ?? ''}
               </Text>
               <List size="xs" spacing={0}>
@@ -138,7 +137,7 @@ export function OptionComparison({
                 ))}
               </List>
               {o.contributions.length > 0 && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   {o.contributions.map((c) => contributionText(c, muscleGroupNameById)).join(' · ')}
                 </Text>
               )}
@@ -146,13 +145,13 @@ export function OptionComparison({
           ))}
           {data?.items.map((p) => (
             <div key={`${p.a_index}-${p.b_index}`}>
-              <Text size="xs" fw={600} c={BRAND.textPrimary}>
+              <Text size="xs" fw={600} c="var(--mf-ink)">
                 Opção {p.a_index + 1} × Opção {p.b_index + 1}: {p.level_label}
               </Text>
               {p.matching.length > 0 && <Text size="xs">Igual: {p.matching.join('; ')}</Text>}
               {p.diverging.length > 0 && <Text size="xs">Muda: {p.diverging.join('; ')}</Text>}
               {p.limitations.length > 0 && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Limitações: {p.limitations.join('; ')}
                 </Text>
               )}

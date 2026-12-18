@@ -2,7 +2,6 @@
 
 import { SimpleGrid, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
-import { BRAND } from '@/theme';
 
 type Props = {
   /** Faixa "Prévia: Semana N" (mesmo `rotationWeek` da Semana). */
@@ -18,7 +17,7 @@ export function AnalysesView({ weekSelector, cards, panels }: Props) {
   return (
     <Stack gap="md" data-testid="analyses-view">
       {weekSelector}
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Leituras do rascunho em tela. Cada painel tem a sua unidade: não compare números de painéis diferentes.
       </Text>
       <SimpleGrid cols={{ base: 1, md: 2, lg: 3 }} spacing="md">

@@ -24,7 +24,6 @@ import {
   type ItemState,
 } from '@/lib/workout-plan-template-form';
 import type { SlotItemAlternative, SlotItemOptionParams } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { BlurCommitNumberInput, BlurCommitTextInput } from './BlurCommitInputs';
 import { ITEM_INPUT_LIMITS } from './itemEditFormModel';
 
@@ -146,7 +145,7 @@ function OptionParams({ item, option, onUpdate }: { item: ItemState; option: num
       </Button>
       <Collapse in={open} id={id}>
         <Stack gap="xs">
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             O número de repetições vem da progressão.
           </Text>
           <BlurCommitNumberInput
@@ -231,7 +230,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
     <Stack gap={4} data-testid="item-alternatives">
       {options.length > 1 && (
         <>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c="var(--mf-ink-2)">
             Uma posição, até {MAX_ALTERNATIVE_OPTIONS} opções, uma opção por ciclo. A cada ciclo a ficha usa uma opção,
             nesta ordem.
           </Text>
@@ -247,13 +246,13 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
                     withBorder
                     p="xs"
                     radius="sm"
-                    style={{ flex: '0 0 auto', width: 220, scrollSnapAlign: 'start', borderColor: BRAND.border }}
+                    style={{ flex: '0 0 auto', width: 220, scrollSnapAlign: 'start', borderColor: 'var(--mf-hairline)' }}
                     data-testid="item-option"
                   >
                     <Stack gap={4}>
                       {/* wrap: badge (~64 px) + 3 botões de 44 px passam dos ~200 px úteis do cartão */}
                       <Group justify="space-between" wrap="wrap" gap={4}>
-                        <Badge size="sm" variant="light" color="brand">
+                        <Badge size="sm" variant="light" color="mf">
                           Opção {n}
                         </Badge>
                         <Group gap={2} wrap="nowrap">
@@ -290,7 +289,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
                           )}
                         </Group>
                       </Group>
-                      <Text size="xs" c={label.inactive ? 'red' : BRAND.textPrimary} style={{ overflowWrap: 'anywhere' }}>
+                      <Text size="xs" c={label.inactive ? 'red' : 'var(--mf-ink)'} style={{ overflowWrap: 'anywhere' }}>
                         {label.text}
                       </Text>
                       {n >= 2 && <OptionParams item={item} option={n} onUpdate={onUpdate} />}
@@ -301,7 +300,7 @@ export function ItemAlternatives({ item, pairs, pairsLoading = false, onUpdate }
             </Group>
           </ScrollArea>
           {sequence && (
-            <Text size="xs" c={BRAND.textMuted} data-testid="rotation-sequence">
+            <Text size="xs" c="var(--mf-ink-2)" data-testid="rotation-sequence">
               {sequence}
             </Text>
           )}

@@ -4,7 +4,6 @@ import { Group, Loader, Paper, Table, Text, Title, Tooltip } from '@mantine/core
 import { formatPerSession } from '@/lib/methodology-volume';
 import { buildRoleActivationWeekly } from '@/lib/role-activation-weekly';
 import type { ActivationRole, PreviewActivationResponse } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { ROLE_STYLE } from './ItemActivationLine';
 
 const TITLE = 'Ativação por participação';
@@ -53,7 +52,7 @@ export function RoleActivationCard({
           {rows.map((row) => (
             <Table.Tr key={row.muscleGroup}>
               <Table.Td>
-                <Text size="xs" c={BRAND.textPrimary}>
+                <Text size="xs" c="var(--mf-ink)">
                   {row.muscleGroup}
                 </Text>
               </Table.Td>
@@ -65,7 +64,7 @@ export function RoleActivationCard({
                 </Table.Td>
               ))}
               <Table.Td ta="right">
-                <Text size="xs" fw={600} c={BRAND.textPrimary}>
+                <Text size="xs" fw={600} c="var(--mf-ink)">
                   {formatPerSession(row.total)}
                 </Text>
               </Table.Td>
@@ -77,7 +76,7 @@ export function RoleActivationCard({
   } else if (isPending) {
     body = (
       <Group justify="center" py="xs">
-        <Loader size="xs" color="brand" />
+        <Loader size="xs" color="mf" />
       </Group>
     );
   } else {
@@ -91,8 +90,8 @@ export function RoleActivationCard({
   }
 
   return (
-    <Paper withBorder radius="lg" p="md" h="100%" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-      <Title order={4} c={BRAND.textPrimary} mb={4}>
+    <Paper withBorder radius="lg" p="md" h="100%" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
+      <Title order={4} c="var(--mf-ink)" mb={4}>
         {TITLE}
       </Title>
       <Tooltip label={UNIT_HINT} multiline w={280} openDelay={400}>

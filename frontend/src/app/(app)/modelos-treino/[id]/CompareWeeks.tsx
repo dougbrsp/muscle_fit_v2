@@ -15,7 +15,6 @@ import {
 import { fetchCycleSimilarity } from '@/lib/exercise-redundancy-api';
 import type { SlotState } from '@/lib/workout-plan-template-form';
 import type { SlotItemAlternative } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 
 import {
   NO_PROFILE_LABEL,
@@ -46,14 +45,14 @@ export type CompareWeeksProps = {
   onDayChange: (localId: string) => void;
 };
 
-const STICKY = { position: 'sticky', left: 0, zIndex: 1, background: BRAND.bgElevated } as const;
+const STICKY = { position: 'sticky', left: 0, zIndex: 1, background: 'var(--mf-card)' } as const;
 
 function Cell({ cell }: { cell: WeekCell }) {
   const same = sameProfileText(cell.sameProfileWeeks);
   const p = cell.profile;
   return (
     <Stack gap={2}>
-      <Text size="sm" c={BRAND.textPrimary} style={{ overflowWrap: 'anywhere' }}>
+      <Text size="sm" c="var(--mf-ink)" style={{ overflowWrap: 'anywhere' }}>
         {cell.title}
         {cell.note && (
           <Text span size="xs" c="dimmed" fs="italic">
@@ -63,13 +62,13 @@ function Cell({ cell }: { cell: WeekCell }) {
         )}
       </Text>
       {cell.summary && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {cell.summary}
         </Text>
       )}
       {p && (
         <Group gap={4} wrap="wrap">
-          <Text size="xs" c={p.kind === 'profile' ? BRAND.textPrimary : BRAND.textMuted}>
+          <Text size="xs" c={p.kind === 'profile' ? 'var(--mf-ink)' : 'var(--mf-ink-2)'}>
             {p.kind === 'profile' ? p.label : p.kind === 'none' ? NO_PROFILE_LABEL : PROFILE_UNAVAILABLE_LABEL}
           </Text>
           {p.kind === 'profile' && p.suggested && (
@@ -111,7 +110,7 @@ export function CompareWeeks(props: CompareWeeksProps) {
   return (
     <Group align="flex-start" wrap="wrap" gap="lg" data-testid="compare-weeks">
       <Stack gap={6} w={{ base: '100%', sm: 200 }} role="radiogroup" aria-label="Dia a comparar" data-testid="compare-weeks-day-select">
-        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" fw={600} c="var(--mf-ink)">
           Escolha o dia
         </Text>
         {draftSlots.map((s, i) => {
@@ -123,13 +122,13 @@ export function CompareWeeks(props: CompareWeeksProps) {
               aria-checked={on}
               onClick={() => props.onDayChange(s.localId)}
               p="xs"
-              style={{ border: `1px solid ${on ? BRAND.orange : BRAND.border}`, borderRadius: 6 }}
+              style={{ border: `1px solid ${on ? 'var(--mf-accent)' : 'var(--mf-border-input)'}`, borderRadius: 6 }}
             >
               <Group gap="xs" wrap="nowrap">
-                <Text span aria-hidden c={BRAND.orange} w={14}>
+                <Text span aria-hidden c={'var(--mf-accent)'} w={14}>
                   {on ? '✓' : ''}
                 </Text>
-                <Text size="sm" c={BRAND.textPrimary}>
+                <Text size="sm" c="var(--mf-ink)">
                   {dayLabel(i)} {s.name}
                 </Text>
               </Group>
@@ -146,7 +145,7 @@ export function CompareWeeks(props: CompareWeeksProps) {
         ) : props.pairsLoading ? (
           <Skeleton height={140} role="status" aria-label="Carregando exercícios e perfis de resistência" />
         ) : !day || day.items.length === 0 ? (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {draftSlots.length === 0 ? 'O Modelo ainda não tem dias.' : 'Dia sem exercícios.'}
           </Text>
         ) : (
@@ -185,11 +184,11 @@ export function CompareWeeks(props: CompareWeeksProps) {
                         <Table.Tr key={r.key} data-testid={`compare-weeks-row-${r.position}`} data-no-variation={r.noVariation || undefined}>
                           <Table.Th scope="row" style={{ ...STICKY, fontWeight: 500, minWidth: 160 }}>
                             <Stack gap={2}>
-                              <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                              <Text size="sm" fw={600} c="var(--mf-ink)">
                                 Posição {r.position}
                               </Text>
                               {r.movement && (
-                                <Text size="xs" c={BRAND.textMuted}>
+                                <Text size="xs" c="var(--mf-ink-2)">
                                   {r.movement}
                                 </Text>
                               )}
@@ -209,7 +208,7 @@ export function CompareWeeks(props: CompareWeeksProps) {
                                 data-same-profile={c.sameProfileWeeks.length ? c.sameProfileWeeks.join(',') : undefined}
                                 style={{
                                   position: 'relative',
-                                  ...(c.sameProfileWeeks.length ? { background: 'rgba(255,149,0,0.12)' } : {}),
+                                  ...(c.sameProfileWeeks.length ? { background: 'color-mix(in srgb, var(--mf-accent) 12%, transparent)' } : {}),
                                 }}
                               >
                                 {cmp && (
@@ -256,7 +255,7 @@ export function CompareWeeks(props: CompareWeeksProps) {
                       {simEnabled && !sim.isError && (
                         <Table.Tr data-testid="compare-weeks-similarity-summary">
                           <Table.Th scope="row" style={{ ...STICKY, fontWeight: 500 }}>
-                            <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                            <Text size="sm" fw={600} c="var(--mf-ink)">
                               Similaridade × C1
                             </Text>
                           </Table.Th>
@@ -283,11 +282,11 @@ export function CompareWeeks(props: CompareWeeksProps) {
                   </Table>
                 </Table.ScrollContainer>
                 {simEnabled && sim.isError && (
-                  <Text size="xs" c={BRAND.textMuted} role="status" data-testid="compare-weeks-similarity-error">
+                  <Text size="xs" c="var(--mf-ink-2)" role="status" data-testid="compare-weeks-similarity-error">
                     Semelhança entre ciclos indisponível no momento.
                   </Text>
                 )}
-                <Text size="xs" c={BRAND.textMuted} id="compare-weeks-legend" data-testid="compare-weeks-legend">
+                <Text size="xs" c="var(--mf-ink-2)" id="compare-weeks-legend" data-testid="compare-weeks-legend">
                   Exercício da opção planejada em cada ciclo da rotação, séries planejadas e perfil de resistência.
                   Laranja e selo &quot;mesmo perfil = C1&quot; = mesmo perfil de resistência que o ciclo indicado (é
                   informação, não erro). &quot;{SUGGESTED_PROFILE_LABEL}&quot; = perfil ainda não revisado.

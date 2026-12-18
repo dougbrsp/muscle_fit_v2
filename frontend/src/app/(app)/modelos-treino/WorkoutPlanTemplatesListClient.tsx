@@ -27,7 +27,6 @@ import {
   type WorkoutPlanTemplateDetail,
   type WorkoutPlanTemplateListItem,
 } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { TrainingGoalBadge } from '@/components/TrainingGoalBadge';
 import { AssignTemplateModal } from './AssignTemplateModal';
 import {
@@ -166,7 +165,7 @@ export function WorkoutPlanTemplatesListClient() {
   if (currentUserQuery.isSuccess && !canManage) {
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Modelos de treino
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />} radius="md">
@@ -179,7 +178,7 @@ export function WorkoutPlanTemplatesListClient() {
   if (forbidden) {
     return (
       <Stack gap="md">
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Modelos de treino
         </Title>
         <Alert color="red" icon={<IconAlertTriangle size={16} />} radius="md">
@@ -202,10 +201,10 @@ export function WorkoutPlanTemplatesListClient() {
     <Stack gap="xl">
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <div>
-          <Title order={1} c={BRAND.textPrimary}>
+          <Title order={1} c="var(--mf-ink)">
             Modelos de treino
           </Title>
-          <Text c={BRAND.textMuted} size="md">
+          <Text c="var(--mf-ink-2)" size="md">
             Monte fichas-modelo reutilizáveis com slots cíclicos de grupo muscular/cardio e atribua a usuários. O
             motor de geração de ficha usa o modelo atribuído ao usuário antes de cair no comportamento padrão
             (ABC/Full Body).
@@ -216,14 +215,14 @@ export function WorkoutPlanTemplatesListClient() {
             <Stack gap={2} align="flex-start" display={desktop ? undefined : 'contents'}>
               <Button
                 variant="light"
-                color="brand"
+                color="mf"
                 leftSection={<IconSparkles size={16} />}
                 onClick={openPeriodization}
               >
                 {desktop ? 'Gerar com IA' : 'Gerar modelo automaticamente'}
               </Button>
               {desktop && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   A IA monta um rascunho a partir do seu objetivo.
                 </Text>
               )}
@@ -232,14 +231,14 @@ export function WorkoutPlanTemplatesListClient() {
           {ctrl.canEdit && (
             <Stack gap={2} align="flex-start" display={desktop ? undefined : 'contents'}>
               <Button
-                color="brand"
+                color="mf"
                 leftSection={<IconPlus size={16} />}
                 onClick={() => router.push('/modelos-treino/novo')}
               >
                 Novo modelo
               </Button>
               {desktop && (
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c="var(--mf-ink-2)">
                   Você monta do zero, slot a slot.
                 </Text>
               )}
@@ -248,7 +247,7 @@ export function WorkoutPlanTemplatesListClient() {
         </Group>
       </Group>
 
-      {(currentUserQuery.isLoading || templatesQuery.isLoading) && <Text c={BRAND.textMuted}>Carregando...</Text>}
+      {(currentUserQuery.isLoading || templatesQuery.isLoading) && <Text c="var(--mf-ink-2)">Carregando...</Text>}
       {templatesQuery.isError && !forbidden && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
           {errorMessage(templatesQuery.error, 'Não foi possível carregar os modelos de treino.')}
@@ -286,7 +285,7 @@ export function WorkoutPlanTemplatesListClient() {
             onChange={(v) => setFilters({ ...filters, status: (v ?? 'todos') as TemplateStatusFilter })}
           />
           <Switch
-            color="brand"
+            color="mf"
             label="Só os meus"
             checked={filters.onlyMine}
             onChange={(e) => setFilters({ ...filters, onlyMine: e.currentTarget.checked })}
@@ -327,7 +326,7 @@ export function WorkoutPlanTemplatesListClient() {
                     <Group gap={6} wrap="nowrap">
                       <Text
                         fw={600}
-                        c={BRAND.textPrimary}
+                        c="var(--mf-ink)"
                         style={{ cursor: 'pointer' }}
                         onClick={desktop ? undefined : () => router.push(`/modelos-treino/${template.id}`)}
                       >
@@ -358,12 +357,12 @@ export function WorkoutPlanTemplatesListClient() {
                       )}
                     </Group>
                     {template.description && (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         {template.description}
                       </Text>
                     )}
                     {template.created_by_username && (
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c="var(--mf-ink-2)">
                         Dono: {item.isOwner ? 'você' : template.created_by_username}
                       </Text>
                     )}
@@ -374,13 +373,13 @@ export function WorkoutPlanTemplatesListClient() {
                     </Badge>
                   </Table.Td>
                   <Table.Td>
-                    <Badge variant="light" color="brand">
+                    <Badge variant="light" color="mf">
                       {template.assignments_count}
                     </Badge>
                   </Table.Td>
                   <Table.Td onClick={desktop ? (e) => e.stopPropagation() : undefined}>
                     <Switch
-                      color="brand"
+                      color="mf"
                       checked={template.is_active}
                       label={template.is_active ? 'Ativo' : 'Inativo'}
                       disabled={!item.canWrite}
@@ -395,7 +394,7 @@ export function WorkoutPlanTemplatesListClient() {
                         <Button
                           size="xs"
                           variant="light"
-                          color="brand"
+                          color="mf"
                           onClick={() => router.push(`/modelos-treino/${template.id}`)}
                         >
                           {item.canWrite ? 'Editar' : 'Ver'}
@@ -448,7 +447,7 @@ export function WorkoutPlanTemplatesListClient() {
                           <Button
                             size="xs"
                             variant="light"
-                            color="brand"
+                            color="mf"
                             onClick={() => router.push(`/modelos-treino/${template.id}`)}
                           >
                             {item.canWrite ? 'Editar' : 'Ver'}
@@ -457,7 +456,7 @@ export function WorkoutPlanTemplatesListClient() {
                             <Button
                               size="xs"
                               variant="light"
-                              color="brand"
+                              color="mf"
                               leftSection={<IconChartBar size={14} />}
                               onClick={() => router.push(`/diagnostico-volume/${template.id}`)}
                             >
@@ -468,7 +467,7 @@ export function WorkoutPlanTemplatesListClient() {
                             <Button
                               size="xs"
                               variant="light"
-                              color="brand"
+                              color="mf"
                               leftSection={<IconUsers size={14} />}
                               onClick={() => openAssignModal(template)}
                             >
@@ -479,7 +478,7 @@ export function WorkoutPlanTemplatesListClient() {
                             <Button
                               size="xs"
                               variant="light"
-                              color="brand"
+                              color="mf"
                               leftSection={<IconCopy size={14} />}
                               loading={duplicateMutation.isPending && duplicateMutation.variables === template.id}
                               onClick={() => duplicateMutation.mutate(template.id)}
@@ -507,7 +506,7 @@ export function WorkoutPlanTemplatesListClient() {
               {items.length === 0 && (
                 <Table.Tr>
                   <Table.Td colSpan={6}>
-                    <Text c={BRAND.textMuted} ta="center" py="md">
+                    <Text c="var(--mf-ink-2)" ta="center" py="md">
                       {allItems.length > 0 ? 'Nenhum modelo corresponde aos filtros.' : 'Nenhum modelo de treino cadastrado ainda.'}
                     </Text>
                   </Table.Td>
@@ -527,7 +526,7 @@ export function WorkoutPlanTemplatesListClient() {
         radius={isMobile ? 0 : undefined}
       >
         <Stack gap="md">
-          <Text c={BRAND.textPrimary}>
+          <Text c="var(--mf-ink)">
             Excluir o modelo &quot;{deleteTarget?.name}&quot;? Essa ação não pode ser desfeita e remove também suas
             atribuições ({deleteTarget?.assignments_count ?? 0}).
           </Text>

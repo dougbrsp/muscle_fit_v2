@@ -95,7 +95,7 @@ function Block({
       p="sm"
       role="group"
       aria-labelledby={id}
-      style={{ background: BRAND.bgElevated, borderColor: on ? BRAND.orange : BRAND.border }}
+      style={{ background: 'var(--mf-card)', borderColor: on ? 'var(--mf-accent)' : 'var(--mf-hairline)' }}
       data-testid="advanced-block"
     >
       <Group justify="space-between" wrap="nowrap" mb={on && children ? 'xs' : 0}>
@@ -201,9 +201,9 @@ export function AdvancedItemEditor(props: Props) {
       component="section"
       aria-labelledby="advanced-editor-title"
       data-testid="advanced-item-editor"
-      style={{ display: 'flex', flexDirection: 'column', height: '100%', background: BRAND.bg, borderColor: BRAND.border }}
+      style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--mf-bg)', borderColor: 'var(--mf-hairline)' }}
     >
-      <Group justify="space-between" wrap="wrap" gap="xs" p="sm" style={{ borderBottom: `1px solid ${BRAND.border}` }}>
+      <Group justify="space-between" wrap="wrap" gap="xs" p="sm" style={{ borderBottom: `1px solid var(--mf-hairline)` }}>
         <Box style={{ minWidth: 0 }}>
           <Title order={4} id="advanced-editor-title" ref={headingRef} tabIndex={-1} style={{ outline: 'none', overflowWrap: 'anywhere' }}>
             {day} › {title}
@@ -214,7 +214,7 @@ export function AdvancedItemEditor(props: Props) {
           </Text>
         </Box>
         {/* Fora do fieldset: em leitura dá para navegar e sair. */}
-        <Button variant="gradient" gradient={BRAND.gradient} onClick={props.onDone}>
+        <Button variant="gradient" gradient={BRAND.gradient} className="mf-button-primary" onClick={props.onDone}>
           Concluir exercício
         </Button>
       </Group>
@@ -254,8 +254,10 @@ export function AdvancedItemEditor(props: Props) {
                   style={{
                     borderRadius: 6,
                     padding: '6px 8px',
-                    border: `1px solid ${selected ? BRAND.orange : BRAND.border}`,
-                    background: selected ? BRAND.bgSurface : BRAND.bgElevated,
+                    border: `1px solid ${selected ? 'var(--mf-accent)' : 'var(--mf-border-input)'}`,
+                    background: selected ? 'var(--mf-surface)' : 'var(--mf-surface-muted)',
+                    // 2px de forma no claro (1px de borda + 1px inset, sem layout shift); escuro intacto
+                    boxShadow: selected ? 'inset 0 0 0 1px light-dark(var(--mf-accent), transparent)' : undefined,
                     opacity: enabled ? 1 : 0.5,
                     cursor: enabled ? 'pointer' : 'not-allowed',
                   }}
@@ -268,7 +270,7 @@ export function AdvancedItemEditor(props: Props) {
                   </Text>
                   <Group gap={4} mt={2} wrap="wrap">
                     {exerciseBadges(it, techniqueLabel).map((b) => (
-                      <Badge key={b.key} size="xs" variant="light" color={b.key === 'technique' ? 'grape' : 'brand'}>
+                      <Badge key={b.key} size="xs" variant="light" color={b.key === 'technique' ? 'grape' : 'mf'}>
                         {b.label}
                       </Badge>
                     ))}
@@ -358,7 +360,7 @@ export function AdvancedItemEditor(props: Props) {
               Editando a opção {option}
             </Text>
           )}
-          <Paper withBorder radius="md" p="sm" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+          <Paper withBorder radius="md" p="sm" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
             <Stack gap="xs">
               {executionLines(view, withPrep, techniqueLabel, time).map((l) => (
                 <Box key={l.key} data-testid="advanced-execution-line">
@@ -377,7 +379,7 @@ export function AdvancedItemEditor(props: Props) {
                   </Text>
                 </Box>
               ))}
-              <Group justify="space-between" pt="xs" style={{ borderTop: `1px solid ${BRAND.border}` }}>
+              <Group justify="space-between" pt="xs" style={{ borderTop: `1px solid var(--mf-hairline)` }}>
                 <Text size="sm">Tempo estimado neste exercício</Text>
                 <Text size="sm" fw={700} data-testid="advanced-exercise-time">
                   ~{formatRestSeconds(time.totalSeconds)}

@@ -4,7 +4,6 @@ import { Alert, Loader, Stack, Table, Text } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { ApiError } from '@/lib/api';
 import { formatIndexPercent, type IntensityDensityGroupRow } from '@/lib/intensity-density';
-import { BRAND } from '@/theme';
 import { directionTextColor, IntensityDensityBar } from './IntensityDensityBar';
 
 export type IntensityDensityTableProps = {
@@ -23,7 +22,7 @@ export type IntensityDensityTableProps = {
 export function IntensityDensityTable({ rows, hasAnyFilledSlot, isPending, isError, error }: IntensityDensityTableProps) {
   if (!hasAnyFilledSlot) {
     return (
-      <Text c={BRAND.textMuted} size="sm">
+      <Text c="var(--mf-ink-2)" size="sm">
         Preencha ao menos um slot para ver intensidade e densidade.
       </Text>
     );
@@ -32,7 +31,7 @@ export function IntensityDensityTable({ rows, hasAnyFilledSlot, isPending, isErr
   if (isPending) {
     return (
       <Stack align="center" py="md">
-        <Loader size="sm" color="brand" />
+        <Loader size="sm" color="mf" />
       </Stack>
     );
   }
@@ -47,7 +46,7 @@ export function IntensityDensityTable({ rows, hasAnyFilledSlot, isPending, isErr
 
   if (rows.length === 0) {
     return (
-      <Text c={BRAND.textMuted} size="sm">
+      <Text c="var(--mf-ink-2)" size="sm">
         Nenhum grupo principal ou secundário na janela de 7 dias.
       </Text>
     );
@@ -69,7 +68,7 @@ export function IntensityDensityTable({ rows, hasAnyFilledSlot, isPending, isErr
           {rows.map((row) => (
             <Table.Tr key={row.muscleGroup}>
               <Table.Td>
-                <Text size="sm" c={BRAND.textPrimary}>
+                <Text size="sm" c="var(--mf-ink)">
                   {row.muscleGroup}
                 </Text>
               </Table.Td>
@@ -77,12 +76,12 @@ export function IntensityDensityTable({ rows, hasAnyFilledSlot, isPending, isErr
                 <IntensityDensityBar row={row} withLegend />
               </Table.Td>
               <Table.Td ta="right">
-                <Text size="sm" c={BRAND.textPrimary}>
+                <Text size="sm" c="var(--mf-ink)">
                   {formatIndexPercent(row.intensity)}
                 </Text>
               </Table.Td>
               <Table.Td ta="right">
-                <Text size="sm" c={BRAND.textPrimary}>
+                <Text size="sm" c="var(--mf-ink)">
                   {formatIndexPercent(row.density)}
                 </Text>
               </Table.Td>

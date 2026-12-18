@@ -14,7 +14,6 @@ import {
   rotationWeekToSend,
   type RotationWeeksResponse,
 } from '@/lib/rotation-week';
-import { BRAND } from '@/theme';
 
 /**
  * Ciclos da rotação do Modelo para o dia escolhido (#483) e a escolha do usuário (`null` = padrão).
@@ -51,8 +50,8 @@ export function RotationWeekSelect({ data, isLoading, isError, value, onChange, 
   if (isLoading) {
     return (
       <Group gap="xs" role="status">
-        <Loader size="xs" color="brand" />
-        <Text size="xs" c={BRAND.textMuted}>
+        <Loader size="xs" color="mf" />
+        <Text size="xs" c="var(--mf-ink-2)">
           Carregando ciclos da rotação...
         </Text>
       </Group>
@@ -60,7 +59,7 @@ export function RotationWeekSelect({ data, isLoading, isError, value, onChange, 
   }
   if (isError) {
     return (
-      <Text size="xs" c={BRAND.textMuted} role="status">
+      <Text size="xs" c="var(--mf-ink-2)" role="status">
         Não foi possível carregar os ciclos da rotação; a ficha usa o ciclo automático.
       </Text>
     );
@@ -88,11 +87,11 @@ export function RotationWeekLine({ source }: { source: unknown }) {
   const sourceText = rotationSourceText(ref.source);
   return (
     <Group gap="xs" data-testid="rotation-week-line">
-      <Text size="sm" fw={600} c={BRAND.textPrimary}>
+      <Text size="sm" fw={600} c="var(--mf-ink)">
         {rotationReferenceText(ref)}
       </Text>
       {sourceText && (
-        <Badge size="sm" variant="light" color={ref.source === 'user' ? 'brand' : 'gray'}>
+        <Badge size="sm" variant="light" color={ref.source === 'user' ? 'mf' : 'gray'}>
           {sourceText}
         </Badge>
       )}

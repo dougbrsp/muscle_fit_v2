@@ -7,7 +7,6 @@ import { EquipmentPhoto } from '@/components/EquipmentPhoto';
 import type { ItemActivationSummary } from '@/lib/item-activation-summary';
 import { priorFatigueColor, priorFatigueLabel } from '@/lib/prior-fatigue';
 import type { PriorFatigue } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { ItemActivationRoleLines } from '../ItemActivationLine';
 import { DragHandle, type SortableHandle } from './sortable';
 
@@ -17,12 +16,12 @@ import { DragHandle, type SortableHandle } from './sortable';
  * recolhido, nos dois modos e no cardio.
  */
 export function itemCardBackground(itemIndex: number): string {
-  return itemIndex % 2 === 0 ? BRAND.bgElevated : BRAND.bgSurface;
+  return itemIndex % 2 === 0 ? 'var(--mf-surface-muted)' : 'var(--mf-surface)';
 }
 
 export function itemCardStyle(itemIndex: number): CSSProperties {
   // `relative`: âncora da faixa de fadiga prévia (`PriorFatigueStripe`).
-  return { borderColor: BRAND.border, background: itemCardBackground(itemIndex), position: 'relative' };
+  return { borderColor: 'var(--mf-hairline)', background: itemCardBackground(itemIndex), position: 'relative' };
 }
 
 /**
@@ -174,7 +173,7 @@ export function ItemCollapsedSummary({
         <Text
           size="sm"
           fw={600}
-          c={BRAND.textPrimary}
+          c="var(--mf-ink)"
           style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}
           data-testid="item-collapsed-title"
         >
@@ -183,13 +182,13 @@ export function ItemCollapsedSummary({
         <ItemCollapseToggle collapsed onToggle={onExpand} />
       </Group>
       {exercise && (
-        <Text size="xs" fw={500} c={BRAND.textPrimary} truncate="end" title={exercise} data-testid="item-collapsed-exercise">
+        <Text size="xs" fw={500} c="var(--mf-ink)" truncate="end" title={exercise} data-testid="item-collapsed-exercise">
           {exercise}
         </Text>
       )}
       <Text
         size="xs"
-        c={detailMuted ? 'dimmed' : BRAND.textMuted}
+        c={detailMuted ? 'dimmed' : 'var(--mf-ink-2)'}
         truncate="end"
         title={detail}
         data-testid="item-collapsed-detail"
@@ -208,7 +207,7 @@ export function ItemCollapsedSummary({
             <Badge
               size="xs"
               variant="light"
-              color="brand"
+              color="mf"
               maw="100%"
               title={otherOptions?.length ? `Outras opções: ${otherOptions.join(' · ')}` : undefined}
               data-testid="item-collapsed-options"

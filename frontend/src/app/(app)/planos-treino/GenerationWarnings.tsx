@@ -6,7 +6,6 @@ import { optionBadgeText, type RotationAuditEntry } from '@/lib/alternative-rota
 import { formatInsufficientVolumeGroup } from '@/lib/generation-warnings-format';
 import type { WorkoutPlanDraft } from '@/lib/workout-plans-types';
 import { exerciseWithGroupLabel, recoveryExcludedGroups } from '@/lib/generation-warnings';
-import { BRAND } from '@/theme';
 import { RotationWeekLine } from './RotationWeekSelect';
 
 type Props = {
@@ -50,8 +49,8 @@ export function GenerationWarnings({ draft, rotationAudit }: Props) {
       <RotationWeekLine source={draft} />
 
       {draft.generation_summary && (
-        <Alert color="brand" variant="light" icon={<IconInfoCircle />} title="Resumo da geração">
-          <Text size="sm" c={BRAND.textPrimary} style={{ whiteSpace: 'pre-wrap' }}>
+        <Alert color="mf" variant="light" icon={<IconInfoCircle />} title="Resumo da geração">
+          <Text size="sm" c="var(--mf-ink)" style={{ whiteSpace: 'pre-wrap' }}>
             {draft.generation_summary}
           </Text>
         </Alert>

@@ -3,7 +3,6 @@
 import { ActionIcon, Box, Group, SegmentedControl, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { IconArrowLeft, IconPencil } from '@tabler/icons-react';
 import { forwardRef, useState, type ReactNode } from 'react';
-import { BRAND } from '@/theme';
 import { BlurCommitTextInput } from './BlurCommitInputs';
 import { EDITOR_STATUS_COLOR, EDITOR_STATUS_LABEL, type EditorStatus } from './editorHeaderModel';
 
@@ -43,7 +42,7 @@ function StatusDot({ status, detail }: { status: EditorStatus; detail?: string }
           h={10}
           style={{ borderRadius: '50%', background: `var(--mantine-color-${EDITOR_STATUS_COLOR[status]}-6)` }}
         />
-        <Text size="sm" c={BRAND.textMuted} role="status">
+        <Text size="sm" c="var(--mf-ink-2)" role="status">
           {label}
         </Text>
       </Group>
@@ -79,15 +78,15 @@ export const DesktopEditorHeader = forwardRef<HTMLDivElement, Props>(function De
         position: 'sticky',
         top: 'var(--app-shell-header-offset, 0rem)',
         zIndex: 20,
-        background: BRAND.bg,
-        borderBottom: `1px solid ${BRAND.border}`,
+        background: 'var(--mf-bg)',
+        borderBottom: `1px solid var(--mf-hairline)`,
         paddingBottom: 'var(--mantine-spacing-xs)',
       }}
     >
       <Stack gap="xs">
         <Group justify="space-between" align="center" wrap="wrap" gap="sm">
           <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: '1 1 320px' }}>
-            <ActionIcon variant="light" color="brand" onClick={onBack} aria-label="Voltar">
+            <ActionIcon variant="light" color="mf" onClick={onBack} aria-label="Voltar">
               <IconArrowLeft size={18} />
             </ActionIcon>
             {editingName && !readOnly ? (
@@ -111,7 +110,7 @@ export const DesktopEditorHeader = forwardRef<HTMLDivElement, Props>(function De
                   order={3}
                   lineClamp={2}
                   title={shownName}
-                  c={name.trim() ? BRAND.textPrimary : BRAND.textMuted}
+                  c={name.trim() ? 'var(--mf-ink)' : 'var(--mf-ink-2)'}
                   style={{ minWidth: 0, overflowWrap: 'anywhere' }}
                 >
                   {shownName}
@@ -141,7 +140,7 @@ export const DesktopEditorHeader = forwardRef<HTMLDivElement, Props>(function De
         {/* SegmentedControl (grupo de rádios): as vistas são renderizadas pelo builder, sem Tabs.Panel. */}
         <SegmentedControl
           aria-label="Vistas do editor"
-          color="brand"
+          color="mf"
           w="fit-content"
           value={tab}
           onChange={(v) => onTabChange(v as DesktopEditorTab)}

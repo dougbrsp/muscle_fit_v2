@@ -43,7 +43,6 @@ import { EquipmentPhoto } from '@/components/EquipmentPhoto';
 import { formatRestSeconds } from '@/lib/template-time-estimate';
 import { priorFatigueLabel } from '@/lib/prior-fatigue';
 import type { PriorFatigue } from '@/lib/workout-plan-templates-types';
-import { BRAND } from '@/theme';
 import { canOpenAdvanced, exerciseBadges, exerciseSummary } from './advancedEditorModel';
 import { BlurCommitTextInput } from './BlurCommitInputs';
 import { PriorFatigueStripe } from './ItemCollapsedSummary';
@@ -191,8 +190,8 @@ function ItemRow(props: {
           // `relative` + recuo: âncora e espaço da faixa de fadiga prévia (`PriorFatigueStripe`).
           position: 'relative',
           padding: fatigue ? '6px 8px 6px 14px' : '6px 8px',
-          border: `1px solid ${selected ? BRAND.orange : 'transparent'}`,
-          background: selected ? BRAND.bgSurface : 'transparent',
+          border: `1px solid ${selected ? 'var(--mf-accent)' : 'transparent'}`,
+          background: selected ? 'var(--mf-surface)' : 'transparent',
         }}
       >
         <PriorFatigueStripe priorFatigue={fatigue} />
@@ -204,7 +203,7 @@ function ItemRow(props: {
             <EquipmentPhoto photoUrl={thumb.photoUrl} alt={thumb.alt} size={40} />
           </Box>
           <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
-            <Text size="sm" fw={600} c={state === 'unset' ? 'dimmed' : BRAND.textPrimary} style={WRAP}>
+            <Text size="sm" fw={600} c={state === 'unset' ? 'dimmed' : 'var(--mf-ink)'} style={WRAP}>
               {title}
             </Text>
             {state === 'sheet_resolves' && (
@@ -213,7 +212,7 @@ function ItemRow(props: {
               </Badge>
             )}
             {blockSummary && (
-              <Text size="xs" c={BRAND.textMuted} style={WRAP} data-testid="week-item-block-summary">
+              <Text size="xs" c="var(--mf-ink-2)" style={WRAP} data-testid="week-item-block-summary">
                 {blockSummary}
               </Text>
             )}
@@ -228,7 +227,7 @@ function ItemRow(props: {
                     multiline
                     maw={320}
                   >
-                    <Badge size="xs" variant="light" color="brand" maw="100%" leftSection={<IconRepeat size={10} />}>
+                    <Badge size="xs" variant="light" color="mf" maw="100%" leftSection={<IconRepeat size={10} />}>
                       {rotation}
                     </Badge>
                   </Tooltip>
@@ -239,7 +238,7 @@ function ItemRow(props: {
                     key={b.key}
                     size="xs"
                     variant="light"
-                    color={b.key === 'technique' ? 'grape' : 'brand'}
+                    color={b.key === 'technique' ? 'grape' : 'mf'}
                     maw="100%"
                     title={b.key === 'technique' ? `Técnica avançada: ${b.label}` : undefined}
                     data-testid="week-item-badge"
@@ -267,7 +266,7 @@ function ItemRow(props: {
             )}
             {p.renderItemExtra?.(slot, item)}
           </Stack>
-          <Text size="sm" c={BRAND.textMuted} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
+          <Text size="sm" c="var(--mf-ink-2)" style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
             {summary ?? '—'}
           </Text>
         </Group>
@@ -302,14 +301,14 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
   const canDuplicate = p.canAddSlot ?? true;
   return (
     // tabIndex -1: alvo de foco do "Editar este dia" mesmo sem controle habilitado (somente leitura).
-    <Paper withBorder radius="md" p="sm" tabIndex={-1} style={{ background: BRAND.bgElevated }} data-testid="week-slot">
+    <Paper withBorder radius="md" p="sm" tabIndex={-1} style={{ background: 'var(--mf-card)' }} data-testid="week-slot">
       <Group gap="xs" wrap="wrap" align="center" mb={4}>
-        <Badge size="md" variant="filled" color="brand" style={{ flexShrink: 0 }}>
+        <Badge size="md" variant="filled" color="mf" style={{ flexShrink: 0 }}>
           {day}
         </Badge>
         <Box style={{ flex: '1 1 160px', minWidth: 0 }}>
           {p.readOnly ? (
-            <Text fw={700} c={BRAND.textPrimary} style={WRAP}>
+            <Text fw={700} c="var(--mf-ink)" style={WRAP}>
               {name}
             </Text>
           ) : (
@@ -372,7 +371,7 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
         )}
       </Group>
       {(!rest || slot.items.length > 0) && (
-        <Text size="xs" c={BRAND.textMuted} mb={4} data-testid="week-slot-summary">
+        <Text size="xs" c="var(--mf-ink-2)" mb={4} data-testid="week-slot-summary">
           {daySummaryText(summary)}
         </Text>
       )}
@@ -446,9 +445,9 @@ function SlotBand({ slot, slotIndex, p }: { slot: SlotState; slotIndex: number; 
 function WeekTotals({ slots, volumeMode, rotationWeek }: Pick<WeekOverviewProps, 'slots' | 'volumeMode' | 'rotationWeek'>) {
   const total = weekTotals(volumeMode, slots, rotationWeek);
   return (
-    <Paper withBorder radius="md" p="sm" style={{ background: BRAND.bgSurface }} data-testid="week-totals">
-      <Text size="sm" c={BRAND.textMuted} style={WRAP}>
-        <Text span fw={700} c={BRAND.textPrimary}>Total da semana:</Text> {daySummaryText(total)}
+    <Paper withBorder radius="md" p="sm" style={{ background: 'var(--mf-surface)' }} data-testid="week-totals">
+      <Text size="sm" c="var(--mf-ink-2)" style={WRAP}>
+        <Text span fw={700} c="var(--mf-ink)">Total da semana:</Text> {daySummaryText(total)}
         {total.totalSeconds != null && <> · tempo estimado {formatRestSeconds(total.totalSeconds)}</>}
       </Text>
     </Paper>

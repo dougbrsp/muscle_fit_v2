@@ -7,7 +7,6 @@ import { toActivationPayloadItem } from '@/lib/activation-payload';
 import { apiFetch } from '@/lib/api';
 import type { MuscleActivationRow } from '@/lib/analytics-types';
 import type { MuscleActivationPreviewInput, WorkoutPlanExercise } from '@/lib/workout-plans-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   exercises: WorkoutPlanExercise[];
@@ -48,14 +47,14 @@ export function MuscleActivationPreview({ exercises }: Props) {
 
   if (payload.exercises.length === 0) {
     return (
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Sem exercícios vinculados ao catálogo canônico ainda para calcular a ativação muscular.
       </Text>
     );
   }
 
   if (activationQuery.isLoading) {
-    return <Loader size="sm" color="brand" />;
+    return <Loader size="sm" color="mf" />;
   }
 
   const items = activationQuery.data?.items || [];
@@ -85,7 +84,7 @@ export function MuscleActivationPreview({ exercises }: Props) {
           {items.length === 0 && (
             <Table.Tr>
               <Table.Td colSpan={5}>
-                <Text c={BRAND.textMuted} ta="center">
+                <Text c="var(--mf-ink-2)" ta="center">
                   Nenhum dado de ativação calculado.
                 </Text>
               </Table.Td>
