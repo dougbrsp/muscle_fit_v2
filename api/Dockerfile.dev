@@ -11,7 +11,7 @@
 #   -> linha "Digest:"
 # e troque o MESMO digest em TODOS os api/Dockerfile* e em
 # api/scripts/lock-requirements.sh (os locks sao compilados nessa imagem).
-FROM public.ecr.aws/docker/library/python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159
+FROM public.ecr.aws/docker/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
