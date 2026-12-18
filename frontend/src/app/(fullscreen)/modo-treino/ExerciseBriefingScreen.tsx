@@ -61,7 +61,6 @@ import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
 import type { WeightUnit } from '@/lib/weight-units';
 import type { GroupFatigueReading, MidExerciseExtra } from '@/lib/workout-mode-types';
 import type { ExerciseCardSummary } from '@/lib/workout-plans-types';
-import { BRAND, WORKOUT_MODE_TOKENS } from '@/theme';
 import { ExerciseCardViewer } from './ExerciseCardViewer';
 import { ClampText } from './ui/ClampText';
 import { ExerciseTitleRow } from './ui/ExerciseTitleRow';
@@ -72,7 +71,7 @@ import { NextExerciseLine } from './ui/NextExerciseLine';
 import { SectionAccordion } from './ui/SectionAccordion';
 import { StatusChip } from './ui/StatusChip';
 import { WorkoutActionBar } from './ui/WorkoutActionBar';
-import { WORKOUT_MODE_CSS_VARS } from './ui/workout-mode-css-vars';
+import { WM_COLOR, WORKOUT_MODE_CSS_VARS, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 import styles from './workout-mode.module.css';
 
 /**
@@ -311,7 +310,7 @@ function BriefingManufacturer({ equipment }: { equipment: NonNullable<ExerciseBr
 
   return (
     <Group gap="xs" wrap="nowrap" data-testid="briefing-manufacturer">
-      <Text size="xs" c={BRAND.textMuted}>
+      <Text size="xs" c={WM_COLOR.textMuted}>
         Fabricante: {label || '—'}
       </Text>
       {canEdit && (
@@ -411,15 +410,15 @@ export function BriefingInstructions({
             width={32}
             height={48}
             decoding="async"
-            style={{ borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: BRAND.bgSurface }}
+            style={{ borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: WM_COLOR.surfaceAlt }}
           />
           <span className={styles.linkRowText}>
             Card de como executar
-            <span style={{ display: 'block', color: BRAND.textMuted, fontSize: 12, fontWeight: 600 }}>
+            <span style={{ display: 'block', color: WM_COLOR.textMuted, fontSize: 12, fontWeight: 600 }}>
               Toque para ampliar
             </span>
           </span>
-          <IconChevronRight size={18} color={BRAND.textMuted} aria-hidden="true" />
+          <IconChevronRight size={18} style={{ color: WM_COLOR.textMuted }} aria-hidden="true" />
         </UnstyledButton>
       )}
     </div>
@@ -526,7 +525,7 @@ export function ExerciseBriefingView({
       <StatusChip
         icon={<IconChartBar size={12} />}
         label={badge.label}
-        color={badge.hex || BRAND.textMuted}
+        color={badge.hex || WM_COLOR.textMuted}
         testId="briefing-performance"
         size="sm"
       />
@@ -534,7 +533,7 @@ export function ExerciseBriefingView({
       <StatusChip
         icon={<IconChartBar size={12} />}
         label={NO_COMPARISON_LABEL}
-        color={BRAND.textMuted}
+        color={WM_COLOR.textMuted}
         testId="briefing-no-comparison"
         size="sm"
       />
@@ -553,7 +552,7 @@ export function ExerciseBriefingView({
           <>
             {goalBadge}
             {data?.exercise.is_unilateral && showExerciseContent && (
-              <StatusChip label="Unilateral" color={WORKOUT_MODE_TOKENS.orangeSoft} size="sm" />
+              <StatusChip label="Unilateral" color={WM_COLOR.orangeSoft} size="sm" />
             )}
             {groupFatigue !== undefined && <MuscleFatigueChip reading={groupFatigue} />}
           </>
@@ -564,8 +563,8 @@ export function ExerciseBriefingView({
 
       {isLoading && (
         <Group gap="xs">
-          <Loader size="xs" color="brand" />
-          <Text size="xs" c={BRAND.textMuted}>
+          <Loader size="xs" color="mf" />
+          <Text size="xs" c={WM_COLOR.textMuted}>
             Carregando o briefing deste exercício...
           </Text>
         </Group>
@@ -590,7 +589,7 @@ export function ExerciseBriefingView({
         </div>
       )}
       {metrics && strengthLoadText && (
-        <Text size="xs" c={BRAND.textMuted} data-testid="briefing-strength-load">
+        <Text size="xs" c={WM_COLOR.textMuted} data-testid="briefing-strength-load">
           Faixa de carga: {strengthLoadText}
         </Text>
       )}
@@ -600,7 +599,7 @@ export function ExerciseBriefingView({
           <Text size="xs" fw={700}>
             {FORM_PRACTICE_LABEL}
           </Text>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c={WM_COLOR.textMuted}>
             {FORM_PRACTICE_HELP}
           </Text>
         </Alert>
@@ -614,7 +613,7 @@ export function ExerciseBriefingView({
             Deload hoje: {deloadText}
           </Text>
           {deloadOrigin && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c={WM_COLOR.textMuted}>
               {deloadOrigin}
             </Text>
           )}
@@ -671,7 +670,7 @@ export function ExerciseBriefingView({
             Técnica avançada: {getAdvancedTechniqueLabel(technique) || technique}
             {prescription?.advanced_technique_applications ? ` (${prescription.advanced_technique_applications}x)` : ''}
           </Text>
-          <Text size="xs" c={BRAND.textMuted} lineClamp={2}>
+          <Text size="xs" c={WM_COLOR.textMuted} lineClamp={2}>
             {getAdvancedTechniqueDescription(technique)}
           </Text>
         </Alert>
@@ -742,7 +741,7 @@ export function ExerciseBriefingView({
               </p>
             )}
             {data.track?.phase && (
-              <p style={{ margin: '4px 0 0', color: BRAND.textMuted }}>
+              <p style={{ margin: '4px 0 0', color: WM_COLOR.textMuted }}>
                 Fase da trilha: {data.track.phase}
                 {data.track.reps_min != null && data.track.reps_max != null
                   ? ` · faixa ${data.track.reps_min}-${data.track.reps_max} reps`
@@ -783,7 +782,7 @@ export function ExerciseBriefingView({
       />
 
       {hasInstructions && (
-        <Drawer
+        <Drawer classNames={WORKOUT_MODE_SHEET_CLASS_NAMES}
           opened={instructionsOpened}
           onClose={closeInstructions}
           position="bottom"
@@ -792,12 +791,12 @@ export function ExerciseBriefingView({
           styles={{
             content: {
               maxHeight: '88dvh',
-              background: BRAND.bgElevated,
+              background: WM_COLOR.surface,
               borderTopLeftRadius: 16,
               borderTopRightRadius: 16,
             },
-            header: { background: BRAND.bgElevated },
-            title: { fontWeight: 800, color: BRAND.textPrimary },
+            header: { background: WM_COLOR.surface },
+            title: { fontWeight: 800, color: WM_COLOR.text },
           }}
         >
           <div className={styles.root} style={WORKOUT_MODE_CSS_VARS}>

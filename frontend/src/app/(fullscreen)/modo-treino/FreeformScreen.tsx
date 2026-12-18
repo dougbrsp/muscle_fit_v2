@@ -55,7 +55,7 @@ import { measureLoggerDefaults, optionalLoadDefault, setMeasurePayload } from '@
 import { selectPreviousSessionRecord } from '@/lib/workout-mode-previous-session';
 import { selectPreviousSessionWorkingSets } from '@/lib/workout-mode-previous-session-sets';
 import { finishWorkoutSession } from '@/lib/workout-session-finish';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 import { manufacturerLabel } from '@/lib/gym-equipment-manufacturer';
 import type { ManufacturerSource } from '@/lib/gyms-types';
 import {
@@ -458,10 +458,10 @@ export function FreeformScreen({
     return (
       <Stack gap="md" py="md">
         {backToPlanButton}
-        <Title order={2} c={BRAND.textPrimary}>
+        <Title order={2} c={WM_COLOR.text}>
           {title}
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c={WM_COLOR.textMuted}>
           Passo 1 de 3 — escolha o grupo muscular que vai treinar agora.
         </Text>
         {!gymId && (
@@ -471,7 +471,7 @@ export function FreeformScreen({
             </Text>
           </Alert>
         )}
-        {groupsQuery.isLoading && <Loader size="sm" color="brand" />}
+        {groupsQuery.isLoading && <Loader size="sm" color="mf" />}
         {groupsQuery.isError && (
           <Alert color="red" variant="light" icon={<IconAlertTriangle size={16} />}>
             <Text size="sm">Não foi possível carregar os grupos musculares.</Text>
@@ -486,11 +486,11 @@ export function FreeformScreen({
                 setPhase('pick-equipment');
               }}
             >
-              <Card withBorder radius="xl" p="md" ta="center" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
-                <Text fw={700} c={BRAND.textPrimary}>
+              <Card withBorder radius="xl" p="md" ta="center" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.border }}>
+                <Text fw={700} c={WM_COLOR.text}>
                   {group.primary_group}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c={WM_COLOR.textMuted}>
                   {group.count} exercício(s)
                 </Text>
               </Card>
@@ -520,13 +520,13 @@ export function FreeformScreen({
         <Button variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={() => setPhase('pick-group')}>
           Voltar
         </Button>
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c={WM_COLOR.text}>
           {selectedGroup}
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c={WM_COLOR.textMuted}>
           Passo 2 de 3 — escolha o equipamento.
         </Text>
-        {gymEquipmentQuery.isLoading && <Loader size="sm" color="brand" />}
+        {gymEquipmentQuery.isLoading && <Loader size="sm" color="mf" />}
         <SimpleGrid cols={2} spacing="sm">
           {equipmentOptions.map((option) => (
             <UnstyledButton
@@ -536,15 +536,15 @@ export function FreeformScreen({
                 setPhase('pick-exercise');
               }}
             >
-              <Card withBorder radius="xl" p="sm" ta="center" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+              <Card withBorder radius="xl" p="sm" ta="center" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.border }}>
                 <Group justify="center">
                   <EquipmentPhoto photoUrl={option.photo_url} alt={option.equipment_name} size={72} />
                 </Group>
-                <Text size="sm" fw={700} mt={6} c={BRAND.textPrimary}>
+                <Text size="sm" fw={700} mt={6} c={WM_COLOR.text}>
                   {option.equipment_name}
                 </Text>
                 {manufacturerLabel(option.manufacturer, option.manufacturer_source) && (
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c={WM_COLOR.textMuted}>
                     {manufacturerLabel(option.manufacturer, option.manufacturer_source)}
                   </Text>
                 )}
@@ -553,7 +553,7 @@ export function FreeformScreen({
           ))}
         </SimpleGrid>
         {!gymEquipmentQuery.isLoading && equipmentOptions.length === 0 && (
-          <Text size="sm" c={BRAND.textMuted} ta="center" py="md">
+          <Text size="sm" c={WM_COLOR.textMuted} ta="center" py="md">
             Nenhum equipamento cadastrado para este grupo muscular nesta academia.
           </Text>
         )}
@@ -567,10 +567,10 @@ export function FreeformScreen({
         <Button variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={() => setPhase('pick-equipment')}>
           Voltar
         </Button>
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c={WM_COLOR.text}>
           {selectedEquipment?.equipment_name}
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c={WM_COLOR.textMuted}>
           Passo 3 de 3 — escolha o exercício.
         </Text>
         <Stack gap="xs">
@@ -582,17 +582,17 @@ export function FreeformScreen({
               radius="xl"
               p="md"
               onClick={() => !pickExerciseMutation.isPending && pickExerciseMutation.mutate(option)}
-              style={{ cursor: 'pointer', textAlign: 'left', background: BRAND.bgElevated, borderColor: BRAND.border }}
+              style={{ cursor: 'pointer', textAlign: 'left', background: WM_COLOR.surface, borderColor: WM_COLOR.border }}
             >
               <Group justify="space-between" wrap="nowrap">
                 <div>
-                  <Text fw={700} c={BRAND.textPrimary}>
+                  <Text fw={700} c={WM_COLOR.text}>
                     {option.exercise_name}
                   </Text>
                   <PairStars stars={selectedEquipment ? pairStars.get(pairKey(selectedEquipment.equipment_id, option.mapping_id)) : undefined} />
                 </div>
                 {option.primary_group && (
-                  <Badge size="sm" variant="light" color="brand">
+                  <Badge size="sm" variant="light" color="mf">
                     {option.primary_group}
                   </Badge>
                 )}
@@ -600,12 +600,12 @@ export function FreeformScreen({
             </Card>
           ))}
           {exerciseOptions.length === 0 && (
-            <Text size="sm" c={BRAND.textMuted} ta="center" py="md">
+            <Text size="sm" c={WM_COLOR.textMuted} ta="center" py="md">
               Nenhum exercício cadastrado para este equipamento.
             </Text>
           )}
         </Stack>
-        {pickExerciseMutation.isPending && <Loader size="sm" color="brand" />}
+        {pickExerciseMutation.isPending && <Loader size="sm" color="mf" />}
         {pickExerciseMutation.isError && (
           <Alert color="red" variant="light" icon={<IconAlertTriangle size={16} />}>
             {errorMessage(pickExerciseMutation.error, 'Não foi possível iniciar o exercício.')}
@@ -657,7 +657,7 @@ export function FreeformScreen({
     return (
       <Stack gap="md" py="md">
         <Group justify="space-between" wrap="nowrap">
-          <Text size="sm" c={BRAND.textMuted} fw={600}>
+          <Text size="sm" c={WM_COLOR.textMuted} fw={600}>
             {loggedSets.length} série(s) lançada(s)
           </Text>
           <Button size="xs" variant="light" color="orange" onClick={finishExercise}>
@@ -750,10 +750,10 @@ export function FreeformScreen({
     return (
       <Stack gap="md" py="xl" align="center">
         <IconCheck size={48} color="var(--mantine-color-green-6)" />
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c={WM_COLOR.text}>
           Exercício encerrado
         </Title>
-        <Text c={BRAND.textMuted} ta="center">
+        <Text c={WM_COLOR.textMuted} ta="center">
           {selectedExercise?.exercise_name} — {loggedSets.length} série(s) registrada(s).
         </Text>
         {canExerciseSummary && (

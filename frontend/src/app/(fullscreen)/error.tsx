@@ -4,7 +4,7 @@ import { Center } from '@mantine/core';
 import { useEffect } from 'react';
 import { reloadOnceOnChunkError } from '@/mobile/screens/chunk-error';
 import { RecoverableError } from '@/components/RecoverableError';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './modo-treino/ui/workout-mode-css-vars';
 
 /**
  * Error boundary das telas full-screen (ex.: `/modo-treino`), mesmo papel do
@@ -24,7 +24,7 @@ export default function FullscreenError({
   }, [error]);
 
   return (
-    <Center style={{ minHeight: '100vh', background: BRAND.bg }} p="md">
+    <Center style={{ minHeight: '100vh', background: WM_COLOR.bg }} p="md">
       <RecoverableError
         title="Algo deu errado nesta tela"
         description="Um erro inesperado impediu esta tela de carregar. Você continua conectado — tente de novo."

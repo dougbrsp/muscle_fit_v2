@@ -1,4 +1,4 @@
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './workout-mode-css-vars';
 import styles from '../workout-mode.module.css';
 import { StatusChip } from './StatusChip';
 
@@ -22,10 +22,10 @@ export function NextExerciseLine({
           <span className={styles.nextLineText} title={name}>
             <span>Próximo:</span> {name}
           </span>
-          {muscle && <StatusChip label={muscle} color={BRAND.textMuted} size="sm" />}
+          {muscle && <StatusChip label={muscle} color={WM_COLOR.textMuted} size="sm" />}
         </>
       ) : (
-        <span className={styles.nextLineText} style={{ color: BRAND.textMuted }}>
+        <span className={styles.nextLineText} style={{ color: WM_COLOR.textMuted }}>
           Último exercício da ficha
         </span>
       )}

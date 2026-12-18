@@ -4,7 +4,8 @@ import { Button, Group, Progress, Stack, Text } from '@mantine/core';
 import { IconPlayerPause, IconPlayerPlay, IconPlayerStop, IconRotate } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ExecutionTimerSpec } from '@/lib/workout-mode-measures';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
+import styles from './workout-mode.module.css';
 import { signalTimerFinished } from './timer-feedback';
 
 type Status = 'idle' | 'running' | 'paused' | 'done';
@@ -139,21 +140,28 @@ export function ExecutionTimer({ spec, resetKey, onStop }: Props) {
 
   return (
     <Stack gap="xs" align="center" data-testid="execution-timer">
-      <Text size="xs" c={BRAND.textMuted} fw={600}>
+      <Text size="xs" c={WM_COLOR.textMuted} fw={600}>
         {targetMs != null ? 'Tempo restante' : 'Cronômetro'}
       </Text>
-      <Text fz={48} fw={800} lh={1} c={status === 'done' ? 'green.6' : BRAND.textPrimary} aria-live="polite">
+      <Text
+        fz={48}
+        fw={800}
+        lh={1}
+        c={status === 'done' ? undefined : WM_COLOR.text}
+        className={status === 'done' ? styles.toneSuccess : undefined}
+        aria-live="polite"
+      >
         {formatClock(shownSeconds)}
       </Text>
-      {progressValue != null && <Progress value={progressValue} w="100%" size="md" radius="xl" color="brand" />}
+      {progressValue != null && <Progress value={progressValue} w="100%" size="md" radius="xl" color="mf" />}
       {status === 'done' && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c={WM_COLOR.textMuted}>
           Executado: {formatClock(Math.round(elapsedMs / MS_PER_SECOND))}
         </Text>
       )}
       <Group gap="xs" grow w="100%">
         {status === 'idle' && (
-          <Button size="lg" h={56} radius="xl" color="brand" leftSection={<IconPlayerPlay size={20} />} onClick={start}>
+          <Button size="lg" h={56} radius="xl" color="mf" leftSection={<IconPlayerPlay size={20} />} onClick={start}>
             Iniciar
           </Button>
         )}
@@ -163,7 +171,7 @@ export function ExecutionTimer({ spec, resetKey, onStop }: Props) {
           </Button>
         )}
         {status === 'paused' && (
-          <Button size="lg" h={56} radius="xl" color="brand" leftSection={<IconPlayerPlay size={20} />} onClick={start}>
+          <Button size="lg" h={56} radius="xl" color="mf" leftSection={<IconPlayerPlay size={20} />} onClick={start}>
             Retomar
           </Button>
         )}

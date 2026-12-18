@@ -23,7 +23,7 @@ import {
   saveStoredSession,
   savePerSetAiPreference,
 } from '@/lib/workout-mode-storage';
-import { BRAND } from '@/theme';
+import { WM_COLOR, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 import { CardioAfterStrength } from './CardioAfterStrength';
 import { FreeformScreen } from './FreeformScreen';
 import { ModeSelectScreen } from './ModeSelectScreen';
@@ -186,7 +186,7 @@ export function WorkoutModeClient() {
     return (
       <Stack align="center" gap="sm" p="lg" data-testid="tab-locked-notice" role="status">
         <Text fw={600}>Treino aberto em outra aba</Text>
-        <Text size="sm" c={BRAND.textMuted} ta="center">
+        <Text size="sm" c={WM_COLOR.textMuted} ta="center">
           Para não gravar por cima do mesmo treino, só uma aba por vez escreve. Feche a outra aba ou use o botão abaixo
           quando ela for fechada; esta aba continua automaticamente quando a outra sair.
         </Text>
@@ -247,9 +247,9 @@ export function WorkoutModeClient() {
         />
       )}
 
-      <Modal opened={exitOpen} onClose={closeExit} title="Sair do modo de treino" size="sm" centered>
+      <Modal classNames={WORKOUT_MODE_SHEET_CLASS_NAMES} opened={exitOpen} onClose={closeExit} title="Sair do modo de treino" size="sm" centered>
         <Stack gap="sm">
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c={WM_COLOR.textMuted}>
             A sessão de treino continua salva e você pode retomá-la depois pela tela de registro de exercícios. Deseja
             sair mesmo assim?
           </Text>
@@ -264,7 +264,7 @@ export function WorkoutModeClient() {
         </Stack>
       </Modal>
 
-      <Modal
+      <Modal classNames={WORKOUT_MODE_SHEET_CLASS_NAMES}
         opened={completion.open}
         onClose={closeCompletionAndReturn}
         title="Treino concluído"
@@ -275,23 +275,23 @@ export function WorkoutModeClient() {
         <Stack gap="sm">
           {completion.loading && (
             <Group gap="xs">
-              <Loader size="sm" color="brand" />
-              <Text size="sm" c={BRAND.textMuted}>
+              <Loader size="sm" color="mf" />
+              <Text size="sm" c={WM_COLOR.textMuted}>
                 Gerando resumo do treino com IA...
               </Text>
             </Group>
           )}
           {!completion.loading && completion.error && (
             <Alert color="gray" variant="light" icon={<IconAlertTriangle size={16} />}>
-              <Text size="sm" c={BRAND.textMuted}>
+              <Text size="sm" c={WM_COLOR.textMuted}>
                 Não foi possível gerar o resumo de IA deste treino agora. O treino já foi salvo normalmente.
               </Text>
             </Alert>
           )}
           {!completion.loading && !completion.error && completion.summary && (
             <Group align="flex-start" gap="sm" wrap="nowrap">
-              <IconSparkles size={20} color={BRAND.orange} style={{ flexShrink: 0, marginTop: 2 }} />
-              <Text size="sm" c={BRAND.textPrimary}>
+              <IconSparkles size={20} style={{ color: WM_COLOR.orange, flexShrink: 0, marginTop: 2 }} />
+              <Text size="sm" c={WM_COLOR.text}>
                 {completion.summary}
               </Text>
             </Group>

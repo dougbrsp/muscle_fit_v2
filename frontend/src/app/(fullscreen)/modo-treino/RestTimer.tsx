@@ -18,7 +18,7 @@ import {
   type RestCountdownSnapshot,
   type StoredRestTimer,
 } from '@/lib/workout-mode-rest-timer';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 import { signalTimerFinished } from './timer-feedback';
 import type { WorkoutIconAction } from './ui/IconAction';
 import { WorkoutActionBar } from './ui/WorkoutActionBar';
@@ -211,7 +211,7 @@ export function RestTimerHero({
               }}
               data-testid={phaseBadge ? 'intensive-phase-badge' : undefined}
             >
-              <IconHourglass size={14} color={BRAND.orange} aria-hidden="true" />
+              <IconHourglass size={14} style={{ color: WM_COLOR.orange }} aria-hidden="true" />
               {phaseBadge ? `${phaseBadge.eyebrow} ${phaseBadge.progress}` : 'Descanso'}
             </span>
             <div
@@ -328,22 +328,22 @@ export function RestTimer({ resetKey, initialSeconds, onFinish, nextSet, weightU
   const progressValue = restElapsedPercent(total, remaining);
 
   return (
-    <Card withBorder radius="xl" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="xl" p="lg" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.border }}>
       <Stack gap="sm" align="center">
-        <Text size="sm" c={BRAND.textMuted} fw={600}>
+        <Text size="sm" c={WM_COLOR.textMuted} fw={600}>
           Descanso
         </Text>
-        <Text fz={56} fw={800} lh={1} c={BRAND.textPrimary}>
+        <Text fz={56} fw={800} lh={1} c={WM_COLOR.text}>
           {formatRestClock(remaining)}
         </Text>
-        <Progress value={progressValue} w="100%" size="lg" radius="xl" color="brand" />
+        <Progress value={progressValue} w="100%" size="lg" radius="xl" color="mf" />
         {nextSet && (
           <Stack gap={2} align="center">
-            <Text size="xs" c={BRAND.textMuted} fw={600}>
+            <Text size="xs" c={WM_COLOR.textMuted} fw={600}>
               Próxima: {nextSet.label}
             </Text>
             {nextSet.weightKg != null && (
-              <Text fz={28} fw={800} lh={1.1} c={BRAND.textPrimary}>
+              <Text fz={28} fw={800} lh={1.1} c={WM_COLOR.text}>
                 {formatWeight(nextSet.weightKg, weightUnit, { space: false })}
               </Text>
             )}
@@ -354,20 +354,20 @@ export function RestTimer({ resetKey, initialSeconds, onFinish, nextSet, weightU
             size={44}
             radius="xl"
             variant="light"
-            color="brand"
+            color="mf"
             aria-label="Menos 15 segundos"
             onClick={() => adjust(-REST_ADJUST_STEP_SECONDS)}
           >
             <IconMinus size={20} />
           </ActionIcon>
-          <Text size="sm" c={BRAND.textMuted} w={70} ta="center">
+          <Text size="sm" c={WM_COLOR.textMuted} w={70} ta="center">
             ±15s
           </Text>
           <ActionIcon
             size={44}
             radius="xl"
             variant="light"
-            color="brand"
+            color="mf"
             aria-label="Mais 15 segundos"
             onClick={() => adjust(REST_ADJUST_STEP_SECONDS)}
           >

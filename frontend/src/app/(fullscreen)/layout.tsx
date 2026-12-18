@@ -7,7 +7,7 @@ import { TRANSIENT_ERROR_MESSAGE } from '@/lib/api';
 import { isTransientSessionFailure } from '@/lib/offline/use-offline-user';
 import { knownUserForOffline } from '@/lib/offline/scope';
 import { useSessionGuard } from '@/lib/use-session-guard';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './modo-treino/ui/workout-mode-css-vars';
 
 /**
  * Layout de rotas autenticadas FULL-SCREEN (route group `(fullscreen)`, não
@@ -38,7 +38,7 @@ export default function FullscreenAuthenticatedLayout({ children }: { children: 
   if (offlineKnownUser) {
     return (
       <>
-        <Text size="xs" ta="center" role="status" data-testid="offline-banner" py={4} style={{ background: BRAND.bg }} c={BRAND.textMuted}>
+        <Text size="xs" ta="center" role="status" data-testid="offline-banner" py={4} style={{ background: WM_COLOR.bg }} c={WM_COLOR.textMuted}>
           Offline — dados deste aparelho
         </Text>
         {children}
@@ -48,7 +48,7 @@ export default function FullscreenAuthenticatedLayout({ children }: { children: 
 
   if (state === 'unavailable') {
     return (
-      <Center style={{ minHeight: '100vh', background: BRAND.bg }} p="md">
+      <Center style={{ minHeight: '100vh', background: WM_COLOR.bg }} p="md">
         <RecoverableError
           title="Não foi possível confirmar sua sessão"
           description={`${TRANSIENT_ERROR_MESSAGE} Você continua conectado.`}
@@ -60,8 +60,8 @@ export default function FullscreenAuthenticatedLayout({ children }: { children: 
 
   if (state !== 'ok') {
     return (
-      <Center style={{ minHeight: '100vh', background: BRAND.bg }}>
-        <Loader color="brand" />
+      <Center style={{ minHeight: '100vh', background: WM_COLOR.bg }}>
+        <Loader color="mf" />
       </Center>
     );
   }

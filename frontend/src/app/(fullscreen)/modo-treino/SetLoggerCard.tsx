@@ -108,7 +108,6 @@ import {
   type AiTipView,
   type LoggerField,
 } from '@/lib/workout-mode-execution-view';
-import { BRAND } from '@/theme';
 import { FORM_PRACTICE_LABEL, showFormPracticeAction } from '@/lib/form-practice';
 import { ExecutionTimer } from './ExecutionTimer';
 import { ClampText } from './ui/ClampText';
@@ -118,7 +117,7 @@ import { MuscleFatigueChip } from './ui/MuscleFatigueChip';
 import { SectionAccordion } from './ui/SectionAccordion';
 import { StatusChip } from './ui/StatusChip';
 import { WorkoutActionBar, type WorkoutSecondaryAction } from './ui/WorkoutActionBar';
-import { WORKOUT_MODE_CSS_VARS } from './ui/workout-mode-css-vars';
+import { WM_COLOR, WORKOUT_MODE_CSS_VARS, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 import styles from './workout-mode.module.css';
 
 type SteppedFieldProps = {
@@ -176,7 +175,7 @@ export function SteppedField({
           size={44}
           radius="xl"
           variant="light"
-          color="brand"
+          color="mf"
           className={`${styles.stepButton} ${styles.fieldMinus}`}
           aria-label={`Diminuir ${name}`}
           onClick={() => onChange(Math.max(min, Number(((value ?? 0) - step).toFixed(2))))}
@@ -201,7 +200,7 @@ export function SteppedField({
           size={44}
           radius="xl"
           variant="light"
-          color="brand"
+          color="mf"
           className={`${styles.stepButton} ${styles.fieldPlus}`}
           aria-label={`Aumentar ${name}`}
           disabled={!stepUpAllowed(value, step, plusLimit)}
@@ -477,12 +476,12 @@ export function EngineVoiceLine({
     <Stack gap={4} data-testid="engine-voice">
       <Group gap={6} wrap="wrap" data-testid="engine-voice-line">
         {decisionText && (
-          <Text size="xs" fw={700} c={BRAND.textPrimary}>
+          <Text size="xs" fw={700} c={WM_COLOR.text}>
             {decisionText}
           </Text>
         )}
         {statusViews.length > 0 && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c={WM_COLOR.textMuted}>
             {lastSetPrefix}:
           </Text>
         )}
@@ -498,7 +497,7 @@ export function EngineVoiceLine({
             {nextSet.text}
           </Text>
           {nextSet.reason && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c={WM_COLOR.textMuted}>
               {nextSet.reason}
             </Text>
           )}
@@ -511,7 +510,7 @@ export function EngineVoiceLine({
 function TechniqueEquivalentLine({ preview }: { preview: TechniqueEquivalentPreview | null }) {
   if (!preview) return null;
   return (
-    <Text size="sm" fw={700} ta="center" c={preview.capped ? 'orange.6' : 'teal.6'}>
+    <Text size="sm" fw={700} ta="center" className={preview.capped ? styles.toneCapped : styles.toneUncapped}>
       = {formatEquivalent(preview.application)} série equivalente · bloco: {formatEquivalent(preview.block)}/
       {formatEquivalent(preview.cap)}
       {preview.capped ? ' (teto)' : ''}
@@ -568,7 +567,7 @@ function PreviousSessionSummary({
   const current = entries.find((entry) => entry.position === highlight) ?? entries[0] ?? null;
   const summary = current ? current.text : recordLines[0];
   const expandable = entries.length > 1 || recordLines.length > 0;
-  const lead = <strong style={{ color: BRAND.textPrimary }}>{labels?.lead ?? 'Treino anterior:'}</strong>;
+  const lead = <strong style={{ color: WM_COLOR.text }}>{labels?.lead ?? 'Treino anterior:'}</strong>;
 
   return (
     <section className={styles.tipRow} aria-label="Treino anterior" data-testid="previous-session">
@@ -583,7 +582,7 @@ function PreviousSessionSummary({
         ) : (
           <>
             <div className={styles.clampRow}>
-              <p className={styles.clampText} style={{ color: BRAND.textMuted }}>
+              <p className={styles.clampText} style={{ color: WM_COLOR.textMuted }}>
                 {lead} {summary}
               </p>
               {expandable && (
@@ -992,7 +991,7 @@ export function SetLoggerCard({
         )}
 
         <Group justify="space-between" wrap="wrap" gap={8}>
-          <Text size="sm" fw={700} c={BRAND.textPrimary}>
+          <Text size="sm" fw={700} c={WM_COLOR.text}>
             Meta: {techniqueGoalLabel || 'até a falha'}
           </Text>
           {staticRestSeconds != null && staticRestSeconds > 0 && (
@@ -1005,7 +1004,7 @@ export function SetLoggerCard({
         {techniqueAppliedItems && techniqueAppliedItems.length > 0 && (
           <Stack gap={2}>
             {techniqueAppliedItems.map((item) => (
-              <Text key={item} size="xs" c={BRAND.textMuted}>
+              <Text key={item} size="xs" c={WM_COLOR.textMuted}>
                 ↳ {item}
               </Text>
             ))}
@@ -1350,7 +1349,7 @@ export function SetLoggerCard({
         notice={
           errorNotice ??
           (saveBlocked && !saving ? (
-            <Text size="sm" c={BRAND.textMuted} data-testid="set-save-blocked">
+            <Text size="sm" c={WM_COLOR.textMuted} data-testid="set-save-blocked">
               Preencha os campos da série para finalizar.
             </Text>
           ) : null)
@@ -1417,7 +1416,7 @@ export function SetLoggerCard({
                 <StatusChip
                   icon={<IconTarget size={12} />}
                   label={FORM_PRACTICE_LABEL}
-                  color={BRAND.orange}
+                  color={WM_COLOR.orange}
                   size="sm"
                   testId="execution-form-practice"
                 />
@@ -1467,7 +1466,7 @@ export function SetLoggerCard({
 
       <PhotoLightbox photo={lightbox.photo} onClose={lightbox.close} />
       {descriptionText && (
-        <Drawer
+        <Drawer classNames={WORKOUT_MODE_SHEET_CLASS_NAMES}
           opened={infoOpened}
           onClose={closeInfo}
           position="bottom"
@@ -1476,12 +1475,12 @@ export function SetLoggerCard({
           styles={{
             content: {
               maxHeight: '88dvh',
-              background: BRAND.bgElevated,
+              background: WM_COLOR.surface,
               borderTopLeftRadius: 16,
               borderTopRightRadius: 16,
             },
-            header: { background: BRAND.bgElevated },
-            title: { fontWeight: 800, color: BRAND.textPrimary },
+            header: { background: WM_COLOR.surface },
+            title: { fontWeight: 800, color: WM_COLOR.text },
           }}
         >
           <div className={`${styles.root} ${styles.drawerBody}`} style={WORKOUT_MODE_CSS_VARS} data-testid="execution-info">
@@ -1502,10 +1501,10 @@ export function SetLoggerCard({
                   width={32}
                   height={48}
                   decoding="async"
-                  style={{ borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: BRAND.bgSurface }}
+                  style={{ borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: WM_COLOR.surfaceAlt }}
                 />
                 <span className={styles.linkRowText}>Card de como executar</span>
-                <IconChevronRight size={18} color={BRAND.textMuted} aria-hidden="true" />
+                <IconChevronRight size={18} style={{ color: WM_COLOR.textMuted }} aria-hidden="true" />
               </UnstyledButton>
             )}
           </div>
@@ -1543,32 +1542,32 @@ export function SetEvaluationCard({ loading, error, result }: EvaluationProps) {
     .filter((text): text is string => Boolean(text));
 
   return (
-    <Card withBorder radius="xl" p="md" style={{ background: BRAND.bgSurface, borderColor: BRAND.border }}>
+    <Card withBorder radius="xl" p="md" style={{ background: WM_COLOR.surfaceAlt, borderColor: WM_COLOR.border }}>
       {loading && (
         <Group gap="xs">
-          <Loader size="xs" color="brand" />
-          <Text size="sm" c={BRAND.textMuted}>
+          <Loader size="xs" color="mf" />
+          <Text size="sm" c={WM_COLOR.textMuted}>
             Avaliando série com IA...
           </Text>
         </Group>
       )}
       {!loading && error && (
         <Alert color="gray" variant="light" icon={<IconAlertTriangle size={16} />} py={6}>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c={WM_COLOR.textMuted}>
             Avaliação de IA indisponível para esta série.
           </Text>
         </Alert>
       )}
       {!loading && !error && result && (
         <Group align="flex-start" gap="sm" wrap="nowrap">
-          <IconSparkles size={20} color={BRAND.orange} style={{ flexShrink: 0, marginTop: 2 }} />
+          <IconSparkles size={20} style={{ color: WM_COLOR.orange, flexShrink: 0, marginTop: 2 }} />
           <div>
             {category && (
               <Badge size="sm" color={category.color} variant="light" mb={4}>
                 {category.label}
               </Badge>
             )}
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c={WM_COLOR.text}>
               {result.note}
             </Text>
             {/* PR-14 (§5.7): a sugestão numérica da IA passa pelo teto seguro do
@@ -1614,30 +1613,30 @@ export function ExerciseSummaryCard({ loading, error, result }: ExerciseSummaryP
   if (!loading && !error && !result) return null;
 
   return (
-    <Card withBorder radius="xl" p="md" style={{ background: BRAND.bgSurface, borderColor: BRAND.border }}>
+    <Card withBorder radius="xl" p="md" style={{ background: WM_COLOR.surfaceAlt, borderColor: WM_COLOR.border }}>
       {loading && (
         <Group gap="xs">
-          <Loader size="xs" color="brand" />
-          <Text size="sm" c={BRAND.textMuted}>
+          <Loader size="xs" color="mf" />
+          <Text size="sm" c={WM_COLOR.textMuted}>
             Resumindo exercício com IA...
           </Text>
         </Group>
       )}
       {!loading && error && (
         <Alert color="gray" variant="light" icon={<IconAlertTriangle size={16} />} py={6}>
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c={WM_COLOR.textMuted}>
             Resumo de IA indisponível para este exercício.
           </Text>
         </Alert>
       )}
       {!loading && !error && result && (
         <Group align="flex-start" gap="sm" wrap="nowrap">
-          <IconSparkles size={20} color={BRAND.orange} style={{ flexShrink: 0, marginTop: 2 }} />
+          <IconSparkles size={20} style={{ color: WM_COLOR.orange, flexShrink: 0, marginTop: 2 }} />
           <div>
-            <Text size="xs" fw={700} c={BRAND.orange} mb={2}>
+            <Text size="xs" fw={700} c={WM_COLOR.orange} mb={2}>
               Resumo do exercício
             </Text>
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c={WM_COLOR.text}>
               {result.summary}
             </Text>
           </div>

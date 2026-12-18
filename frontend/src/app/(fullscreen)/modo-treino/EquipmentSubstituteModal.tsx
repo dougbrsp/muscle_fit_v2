@@ -44,7 +44,7 @@ import {
 } from '@/lib/equipment-recommend';
 import type { ApiList, GymEquipmentRecommendResponse } from '@/lib/workout-mode-types';
 import { manufacturerLabel } from '@/lib/gym-equipment-manufacturer';
-import { BRAND } from '@/theme';
+import { WM_COLOR, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 import styles from './workout-mode.module.css';
 
 export type EquipmentSubstituteChoice = {
@@ -253,7 +253,7 @@ export function EquipmentSubstituteModal({
   }
 
   return (
-    <Modal
+    <Modal classNames={WORKOUT_MODE_SHEET_CLASS_NAMES}
       opened={opened}
       onClose={onClose}
       title={mandatoryChoice ? 'Escolher equipamento' : 'Trocar equipamento/exercício'}
@@ -280,8 +280,8 @@ export function EquipmentSubstituteModal({
 
         {submitting && (
           <Group gap="xs">
-            <Loader size="xs" color="brand" />
-            <Text size="sm" c={BRAND.textMuted}>
+            <Loader size="xs" color="mf" />
+            <Text size="sm" c={WM_COLOR.textMuted}>
               Recalculando meta de séries e carga para o novo equipamento...
             </Text>
           </Group>
@@ -302,7 +302,7 @@ export function EquipmentSubstituteModal({
 
         {recommendQuery.isError && (
           <Alert color="gray" variant="light" icon={<IconAlertTriangle size={16} />} py={6}>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c={WM_COLOR.textMuted}>
               Não foi possível calcular uma sugestão agora. Escolha manualmente na lista abaixo.
             </Text>
           </Alert>
@@ -316,7 +316,7 @@ export function EquipmentSubstituteModal({
 
         {recommendQuery.data && recommendQuery.data.has_equipment_for_group && !recommended && (
           <Alert color="gray" variant="light" icon={<IconAlertTriangle size={16} />} py={6}>
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c={WM_COLOR.textMuted}>
               Nenhuma alternativa além do equipamento atual está cadastrada para este grupo nesta academia.
             </Text>
           </Alert>
@@ -336,10 +336,10 @@ export function EquipmentSubstituteModal({
                 <Badge size="sm" color="orange" variant="filled" mb={4}>
                   Recomendado
                 </Badge>
-                <Text fw={800} c={BRAND.textPrimary}>
+                <Text fw={800} c={WM_COLOR.text}>
                   {recommended.mapping_exercise_name}
                 </Text>
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c={WM_COLOR.textMuted}>
                   {recommended.equipment_name}
                   {manufacturerLabel(recommended.manufacturer, recommended.manufacturer_source)
                     ? ` · ${manufacturerLabel(recommended.manufacturer, recommended.manufacturer_source)}`
@@ -366,11 +366,11 @@ export function EquipmentSubstituteModal({
           </Alert>
         )}
 
-        <Text size="sm" fw={700} c={BRAND.textMuted}>
+        <Text size="sm" fw={700} c={WM_COLOR.textMuted}>
           Ou escolha da lista desta academia
         </Text>
 
-        {catalogQuery.isLoading && <Loader size="sm" color="brand" />}
+        {catalogQuery.isLoading && <Loader size="sm" color="mf" />}
         {catalogQuery.isError && (
           <Alert color="red" variant="light" icon={<IconAlertTriangle size={16} />}>
             <Text size="sm">Não foi possível carregar o catálogo de equipamentos.</Text>
@@ -451,7 +451,7 @@ export function EquipmentSubstituteModal({
         <Stack gap="xs">
           {sections.map((section) => (
             <Stack key={section.key} gap="xs" data-testid={`equipment-section-${section.key}`}>
-              <Text size="xs" fw={700} c={BRAND.textMuted} tt="uppercase">
+              <Text size="xs" fw={700} c={WM_COLOR.textMuted} tt="uppercase">
                 {section.title}
               </Text>
               {section.items.map((item) => (
@@ -465,17 +465,17 @@ export function EquipmentSubstituteModal({
                   <Group gap="sm" wrap="nowrap" align="center">
                     <EquipmentPhoto photoUrl={item.photo_url} alt={item.equipment_name} size={56} />
                     <div>
-                      <Text fw={700} c={BRAND.textPrimary}>
+                      <Text fw={700} c={WM_COLOR.text}>
                         {item.mapping_exercise_name || item.equipment_name}
                       </Text>
-                      <Text size="xs" c={BRAND.textMuted}>
+                      <Text size="xs" c={WM_COLOR.textMuted}>
                         {item.equipment_name}
                         {manufacturerLabel(item.manufacturer, item.manufacturer_source)
                           ? ` · ${manufacturerLabel(item.manufacturer, item.manufacturer_source)}`
                           : ''}
                       </Text>
                       {item.load_convention && (
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c={WM_COLOR.textMuted}>
                           Carga: {loadConventionLabel(item.load_convention)}
                         </Text>
                       )}
@@ -493,7 +493,7 @@ export function EquipmentSubstituteModal({
           ))}
           {catalogItems.length > 0 && (
             <Stack gap="xs" data-testid="equipment-section-catalog">
-              <Text size="xs" fw={700} c={BRAND.textMuted} tt="uppercase">
+              <Text size="xs" fw={700} c={WM_COLOR.textMuted} tt="uppercase">
                 {SECTION_TITLES.catalog}
               </Text>
               {catalogItems.map((pair) => {
@@ -509,17 +509,17 @@ export function EquipmentSubstituteModal({
                     <Group gap="sm" wrap="nowrap" align="center">
                       <EquipmentPhoto photoUrl={pair.photo_url} alt={pair.equipment_name} size={56} />
                       <div>
-                        <Text fw={700} c={BRAND.textPrimary}>
+                        <Text fw={700} c={WM_COLOR.text}>
                           {pair.exercise_name || pair.equipment_name}
                         </Text>
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c={WM_COLOR.textMuted}>
                           {pair.equipment_name}
                         </Text>
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c={WM_COLOR.textMuted}>
                           Carga: {loadConventionLabel(pair.load_convention)}
                         </Text>
                         {state.notice && (
-                          <Text size="xs" c={BRAND.textMuted} fs="italic">
+                          <Text size="xs" c={WM_COLOR.textMuted} fs="italic">
                             {state.notice}
                           </Text>
                         )}
@@ -549,13 +549,13 @@ export function EquipmentSubstituteModal({
             </Stack>
           )}
           {!gymId && (
-            <Text size="sm" c={BRAND.textMuted} ta="center" py="md">
+            <Text size="sm" c={WM_COLOR.textMuted} ta="center" py="md">
               Este treino não tem academia definida. Defina a academia do treino para escolher o equipamento.
             </Text>
           )}
           {showEmpty && sections.length === 0 && catalogItems.length === 0 && search.trim() !== '' && (
             <Stack gap="xs" align="center" py="md">
-              <Text size="sm" c={BRAND.textMuted} ta="center">
+              <Text size="sm" c={WM_COLOR.textMuted} ta="center">
                 Nenhum equipamento encontrado
               </Text>
               <Button size="sm" variant="subtle" onClick={() => setSearch('')}>
@@ -564,7 +564,7 @@ export function EquipmentSubstituteModal({
             </Stack>
           )}
           {showEmpty && sections.length === 0 && catalogItems.length === 0 && search.trim() === '' && (
-            <Text size="sm" c={BRAND.textMuted} ta="center" py="md">
+            <Text size="sm" c={WM_COLOR.textMuted} ta="center" py="md">
               Nenhum outro equipamento cadastrado para este grupo muscular nesta academia.
             </Text>
           )}

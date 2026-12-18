@@ -2,7 +2,7 @@
 
 import { IconPhoto } from '@tabler/icons-react';
 import { useState } from 'react';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './workout-mode-css-vars';
 import styles from '../workout-mode.module.css';
 
 /**
@@ -37,7 +37,7 @@ export function ExerciseThumbnail({
           onError={() => setFailedUrl(photoUrl ?? null)}
         />
       ) : (
-        <IconPhoto size={Math.round(size * 0.4)} color={BRAND.textMuted} role="img" aria-label={`Sem foto: ${alt}`} />
+        <IconPhoto size={Math.round(size * 0.4)} style={{ color: WM_COLOR.textMuted }} role="img" aria-label={`Sem foto: ${alt}`} />
       )}
     </div>
   );

@@ -3,7 +3,7 @@
 import { Button, Card, Group, Stack, Text } from '@mantine/core';
 import { IconChevronDown, IconChevronUp, IconListNumbers } from '@tabler/icons-react';
 import { useState } from 'react';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 
 export type RemainingExerciseRow = {
   key: string;
@@ -38,13 +38,13 @@ export function RemainingExercisesList({ rows }: Props) {
   const visible = expanded || !hasMore ? rows : rows.slice(0, REMAINING_COLLAPSED_LIMIT);
 
   return (
-    <Card withBorder radius="xl" p="md" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+    <Card withBorder radius="xl" p="md" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.border }}>
       <Stack gap="xs">
         <Group justify="space-between" align="center" wrap="nowrap">
-          <Text size="xs" c={BRAND.textMuted} fw={700} tt="uppercase">
+          <Text size="xs" c={WM_COLOR.textMuted} fw={700} tt="uppercase">
             Depois ({rows.length})
           </Text>
-          <IconListNumbers size={16} color={BRAND.textMuted} />
+          <IconListNumbers size={16} style={{ color: WM_COLOR.textMuted }} />
         </Group>
 
         <ol
@@ -67,15 +67,15 @@ export function RemainingExercisesList({ rows }: Props) {
             ].filter(Boolean);
             return (
               <li key={row.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', minWidth: 0 }}>
-                <Text size="sm" fw={700} c={BRAND.orange} w={24} ta="right" style={{ flexShrink: 0 }}>
+                <Text size="sm" fw={700} c={WM_COLOR.orange} w={24} ta="right" style={{ flexShrink: 0 }}>
                   {row.ordinal}.
                 </Text>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <Text size="sm" fw={600} c={BRAND.textPrimary} lh={1.3} truncate="end">
+                  <Text size="sm" fw={600} c={WM_COLOR.text} lh={1.3} truncate="end">
                     {row.name}
                   </Text>
                   {details.length > 0 && (
-                    <Text size="xs" c={BRAND.textMuted} lh={1.3} truncate="end">
+                    <Text size="xs" c={WM_COLOR.textMuted} lh={1.3} truncate="end">
                       {details.join(' · ')}
                     </Text>
                   )}
