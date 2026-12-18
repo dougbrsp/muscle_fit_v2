@@ -7,8 +7,9 @@ import {
 
 // Tokens de marca — ver docs/brand/brand-guide.md.
 // Fundo escuro (~#0A0A0A), acento em gradiente laranja -> vermelho-alaranjado
-// (#FF9500 -> #E8451C), branco para contraste. Tema escuro é o padrão do app
-// (decisão confirmada em 2026-09-04), não apenas uma cor de acento sobre claro.
+// (#FF9500 -> #E8451C), branco para contraste. O tema claro é o padrão (ADR
+// 0080, #559); o escuro segue suportado como opção do usuário e usa estes
+// tokens de marca.
 
 export const BRAND = {
   bg: '#0A0A0A',

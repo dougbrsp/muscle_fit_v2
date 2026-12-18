@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { THEME_COLOR } from '@/theme';
-import { COLOR_SCHEME_STORAGE_KEY, syncThemeColor, themeColorSchemeManager } from './light-theme-flag';
+import { COLOR_SCHEME_STORAGE_KEY, syncThemeColor, themeColorSchemeManager } from './color-scheme-manager';
 
 function fakeWindow(stored: Record<string, string>, systemDark = false) {
   const store = new Map(Object.entries(stored));
@@ -10,7 +10,7 @@ function fakeWindow(stored: Record<string, string>, systemDark = false) {
       setItem: (k: string, v: string) => void store.set(k, v),
       removeItem: (k: string) => void store.delete(k),
     },
-    matchMedia: () => ({ matches: systemDark }),
+    matchMedia: () => ({ matches: systemDark, addEventListener: () => {}, removeEventListener: () => {} }),
     addEventListener: () => {},
     removeEventListener: () => {},
   });
@@ -61,6 +61,31 @@ describe('subscribe', () => {
     handler({ storageArea: w.localStorage, key: COLOR_SCHEME_STORAGE_KEY, newValue: 'dark' });
     expect(meta.content).toBe(THEME_COLOR.dark);
     expect(onUpdate).toHaveBeenCalledWith('dark');
+  });
+});
+
+describe('subscribe com auto', () => {
+  it('troca do tema do sistema atualiza o theme-color e o cleanup remove o listener', () => {
+    let onChange: () => void = () => {};
+    const remove = vi.fn();
+    fakeWindow({ [COLOR_SCHEME_STORAGE_KEY]: 'auto' });
+    const w = (globalThis as unknown as { window: Record<string, unknown> }).window;
+    let dark = false;
+    w.matchMedia = () => ({
+      get matches() {
+        return dark;
+      },
+      addEventListener: (_: string, h: () => void) => (onChange = h),
+      removeEventListener: remove,
+    });
+    const meta = fakeMeta();
+    const manager = themeColorSchemeManager();
+    manager.subscribe(() => {});
+    dark = true;
+    onChange();
+    expect(meta.content).toBe(THEME_COLOR.dark);
+    manager.unsubscribe();
+    expect(remove).toHaveBeenCalled();
   });
 });
 

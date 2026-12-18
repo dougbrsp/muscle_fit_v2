@@ -11,6 +11,9 @@ import {
   chartColors,
   chartSeriesColors,
   chartZoneColors,
+  hatchDefs,
+  pairedBarProps,
+  seriesDash,
 } from './chartTheme';
 
 const luminance = (hex: string) => {
@@ -87,5 +90,24 @@ describe('chartTheme por esquema', () => {
     const tokens = [...used.matchAll(/var\((--mf-[a-z0-9-]+)\)/g)].map((m) => m[1]);
     expect(new Set(tokens)).toEqual(new Set(Object.keys(expected)));
     for (const token of tokens) expect(dark[token], token).toBe(expected[token]);
+  });
+});
+
+describe('barras em pares (segundo sinal além da cor)', () => {
+  it('claro: segunda barra hachurada com contorno, apontando para o padrão de hatchDefs', () => {
+    const p = pairedBarProps('light', 'h1');
+    expect(p.fill).toBe(`url(#h1)`);
+    expect(p.stroke).toBe(chartColors('light').compare);
+    expect(p.strokeWidth).toBeGreaterThan(0);
+    const defs = hatchDefs('light', 'h1')!;
+    expect((defs.props as { children: { props: { id: string } } }).children.props.id).toBe('h1');
+  });
+  it('escuro: sem mudança (só fill, sem padrão)', () => {
+    expect(pairedBarProps('dark', 'h1')).toEqual({ fill: chartColors('dark').compare });
+    expect(hatchDefs('dark', 'h1')).toBeNull();
+  });
+  it('seriesDash varia no claro e é contínuo no escuro', () => {
+    expect(seriesDash(1, 'light')).toBeDefined();
+    expect(seriesDash(1, 'dark')).toBeUndefined();
   });
 });

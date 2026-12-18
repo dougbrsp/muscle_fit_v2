@@ -5,7 +5,7 @@ import { Notifications } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { PwaProvider } from '@/components/pwa/PwaProvider';
-import { themeColorSchemeManager } from '@/lib/theme/light-theme-flag';
+import { themeColorSchemeManager } from '@/lib/theme/color-scheme-manager';
 import { cssVariablesResolver, theme } from '@/theme';
 
 export function Providers({ children }: { children: React.ReactNode }) {
