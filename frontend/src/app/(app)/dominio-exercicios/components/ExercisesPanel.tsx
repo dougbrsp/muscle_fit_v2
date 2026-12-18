@@ -187,7 +187,7 @@ export function ExercisesPanel({
             <Text size="sm" c="var(--mf-ink-2)" mb="sm">
               {exercisesQuery.data?.total?.toLocaleString('pt-BR') ?? 0} exercício(s) encontrado(s).
             </Text>
-            <Table.ScrollContainer minWidth={700}>
+            <Table.ScrollContainer minWidth={900}>
               <Table striped highlightOnHover withTableBorder verticalSpacing="sm">
                 <Table.Thead>
                   <Table.Tr>
@@ -195,7 +195,7 @@ export function ExercisesPanel({
                     <Table.Th>Movimento</Table.Th>
                     <Table.Th>Padrão biomecânico</Table.Th>
                     <Table.Th>Flags</Table.Th>
-                    <Table.Th>Status</Table.Th>
+                    <Table.Th miw={90}>Status</Table.Th>
                     <Table.Th />
                   </Table.Tr>
                 </Table.Thead>
@@ -229,29 +229,30 @@ export function ExercisesPanel({
                           ) : null}
                         </Group>
                       </Table.Td>
-                      <Table.Td>
-                        <Badge color={exercise.is_active ? 'green' : 'gray'} variant="light">
+                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                        <Badge color={exercise.is_active ? 'green' : 'gray'} variant="light" styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}>
                           {exercise.is_active ? 'Ativo' : 'Inativo'}
                         </Badge>
                       </Table.Td>
-                      <Table.Td>
-                        <Tooltip label={isAdmin ? 'Editar exercício' : 'Ver detalhe (somente leitura)'}>
-                          <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => startEdit(exercise.id)}>
-                            {isAdmin ? 'Editar' : 'Ver'}
-                          </Button>
-                        </Tooltip>
-                        {isAdmin ? (
-                          <Button
-                            size="xs"
-                            variant="default"
-                            ml="xs"
-                            leftSection={<IconCopy size={14} />}
-                            aria-label={`Duplicar ${exercise.name}`}
-                            onClick={() => setDuplicateId(exercise.id)}
-                          >
-                            Duplicar
-                          </Button>
-                        ) : null}
+                      <Table.Td style={{ whiteSpace: 'nowrap' }}>
+                        <Group gap="xs" wrap="nowrap">
+                          <Tooltip label={isAdmin ? 'Editar exercício' : 'Ver detalhe (somente leitura)'}>
+                            <Button size="xs" variant="light" leftSection={<IconPencil size={14} />} onClick={() => startEdit(exercise.id)}>
+                              {isAdmin ? 'Editar' : 'Ver'}
+                            </Button>
+                          </Tooltip>
+                          {isAdmin ? (
+                            <Button
+                              size="xs"
+                              variant="default"
+                              leftSection={<IconCopy size={14} />}
+                              aria-label={`Duplicar ${exercise.name}`}
+                              onClick={() => setDuplicateId(exercise.id)}
+                            >
+                              Duplicar
+                            </Button>
+                          ) : null}
+                        </Group>
                       </Table.Td>
                     </Table.Tr>
                   ))}
