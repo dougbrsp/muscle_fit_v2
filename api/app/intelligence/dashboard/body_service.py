@@ -45,7 +45,8 @@ from datetime import date, datetime, timedelta
 from typing import Any, Mapping, Optional, Sequence
 
 from ...body_measurements_schema import TABLE_MISSING_LIMITATION, has_body_measurements_table
-from ...domain.body_measurement_sites import SITE_LABELS, WAIST_SITE
+from ...domain.body_measurement_sites import HIP_SITE, NECK_SITE, SITE_LABELS, WAIST_SITE
+from ...domain.nutrition.body_indicators import HISTORY_READINGS_BEFORE_WINDOW, body_indicators
 from ...observability import log_event
 from .coercion import to_date, to_float
 from .comparability import is_comparable_status, progression_share
@@ -199,6 +200,20 @@ WHERE user_id = %s AND local_date BETWEEN %s AND %s
 ORDER BY local_date ASC, site ASC, id ASC
 LIMIT %s
 """
+
+# Historico das medidas usadas nos indicadores (#572) ANTES da janela: a leitura
+# anterior, a media das anteriores e a variacao brusca do 1o ponto da janela
+# precisam dele. Sem pareamento aqui (o dono pareia); limite do dono.
+INDICATOR_HISTORY_SQL = """
+SELECT id, local_date, site, value_cm, protocol_ok, notes
+FROM body_measurements
+WHERE user_id = %s AND local_date < %s AND site IN (%s, %s, %s)
+ORDER BY local_date DESC, id DESC
+LIMIT %s
+"""
+
+# Perfil para os indicadores (#572): altura e sexo atuais do usuario.
+BODY_PROFILE_SQL = "SELECT height_cm, sex FROM users WHERE id = %s"
 
 # Marcos: Modelos de Treino atribuidos DENTRO da janela.
 #
@@ -555,6 +570,28 @@ def measurement_series(
             }
         )
     return out
+
+
+def indicators_payload(
+    measurement_rows: Sequence[Mapping[str, Any]],
+    profile: Optional[Mapping[str, Any]],
+    *,
+    history_rows: Sequence[Mapping[str, Any]] = (),
+    display_from: Optional[date] = None,
+) -> dict[str, Any]:
+    """RCQ e %G Marinha (#572) pelo dono `domain/nutrition/body_indicators.py`,
+    sobre as mesmas medidas de `measurement_points` (data, id). `history_rows`
+    (anteriores a `display_from`) so alimentam anterior, media e variacao brusca."""
+    rows = [*history_rows, *measurement_rows]
+    readings = [
+        (point["local_date"], site, point["value_cm"])
+        for site in (NECK_SITE, WAIST_SITE, HIP_SITE)
+        for point in measurement_points(rows, site=site)
+    ]
+    profile = profile or {}
+    return body_indicators(
+        readings, height_cm=to_float(profile.get("height_cm")), sex=profile.get("sex"), display_from=display_from
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1011,6 +1048,17 @@ def load_measurement_rows(
         return list(cursor.fetchall() or []), True
 
 
+def load_indicator_history_rows(conn: Any, *, user_id: int, date_from: date) -> list[dict[str, Any]]:
+    """Medidas de pescoco/cintura/quadril anteriores a `date_from` (#572)."""
+    params = (user_id, date_from, NECK_SITE, WAIST_SITE, HIP_SITE, HISTORY_READINGS_BEFORE_WINDOW)
+    return _rows(conn, INDICATOR_HISTORY_SQL, params)
+
+
+def load_body_profile(conn: Any, *, user_id: int) -> Optional[dict[str, Any]]:
+    rows = _rows(conn, BODY_PROFILE_SQL, (user_id,))
+    return rows[0] if rows else None
+
+
 def load_bioimpedance_latest(conn: Any, *, user_id: int, date_to: date) -> Optional[dict[str, Any]]:
     rows = _rows(conn, BIOIMPEDANCE_SQL, (user_id, date_to))
     return rows[0] if rows else None
@@ -1073,6 +1121,12 @@ def build_body(
     )
     bio_rows = _timed("bioimpedance", lambda: load_bioimpedance_series(conn, user_id=owner, window=window))
     milestones, milestone_limitations = _timed("milestones", lambda: load_milestones(conn, user_id=owner, window=window))
+    profile = _timed("profile", lambda: load_body_profile(conn, user_id=owner))
+    indicator_history = (
+        _timed("indicator_history", lambda: load_indicator_history_rows(conn, user_id=owner, date_from=window.date_from))
+        if table_available
+        else []
+    )
 
     # Lote de progressao da janela da tela (1 consulta) - serie de desempenho.
     progression_items, truncated, _per_exercise = _timed(
@@ -1157,6 +1211,9 @@ def build_body(
         "performance": performance,
         "milestones": milestones,
         "milestones_limitations": milestone_limitations,
+        "indicators": indicators_payload(
+            measurement_rows, profile, history_rows=indicator_history, display_from=window.date_from
+        ),
         "_timings": timings,
     }
 
@@ -1164,6 +1221,8 @@ def build_body(
 __all__ = [
     "BIOIMPEDANCE_SERIES_SQL",
     "BIOIMPEDANCE_SQL",
+    "BODY_PROFILE_SQL",
+    "INDICATOR_HISTORY_SQL",
     "DRILLDOWN_HREF",
     "MAX_WEIGHT_POINTS",
     "MEASUREMENTS_SQL",
@@ -1182,7 +1241,10 @@ __all__ = [
     "bioimpedance_summary",
     "body_block",
     "build_body",
+    "indicators_payload",
     "load_bioimpedance_latest",
+    "load_body_profile",
+    "load_indicator_history_rows",
     "load_measurement_rows",
     "load_milestones",
     "load_weight_rows",

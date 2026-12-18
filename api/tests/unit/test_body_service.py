@@ -599,3 +599,109 @@ def test_desempenho_usa_so_o_run_comparavel_e_e1rm_confiavel():
     item["_exposures"][-1]["_e1rm_reps"] = 15
     serie = bs.performance_series([item])
     assert [p["e1rm_avg_kg"] for p in serie["points"]] == [100.0]
+
+
+# ---------------------------------------------------------------------------
+# 9) Indicadores RCQ e %G Marinha (#572): o servico so repassa o dono
+# ---------------------------------------------------------------------------
+
+
+def _medidas_indicadores():
+    linhas = []
+    for i, (dia, pescoco, cintura, quadril) in enumerate(((DATE_TO - timedelta(days=7), 38.0, 86.0, 101.0), (DATE_TO, 38.0, 85.0, 100.0))):
+        linhas += [
+            _measurement(dia, "neck", pescoco, id_=10 * i + 1),
+            _measurement(dia, "waist", cintura, id_=10 * i + 2),
+            _measurement(dia, "hip", quadril, id_=10 * i + 3),
+        ]
+    return linhas
+
+
+def test_indicadores_saem_do_dono_com_perfil():
+    from app.domain.nutrition import body_indicators as bi
+
+    linhas = _medidas_indicadores()
+    out = bs.indicators_payload(linhas, {"height_cm": "178.00", "sex": "male"})
+    leituras = [(p["local_date"], s, p["value_cm"]) for s in ("neck", "waist", "hip") for p in bs.measurement_points(linhas, site=s)]
+    assert out == bi.body_indicators(leituras, height_cm=178.0, sex="male")
+    assert out["waist_hip"]["latest"] == {"local_date": DATE_TO, "value": 0.85}
+    assert out["navy_body_fat"]["latest"]["value"] == 16.4
+
+
+def test_indicadores_sem_perfil_declaram_altura_faltando():
+    out = bs.indicators_payload(_medidas_indicadores(), None)
+    assert out["navy_body_fat"]["missing_reason"] == "missing_height"
+    assert len(out["waist_hip"]["points"]) == 2
+
+
+def test_build_body_entrega_indicadores_no_contrato(monkeypatch):
+    monkeypatch.setattr(bs, "has_body_measurements_table", lambda cursor: True)
+    monkeypatch.setattr(bs, "get_exercises_progression_batch", lambda conn, *, user_id, window: (_PROGREDINDO, False, 5))
+    conn = CursorFactoryConn(_Cursor,
+        [
+            ("intervals_wellness", _stable_weight_rows(28)),
+            ("local_date < %s AND site IN", []),  # historico antes da janela (mais especifico primeiro)
+            ("FROM body_measurements", _medidas_indicadores()),
+            ("FROM users WHERE id", [{"height_cm": "165.00", "sex": "female"}]),
+        ]
+    )
+    payload = bs.build_body(conn, user_id=7, window=_window())
+    resposta = BodyResponse.model_validate({k: v for k, v in payload.items() if not k.startswith("_")})
+    rcq = resposta.indicators.waist_hip
+    assert [p.value for p in rcq.points] == [round(86 / 101, 3), 0.85]
+    assert rcq.delta_previous == round(0.85 - round(86 / 101, 3), 3)
+    marinha = resposta.indicators.navy_body_fat
+    assert marinha.missing_reason is None and len(marinha.points) == 2
+    assert resposta.indicators.abrupt_change_cm == 2.0
+    assert (resposta.indicators.navy_typical_error_pp_min, resposta.indicators.navy_typical_error_pp_max) == (3, 4)
+
+
+class _CursorGravador(_Cursor):
+    chamadas: list = []
+
+    def execute(self, sql, params=None):
+        _CursorGravador.chamadas.append((sql, params))
+        super().execute(sql, params)
+
+
+def test_build_body_usa_historico_antes_da_janela_nos_indicadores(monkeypatch):
+    """#572 (P2): o 1o ponto da janela tem anterior, media e variacao brusca vindos do historico."""
+    from app.domain.nutrition import body_indicators as bi
+
+    monkeypatch.setattr(bs, "has_body_measurements_table", lambda cursor: True)
+    monkeypatch.setattr(bs, "get_exercises_progression_batch", lambda conn, *, user_id, window: (_PROGREDINDO, False, 5))
+    janela = _window()
+    historico = [  # mais recentes primeiro, como no SQL
+        _measurement(janela.date_from - timedelta(days=2), "hip", 100.0, id_=4),
+        _measurement(janela.date_from - timedelta(days=2), "waist", 88.0, id_=3),
+        _measurement(janela.date_from - timedelta(days=9), "hip", 100.0, id_=2),
+        _measurement(janela.date_from - timedelta(days=9), "waist", 90.0, id_=1),
+    ]
+    na_janela = [
+        _measurement(janela.date_from, "waist", 85.5, id_=10),  # 2,5 cm em 2 dias
+        _measurement(janela.date_from, "hip", 100.0, id_=11),
+    ]
+    _CursorGravador.chamadas = []
+    conn = CursorFactoryConn(_CursorGravador,
+        [
+            ("intervals_wellness", _stable_weight_rows(28)),
+            ("local_date < %s AND site IN", historico),
+            ("FROM body_measurements", na_janela),
+        ]
+    )
+    payload = bs.build_body(conn, user_id=7, window=janela)
+    rcq = BodyResponse.model_validate({k: v for k, v in payload.items() if not k.startswith("_")}).indicators.waist_hip
+    assert [p.local_date for p in rcq.points] == [janela.date_from]  # so a janela e exibida
+    assert rcq.previous.local_date == janela.date_from - timedelta(days=2) and rcq.previous.value == 0.88
+    assert rcq.mean_previous_count == 2 and rcq.mean_previous == 0.89
+    assert rcq.points[0].abrupt is True and rcq.points[0].abrupt_sites == ["waist"]
+    params = [p for sql, p in _CursorGravador.chamadas if sql == bs.INDICATOR_HISTORY_SQL]
+    assert params == [(7, janela.date_from, "neck", "waist", "hip", bi.HISTORY_READINGS_BEFORE_WINDOW)]
+
+
+def test_build_body_sem_tabela_nao_le_historico_dos_indicadores(monkeypatch):
+    monkeypatch.setattr(bs, "has_body_measurements_table", lambda cursor: False)
+    monkeypatch.setattr(bs, "get_exercises_progression_batch", lambda conn, *, user_id, window: (_PROGREDINDO, False, 5))
+    _CursorGravador.chamadas = []
+    bs.build_body(CursorFactoryConn(_CursorGravador, [("intervals_wellness", _stable_weight_rows(28))]), user_id=7, window=_window())
+    assert all(sql != bs.INDICATOR_HISTORY_SQL for sql, _ in _CursorGravador.chamadas)

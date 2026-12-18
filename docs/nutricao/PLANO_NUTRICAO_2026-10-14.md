@@ -74,7 +74,7 @@ Toda constante abaixo vira `Final` nomeado no módulo dono; prompt/RAG/FE só in
 - Ciclo de carbo: evidência fraca para composição; usado como **distribuição planejada** do orçamento semanal (dia de treino/pernas ×1,25, descanso ×0,75, piso 1 g/kg), proteína constante, média semanal = alvo; kcal do dia acompanha o carbo.
 
 ### 3.4 Composição corporal e metas
-- % gordura por circunferência (fallback), Marinha dos EUA (Hodgdon & Beckett 1984): H = 86,010·log10(abd − pescoço) − 70,041·log10(altura) + 36,76 (polegadas); M = 163,205·log10(cintura + quadril − pescoço) − 97,684·log10(altura) − 78,387. Exige `neck`.
+- % gordura por circunferência (fallback), Marinha dos EUA (Hodgdon & Beckett 1984). Exige `neck`. Forma métrica em cm desde a #572 (18/12); fonte: `nutrition/body_composition.py` e o mapa (`docs/motores/FONTES_DA_VERDADE.md`).
 - FFMI normalizado = MLG/alt² + 6,1·(1,8 − alt); referência 25 (Kouri 1995, com ressalva). Cintura/altura < 0,5.
 - **Peso-alvo** = MLG atual / (1 − %G alvo). IMC e Devine só informativos.
 - Parada sugerida de bulking/cutting por %G (H 15/10, M 25/18): defaults editáveis no plano.

@@ -1948,6 +1948,49 @@ class BodyMilestoneOut(_Contract):
     detail: str | None = None
 
 
+class BodyIndicatorReadingOut(_Contract):
+    local_date: date
+    value: float
+
+
+class BodyIndicatorPointOut(_Contract):
+    """Um ponto da serie (#572). `abrupt`: alguma circunferencia usada variou
+    acima do limiar do motor; `abrupt_sites` diz quais (codigos de local)."""
+
+    local_date: date
+    value: float
+    abrupt: bool
+    abrupt_sites: list[str] = Field(default_factory=list)
+
+
+class BodyIndicatorSeriesOut(_Contract):
+    """Serie montada pelo dono `domain/nutrition/body_indicators.py`. Valores ja
+    arredondados (`decimals`); `missing_reason` preenchido = serie vazia."""
+
+    decimals: int = Field(ge=0)
+    missing_reason: str | None = None  # codigos do dono: missing_height, missing_sex, no_paired_dates, no_points_in_window
+    points: list[BodyIndicatorPointOut] = Field(default_factory=list)
+    latest: BodyIndicatorReadingOut | None = None
+    previous: BodyIndicatorReadingOut | None = None
+    delta_previous: float | None = None
+    mean_previous: float | None = None
+    mean_previous_count: int = Field(ge=0)
+    delta_mean: float | None = None
+
+
+class BodyIndicatorsOut(_Contract):
+    """RCQ e %G Marinha (#572), com os parametros que a tela cita no texto."""
+
+    waist_hip: BodyIndicatorSeriesOut
+    navy_body_fat: BodyIndicatorSeriesOut
+    rolling_mean_previous: int = Field(ge=1)
+    abrupt_change_cm: float
+    abrupt_max_gap_days: int = Field(ge=0)
+    # Erro tipico do %G Marinha em pontos percentuais (dono `body_composition`).
+    navy_typical_error_pp_min: int = Field(ge=0)
+    navy_typical_error_pp_max: int = Field(ge=0)
+
+
 class BodyResponse(DashboardEnvelope):
     """Resposta de `GET /analytics/dashboard/body`. `data_quality` (envelope)
     = a pior entre peso e cintura; cada secao carrega a propria."""
@@ -1961,6 +2004,7 @@ class BodyResponse(DashboardEnvelope):
     performance: BodyPerformanceOut
     milestones: list[BodyMilestoneOut] = Field(default_factory=list)
     milestones_limitations: list[str] = Field(default_factory=list)
+    indicators: BodyIndicatorsOut | None = None
 
 
 # ---------------------------------------------------------------------------

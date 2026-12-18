@@ -43,6 +43,16 @@ import styles from './evolucao.module.css';
 import { plural } from './pure';
 import { BlockSkeleton, LimitationsNote, metricLimitations, metricText, PartialNote, PeriodFilter, QueryGate } from './shared';
 import { useIsAdmin } from '@/lib/use-is-admin';
+import { IndicatorChart, IndicatorDelta, INDICATOR_META, navyNotice } from '@/components/dashboard/BodyIndicatorsCard';
+import {
+  abruptRuleText,
+  fmtIndicator,
+  indicatorChartRows,
+  indicatorMissingText,
+  meanPreviousLabel,
+  type BodyIndicatorKind,
+} from '@/lib/dashboard-body';
+import type { BodyIndicators } from '@/lib/dashboard-body-types';
 
 export function CorpoScreen() {
   return (
@@ -242,6 +252,12 @@ function CorpoBody({ payload }: { payload: BodyResponse }) {
       </ListGroup>
       <PartialNote quality={cintura.data_quality} limitations={cintura.available ? cintura.limitations : []} fixHref={null} />
 
+      {payload.indicators ? (
+        <>
+          <IndicadorMobile kind="waist_hip" indicators={payload.indicators} dominio={dominio} />
+          <IndicadorMobile kind="navy_body_fat" indicators={payload.indicators} dominio={dominio} />
+        </>
+      ) : null}
       <OutrasMedidas series={payload.measurements} dominio={dominio} />
 
       <ListGroup
@@ -344,6 +360,36 @@ function OutrasMedidas({ series, dominio }: { series: BodyMeasurementSeries[]; d
       <ListRow title={`Última (${fmtDate(escolhida.latest_local_date)})`} value={metricText(escolhida.latest)} />
       <ListRow title="Variação no período" value={metricText(escolhida.change)} />
       <MedidaGrafico rows={rows} dominio={dominio} label={escolhida.label} />
+    </ListGroup>
+  );
+}
+
+/** #572: uma série derivada (RCQ ou %G Marinha), com os valores prontos do backend. */
+function IndicadorMobile({ kind, indicators, dominio }: { kind: BodyIndicatorKind; indicators: BodyIndicators; dominio: [number, number] }) {
+  const series = indicators[kind];
+  const meta = INDICATOR_META[kind];
+  const rows = useMemo(() => indicatorChartRows(series.points), [series.points]);
+  const regra = `Só os dias com todas as medidas necessárias viram ponto. Triângulo = possível erro de medição (${abruptRuleText(indicators)}).`;
+  return (
+    <ListGroup title={meta.title} footer={kind === 'navy_body_fat' ? `${navyNotice(indicators)} ${regra}` : regra}>
+      {series.missing_reason ? (
+        <ListBlock><p className={styles.body}>{indicatorMissingText(kind, series.missing_reason)}</p></ListBlock>
+      ) : (
+        <>
+          <ListRow
+            title="Atual"
+            subtitle={series.latest ? fmtDate(series.latest.local_date) : undefined}
+            value={`${fmtIndicator(series.latest?.value, series.decimals)}${series.latest ? meta.unit : ''}`}
+          />
+          <ListRow title="vs leitura anterior" value={<IndicatorDelta value={series.delta_previous} decimals={series.decimals} unit={meta.deltaUnit} />} />
+          <ListRow title={meanPreviousLabel(series)} value={<IndicatorDelta value={series.delta_mean} decimals={series.decimals} unit={meta.deltaUnit} />} />
+          <div className={styles.chartBlock}>
+            <MobileChart summary={`${plural(rows.length, 'leitura', 'leituras')} no período.`} label={meta.title}>
+              <IndicatorChart rows={rows} dominio={dominio} kind={kind} decimals={series.decimals} axis={MOBILE_CHART_AXIS} />
+            </MobileChart>
+          </div>
+        </>
+      )}
     </ListGroup>
   );
 }
