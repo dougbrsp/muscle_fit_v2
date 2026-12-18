@@ -23,7 +23,7 @@ import {
 import { aiTipView } from '@/lib/workout-mode-execution-view';
 import type { RestSavedSetView } from '@/lib/workout-mode-rest-view';
 import type { SetEvaluationResult } from '@/lib/workout-mode-types';
-import { BRAND, WORKOUT_MODE_TOKENS } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 import { SteppedField } from './SetLoggerCard';
 import { ClampText } from './ui/ClampText';
 import { StatusChip } from './ui/StatusChip';
@@ -139,7 +139,7 @@ export function RestSavedSetEditor({
             />
           </div>
           {error && (
-            <p role="alert" data-testid="rest-set-edit-error" style={{ color: WORKOUT_MODE_TOKENS.danger }}>
+            <p role="alert" data-testid="rest-set-edit-error" style={{ color: WM_COLOR.danger }}>
               {error}
             </p>
           )}
@@ -202,7 +202,7 @@ export function RestSavedSetPanel({
             <StatusChip
               icon={<IconCircleCheck size={14} />}
               label="Série salva"
-              color={WORKOUT_MODE_TOKENS.success}
+              color={WM_COLOR.success}
               testId="set-saved-chip"
               size="sm"
             />
@@ -232,7 +232,7 @@ export function RestSavedSetPanel({
             </span>
             {(reason || engine.explanation) && (
               <>
-                <p className={styles.clampText} style={{ color: BRAND.textMuted, lineHeight: 1.6 }}>
+                <p className={styles.clampText} style={{ color: WM_COLOR.textMuted, lineHeight: 1.6 }}>
                   {reason}
                 </p>
                 {engine.explanation && (
@@ -299,7 +299,7 @@ export function RestAiEvaluationCard({
       <div className={styles.tipBody}>
         {loading && (
           <div className={styles.aiTipStatus}>
-            <Loader size="xs" color="brand" /> Avaliando série com IA...
+            <Loader size="xs" color="mf" /> Avaliando série com IA...
           </div>
         )}
         {!loading && error && (

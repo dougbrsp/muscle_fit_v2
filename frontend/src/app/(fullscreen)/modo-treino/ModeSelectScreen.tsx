@@ -46,7 +46,7 @@ import {
   REST_SECONDS_SANITY_MAX,
   REST_SECONDS_SANITY_MIN,
 } from '@/lib/prescription-defaults';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 
 type Props = {
   onSessionStarted: (session: StoredWorkoutModeSession) => void;
@@ -342,21 +342,21 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
     return (
       <Stack gap="xl" py="md">
         <div>
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c={WM_COLOR.text}>
             Modo de treino
           </Title>
-          <Text c={BRAND.textMuted}>Escolha como começar seu treino de hoje.</Text>
+          <Text c={WM_COLOR.textMuted}>Escolha como começar seu treino de hoje.</Text>
         </div>
         {inProgressActivity && (
-          <Card withBorder radius="xl" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.orange }}>
+          <Card withBorder radius="xl" p="lg" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.orange }}>
             <Group justify="space-between" wrap="nowrap" align="flex-start" gap="md">
               <Group gap="md" wrap="nowrap">
-                <IconAlertTriangle size={32} color={BRAND.orange} />
+                <IconAlertTriangle size={32} style={{ color: WM_COLOR.orange }} />
                 <div>
-                  <Text fw={800} c={BRAND.textPrimary}>
+                  <Text fw={800} c={WM_COLOR.text}>
                     Treino em andamento encontrado
                   </Text>
-                  <Text size="sm" c={BRAND.textMuted}>
+                  <Text size="sm" c={WM_COLOR.textMuted}>
                     {inProgressActivity.workout_plan_name || inProgressActivity.name} — {inProgressActivity.local_date}
                   </Text>
                 </div>
@@ -386,15 +386,15 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
             radius="xl"
             p="xl"
             onClick={() => setSubMode('ai-form')}
-            style={{ cursor: 'pointer', textAlign: 'left', background: BRAND.bgElevated, borderColor: BRAND.border }}
+            style={{ cursor: 'pointer', textAlign: 'left', background: WM_COLOR.surface, borderColor: WM_COLOR.border }}
           >
             <Group gap="md" wrap="nowrap">
-              <IconSparkles size={36} color={BRAND.orange} />
+              <IconSparkles size={36} style={{ color: WM_COLOR.orange }} />
               <div>
-                <Text fw={800} fz="lg" c={BRAND.textPrimary}>
+                <Text fw={800} fz="lg" c={WM_COLOR.text}>
                   Gerar ficha do meu modelo
                 </Text>
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c={WM_COLOR.textMuted}>
                   Gera a ficha do dia a partir do seu Modelo de Treino, considerando recuperação muscular, histórico e
                   equipamento da academia.
                 </Text>
@@ -408,15 +408,15 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
             radius="xl"
             p="xl"
             onClick={() => setSubMode('existing-list')}
-            style={{ cursor: 'pointer', textAlign: 'left', background: BRAND.bgElevated, borderColor: BRAND.border }}
+            style={{ cursor: 'pointer', textAlign: 'left', background: WM_COLOR.surface, borderColor: WM_COLOR.border }}
           >
             <Group gap="md" wrap="nowrap">
               <IconClipboardList size={36} color="var(--mantine-color-grape-6)" />
               <div>
-                <Text fw={800} fz="lg" c={BRAND.textPrimary}>
+                <Text fw={800} fz="lg" c={WM_COLOR.text}>
                   Ficha existente
                 </Text>
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c={WM_COLOR.textMuted}>
                   Escolha uma ficha já planejada e comece a executar. Se ela tiver aquecimento, série de ajuste ou
                   técnica avançada configurados, o treino já abre no avançado.
                 </Text>
@@ -429,15 +429,15 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
             radius="xl"
             p="xl"
             onClick={() => setSubMode('freeform-setup')}
-            style={{ cursor: 'pointer', textAlign: 'left', background: BRAND.bgElevated, borderColor: BRAND.border }}
+            style={{ cursor: 'pointer', textAlign: 'left', background: WM_COLOR.surface, borderColor: WM_COLOR.border }}
           >
             <Group gap="md" wrap="nowrap">
               <IconBarbell size={36} color="var(--mantine-color-teal-6)" />
               <div>
-                <Text fw={800} fz="lg" c={BRAND.textPrimary}>
+                <Text fw={800} fz="lg" c={WM_COLOR.text}>
                   Treino avulso
                 </Text>
-                <Text size="sm" c={BRAND.textMuted}>
+                <Text size="sm" c={WM_COLOR.textMuted}>
                   Sem ficha — escolha equipamento e exercício na hora, um de cada vez.
                 </Text>
               </div>
@@ -454,13 +454,13 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
         <Button variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={() => setSubMode('select')}>
           Voltar
         </Button>
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c={WM_COLOR.text}>
           Gerar ficha do meu modelo
         </Title>
         {assignedTemplatesQuery.isLoading && (
           <Group>
             <Loader size="sm" />
-            <Text c={BRAND.textMuted}>Carregando seus modelos de treino...</Text>
+            <Text c={WM_COLOR.textMuted}>Carregando seus modelos de treino...</Text>
           </Group>
         )}
         {assignedTemplatesQuery.isError && (
@@ -544,7 +544,7 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
             >
               Gerar ficha
             </Button>
-            <Text size="xs" c={BRAND.textMuted} ta="center">
+            <Text size="xs" c={WM_COLOR.textMuted} ta="center">
               Pode levar até 1 minuto.
             </Text>
           </>
@@ -567,22 +567,22 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
         >
           Voltar
         </Button>
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c={WM_COLOR.text}>
           {draft.name}
         </Title>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c={WM_COLOR.textMuted}>
           Revise rapidamente abaixo. Para ajustes detalhados, use /planos-treino no desktop.
         </Text>
         {/* Prévia: quem decide o modo é a ficha GRAVADA (ver confirmDraftMutation). */}
         <WorkoutModeNotice advanced={isAdvancedPlan(draft.exercises)} />
         <Stack gap="xs">
           {(draft.exercises || []).map((ex: WorkoutPlanExercise) => (
-            <Card key={ex.sequence} withBorder radius="lg" p="sm" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }}>
+            <Card key={ex.sequence} withBorder radius="lg" p="sm" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.border }}>
               <Group justify="space-between" wrap="nowrap">
-                <Text size="sm" fw={600} c={BRAND.textPrimary}>
+                <Text size="sm" fw={600} c={WM_COLOR.text}>
                   {ex.sequence}. {ex.exercise_name}
                 </Text>
-                <Text size="xs" c={BRAND.textMuted}>
+                <Text size="xs" c={WM_COLOR.textMuted}>
                   {ex.sets_count}x{ex.reps_target} · {ex.load_target || '-'}
                 </Text>
               </Group>
@@ -612,10 +612,10 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
         <Button variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={() => setSubMode('select')}>
           Voltar
         </Button>
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c={WM_COLOR.text}>
           Ficha existente
         </Title>
-        {existingPlansQuery.isLoading && <Loader size="sm" color="brand" />}
+        {existingPlansQuery.isLoading && <Loader size="sm" color="mf" />}
         {existingPlansQuery.isError && (
           <Alert color="red" icon={<IconAlertTriangle size={16} />}>
             Não foi possível carregar as fichas planejadas.
@@ -635,30 +635,30 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
               radius="xl"
               p="md"
               onClick={() => startFromExistingMutation.mutate(plan)}
-              style={{ cursor: 'pointer', textAlign: 'left', background: BRAND.bgElevated, borderColor: BRAND.border }}
+              style={{ cursor: 'pointer', textAlign: 'left', background: WM_COLOR.surface, borderColor: WM_COLOR.border }}
             >
               <Group justify="space-between" wrap="nowrap">
                 <div>
-                  <Text fw={700} c={BRAND.textPrimary}>
+                  <Text fw={700} c={WM_COLOR.text}>
                     {plan.name}
                   </Text>
-                  <Text size="xs" c={BRAND.textMuted}>
+                  <Text size="xs" c={WM_COLOR.textMuted}>
                     {plan.plan_date || 'Sem data'} {plan.gym_name ? `· ${plan.gym_name}` : ''}
                   </Text>
                 </div>
                 <Group gap={6}>
-                  <Badge variant="light" color="brand">
+                  <Badge variant="light" color="mf">
                     {plan.exercises_count ?? 0} exercícios
                   </Badge>
                   {startFromExistingMutation.isPending && startFromExistingMutation.variables?.id === plan.id && (
-                    <Loader size="xs" color="brand" />
+                    <Loader size="xs" color="mf" />
                   )}
                 </Group>
               </Group>
             </Card>
           ))}
           {!existingPlansQuery.isLoading && (existingPlansQuery.data?.items || []).length === 0 && (
-            <Text c={BRAND.textMuted} size="sm" ta="center" py="md">
+            <Text c={WM_COLOR.textMuted} size="sm" ta="center" py="md">
               Nenhuma ficha planejada encontrada.
             </Text>
           )}
@@ -673,7 +673,7 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
         <Button variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={() => setSubMode('select')}>
           Voltar
         </Button>
-        <Title order={3} c={BRAND.textPrimary}>
+        <Title order={3} c={WM_COLOR.text}>
           Treino avulso
         </Title>
         <Select label="Academia" placeholder="Selecione (opcional)" data={gymOptions} value={freeformGymId} onChange={setFreeformGymId} clearable />

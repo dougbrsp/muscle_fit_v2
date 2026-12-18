@@ -418,6 +418,11 @@
   border: 1px solid var(--wm-orange-border);
   border-radius: 12px;
   background: var(--wm-orange-soft);
+
+  /* No claro o laranja suave é tinta de texto: o fundo vira o laranja-50. */
+  @mixin light {
+    background: var(--mantine-color-brandLight-0);
+  }
 }
 
 .pauseValue {

@@ -3,7 +3,7 @@
 import { Text } from '@mantine/core';
 import { useEffect, useSyncExternalStore } from 'react';
 import { getBrowserWakeLock, wakeLockNotice } from '@/lib/wake-lock';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 
 /**
  * Mantém a tela acesa durante o treino quando o navegador permite (Screen Wake
@@ -24,7 +24,7 @@ export function WakeLockNotice() {
   const notice = wakeLockNotice(state);
   if (!notice) return null;
   return (
-    <Text size="xs" c={BRAND.textMuted} role="status" data-testid="wake-lock-notice">
+    <Text size="xs" c={WM_COLOR.textMuted} role="status" data-testid="wake-lock-notice">
       {notice}
     </Text>
   );

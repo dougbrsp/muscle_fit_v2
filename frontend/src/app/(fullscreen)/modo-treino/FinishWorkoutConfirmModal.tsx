@@ -2,7 +2,7 @@
 
 import { Button, Modal, Text } from '@mantine/core';
 import styles from './intensive.module.css';
-import { WORKOUT_MODE_CSS_VARS } from './ui/workout-mode-css-vars';
+import { WORKOUT_MODE_CSS_VARS, WORKOUT_MODE_SCOPE_CLASS, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 
 type Props = {
   opened: boolean;
@@ -18,6 +18,7 @@ type Props = {
 export function FinishWorkoutConfirmModal({ opened, finishing, error, onConfirm, onCancel, cancelLabel = 'Continuar treino' }: Props) {
   return (
     <Modal
+      classNames={WORKOUT_MODE_SHEET_CLASS_NAMES}
       opened={opened}
       onClose={onCancel}
       title="Encerrar treino"
@@ -28,7 +29,7 @@ export function FinishWorkoutConfirmModal({ opened, finishing, error, onConfirm,
       withCloseButton={!finishing}
       closeButtonProps={{ 'aria-label': 'Fechar' }}
     >
-      <div style={WORKOUT_MODE_CSS_VARS} className={styles.inlineRow} data-testid="finish-confirm">
+      <div style={WORKOUT_MODE_CSS_VARS} className={`${WORKOUT_MODE_SCOPE_CLASS} ${styles.inlineRow}`} data-testid="finish-confirm">
         <Text size="sm" w="100%">
           O treino será finalizado. As séries e os exercícios já registrados ficam salvos.
         </Text>

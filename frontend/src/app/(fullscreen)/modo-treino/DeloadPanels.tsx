@@ -19,7 +19,7 @@ import {
   type DeloadPeriod,
   type SessionDeloadStatus,
 } from '@/lib/deload';
-import { BRAND } from '@/theme';
+import { WM_COLOR } from './ui/workout-mode-css-vars';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -57,13 +57,13 @@ export function DeloadStartPanel({ manual, onManualChange }: { manual: boolean; 
   });
 
   return (
-    <Card withBorder radius="xl" p="lg" style={{ background: BRAND.bgElevated, borderColor: BRAND.border }} data-testid="deload-start-panel">
+    <Card withBorder radius="xl" p="lg" style={{ background: WM_COLOR.surface, borderColor: WM_COLOR.border }} data-testid="deload-start-panel">
       <Stack gap="sm">
         <Group gap="sm" wrap="nowrap" align="flex-start">
           <IconFeather size={28} color="var(--mantine-color-cyan-6)" />
           <div style={{ minWidth: 0 }}>
             <Group gap={6} wrap="wrap">
-              <Text fw={800} c={BRAND.textPrimary}>
+              <Text fw={800} c={WM_COLOR.text}>
                 {DELOAD_LABEL}
               </Text>
               {period && (
@@ -72,7 +72,7 @@ export function DeloadStartPanel({ manual, onManualChange }: { manual: boolean; 
                 </Badge>
               )}
             </Group>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c={WM_COLOR.textMuted}>
               {deloadRuleText(current?.constants)}
             </Text>
           </div>
@@ -174,7 +174,7 @@ export function DeloadSessionBanner({ sessionId }: { sessionId: number }) {
     >
       <Stack gap={4}>
         {title && (
-          <Text size="xs" c={BRAND.textMuted}>
+          <Text size="xs" c={WM_COLOR.textMuted}>
             {deloadRuleText(constantsQuery.data?.constants)}
           </Text>
         )}

@@ -3,8 +3,8 @@
 import { ActionIcon, Box, Container, Switch, Text } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
-import { BRAND } from '@/theme';
-import { WORKOUT_MODE_CSS_VARS } from './ui/workout-mode-css-vars';
+import { WM_COLOR, WORKOUT_MODE_CSS_VARS, WORKOUT_MODE_SCOPE_CLASS } from './ui/workout-mode-css-vars';
+import styles from './workout-mode.module.css';
 
 /**
  * Casca full-screen do `/modo-treino` (PR4 "uma tela"): barra fina no topo
@@ -31,22 +31,21 @@ export function WorkoutModeShell({
 }) {
   return (
     <Box
+      className={WORKOUT_MODE_SCOPE_CLASS}
       style={{
         ...WORKOUT_MODE_CSS_VARS,
         minHeight: '100dvh',
         display: 'flex',
         flexDirection: 'column',
-        background: BRAND.bg,
+        background: WM_COLOR.bg,
       }}
     >
       <Box
+        className={styles.shellHeader}
         style={{
           position: 'sticky',
           top: 0,
           zIndex: 10,
-          background: 'rgba(10,10,10,0.92)',
-          backdropFilter: 'blur(10px)',
-          borderBottom: `1px solid ${BRAND.border}`,
           paddingTop: 'env(safe-area-inset-top)',
         }}
       >
@@ -55,7 +54,7 @@ export function WorkoutModeShell({
             <Text
               fw={800}
               fz={15}
-              c={BRAND.textPrimary}
+              c={WM_COLOR.text}
               className="brand-gradient-text"
               style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}
             >
@@ -66,7 +65,7 @@ export function WorkoutModeShell({
                 <Switch
                   size="sm"
                   label="IA por série"
-                  color="brand"
+                  color="mf"
                   checked={aiToggle.checked}
                   onChange={(event) => aiToggle.onChange(event.currentTarget.checked)}
                   styles={{ label: { fontSize: 13, paddingLeft: 6, whiteSpace: 'nowrap' } }}

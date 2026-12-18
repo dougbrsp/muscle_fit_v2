@@ -1,6 +1,7 @@
 'use client';
 
 import { Modal } from '@mantine/core';
+import { WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
 import { useState } from 'react';
 
 export type LightboxPhoto = { src: string; alt: string };
@@ -30,7 +31,7 @@ type Props = {
 // Modal de ampliação de foto — `<img>` com maxHeight 80vh/objectFit contain.
 export function PhotoLightbox({ photo, onClose }: Props) {
   return (
-    <Modal opened={!!photo} onClose={onClose} title={photo?.alt} size="xl" centered>
+    <Modal classNames={WORKOUT_MODE_SHEET_CLASS_NAMES} opened={!!photo} onClose={onClose} title={photo?.alt} size="xl" centered>
       {photo && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
