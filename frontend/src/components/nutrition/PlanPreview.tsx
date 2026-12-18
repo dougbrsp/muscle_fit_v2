@@ -41,7 +41,6 @@ import type {
   NutritionTargetDetail,
 } from '@/lib/nutrition-types';
 import { formatDateBR } from '@/lib/physical-indicators-types';
-import { BRAND } from '@/theme';
 
 function Line({ label, value }: { label: string; value: string }) {
   return (
@@ -49,7 +48,7 @@ function Line({ label, value }: { label: string; value: string }) {
       <Text size="sm" c="dimmed">
         {label}
       </Text>
-      <Text size="sm" c={BRAND.textPrimary} ta="right">
+      <Text size="sm" c="var(--mf-ink)" ta="right">
         {value}
       </Text>
     </Group>
@@ -72,9 +71,9 @@ export function TodayTargetCard({
   // Diferença REAL para o gasto (já com gramas manuais, ciclo e prioridade), calculada pelo motor.
   const delta = target.kcal_delta;
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap={6}>
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Meta de hoje
         </Title>
         {usageLabel && (
@@ -131,9 +130,9 @@ export function TodayTargetCard({
 
 export function GoalCard({ goal }: { goal: NutritionGoal }) {
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap={6}>
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Meta de composição
         </Title>
         <Line
@@ -163,9 +162,9 @@ export function GoalCard({ goal }: { goal: NutritionGoal }) {
 export function ProjectionCard({ projection }: { projection: NutritionProjection }) {
   const projetado = projection.status === 'projected';
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap={6}>
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Projeção até o alvo
         </Title>
         <Line label="Situação" value={nutritionLabel(PROJECTION_STATUS_OPTIONS, projection.status) ?? '-'} />
@@ -201,9 +200,9 @@ export function ProjectionCard({ projection }: { projection: NutritionProjection
 /** Gramas manuais contra as faixas do motor: o que está dentro, o que salva com aviso. */
 export function ManualCheckCard({ check }: { check: NutritionManualCheck }) {
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap={6}>
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           Gramas manuais
         </Title>
         <Line label="Energia resultante" value={formatKcal(check.kcal)} />
@@ -239,9 +238,9 @@ export function CalorieBalanceCard({
   const comAjuste = balance.share != null;
   const peso = balance.weight_kg == null ? '-' : `${formatNumberOrDash(balance.weight_kg, 1)} kg`;
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface} data-testid="ajuste-percentual-conta">
+    <Card withBorder radius="md" bg="var(--mf-surface)" data-testid="ajuste-percentual-conta">
       <Stack gap={6}>
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           {comAjuste ? 'Ajuste calórico percentual' : 'Gordura em g/kg'}
         </Title>
         {comAjuste && <Line label="Gasto de referência (manutenção)" value={formatKcal(balance.tdee_kcal)} />}
@@ -254,7 +253,7 @@ export function CalorieBalanceCard({
         <Line label={`Proteína (${formatGPerKg(balance.protein_g_per_kg)})`} value={formatGrams(target.protein_g)} />
         <Line label={`Gordura (${formatGPerKg(balance.fat_g_per_kg)})`} value={formatGrams(target.fat_g)} />
         <Line label="Carboidrato" value={formatGrams(target.carbs_g)} />
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Meta de hoje calculada pelo motor. Ajustes e limites do motor aparecem em &quot;Meta de hoje&quot; e nos avisos abaixo.
         </Text>
       </Stack>
@@ -312,7 +311,7 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
   });
 
   if (previewQuery.isLoading) {
-    return <Text c={BRAND.textMuted}>Calculando...</Text>;
+    return <Text c="var(--mf-ink-2)">Calculando...</Text>;
   }
 
   if (previewQuery.isError) {
@@ -356,7 +355,7 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
       {isDraft && <NutritionLimitations items={preview.blocking} title="Este plano não pode ser publicado" tone="error" />}
       <NutritionLimitations items={withoutDayWarnings(preview.warnings, diasExibidos)} title="Avisos do plano (não impedem publicar)" />
 
-      <Title order={4} c={BRAND.textPrimary}>
+      <Title order={4} c="var(--mf-ink)">
         {isDraft ? 'Dias que o plano vai valer nesta semana' : 'Semana atual'}
       </Title>
       <WeekTargetsTable
@@ -385,13 +384,13 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
             position: 'sticky',
             bottom: 'calc(var(--m-bottom-nav, 0px) + env(safe-area-inset-bottom))',
             zIndex: 5,
-            background: BRAND.bgElevated,
+            background: 'var(--mf-card)',
             paddingTop: 'var(--mantine-spacing-xs)',
             paddingBottom: 'var(--mantine-spacing-xs)', // a safe-area já está no `bottom`
           }}
         >
           <Button
-            color="brand"
+            color="mf"
             leftSection={<IconCheck size={16} />}
             onClick={openConfirm}
             disabled={!preview.can_publish}
@@ -410,7 +409,7 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
         <Group justify="flex-end">
           <Button
             variant="light"
-            color="brand"
+            color="mf"
             leftSection={<IconRefresh size={16} />}
             loading={recomputeMutation.isPending}
             onClick={() => recomputeMutation.mutate(preview.today)}
@@ -453,7 +452,7 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
             <Button variant="default" onClick={closeConfirm}>
               Cancelar
             </Button>
-            <Button color="brand" loading={publishMutation.isPending} onClick={() => publishMutation.mutate()}>
+            <Button color="mf" loading={publishMutation.isPending} onClick={() => publishMutation.mutate()}>
               Publicar
             </Button>
           </Group>

@@ -42,7 +42,6 @@ import {
 import type { FavoriteItem, FavoritesResponse } from '@/lib/nutrition-types';
 import { usePresentationActive } from '@/lib/presentation-slots';
 import { invalidateFoodQueries } from '@/lib/nutrition-food-queries';
-import { BRAND } from '@/theme';
 
 const TOUCH_TARGET_PX = 44;
 const MOBILE_QUERY = '(max-width: 48em)';
@@ -84,7 +83,7 @@ function DefaultPortionModal({ favorite, onClose }: { favorite: FavoriteItem; on
       }}
     >
       <Stack gap="sm">
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           É o que entra na refeição quando você toca neste preferido. Deixe a quantidade vazia para não ter porção
           padrão. Os nutrientes são calculados pelo diário, como em qualquer item.
         </Text>
@@ -124,7 +123,7 @@ function DefaultPortionModal({ favorite, onClose }: { favorite: FavoriteItem; on
           <Button variant="default" onClick={onClose} disabled={salvar.isPending} style={{ minHeight: TOUCH_TARGET_PX }}>
             Cancelar
           </Button>
-          <Button color="brand" onClick={() => salvar.mutate()} loading={salvar.isPending} style={{ minHeight: TOUCH_TARGET_PX }}>
+          <Button color="mf" onClick={() => salvar.mutate()} loading={salvar.isPending} style={{ minHeight: TOUCH_TARGET_PX }}>
             Salvar
           </Button>
         </Group>
@@ -189,12 +188,12 @@ export function FavoritesManager() {
 
   return (
     <Stack gap="lg">
-      <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated}>
+      <Paper withBorder radius="md" p="md" bg="var(--mf-card)">
         <Stack gap="sm">
-          <Title order={4} c={BRAND.textPrimary}>
+          <Title order={4} c="var(--mf-ink)">
             Adicionar à lista
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Busque um alimento e toque na estrela, ou toque na linha para adicioná-lo agora.
           </Text>
           <FoodSearch
@@ -218,21 +217,21 @@ export function FavoritesManager() {
         </Alert>
       )}
 
-      <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated}>
+      <Paper withBorder radius="md" p="md" bg="var(--mf-card)">
         <Stack gap="sm">
           <Group gap={6} wrap={mobile ? 'nowrap' : 'wrap'}>
             <IconStarFilled size={16} color="var(--mantine-color-yellow-5)" />
-            <Title order={4} c={BRAND.textPrimary}>
+            <Title order={4} c="var(--mf-ink)">
               Meus preferidos
             </Title>
             {favoritos.data && (
-              <Text size="xs" c={BRAND.textMuted} style={mobile ? { whiteSpace: 'nowrap' } : undefined}>
+              <Text size="xs" c="var(--mf-ink-2)" style={mobile ? { whiteSpace: 'nowrap' } : undefined}>
                 {itens.length} de {favoritos.data.max_items}
               </Text>
             )}
           </Group>
           {favoritos.isSuccess && itens.length === 0 && (
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               Nenhum preferido ainda. Eles aparecem primeiro na busca do diário e como atalho ao montar a refeição.
             </Text>
           )}
@@ -244,13 +243,13 @@ export function FavoritesManager() {
                 justify="space-between"
                 wrap="nowrap"
                 gap="xs"
-                style={{ borderTop: `1px solid ${BRAND.border}`, paddingTop: 8 }}
+                style={{ borderTop: `1px solid var(--mf-hairline)`, paddingTop: 8 }}
               >
                 <Stack gap={0} style={{ minWidth: 0, flex: 1 }}>
-                  <Text size="sm" fw={600} c={BRAND.textPrimary} truncate>
+                  <Text size="sm" fw={600} c="var(--mf-ink)" truncate>
                     {favorito.food.name}
                   </Text>
-                  <Text size="xs" c={BRAND.textMuted} truncate>
+                  <Text size="xs" c="var(--mf-ink-2)" truncate>
                     {[favorito.food.brand, resumo ? `Porção padrão: ${resumo}` : 'Sem porção padrão']
                       .filter(Boolean)
                       .join(' · ')}
@@ -279,7 +278,7 @@ export function FavoritesManager() {
                   </ActionIcon>
                   <ActionIcon
                     variant="subtle"
-                    color="brand"
+                    color="mf"
                     aria-label={`Editar a porção padrão de ${favorito.food.name}`}
                     onClick={() => setEditando(favorito)}
                     style={{ minWidth: TOUCH_TARGET_PX, minHeight: TOUCH_TARGET_PX }}

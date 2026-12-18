@@ -9,7 +9,6 @@ import { invalidateFoodQueries } from '@/lib/nutrition-food-queries';
 import { canOfferPublic, runFinishActions, type FinishDone } from '@/lib/nutrition-food-registration';
 import { favoriteErrorLines } from '@/lib/nutrition-favorites';
 import type { FoodItem } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 import { FoodOriginBadge } from './FoodOriginBadge';
 
 type Props = {
@@ -67,18 +66,18 @@ export function FoodRegistrationFinish({ food, title = 'Alimento salvo', onConcl
     <Stack gap="sm" data-testid="etapa-final">
       <Group gap="xs" wrap="nowrap">
         <IconCircleCheck size={20} color="var(--mantine-color-green-6)" />
-        <Title order={5} c={BRAND.textPrimary}>
+        <Title order={5} c="var(--mf-ink)">
           {title}
         </Title>
       </Group>
       <Group gap="xs">
-        <Text fw={600} c={BRAND.textPrimary}>
+        <Text fw={600} c="var(--mf-ink)">
           {food.name}
         </Text>
         <FoodOriginBadge origin={food.origin} isPublic={food.is_public} />
       </Group>
       {food.is_public && (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Já está no cadastro público.
         </Text>
       )}
@@ -97,7 +96,7 @@ export function FoodRegistrationFinish({ food, title = 'Alimento salvo', onConcl
             disabled={enviando || feito.current.promote}
           />
           {publico && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               O alimento fica visível para todos e passa a ser editado só por administradores.
             </Text>
           )}
@@ -113,7 +112,7 @@ export function FoodRegistrationFinish({ food, title = 'Alimento salvo', onConcl
           <Text size="sm">O alimento já está salvo. Tente concluir de novo.</Text>
         </Alert>
       )}
-      <Button color="brand" onClick={() => void concluir()} loading={enviando} style={{ minHeight: 44 }}>
+      <Button color="mf" onClick={() => void concluir()} loading={enviando} style={{ minHeight: 44 }}>
         Concluir
       </Button>
     </Stack>

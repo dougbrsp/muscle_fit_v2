@@ -72,7 +72,6 @@ import type { Meal, MealPreviewPayload, NutritionLimitation } from '@/lib/nutrit
 import { usePresentationActive } from '@/lib/presentation-slots';
 import { BackToCloseHere } from '@/mobile/screens/telas/BackToCloseHere';
 import { BottomSheet } from '@/mobile/ui/Sheets';
-import { BRAND } from '@/theme';
 
 const ATRASO_DO_PREVIEW_MS = 400;
 
@@ -243,7 +242,7 @@ function ItemRow({
             }}
           />
         ) : (
-          <Text size="sm" fw={600} c={BRAND.textPrimary}>
+          <Text size="sm" fw={600} c="var(--mf-ink)">
             {item.label}
           </Text>
         )}
@@ -297,7 +296,7 @@ function ItemRow({
       {(item.originLabel || item.lowConfidence) && (
         <Group gap="xs" data-testid="item-selos">
           {item.originLabel && (
-            <Badge size="xs" variant="light" color={item.usesEstimate ? 'yellow' : 'brand'} leftSection={<IconSparkles size={10} />}>
+            <Badge size="xs" variant="light" color={item.usesEstimate ? 'yellow' : 'mf'} leftSection={<IconSparkles size={10} />}>
               {item.originLabel}
             </Badge>
           )}
@@ -316,19 +315,19 @@ function ItemRow({
             </Badge>
           )}
           {meta.gramsLow != null && meta.gramsHigh != null && (
-            <Text size="xs" c={BRAND.textMuted} data-testid="item-faixa">
+            <Text size="xs" c="var(--mf-ink-2)" data-testid="item-faixa">
               {meta.gramsLow}–{meta.gramsHigh} g
             </Text>
           )}
           {meta.uncertainty && meta.uncertainty !== MEAL_PHOTO.uncertainty_none && (
-            <Text size="xs" c={BRAND.textMuted} data-testid="item-incerteza">
+            <Text size="xs" c="var(--mf-ink-2)" data-testid="item-incerteza">
               {nutritionLabel(MEAL_PHOTO_UNCERTAINTY_OPTIONS, meta.uncertainty)}
             </Text>
           )}
         </Group>
       )}
       {item.notices.length > 0 && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           {item.notices.map((aviso) => aviso.label).join(' ')}
         </Text>
       )}
@@ -509,7 +508,7 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
   );
 
   return (
-    <Paper withBorder radius="md" p="md" bg={BRAND.bgElevated}>
+    <Paper withBorder radius="md" p="md" bg="var(--mf-card)">
       {/* Voltar do celular fecha só a folha (o editor e o rascunho continuam); montado sempre, para fechar por código desfazer a entrada do histórico. */}
       {noCelular ? <BackToCloseHere open={cadastro !== null} onClose={fecharCadastro} /> : null}
       {noCelular ? (
@@ -536,11 +535,11 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
         </Modal>
       )}
       <Stack gap="sm">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           {meal ? 'Editar refeição' : form.ai ? 'Refeição lida pela IA' : 'Nova refeição'}
         </Title>
         {form.ai && (
-          <Alert color="brand" variant="light" icon={<IconSparkles size={16} />}>
+          <Alert color="mf" variant="light" icon={<IconSparkles size={16} />}>
             <Text size="sm">Confira os alimentos e as quantidades antes de salvar.</Text>
             {form.ai.notes && <Text size="sm">{form.ai.notes}</Text>}
             {form.ai.mainUncertainty && form.ai.mainUncertainty !== MEAL_PHOTO.uncertainty_none && (
@@ -560,7 +559,7 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
             <Group>
               <Button
                 variant="light"
-                color="brand"
+                color="mf"
                 size="xs"
                 leftSection={<IconPhoto size={14} />}
                 aria-expanded={verFoto}
@@ -753,7 +752,7 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
           <Stack gap="xs" aria-busy={preview.isPlaceholderData} style={preview.isPlaceholderData ? { opacity: 0.7 } : undefined}>
             {preview.isPlaceholderData && <VisuallyHidden role="status">Recalculando…</VisuallyHidden>}
             <Group gap="xs">
-              <Text size="sm" fw={600} c={BRAND.textPrimary}>
+              <Text size="sm" fw={600} c="var(--mf-ink)">
                 Calculado pelo motor
               </Text>
               <TotalsBadges totals={preview.data.totals} items={preview.data.items} />
@@ -773,7 +772,7 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
           </Alert>
         )}
         <Group>
-          <Button color="brand" onClick={tentarSalvar} loading={salvar.isPending} disabled={!temPendente && corpoForm === null}>
+          <Button color="mf" onClick={tentarSalvar} loading={salvar.isPending} disabled={!temPendente && corpoForm === null}>
             Salvar refeição
           </Button>
           <Button variant="subtle" color="gray" onClick={onCancel}>

@@ -6,13 +6,12 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { nutritionErrorInfo } from '@/lib/nutrition-api';
 import { checkinKeys, fetchCheckinHistory, formatAdjustment, verdictTone, weekRangeLabel, type Checkin } from '@/lib/nutrition-checkin';
-import { BRAND } from '@/theme';
 
 /** Tabela do histórico (apresentação pura do que `GET /nutrition/checkins` devolve). */
 export function CheckinHistoryTable({ items }: { items: readonly Checkin[] }) {
   if (items.length === 0) {
     return (
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Nenhum check-in ainda: o primeiro aparece depois da primeira semana fechada com o plano publicado.
       </Text>
     );
@@ -51,20 +50,20 @@ export function CheckinHistoryTable({ items }: { items: readonly Checkin[] }) {
 export function CheckinHistory() {
   const consulta = useQuery({ queryKey: checkinKeys.history(), queryFn: () => fetchCheckinHistory(), retry: false });
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap="sm">
         <Stack gap={2}>
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             Check-ins semanais
           </Title>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             A avaliação de cada semana fechada e o que mudou nas metas.{' '}
-            <Link href="/nutricao/checkin" style={{ color: BRAND.orange }}>
+            <Link href="/nutricao/checkin" style={{ color: 'var(--mf-accent)' }}>
               Abrir o check-in
             </Link>
           </Text>
         </Stack>
-        {consulta.isLoading && <Text size="sm" c={BRAND.textMuted}>Carregando...</Text>}
+        {consulta.isLoading && <Text size="sm" c="var(--mf-ink-2)">Carregando...</Text>}
         {consulta.isError && (
           <Alert color="red" icon={<IconAlertTriangle size={16} />}>
             {nutritionErrorInfo(consulta.error, 'Não foi possível carregar o histórico de check-ins.').message}

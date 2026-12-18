@@ -15,7 +15,6 @@ import {
 } from '@/lib/nutrition-api';
 import { LABEL_PHOTO } from '@/lib/nutrition-constants';
 import type { LabelPhotoReading } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   onRead: (reading: LabelPhotoReading) => void;
@@ -72,27 +71,27 @@ export function LabelPhotoUpload({ onRead }: Props) {
 
   return (
     <Stack gap="sm">
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Fotografe a tabela nutricional da embalagem, de frente e com a tabela inteira na foto. A foto é reduzida no seu
         aparelho antes do envio e fica guardada por {LABEL_PHOTO.retention_days} dias; você confere os valores antes de
         salvar.
       </Text>
       {uso && (
-        <Text size="xs" c={semCota ? 'red' : BRAND.textMuted}>
+        <Text size="xs" c={semCota ? 'red' : 'var(--mf-ink-2)'}>
           Leituras hoje: {uso.used} de {uso.limit}.
         </Text>
       )}
       <Group gap="sm" wrap="wrap">
         <FileButton onChange={escolher} accept="image/*" capture="environment" disabled={ocupado || semCota}>
           {(props) => (
-            <Button {...props} color="brand" leftSection={<IconCamera size={16} />} disabled={ocupado || semCota}>
+            <Button {...props} color="mf" leftSection={<IconCamera size={16} />} disabled={ocupado || semCota}>
               Tirar foto
             </Button>
           )}
         </FileButton>
         <FileButton onChange={escolher} accept="image/*" disabled={ocupado || semCota}>
           {(props) => (
-            <Button {...props} variant="light" color="brand" leftSection={<IconPhoto size={16} />} disabled={ocupado || semCota}>
+            <Button {...props} variant="light" color="mf" leftSection={<IconPhoto size={16} />} disabled={ocupado || semCota}>
               Escolher foto
             </Button>
           )}
@@ -102,7 +101,7 @@ export function LabelPhotoUpload({ onRead }: Props) {
       {ocupado && stage && (
         <Group gap="xs">
           <Loader size="xs" />
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {STAGE_TEXT[stage]}
           </Text>
         </Group>

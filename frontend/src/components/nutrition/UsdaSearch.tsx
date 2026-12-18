@@ -15,7 +15,6 @@ import {
 import { formatWithUnit } from '@/lib/nutrition-format';
 import type { ExternalFoodResponse } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 // Colunas resumidas: os campos que o dono exige no cadastro (`catalog.REQUIRED_PER_100_FIELDS`),
 // com rótulo e unidade da RDC 429 do JSON gerado — as mesmas da busca do catálogo.
@@ -63,7 +62,7 @@ export function UsdaSearch({ onImported }: Props) {
 
   return (
     <Stack gap="sm">
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         A busca no USDA FoodData Central é em inglês (ex.: rice, chicken breast, banana). O item importado entra no
         catálogo para todos, com a citação do USDA.
       </Text>
@@ -78,7 +77,7 @@ export function UsdaSearch({ onImported }: Props) {
             style={{ flex: '1 1 260px' }}
             maxLength={120}
           />
-          <Button type="submit" variant="light" color="brand" disabled={texto.trim().length === 0} loading={query.isFetching}>
+          <Button type="submit" variant="light" color="mf" disabled={texto.trim().length === 0} loading={query.isFetching}>
             Buscar no USDA
           </Button>
         </Group>
@@ -99,7 +98,7 @@ export function UsdaSearch({ onImported }: Props) {
         )
       )}
       {busca.length > 0 && query.isSuccess && itens.length === 0 && (
-        <Text c={BRAND.textMuted} size="sm">
+        <Text c="var(--mf-ink-2)" size="sm">
           Nenhum alimento encontrado no USDA para essa busca.
         </Text>
       )}
@@ -113,7 +112,7 @@ export function UsdaSearch({ onImported }: Props) {
       )}
 
       {itens.length > 0 && !Alternative && (
-        <Paper withBorder radius="md" bg={BRAND.bgElevated} style={{ overflowX: 'auto' }}>
+        <Paper withBorder radius="md" bg="var(--mf-card)" style={{ overflowX: 'auto' }}>
           <Table verticalSpacing="xs" miw={720}>
             <Table.Thead>
               <Table.Tr>
@@ -131,10 +130,10 @@ export function UsdaSearch({ onImported }: Props) {
               {itens.map((item) => (
                 <Table.Tr key={item.fdc_id}>
                   <Table.Td>
-                    <Text size="sm" fw={600} c={BRAND.textPrimary} lang="en">
+                    <Text size="sm" fw={600} c="var(--mf-ink)" lang="en">
                       {item.name}
                     </Text>
-                    <Text size="xs" c={BRAND.textMuted}>
+                    <Text size="xs" c="var(--mf-ink-2)">
                       {[item.category, `FDC ID ${item.fdc_id}`].filter(Boolean).join(' · ')}
                     </Text>
                   </Table.Td>
@@ -152,7 +151,7 @@ export function UsdaSearch({ onImported }: Props) {
                     <Button
                       size="xs"
                       variant="light"
-                      color="brand"
+                      color="mf"
                       leftSection={<IconDownload size={14} />}
                       loading={importacao.isPending && importacao.variables === item.fdc_id}
                       disabled={importacao.isPending && importacao.variables !== item.fdc_id}

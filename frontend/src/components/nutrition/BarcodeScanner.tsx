@@ -138,14 +138,14 @@ export function BarcodeScanner({ opened, onClose, onDetected }: Props) {
                 </div>
               )}
             </div>
-            <Text size="sm" c={BRAND.textMuted} role="status" aria-live="polite">
+            <Text size="sm" c="var(--mf-ink-2)" role="status" aria-live="polite">
               Aponte a câmera para o código de barras da embalagem e mantenha o produto parado.
             </Text>
           </>
         )}
         <Button
           variant={error ? 'filled' : 'default'}
-          color="brand"
+          color="mf"
           onClick={onClose}
           style={{ minHeight: TOUCH_TARGET_PX }}
         >

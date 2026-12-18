@@ -5,7 +5,6 @@ import { IconTrash } from '@tabler/icons-react';
 import { MEAL_NATURE_OPTIONS, nutritionLabel } from '@/lib/nutrition-constants';
 import type { MealEditorItem } from '@/lib/nutrition-meal-form';
 import { QUICK_ENTRY_NAME_MAX_CHARS, QUICK_ENTRY_NATURE, QUICK_ENTRY_NUMERIC_FIELDS, type QuickEntryDraft } from '@/lib/nutrition-quick-entry';
-import { BRAND } from '@/theme';
 
 /**
  * Item de lançamento rápido no editor: os 5 valores editáveis (nome e os 4 nutrientes),
@@ -26,7 +25,7 @@ export function QuickEntryItemRow({
   return (
     <Stack gap={4}>
       <Group gap="xs">
-        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" fw={600} c="var(--mf-ink)">
           Lançamento rápido
         </Text>
         <Badge size="xs" variant="light" color="gray">

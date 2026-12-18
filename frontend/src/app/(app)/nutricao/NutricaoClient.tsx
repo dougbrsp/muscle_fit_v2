@@ -25,7 +25,6 @@ import { dashboardKeys } from '@/lib/nutrition-dashboard';
 import { deleteMeal, diaryKeys, fetchNutritionDay, lastMealTimeKey, fetchNutritionWeek, nutritionErrorInfo } from '@/lib/nutrition-api';
 import type { MealEditorForm } from '@/lib/nutrition-meal-form';
 import type { Meal } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 async function fetchCurrentUser(): Promise<SessionUser> {
   return apiFetch<SessionUser>('/auth/me');
@@ -107,16 +106,16 @@ export function NutricaoClient() {
     <Stack gap="xl">
       <Stack gap="xs">
         <NutritionSubnav active="/nutricao" />
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Diário
         </Title>
-        <Text c={BRAND.textMuted} size="md">
+        <Text c="var(--mf-ink-2)" size="md">
           Registre as refeições com alimentos do catálogo, por foto do prato ou descrevendo para a IA ler. A meta do dia, os
           totais e a semana são calculados pelo motor de nutrição.
         </Text>
       </Stack>
 
-      {currentUserQuery.isLoading && <Text c={BRAND.textMuted}>Carregando...</Text>}
+      {currentUserQuery.isLoading && <Text c="var(--mf-ink-2)">Carregando...</Text>}
       {currentUserQuery.isSuccess && (
         <>
           <CheckinCard />
@@ -145,7 +144,7 @@ export function NutricaoClient() {
               {erroDia.message}
             </Alert>
           )}
-          {date !== null && dayQuery.isLoading && <Text c={BRAND.textMuted}>Carregando o dia...</Text>}
+          {date !== null && dayQuery.isLoading && <Text c="var(--mf-ink-2)">Carregando o dia...</Text>}
           {dia && date !== null && (
             <Stack gap="lg">
               <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
@@ -166,7 +165,7 @@ export function NutricaoClient() {
               <Stack gap="sm">
                 <Group justify="space-between" wrap="wrap">
                   <Group gap="xs">
-                    <Title order={3} c={BRAND.textPrimary}>
+                    <Title order={3} c="var(--mf-ink)">
                       Refeições
                     </Title>
                     {dia.totals && <TotalsBadges totals={dia.totals} items={dia.meals.flatMap((meal) => meal.items)} />}
@@ -174,19 +173,19 @@ export function NutricaoClient() {
                   {editing === null && (
                     <Group gap="xs">
                       {ia.canNutricao && (
-                        <Button variant="light" color="brand" leftSection={<IconCamera size={16} />} onClick={() => abrirLeitura('photo')}>
+                        <Button variant="light" color="mf" leftSection={<IconCamera size={16} />} onClick={() => abrirLeitura('photo')}>
                           Foto do prato
                         </Button>
                       )}
                       {ia.canNutricao && (
-                        <Button variant="light" color="brand" leftSection={<IconSparkles size={16} />} onClick={() => abrirLeitura('text')}>
+                        <Button variant="light" color="mf" leftSection={<IconSparkles size={16} />} onClick={() => abrirLeitura('text')}>
                           Descrever com IA
                         </Button>
                       )}
-                      <Button variant="light" color="brand" leftSection={<IconBolt size={16} />} onClick={() => setLancando(true)}>
+                      <Button variant="light" color="mf" leftSection={<IconBolt size={16} />} onClick={() => setLancando(true)}>
                         Lançamento rápido
                       </Button>
-                      <Button color="brand" leftSection={<IconPlus size={16} />} onClick={() => setEditing({ mode: 'new' })}>
+                      <Button color="mf" leftSection={<IconPlus size={16} />} onClick={() => setEditing({ mode: 'new' })}>
                         Adicionar refeição
                       </Button>
                     </Group>

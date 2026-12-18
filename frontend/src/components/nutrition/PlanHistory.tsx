@@ -6,7 +6,6 @@ import { PlanStateBadge } from './PlanSummary';
 import { STRATEGY_OPTIONS, nutritionLabel } from '@/lib/nutrition-constants';
 import type { NutritionPlan } from '@/lib/nutrition-types';
 import { formatDateBR } from '@/lib/physical-indicators-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   plans: NutritionPlan[];
@@ -38,7 +37,7 @@ export function PlanHistory({
 }: Props) {
   if (plans.length === 0) {
     return (
-      <Text c={BRAND.textMuted} size="sm">
+      <Text c="var(--mf-ink-2)" size="sm">
         Nenhum plano ainda. Crie um rascunho.
       </Text>
     );
@@ -56,7 +55,7 @@ export function PlanHistory({
             withBorder
             radius="md"
             p="sm"
-            bg={plan.id === selectedId ? BRAND.bgSurface : undefined}
+            bg={plan.id === selectedId ? 'var(--mf-surface)' : undefined}
             data-archived={plan.archived ? 'true' : undefined}
             style={plan.archived ? { opacity: 0.6 } : undefined}
           >
@@ -69,7 +68,7 @@ export function PlanHistory({
                       Arquivado
                     </Badge>
                   )}
-                  <Text c={BRAND.textPrimary} fw={500}>
+                  <Text c="var(--mf-ink)" fw={500}>
                     {nutritionLabel(STRATEGY_OPTIONS, plan.strategy)}
                   </Text>
                 </Group>

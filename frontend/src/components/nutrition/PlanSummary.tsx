@@ -26,7 +26,6 @@ import { ADAPTIVE_TDEE_MODE, DEFAULT_WATCH_CALORIE_MODE, adaptiveLabel, type Ada
 import { fmtInt } from '@/lib/dashboard-format';
 import type { NutritionGoal, NutritionPlan } from '@/lib/nutrition-types';
 import { formatDateBR } from '@/lib/physical-indicators-types';
-import { BRAND } from '@/theme';
 
 const STATE_COLORS: Record<string, string> = { draft: 'gray', current: 'green', superseded: 'dark' };
 
@@ -152,10 +151,10 @@ export function PlanSummary({
   );
 
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap="xs">
         <Group justify="space-between" wrap="wrap">
-          <Title order={4} c={BRAND.textPrimary}>
+          <Title order={4} c="var(--mf-ink)">
             {title}
           </Title>
           <Group gap="xs">
@@ -173,14 +172,14 @@ export function PlanSummary({
               <Text size="xs" c="dimmed">
                 {linha.label}
               </Text>
-              <Text size="sm" c={BRAND.textPrimary}>
+              <Text size="sm" c="var(--mf-ink)">
                 {linha.value}
               </Text>
             </div>
           ))}
         </SimpleGrid>
         {plan.notes && (
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {plan.notes}
           </Text>
         )}

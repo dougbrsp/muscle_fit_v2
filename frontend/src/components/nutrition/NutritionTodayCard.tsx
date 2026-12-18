@@ -45,10 +45,10 @@ function MacroLine({ row }: { row: BalanceRow }) {
   const sobra = row.excess != null && row.excess > 0;
   return (
     <Group justify="space-between" wrap="nowrap" gap="xs">
-      <Text size="sm" fw={600} c={MOBILE_TOKENS.text}>
+      <Text size="sm" fw={600} c="var(--mf-ink)">
         {campo?.label ?? row.field}
       </Text>
-      <Text size="sm" c={MOBILE_TOKENS.textMuted} ta="right">
+      <Text size="sm" c="var(--mf-ink-2)" ta="right">
         {formatTotal(row.intake ?? row.within_target, unidade, row.intake == null || row.intake_complete)} de{' '}
         {formatWithUnit(row.target, unidade, 0)}
         {' · '}
@@ -69,7 +69,7 @@ export function NutritionTodayView({ state, today, checkinSlot, className }: Vie
   const linhas = state === 'ready' && today ? macroRows(today.balance.rows) : [];
   return (
     <section className={className} aria-label="Nutrição de hoje">
-      <Text size="xs" fw={700} tt="uppercase" c={MOBILE_TOKENS.textMuted} mb={8}>
+      <Text size="xs" fw={700} tt="uppercase" c="var(--mf-ink-2)" mb={8}>
         Nutrição de hoje
       </Text>
       {checkinSlot}
@@ -87,7 +87,7 @@ export function NutritionTodayView({ state, today, checkinSlot, className }: Vie
           <TargetBalanceRange range={today?.target_balance_range} />
         </Stack>
       ) : (
-        <Text size="sm" c={MOBILE_TOKENS.textMuted} role="status">
+        <Text size="sm" c="var(--mf-ink-2)" role="status">
           {MESSAGES[state]}
         </Text>
       )}
@@ -95,7 +95,7 @@ export function NutritionTodayView({ state, today, checkinSlot, className }: Vie
         component={Link}
         href="/nutricao"
         variant="light"
-        color="brand"
+        color="mf"
         fullWidth
         mt="sm"
         leftSection={<IconPlus size={16} />}

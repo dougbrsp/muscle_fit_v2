@@ -14,7 +14,6 @@ import { nutritionErrorInfo } from '@/lib/nutrition-api';
 import { acceptCheckin, checkinKeys, declineCheckin, fetchCheckin } from '@/lib/nutrition-checkin';
 import { targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 async function fetchCurrentUser(): Promise<SessionUser> {
   return apiFetch<SessionUser>('/auth/me');
@@ -82,13 +81,13 @@ export function CheckinClient() {
       ) : (
       <Stack gap="xs">
         <NutritionSubnav active="/nutricao/checkin" />
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Check-in semanal
         </Title>
-        <Text c={BRAND.textMuted}>
+        <Text c="var(--mf-ink-2)">
           Uma vez por semana a semana fechada é avaliada com o seu gasto, o que você comeu, o peso e a bioimpedância. Se as metas
           precisarem mudar, você confirma com um toque.{' '}
-          <Link href="/nutricao/plano" style={{ color: BRAND.orange }}>
+          <Link href="/nutricao/plano" style={{ color: 'var(--mf-accent)' }}>
             Escolher o dia do check-in
           </Link>
         </Text>
@@ -100,7 +99,7 @@ export function CheckinClient() {
           {resultado}
         </Alert>
       )}
-      {(currentUserQuery.isLoading || consulta.isLoading) && <Text c={BRAND.textMuted}>Carregando...</Text>}
+      {(currentUserQuery.isLoading || consulta.isLoading) && <Text c="var(--mf-ink-2)">Carregando...</Text>}
       {consulta.isError && (
         <Alert color="red" icon={<IconAlertTriangle size={16} />}>
           {nutritionErrorInfo(consulta.error, 'Não foi possível carregar o check-in.').message}
@@ -112,7 +111,7 @@ export function CheckinClient() {
       {consulta.data && !checkin && (
         <Stack gap="xs">
           <NutritionLimitations items={consulta.data.none_items} title="Ainda não há check-in" tone="info" />
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Próximo check-in: {consulta.data.settings.weekday_label}, depois que a semana fechar.
           </Text>
         </Stack>

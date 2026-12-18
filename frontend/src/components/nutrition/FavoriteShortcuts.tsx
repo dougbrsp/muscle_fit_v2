@@ -6,7 +6,6 @@ import { useQuery } from '@tanstack/react-query';
 import { favoriteKeys, fetchFavorites } from '@/lib/nutrition-api';
 import { favoriteDefaultSummary } from '@/lib/nutrition-favorites';
 import type { FavoriteItem } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   /** Adiciona o favorito à refeição (com a porção padrão, se houver). */
@@ -28,7 +27,7 @@ export function FavoriteShortcuts({ onPick, disabled = false }: Props) {
     <Stack gap={4} aria-label="Preferidos">
       <Group gap={6}>
         <IconStarFilled size={14} color="var(--mantine-color-yellow-5)" />
-        <Text size="sm" fw={600} c={BRAND.textPrimary}>
+        <Text size="sm" fw={600} c="var(--mf-ink)">
           Preferidos
         </Text>
       </Group>
@@ -40,7 +39,7 @@ export function FavoriteShortcuts({ onPick, disabled = false }: Props) {
               <Button
                 key={favorito.food.id}
                 variant="light"
-                color="brand"
+                color="mf"
                 radius="xl"
                 size="sm"
                 disabled={disabled}

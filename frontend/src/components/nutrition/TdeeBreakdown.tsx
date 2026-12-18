@@ -5,7 +5,6 @@ import { Button, Group, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { formatKcal } from '@/lib/nutrition-format';
 import type { NutritionTdeeBreakdown } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 function Line({ label, value }: { label: string; value: string }) {
   return (
@@ -13,7 +12,7 @@ function Line({ label, value }: { label: string; value: string }) {
       <Text size="sm" c="dimmed">
         {label}
       </Text>
-      <Text size="sm" c={BRAND.textPrimary} ta="right">
+      <Text size="sm" c="var(--mf-ink)" ta="right">
         {value}
       </Text>
     </Group>

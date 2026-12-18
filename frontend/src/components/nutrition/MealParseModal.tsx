@@ -19,7 +19,6 @@ import {
 import type { MealEditorForm } from '@/lib/nutrition-meal-form';
 import { editorFormFromParse, editorFormFromPhoto } from '@/lib/nutrition-meal-parse';
 import type { AiQuota, NutritionLimitation } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   opened: boolean;
@@ -187,7 +186,7 @@ export function MealParseModal({ opened, onClose, date, onParsed, mode = 'text' 
         />
       ) : (
         <Stack gap="sm">
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Escreva o que você comeu, com as quantidades se souber. A IA separa os alimentos e o diário procura cada um
             no catálogo; você confere tudo antes de salvar.
           </Text>
@@ -212,7 +211,7 @@ export function MealParseModal({ opened, onClose, date, onParsed, mode = 'text' 
             disabled={lerTexto.isPending}
           />
           {cotaTexto.data && (
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               Leituras por IA hoje: {cotaTexto.data.used} de {cotaTexto.data.limit}.
             </Text>
           )}
@@ -227,7 +226,7 @@ export function MealParseModal({ opened, onClose, date, onParsed, mode = 'text' 
               Cancelar
             </Button>
             <Button
-              color="brand"
+              color="mf"
               leftSection={<IconSparkles size={16} />}
               onClick={() => lerTexto.mutate()}
               loading={lerTexto.isPending}
@@ -291,7 +290,7 @@ export function PhotoReading({ slot, onSlotChange, description = '', onDescripti
 
   return (
     <Stack gap="sm">
-      <Text size="sm" c={BRAND.textMuted}>
+      <Text size="sm" c="var(--mf-ink-2)">
         Fotografe o prato de cima, inteiro e bem iluminado. Se precisar, junte até {MEAL_PHOTO.images_per_reading} fotos da mesma refeição: elas contam como uma análise só. A foto é reduzida no seu aparelho antes do envio e expira
         depois de {MEAL_PHOTO.retention_label}. A IA identifica os alimentos e estima os gramas; você confere, edita,
         remove ou adiciona itens antes de salvar.
@@ -307,7 +306,7 @@ export function PhotoReading({ slot, onSlotChange, description = '', onDescripti
         disabled={busy}
       />
       {quota && (
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Análises de foto hoje: {quota.used} de {quota.limit}.
         </Text>
       )}
@@ -343,7 +342,7 @@ export function PhotoReading({ slot, onSlotChange, description = '', onDescripti
       {busy && stage && (
         <Group gap="xs">
           <Loader size="xs" />
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {STAGE_TEXT[stage]}
           </Text>
         </Group>
@@ -382,20 +381,20 @@ export function PhotoReading({ slot, onSlotChange, description = '', onDescripti
         </Button>
         <FileButton resetRef={resetGaleria} onChange={adicionar} accept="image/*" multiple disabled={busy || esgotada || cheio}>
           {(props) => (
-            <Button {...props} variant="light" color="brand" leftSection={<IconPhoto size={16} />} disabled={busy || esgotada || cheio}>
+            <Button {...props} variant="light" color="mf" leftSection={<IconPhoto size={16} />} disabled={busy || esgotada || cheio}>
               {fotos.length ? 'Adicionar da galeria' : 'Escolher da galeria'}
             </Button>
           )}
         </FileButton>
         <FileButton resetRef={resetCamera} onChange={adicionar} accept="image/*" capture="environment" disabled={busy || esgotada || cheio}>
           {(props) => (
-            <Button {...props} variant="light" color="brand" leftSection={<IconCamera size={16} />} disabled={busy || esgotada || cheio}>
+            <Button {...props} variant="light" color="mf" leftSection={<IconCamera size={16} />} disabled={busy || esgotada || cheio}>
               {fotos.length ? 'Adicionar outra foto' : 'Tirar foto'}
             </Button>
           )}
         </FileButton>
         <Button
-          color="brand"
+          color="mf"
           leftSection={<IconSparkles size={16} />}
           loading={busy}
           disabled={esgotada || fotos.length === 0}

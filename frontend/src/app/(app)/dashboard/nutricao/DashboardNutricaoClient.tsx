@@ -32,7 +32,6 @@ import {
 } from '@/lib/nutrition-dashboard';
 import { formatKcal, formatShareAsPercent } from '@/lib/nutrition-format';
 import { nutritionErrorInfo } from '@/lib/nutrition-api';
-import { BRAND } from '@/theme';
 
 // COD-14: recharts sob demanda; cada placeholder tem a altura do gráfico que substitui.
 const ShareBars = dynamic(() => import('@/components/nutrition/NutritionCharts').then((m) => m.ShareBars), {
@@ -63,14 +62,14 @@ async function fetchCurrentUser(): Promise<SessionUser> {
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap="sm">
         <Stack gap={2}>
-          <Title order={3} c={BRAND.textPrimary}>
+          <Title order={3} c="var(--mf-ink)">
             {title}
           </Title>
           {hint && (
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               {hint}
             </Text>
           )}
@@ -83,11 +82,11 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 
 function Kpi({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <Card withBorder radius="md" bg={BRAND.bgElevated} p="sm">
-      <Text size="xs" fw={700} tt="uppercase" c={BRAND.textMuted}>
+    <Card withBorder radius="md" bg="var(--mf-surface-muted)" p="sm">
+      <Text size="xs" fw={700} tt="uppercase" c="var(--mf-ink-2)">
         {label}
       </Text>
-      <Text size="xl" fw={700} c={BRAND.textPrimary}>
+      <Text size="xl" fw={700} c="var(--mf-ink)">
         {value}
       </Text>
       {detail && (
@@ -127,7 +126,7 @@ function AdherenceSection({ data }: { data: NutritionDashboard }) {
       </SimpleGrid>
       {adherence.incomplete_days.length > 0 && (
         <Group gap={6} wrap="wrap" aria-label="Dias incompletos">
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Dias com total incompleto:
           </Text>
           {adherence.incomplete_days.map((dia) => (
@@ -194,7 +193,7 @@ function MacrosSection({ data }: { data: NutritionDashboard }) {
           const linhas = shareRows(data.days, campo, shortDateLabel);
           return (
             <Stack key={campo} gap={4}>
-              <Text size="sm" fw={700} c={BRAND.textPrimary}>
+              <Text size="sm" fw={700} c="var(--mf-ink)">
                 {macroTitle(campo)} (% da meta)
               </Text>
               {hasValues(linhas, (l) => l.percent) ? (
@@ -229,10 +228,10 @@ function BodySection({ data }: { data: NutritionDashboard }) {
     >
       {temPeso ? (
         <Stack gap={4}>
-          <Text size="sm" fw={700} c={BRAND.textPrimary}>
+          <Text size="sm" fw={700} c="var(--mf-ink)">
             Peso (kg)
           </Text>
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             Ritmo no período: <b>{ritmo == null ? '-' : `${fmtDecimal(ritmo, 2)} kg por semana`}</b>
             {pesoAlvo != null && (
               <>
@@ -254,7 +253,7 @@ function BodySection({ data }: { data: NutritionDashboard }) {
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
         {temGordura && (
           <Stack gap={4}>
-            <Text size="sm" fw={700} c={BRAND.textPrimary}>
+            <Text size="sm" fw={700} c="var(--mf-ink)">
               % de gordura
             </Text>
             <div role="img" aria-label="Linha do percentual de gordura da bioimpedância e o alvo do plano">
@@ -264,7 +263,7 @@ function BodySection({ data }: { data: NutritionDashboard }) {
         )}
         {temMusculo && (
           <Stack gap={4}>
-            <Text size="sm" fw={700} c={BRAND.textPrimary}>
+            <Text size="sm" fw={700} c="var(--mf-ink)">
               Massa muscular (kg)
             </Text>
             <div role="img" aria-label="Linha da massa muscular da bioimpedância">
@@ -338,7 +337,7 @@ function ProjectionSection({ data }: { data: NutritionDashboard }) {
         />
       </SimpleGrid>
       {projecao.progress_percent != null && (
-        <Progress value={projecao.progress_percent} color="brand" aria-label={`${fmtDecimal(projecao.progress_percent, 0)}% do caminho até o alvo`} />
+        <Progress value={projecao.progress_percent} color="mf" aria-label={`${fmtDecimal(projecao.progress_percent, 0)}% do caminho até o alvo`} />
       )}
       {projecao.is_minimum_estimate && (
         <Alert color="yellow" variant="light" icon={<IconInfoCircle size={16} />}>
@@ -412,12 +411,12 @@ export function DashboardNutricaoClient() {
     <Stack gap="lg">
       <Stack gap="xs">
         <NutritionSubnav active="/dashboard/nutricao" />
-        <Title order={1} c={BRAND.textPrimary}>
+        <Title order={1} c="var(--mf-ink)">
           Nutrição: painel
         </Title>
-        <Text c={BRAND.textMuted}>
+        <Text c="var(--mf-ink-2)">
           Como a alimentação está indo em relação ao plano e ao corpo.{' '}
-          <Link href="/nutricao" style={{ color: BRAND.orange }}>
+          <Link href="/nutricao" style={{ color: 'var(--mf-accent)' }}>
             Abrir o diário
           </Link>
         </Text>
@@ -448,14 +447,14 @@ export function DashboardNutricaoClient() {
       {consulta.isError && (
         <Stack gap="xs" align="flex-start">
           <ErrorState title="Não foi possível carregar o painel de nutrição" description={nutritionErrorInfo(consulta.error, 'Tente novamente em instantes.').message} />
-          <Button variant="light" color="brand" onClick={() => void consulta.refetch()}>
+          <Button variant="light" color="mf" onClick={() => void consulta.refetch()}>
             Tentar de novo
           </Button>
         </Stack>
       )}
       {data && (
         <Stack gap="lg">
-          <Text size="sm" c={BRAND.textMuted}>
+          <Text size="sm" c="var(--mf-ink-2)">
             {fmtDate(data.start)} a {fmtDate(data.end)}
             {data.plan ? ` · plano ${STRATEGY_OPTIONS.find((o) => o.value === data.plan?.strategy)?.label ?? data.plan.strategy}` : ''}
           </Text>

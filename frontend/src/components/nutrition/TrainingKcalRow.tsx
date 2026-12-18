@@ -8,7 +8,6 @@ import { ACTIVITY_BADGE_CODES, TRAINING_KCAL_NATURE_OPTIONS, nutritionLabel, nut
 import { adaptiveLabel, dashboardKeys } from '@/lib/nutrition-dashboard';
 import { formatDurationMinutes, formatKcal, formatWithUnit } from '@/lib/nutrition-format';
 import type { DayTraining, TrainingKcalSide } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 const TITULO_EXTRA_PADRAO = 'Atividades do Intervals';
 const SUFIXO_LIQUIDO_PADRAO = 'líquido do repouso da sessão';
@@ -25,11 +24,11 @@ function Valor({ lado, liquido, sufixo }: { lado: TrainingKcalSide; liquido?: nu
         {nutritionLabel(TRAINING_KCAL_NATURE_OPTIONS, lado.kcal_nature)}
       </Text>
       <Group gap={6}>
-        <Text size="sm" fw={700} c={BRAND.textPrimary}>
+        <Text size="sm" fw={700} c="var(--mf-ink)">
           {formatKcal(lado.value.kcal)}
         </Text>
         {lado.is_used && (
-          <Badge size="xs" color="brand" variant="light">
+          <Badge size="xs" color="mf" variant="light">
             prioridade do motor
           </Badge>
         )}
@@ -61,7 +60,7 @@ function PlannedTrainingSection({ date, training }: { date: string; training: Da
     <Stack gap={6} data-testid="treino-previsto">
       {previsto ? (
         <Group gap="xs" wrap="wrap">
-          <Text size="sm" c={BRAND.textPrimary}>
+          <Text size="sm" c="var(--mf-ink)">
             {`${rotuloTreino(previsto.slot)} previsto: ${minutos(previsto.minutes)}${previsto.kcal != null ? `, ${formatKcal(previsto.kcal)}` : ''}`}
           </Text>
           <Badge size="xs" color="yellow" variant="light">
@@ -113,9 +112,9 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
   const tituloExtra = training.labels?.activities_title ?? TITULO_EXTRA_PADRAO;
   const sufixo = training.labels?.net_suffix ?? SUFIXO_LIQUIDO_PADRAO;
   return (
-    <Card withBorder radius="md" bg={BRAND.bgSurface}>
+    <Card withBorder radius="md" bg="var(--mf-surface)">
       <Stack gap="xs">
-        <Title order={4} c={BRAND.textPrimary}>
+        <Title order={4} c="var(--mf-ink)">
           {soCardio ? 'Atividades do dia' : 'Treino do dia'}
         </Title>
         {date && (training.planned_training || training.planned_training_offer) && (
@@ -132,7 +131,7 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
           </Text>
         )}
         {temExtra && total && (
-          <Text size="sm" fw={600} c={BRAND.textPrimary} data-testid="gasto-atividade">
+          <Text size="sm" fw={600} c="var(--mf-ink)" data-testid="gasto-atividade">
             {soCardio
               ? `${tituloExtra} ${formatKcal(total.extra_kcal)}`
               : total.training_kcal != null && total.total_kcal != null
@@ -146,7 +145,7 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
             const desconto = item.resting_discount_kcal ?? 0;
             return (
               <Group key={`${item.label}-${i}`} gap="xs" wrap="wrap" data-testid="extra-item" opacity={excluida ? 0.55 : 1}>
-                <Text size="sm" c={BRAND.textMuted} td={excluida ? 'line-through' : undefined}>
+                <Text size="sm" c="var(--mf-ink-2)" td={excluida ? 'line-through' : undefined}>
                   {item.label ?? 'Atividade'} · {formatKcal(item.net_kcal ?? item.calories_kcal)}
                 </Text>
                 {!excluida && desconto > 0 && (
@@ -184,10 +183,10 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
         )}
         {realizadas.map((a) => (
           <Group key={`realizada-${a.id}`} gap="xs" wrap="wrap" data-testid="realizada-importada">
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c="var(--mf-ink)">
               {a.name ?? 'Atividade'}
             </Text>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               {`${a.start.slice(11, 16)} · ${formatWithUnit(a.duration_minutes, 'min', 0)} · ${formatKcal(a.kcal)}`}
             </Text>
             <Badge size="xs" variant="outline" color="gray">
@@ -197,10 +196,10 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
         ))}
         {training.sessions.map((sessao) => (
           <Group key={sessao.id} gap="xs" wrap="wrap">
-            <Text size="sm" c={BRAND.textPrimary}>
+            <Text size="sm" c="var(--mf-ink)">
               {sessao.name ?? 'Treino'}
             </Text>
-            <Text size="sm" c={BRAND.textMuted}>
+            <Text size="sm" c="var(--mf-ink-2)">
               {formatDurationMinutes(sessao.duration_seconds)} · {formatKcal(sessao.calories_kcal)}
             </Text>
             {sessao.calories_source_label && (
@@ -218,7 +217,7 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
           </Group>
         )}
         {training.comparison?.partial && (
-          <Text size="sm" c={BRAND.textMuted} data-testid="treino-parcial">
+          <Text size="sm" c="var(--mf-ink-2)" data-testid="treino-parcial">
             {`Usado pelo motor: ${formatKcal(training.comparison.used_net_kcal ?? training.comparison.used.kcal)} (informado onde houve kcal e estimado pela duração nas sessões sem kcal).`}
           </Text>
         )}

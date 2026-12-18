@@ -7,7 +7,6 @@ import { deleteActivityCorrection, invalidateNutritionAfterActivityChange, nutri
 import { adaptiveLabel, ADAPTIVE_CODES, type AdaptiveActivity, type AdaptiveEnergyDay } from '@/lib/nutrition-dashboard';
 import { ACTIVITY_BADGE_CODES } from '@/lib/nutrition-constants';
 import { formatKcal } from '@/lib/nutrition-format';
-import { BRAND } from '@/theme';
 
 /** Códigos do estado do dia (`sync_status` do motor), lidos do espelho gerado. */
 const DAY_SYNC = { confirmed: ADAPTIVE_CODES.daySyncConfirmed, pending: ADAPTIVE_CODES.daySyncPending } as const;
@@ -78,7 +77,7 @@ function ActivityRow({ activity, editable, imported }: { activity: AdaptiveActiv
         <Text
           size="sm"
           fw={500}
-          c={excluida ? 'dimmed' : BRAND.textPrimary}
+          c={excluida ? 'dimmed' : 'var(--mf-ink)'}
           td={excluida ? 'line-through' : undefined}
           data-testid="adaptativo-atividade-nome"
         >
@@ -157,7 +156,7 @@ export function ActivityDayList({
     <Stack gap={6} data-testid="adaptativo-dia">
       <Group gap="xs" justify={showDate ? 'space-between' : 'flex-start'} wrap="wrap">
         {showDate && (
-          <Text size="sm" fw={600} c={BRAND.textPrimary}>
+          <Text size="sm" fw={600} c="var(--mf-ink)">
             {fmtDate(day.day)}
           </Text>
         )}
@@ -186,7 +185,7 @@ export function ActivityDayList({
         </Group>
       </Group>
       {estado === DAY_SYNC.pending && elegivel && day.provisional_active_kcal != null && atividades.length > 0 && (
-        <Text size="xs" fw={600} c={BRAND.textPrimary} data-testid="adaptativo-dia-provisorio">
+        <Text size="xs" fw={600} c="var(--mf-ink)" data-testid="adaptativo-dia-provisorio">
           {adaptiveLabel('provisional_origin', ADAPTIVE_CODES.originImported)}: {formatKcal(day.provisional_active_kcal)}
         </Text>
       )}

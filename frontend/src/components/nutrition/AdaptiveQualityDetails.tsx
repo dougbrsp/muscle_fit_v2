@@ -6,12 +6,11 @@ import { useDisclosure } from '@mantine/hooks';
 import { fmtDate, fmtDecimal, fmtInt } from '@/lib/dashboard-format';
 import { adaptiveLabel, type AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
 import { formatKcal } from '@/lib/nutrition-format';
-import { BRAND } from '@/theme';
 
 function Item({ label, value, testId }: { label: string; value: string; testId: string }) {
   return (
     <Text size="xs" c="dimmed" data-testid={testId}>
-      {label}: <Text span size="xs" c={BRAND.textPrimary}>{value}</Text>
+      {label}: <Text span size="xs" c="var(--mf-ink)">{value}</Text>
     </Text>
   );
 }
@@ -56,7 +55,7 @@ export function AdaptiveQualityDetails({ state: s }: { state: AdaptiveEnergyStat
           <Stack gap={2} data-testid="adaptativo-qualidade">
             {motivos.length > 0 && (
               <>
-                <Text size="xs" fw={600} c={BRAND.textPrimary}>
+                <Text size="xs" fw={600} c="var(--mf-ink)">
                   O que limita a confiança
                 </Text>
                 {motivos.map((m) => (

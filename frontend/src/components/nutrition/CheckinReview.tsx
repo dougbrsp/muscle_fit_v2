@@ -16,7 +16,6 @@ import {
 import { formatKcal, formatShareAsPercent } from '@/lib/nutrition-format';
 import { MOBILE_TOKENS } from '@/mobile/tokens';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 import { NutritionLimitations } from './NutritionLimitations';
 
 type Props = {
@@ -126,14 +125,14 @@ export function CheckinReview({ checkin, busy = false, error = null, onAccept, o
     <Stack gap="md">
       <Stack gap={4}>
         <Group gap="xs" align="center">
-          <Title order={2} c={BRAND.textPrimary}>
+          <Title order={2} c="var(--mf-ink)">
             Check-in da semana de {weekRangeLabel(checkin)}
           </Title>
           <Badge color={verdictTone(checkin.verdict)} variant="light" size="lg">
             {checkin.verdict_label}
           </Badge>
         </Group>
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           {checkin.status_label}
           {checkin.can_respond && checkin.expires_on ? ` · responda até ${shortDay(checkin.expires_on)}` : ''}
         </Text>
@@ -141,9 +140,9 @@ export function CheckinReview({ checkin, busy = false, error = null, onAccept, o
 
       <NutritionLimitations items={checkin.missing_items} title="O que faltou para avaliar a semana" tone="info" />
 
-      <Card withBorder radius="md" bg={BRAND.bgSurface}>
+      <Card withBorder radius="md" bg="var(--mf-surface)">
         <Stack gap="xs">
-          <Title order={4} c={BRAND.textPrimary}>
+          <Title order={4} c="var(--mf-ink)">
             Semana × alvo
           </Title>
           {WeekAlternative ? (
@@ -162,13 +161,13 @@ export function CheckinReview({ checkin, busy = false, error = null, onAccept, o
                     <Table.Td>
                       <Text size="sm">{linha.week}</Text>
                       {linha.note && (
-                        <Text size="xs" c={BRAND.textMuted}>
+                        <Text size="xs" c="var(--mf-ink-2)">
                           {linha.note}
                         </Text>
                       )}
                     </Table.Td>
                     <Table.Td>
-                      <Text size="sm" c={BRAND.textMuted}>
+                      <Text size="sm" c="var(--mf-ink-2)">
                         {linha.reference}
                       </Text>
                     </Table.Td>
@@ -184,9 +183,9 @@ export function CheckinReview({ checkin, busy = false, error = null, onAccept, o
       <NutritionLimitations items={checkin.reason_items} title="Por que o motor decidiu assim" tone="info" />
 
       {proposta ? (
-        <Card withBorder radius="md" bg={BRAND.bgSurface}>
+        <Card withBorder radius="md" bg="var(--mf-surface)">
           <Stack gap="sm">
-            <Title order={4} c={BRAND.textPrimary}>
+            <Title order={4} c="var(--mf-ink)">
               O que muda{ajuste ? `: ${ajuste} por dia` : ''}
             </Title>
             {proposta.change_items.map((item) => (
@@ -198,14 +197,14 @@ export function CheckinReview({ checkin, busy = false, error = null, onAccept, o
               </Group>
             ))}
             <MacrosTable before={proposta.before} after={proposta.after} scopeLabel={proposta.scope_label ?? 'Dia sem treino'} />
-            <Text size="xs" c={BRAND.textMuted}>
+            <Text size="xs" c="var(--mf-ink-2)">
               O ciclo de dias, a prioridade de macros e o modo do treino do seu plano continuam como estão. Ao aceitar, uma nova
               versão do plano é publicada a partir de hoje; os dias já passados não mudam.
             </Text>
           </Stack>
         </Card>
       ) : (
-        <Text size="sm" c={BRAND.textMuted}>
+        <Text size="sm" c="var(--mf-ink-2)">
           Nenhuma mudança nas metas nesta semana.
         </Text>
       )}
@@ -223,15 +222,15 @@ export function CheckinReview({ checkin, busy = false, error = null, onAccept, o
             // Acima da barra de navegação do celular e da área segura (mesmo padrão de PlanForm e PlanPreview).
             bottom: 'calc(var(--m-bottom-nav, 0px) + env(safe-area-inset-bottom))',
             zIndex: 5,
-            background: MOBILE_TOKENS.bg,
-            borderTop: `1px solid ${MOBILE_TOKENS.border}`,
+            background: 'var(--mf-bg)',
+            borderTop: '1px solid var(--mf-hairline)',
             padding: `12px ${MOBILE_TOKENS.contentPadding}px 12px`,
             margin: `0 -${MOBILE_TOKENS.contentPadding}px`,
           }}
         >
           {/* Empilhados: dois botões lado a lado ficam apertados em 360 px. */}
           <Stack gap="xs">
-            <Button color="brand" fullWidth loading={busy} onClick={onAccept} style={{ minHeight: MOBILE_TOKENS.touchTarget }}>
+            <Button color="mf" fullWidth loading={busy} onClick={onAccept} style={{ minHeight: MOBILE_TOKENS.touchTarget }}>
               Aceitar as novas metas
             </Button>
             <Button variant="light" color="gray" fullWidth disabled={busy} onClick={onDecline} style={{ minHeight: MOBILE_TOKENS.touchTarget }}>

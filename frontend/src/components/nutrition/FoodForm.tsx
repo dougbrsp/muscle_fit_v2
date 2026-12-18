@@ -25,7 +25,6 @@ import {
   type FoodFormState,
 } from '@/lib/nutrition-food-form';
 import type { FoodItem, FoodItemPayload, FoodSaveResponse } from '@/lib/nutrition-types';
-import { BRAND } from '@/theme';
 
 type Props = {
   food: FoodItem | null;
@@ -167,10 +166,10 @@ export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0
       </SimpleGrid>
 
       <div>
-        <Text fw={600} c={BRAND.textPrimary}>
+        <Text fw={600} c="var(--mf-ink)">
           Tabela nutricional (por {form.tableBaseAmount === '' ? '…' : form.tableBaseAmount} {form.basis})
         </Text>
-        <Text size="xs" c={BRAND.textMuted}>
+        <Text size="xs" c="var(--mf-ink-2)">
           Digite os valores exatamente como estão na embalagem, na base acima. Campos da RDC 429/2020. Os marcados com *
           são obrigatórios; vazio = não informado.
         </Text>
@@ -262,7 +261,7 @@ export function FoodForm({ food, initial, createSource, barcode, barcodeRead = 0
           Cancelar
         </Button>
         <Button
-          color="brand"
+          color="mf"
           onClick={() => saveMutation.mutate(foodPayloadFromForm(form))}
           loading={saveMutation.isPending}
           disabled={erroBase !== null}

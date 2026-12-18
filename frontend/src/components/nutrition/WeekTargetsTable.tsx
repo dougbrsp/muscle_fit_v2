@@ -8,7 +8,6 @@ import { formatGrams, formatKcal, weekdayShort } from '@/lib/nutrition-format';
 import type { NutritionDayTarget } from '@/lib/nutrition-types';
 import { formatDateBR } from '@/lib/physical-indicators-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
-import { BRAND } from '@/theme';
 
 export type WeekRow = { local_date: string; target: NutritionDayTarget | null };
 
@@ -50,17 +49,17 @@ export function WeekTargetsTable({ rows, today }: { rows: WeekRow[]; today: stri
               <Table.Tr key={local_date} fw={hoje ? 700 : undefined}>
                 <Table.Td>
                   <Group gap={6} wrap="nowrap">
-                    <Text size="sm" c={BRAND.textPrimary} fw={hoje ? 700 : 400}>
+                    <Text size="sm" c="var(--mf-ink)" fw={hoje ? 700 : 400}>
                       {weekdayShort(local_date)} {formatDateBR(local_date).slice(0, 5)}
                     </Text>
                     {hoje && (
-                      <Badge size="xs" color="brand" variant="light">
+                      <Badge size="xs" color="mf" variant="light">
                         hoje
                       </Badge>
                     )}
                     {target?.frozen && (
                       <Tooltip label={nutritionNotice('target_frozen')} multiline w={300} withArrow>
-                        <IconLock size={14} color={BRAND.textMuted} aria-label="Meta congelada" />
+                        <IconLock size={14} style={{ color: 'var(--mf-ink-2)' }} aria-label="Meta congelada" />
                       </Tooltip>
                     )}
                   </Group>
