@@ -1,10 +1,11 @@
 'use client';
 
 import { IconBodyScan, IconChevronDown } from '@tabler/icons-react';
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { useChartScheme } from '@/components/charts/chartTheme';
 import type { MuscleMapEntry } from '@/components/MuscleBodyMap';
 import { MuscleBodyMapLazy as MuscleBodyMap } from '@/components/MuscleBodyMapLazy';
-import { MUSCLE_MAP_COLORS, MUSCLE_MAP_LEGEND } from '@/lib/workout-mode-types';
+import { muscleMapColors, muscleMapLegend } from '@/lib/workout-mode-types';
 import styles from './workout-mode.module.css';
 
 /**
@@ -32,6 +33,9 @@ export function MuscleMapDisclosure({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const baseId = useId();
+  const scheme = useChartScheme();
+  const colors = useMemo(() => muscleMapColors(scheme), [scheme]);
+  const legend = useMemo(() => muscleMapLegend(scheme), [scheme]);
   const headerId = `${baseId}-header`;
   const panelId = `${baseId}-panel`;
   if (items.length === 0) return null;
@@ -61,7 +65,7 @@ export function MuscleMapDisclosure({
         </span>
       </button>
       <div id={panelId} role="region" aria-labelledby={headerId} hidden={!open} className={styles.mapPanel}>
-        {open && <MuscleBodyMap items={items} colors={MUSCLE_MAP_COLORS} legend={MUSCLE_MAP_LEGEND} />}
+        {open && <MuscleBodyMap items={items} colors={colors} legend={legend} />}
       </div>
     </section>
   );

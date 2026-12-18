@@ -60,7 +60,7 @@ export function chartColors(scheme: ChartScheme): Record<keyof typeof CHART_COLO
 
 /** Esquema computado do Mantine (escuro por padrão, como o resto do app). */
 export function useChartScheme(): ChartScheme {
-  return useComputedColorScheme('dark');
+  return useComputedColorScheme('light');
 }
 
 // Paleta categórica para N séries (tendência por grupo, comparativos).

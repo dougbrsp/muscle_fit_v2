@@ -1,136 +1,77 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  COLOR_SCHEME_STORAGE_KEY,
-  LIGHT_THEME_STORAGE_KEY,
-  isLightThemeEnabled,
-  lightThemeBootScript,
-  lightThemeColorSchemeManager,
-  parseBuildFlag,
-  parseQueryOverride,
-  parseStoredOverride,
-  resolveLightTheme,
-} from './light-theme-flag';
+import { THEME_COLOR } from '@/theme';
+import { COLOR_SCHEME_STORAGE_KEY, syncThemeColor, themeColorSchemeManager } from './light-theme-flag';
 
-function fakeStorage(initial: Record<string, string>, throwing = false) {
-  const store = new Map(Object.entries(initial));
-  const guard = () => {
-    if (throwing) throw new Error('blocked');
-  };
-  return {
-    store,
-    api: {
-      getItem: (k: string) => (guard(), store.get(k) ?? null),
-      setItem: (k: string, v: string) => (guard(), void store.set(k, v)),
-      removeItem: (k: string) => (guard(), void store.delete(k)),
-    },
-  };
-}
-
-function fakeWindow(opts: { search?: string; stored?: Record<string, string>; throwing?: boolean }) {
-  const { store, api } = fakeStorage(opts.stored ?? {}, opts.throwing);
+function fakeWindow(stored: Record<string, string>, systemDark = false) {
+  const store = new Map(Object.entries(stored));
   vi.stubGlobal('window', {
-    location: { search: opts.search ?? '' },
-    localStorage: api,
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    },
+    matchMedia: () => ({ matches: systemDark }),
     addEventListener: () => {},
     removeEventListener: () => {},
   });
   return store;
 }
 
-/** Roda o script de boot com storage/URL sintéticos e devolve o atributo gravado. */
-function runBoot(opts: { build?: string; search?: string; stored?: Record<string, string>; throwing?: boolean }) {
-  const { store, api } = fakeStorage(opts.stored ?? {}, opts.throwing);
-  let attr: string | null = 'light'; // o que o ColorSchemeScript teria posto
-  const document = { documentElement: { setAttribute: (_: string, v: string) => (attr = v) } };
-  new Function('localStorage', 'location', 'document', lightThemeBootScript(opts.build))(
-    api,
-    { search: opts.search ?? '' },
-    document,
-  );
-  return { attr, store };
+function fakeMeta() {
+  const meta = { content: '', setAttribute: (_: string, v: string) => (meta.content = v) };
+  vi.stubGlobal('document', { querySelectorAll: () => [meta] });
+  return meta;
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-});
-
-describe('parse*', () => {
-  it('build: desconhecido = desligada', () => {
-    expect(parseBuildFlag(undefined)).toBe(false);
-    expect(parseBuildFlag('talvez')).toBe(false);
-    expect(parseBuildFlag(' 1 ')).toBe(true);
-  });
-  it('storage: só on/off; query: só 0/1', () => {
-    expect(parseStoredOverride('on')).toBe('on');
-    expect(parseStoredOverride('1')).toBeNull();
-    expect(parseQueryOverride('?tema-claro=1')).toBe('on');
-    expect(parseQueryOverride('?x=y&tema-claro=0')).toBe('off');
-    expect(parseQueryOverride('?tema-claro=2')).toBeNull();
-    expect(parseQueryOverride('')).toBeNull();
-  });
-});
-
-describe('precedência: query > storage > build', () => {
-  it('pura', () => {
-    expect(resolveLightTheme(false, null, null)).toBe(false);
-    expect(resolveLightTheme(true, null, null)).toBe(true);
-    expect(resolveLightTheme(true, 'off', null)).toBe(false);
-    expect(resolveLightTheme(false, 'on', null)).toBe(true);
-    expect(resolveLightTheme(false, 'off', 'on')).toBe(true);
-    expect(resolveLightTheme(true, 'on', 'off')).toBe(false);
-  });
-  it('isLightThemeEnabled lê env, storage e query', () => {
-    vi.stubEnv('NEXT_PUBLIC_LIGHT_THEME', '1');
-    fakeWindow({});
-    expect(isLightThemeEnabled()).toBe(true);
-    fakeWindow({ stored: { [LIGHT_THEME_STORAGE_KEY]: 'off' } });
-    expect(isLightThemeEnabled()).toBe(false);
-    fakeWindow({ search: '?tema-claro=1', stored: { [LIGHT_THEME_STORAGE_KEY]: 'off' } });
-    expect(isLightThemeEnabled()).toBe(true);
-  });
-  it('storage bloqueado não quebra: cai no build', () => {
-    vi.stubEnv('NEXT_PUBLIC_LIGHT_THEME', '');
-    fakeWindow({ throwing: true });
-    expect(isLightThemeEnabled()).toBe(false);
-  });
-});
+afterEach(() => vi.unstubAllGlobals());
 
 describe('manager de esquema', () => {
-  it('flag desligada: sempre dark, mesmo com light salvo; set preserva a preferência', () => {
-    const store = fakeWindow({ stored: { [COLOR_SCHEME_STORAGE_KEY]: 'light' } });
-    const manager = lightThemeColorSchemeManager(() => false);
-    expect(manager.get('dark')).toBe('dark');
-    manager.set('light');
-    expect(store.get(COLOR_SCHEME_STORAGE_KEY)).toBe('light');
-  });
-  it('flag ligada: usa a preferência salva; sem ela, o padrão', () => {
-    fakeWindow({ stored: { [COLOR_SCHEME_STORAGE_KEY]: 'light' } });
-    expect(lightThemeColorSchemeManager(() => true).get('dark')).toBe('light');
+  it('sem preferência salva: claro (o padrão)', () => {
     fakeWindow({});
-    expect(lightThemeColorSchemeManager(() => true).get('dark')).toBe('dark');
+    const meta = fakeMeta();
+    expect(themeColorSchemeManager().get('light')).toBe('light');
+    expect(meta.content).toBe(THEME_COLOR.light);
+  });
+  it('preferência salva vence o padrão', () => {
+    fakeWindow({ [COLOR_SCHEME_STORAGE_KEY]: 'dark' });
+    const meta = fakeMeta();
+    expect(themeColorSchemeManager().get('light')).toBe('dark');
+    expect(meta.content).toBe(THEME_COLOR.dark);
+    fakeWindow({ [COLOR_SCHEME_STORAGE_KEY]: 'light' });
+    expect(themeColorSchemeManager().get('light')).toBe('light');
+  });
+  it('set grava a preferência e troca o theme-color', () => {
+    const store = fakeWindow({});
+    const meta = fakeMeta();
+    themeColorSchemeManager().set('dark');
+    expect(store.get(COLOR_SCHEME_STORAGE_KEY)).toBe('dark');
+    expect(meta.content).toBe(THEME_COLOR.dark);
   });
 });
 
-describe('script de boot (antes da primeira pintura)', () => {
-  it('flag desligada força dark', () => {
-    expect(runBoot({}).attr).toBe('dark');
+describe('subscribe', () => {
+  it('mudança de outra aba sincroniza o theme-color e repassa ao Mantine', () => {
+    let handler: (e: unknown) => void = () => {};
+    fakeWindow({});
+    const w = (globalThis as unknown as { window: Record<string, unknown> }).window;
+    w.addEventListener = (_: string, h: (e: unknown) => void) => (handler = h);
+    const meta = fakeMeta();
+    const onUpdate = vi.fn();
+    themeColorSchemeManager().subscribe(onUpdate);
+    handler({ storageArea: w.localStorage, key: COLOR_SCHEME_STORAGE_KEY, newValue: 'dark' });
+    expect(meta.content).toBe(THEME_COLOR.dark);
+    expect(onUpdate).toHaveBeenCalledWith('dark');
   });
-  it('build ligado mantém o esquema salvo', () => {
-    expect(runBoot({ build: '1' }).attr).toBe('light');
-  });
-  it('query liga e é persistida', () => {
-    const { attr, store } = runBoot({ search: '?tema-claro=1' });
-    expect(attr).toBe('light');
-    expect(store.get(LIGHT_THEME_STORAGE_KEY)).toBe('on');
-  });
-  it('query 0 vence build ligado e storage on', () => {
-    const { attr, store } = runBoot({ build: '1', search: '?tema-claro=0', stored: { [LIGHT_THEME_STORAGE_KEY]: 'on' } });
-    expect(attr).toBe('dark');
-    expect(store.get(LIGHT_THEME_STORAGE_KEY)).toBe('off');
-  });
-  it('storage bloqueado: segue o build sem lançar', () => {
-    expect(runBoot({ throwing: true }).attr).toBe('dark');
-    expect(runBoot({ build: '1', throwing: true }).attr).toBe('light');
+});
+
+describe('syncThemeColor', () => {
+  it('auto segue o sistema', () => {
+    const meta = fakeMeta();
+    fakeWindow({}, true);
+    syncThemeColor('auto');
+    expect(meta.content).toBe(THEME_COLOR.dark);
+    fakeWindow({}, false);
+    syncThemeColor('auto');
+    expect(meta.content).toBe(THEME_COLOR.light);
   });
 });
