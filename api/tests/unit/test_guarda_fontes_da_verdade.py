@@ -1147,6 +1147,17 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts"}),
     ),
     Padrao(
+        chave="equilibrio_semanal",
+        regra="fração da diferença de gasto, semanas de histórico, padrão do rascunho novo, faixa do piso/teto ou modos do equilíbrio semanal redefinidos fora do dono (#598)",
+        regex=re.compile(
+            r"\b(?:WEEKLY_BALANCE_SPREAD_SHARE|WEEKLY_BALANCE_HISTORY_WEEKS|WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT"
+            r"|WEEKLY_BALANCE_(?:FLOOR|CAP)_RANGE_KCAL)\s*(?::[^=\n]+)?=\s*(?:[\d(]|True|False)"
+        ),
+        donos=("api/app/domain/nutrition/weekly_balance.py",),
+        inventario="NUTRICAO-598",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="neat_kcal_por_passo",
         regra="coeficiente kcal/passo do NEAT ou sua faixa redefinidos fora do dono (#591)",
         regex=re.compile(
@@ -2959,6 +2970,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "ffmi_normalizado": {},
     "fator_atividade_informado": {},  # #587 (18/12/2026): dono novo, nasce vazia
     "neat_kcal_por_passo": {},  # #591 (19/12/2026): dono novo, nasce vazia
+    "equilibrio_semanal": {},  # #598 (19/12/2026): dono novo, nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3875,6 +3887,11 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("ee.ACTIVITY_FACTOR_INPUT_MIN", "if fator <= ACTIVITY_FACTOR_INPUT_MAX:", "min: ACTIVITY_FACTOR_INPUT_MIN,",
          "ACTIVITY_FACTOR_INPUT_STEP == 0.01",
          "ACTIVITY_FACTOR_DECIMALS = ee.ACTIVITY_FACTOR_INPUT_DECIMALS", "ACTIVITY_FACTOR_MAX: float = F.max"),
+    ),
+    "equilibrio_semanal": (
+        ("WEEKLY_BALANCE_SPREAD_SHARE: Final[float] = 0.5", "const WEEKLY_BALANCE_SPREAD_SHARE = 0.5;",
+         "WEEKLY_BALANCE_FLOOR_RANGE_KCAL: Final[tuple[int, int]] = (1000, 4000)"),
+        ("weekly_balance.WEEKLY_BALANCE_SPREAD_SHARE", "spread_share: SPREAD", "WEEKLY_BALANCE_FLOOR_RANGE_KCAL[0]"),
     ),
     "neat_kcal_por_passo": (
         ("KCAL_PER_STEP_MIN: Final[float] = 0.0050", "const KCAL_PER_STEP_MAX = 0.1;", "STRIDE_HEIGHT_RATIO = 0.415",

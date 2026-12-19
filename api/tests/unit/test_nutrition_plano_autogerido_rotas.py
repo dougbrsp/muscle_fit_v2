@@ -70,7 +70,8 @@ def _cliente(role: str = "regular", user_id: int = ALUNO) -> TestClient:
 
 
 def _criar(cliente, **corpo):
-    return cliente.post("/nutrition/plans", json={"strategy": "maintenance", **corpo})
+    # #598: estes testes conferem o dia isolado; o equilíbrio semanal (padrão ligado no rascunho novo) tem testes próprios.
+    return cliente.post("/nutrition/plans", json={"strategy": "maintenance", "weekly_balance": False, **corpo})
 
 
 def _codigos(resposta, chave="errors"):

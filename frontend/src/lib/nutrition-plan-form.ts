@@ -4,7 +4,14 @@
 
 import { ApiError } from './api';
 import motorConstants from './motor-constants.generated.json';
-import { CALORIE_BALANCE_RANGES, DEFAULT_MACRO_PRIORITY, DEFAULT_MANUAL_TRAINING_MODE, type NutritionCode } from './nutrition-constants';
+import {
+  CALORIE_BALANCE_RANGES,
+  DEFAULT_MACRO_PRIORITY,
+  DEFAULT_MANUAL_TRAINING_MODE,
+  WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT,
+  WEEKLY_BALANCE_TDEE_MODES,
+  type NutritionCode,
+} from './nutrition-constants';
 import { diaryKeys, nutritionKeys } from './nutrition-api';
 import { checkinKeys } from './nutrition-checkin';
 import { dashboardKeys } from './nutrition-dashboard';
@@ -305,3 +312,33 @@ export function neatAvg7Text(neat: { steps_source: string | null; steps_last_dat
   const dias = motorConstants.nutrition.neat_steps_avg_window_days;
   return `NEAT pela média dos últimos ${dias} dias registrados (último registro em ${formatDateBR(neat.steps_last_date)})`;
 }
+
+/** Equilíbrio semanal (#598): a chave só aparece nos modos de gasto variável do espelho. */
+export function weeklyBalanceApplies(tdeeMode: NutritionCode): boolean {
+  return WEEKLY_BALANCE_TDEE_MODES.includes(tdeeMode);
+}
+
+/** Campos do equilíbrio no formulário: plano gravado, ou o padrão do dono num rascunho novo (`plan` nulo). */
+export function weeklyBalanceFormFields(
+  plan: { weekly_balance?: boolean; weekly_balance_floor_kcal?: number | null; weekly_balance_cap_kcal?: number | null } | null,
+): { weeklyBalance: boolean; weeklyFloor: FormNumber; weeklyCap: FormNumber } {
+  return {
+    weeklyBalance: plan ? (plan.weekly_balance ?? false) : WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT,
+    weeklyFloor: plan?.weekly_balance_floor_kcal ?? '',
+    weeklyCap: plan?.weekly_balance_cap_kcal ?? '',
+  };
+}
+
+/** Chaves do equilíbrio no corpo: só nos modos que o aceitam (os demais corpos não mudam); vazio = TMB / sem teto (`null`). */
+export function weeklyBalancePayload(
+  tdeeMode: NutritionCode,
+  on: boolean,
+  floor: FormNumber,
+  cap: FormNumber,
+): { weekly_balance?: boolean; weekly_balance_floor_kcal?: number | null; weekly_balance_cap_kcal?: number | null } {
+  if (!weeklyBalanceApplies(tdeeMode)) return {};
+  return { weekly_balance: on, weekly_balance_floor_kcal: numberOrNull(floor), weekly_balance_cap_kcal: numberOrNull(cap) };
+}
+
+/** Erro 422 do teto abaixo do piso (código sem campo, `weekly_balance_cap_below_floor`): rótulo da API. */
+export const WEEKLY_BALANCE_CAP_BELOW_FLOOR_CODE = 'weekly_balance_cap_below_floor';

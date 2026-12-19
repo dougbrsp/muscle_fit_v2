@@ -674,3 +674,37 @@ def test_sem_padrao_nem_periodos_nenhuma_fase_e_mesmo_hash(admin, db):
 
     svc.ensure_daily_targets(db.conn(), ALUNO, week_window(HOJE), today=HOJE)
     assert {k: v["inputs_hash"] for k, v in db.targets.items() if "inputs_hash" in v} == antes
+
+
+# ---------------------------------------------------------------------------
+# #598: equilíbrio semanal nas rotas
+# ---------------------------------------------------------------------------
+
+
+def test_equilibrio_rascunho_novo_sem_a_chave_nasce_ligado_e_edicao_herda(admin):
+    plano = _novo_rascunho(admin)
+    assert plano["weekly_balance"] is True and plano["weekly_balance_active"] is True
+    admin.put(f"/nutrition/plans/{plano['id']}", json={"strategy": "maintenance", "weekly_balance": False})
+    editado = admin.put(f"/nutrition/plans/{plano['id']}", json={"strategy": "maintenance", "protein_g_per_kg": 1.9})
+    assert editado.status_code == 200 and editado.json()["weekly_balance"] is False
+
+
+def test_equilibrio_null_no_piso_e_no_teto_limpa_e_omitido_herda(admin):
+    plano = _novo_rascunho(admin, weekly_balance_floor_kcal=1500, weekly_balance_cap_kcal=3000)
+    assert (plano["weekly_balance_floor_kcal"], plano["weekly_balance_cap_kcal"]) == (1500, 3000)
+    herdou = admin.put(f"/nutrition/plans/{plano['id']}", json={"strategy": "maintenance"}).json()
+    assert (herdou["weekly_balance_floor_kcal"], herdou["weekly_balance_cap_kcal"]) == (1500, 3000)
+    limpo = admin.put(f"/nutrition/plans/{plano['id']}", json={"strategy": "maintenance", "weekly_balance_floor_kcal": None, "weekly_balance_cap_kcal": None}).json()
+    assert limpo["weekly_balance_floor_kcal"] is None and limpo["weekly_balance_cap_kcal"] is None
+
+
+def test_equilibrio_modo_fator_incluido_guarda_a_chave_mas_nao_fica_ativo(admin):
+    plano = _novo_rascunho(admin, tdee_mode="included_in_factor", weekly_balance=True)
+    assert plano["weekly_balance"] is True and plano["weekly_balance_active"] is False
+
+
+def test_equilibrio_piso_fora_da_faixa_so_vale_com_a_chave_ligada(admin):
+    ok = admin.post("/nutrition/plans", json={"user_id": ALUNO, "strategy": "maintenance", "weekly_balance": False, "weekly_balance_floor_kcal": 100})
+    assert ok.status_code == 201, ok.text
+    ruim = admin.post("/nutrition/plans", json={"user_id": ALUNO, "strategy": "maintenance", "weekly_balance": True, "weekly_balance_floor_kcal": 100})
+    assert ruim.status_code in (400, 422)

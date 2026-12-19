@@ -126,6 +126,13 @@ export function PlanSummary({
       value: WEEKDAY_OPTIONS.map((dia) => `${dia.label.slice(0, 3)}: ${nutritionLabel(DAY_KIND_OPTIONS, dias[dia.value]) ?? '-'}`).join(' · '),
     });
   }
+  if (plan.weekly_balance_active) {
+    const kcal = (v: number | null | undefined, vazio: string) => (v == null ? vazio : `${formatNumberOrDash(v, 0)} kcal`);
+    linhas.push({
+      label: 'Equilíbrio semanal',
+      value: `Ligado · piso ${kcal(plan.weekly_balance_floor_kcal, 'TMB')} · teto ${kcal(plan.weekly_balance_cap_kcal, 'sem teto')}`,
+    });
+  }
   const politica = planPolicyLabel(plan);
   if (politica) linhas.push({ label: 'Política do ciclo', value: politica });
   linhas.push(
