@@ -1147,6 +1147,17 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts"}),
     ),
     Padrao(
+        chave="neat_kcal_por_passo",
+        regra="coeficiente kcal/passo do NEAT, faixa ou janela da média de passos redefinidos fora do dono (#591)",
+        regex=re.compile(
+            r"\b(?:KCAL_PER_STEP_(?:MIN|MAX|STEP|DECIMALS)|NEAT_KCAL_PER_KG_PER_KM|STRIDE_HEIGHT_RATIO)"
+            r"\s*(?::[^=\n]+)?=\s*\d"
+        ),
+        donos=("api/app/domain/nutrition/neat.py",),
+        inventario="NUTRICAO-591",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="indicadores_corporais",
         regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
         regex=re.compile(
@@ -2947,6 +2958,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "faixa_proteina": {},  # HYP-031/032 (RAG geral) conferidos: sem g/kg
     "ffmi_normalizado": {},
     "fator_atividade_informado": {},  # #587 (18/12/2026): dono novo, nasce vazia
+    "neat_kcal_por_passo": {},  # #591 (19/12/2026): dono novo, nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3863,6 +3875,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("ee.ACTIVITY_FACTOR_INPUT_MIN", "if fator <= ACTIVITY_FACTOR_INPUT_MAX:", "min: ACTIVITY_FACTOR_INPUT_MIN,",
          "ACTIVITY_FACTOR_INPUT_STEP == 0.01",
          "ACTIVITY_FACTOR_DECIMALS = ee.ACTIVITY_FACTOR_INPUT_DECIMALS", "ACTIVITY_FACTOR_MAX: float = F.max"),
+    ),
+    "neat_kcal_por_passo": (
+        ("KCAL_PER_STEP_MIN: Final[float] = 0.0050", "const KCAL_PER_STEP_MAX = 0.1;", "STRIDE_HEIGHT_RATIO = 0.415",
+         "NEAT_KCAL_PER_KG_PER_KM: float = 0.5"),
+        ("neat.KCAL_PER_STEP_MIN", "if coef <= KCAL_PER_STEP_MAX:", "min: KCAL_PER_STEP_MIN,",
+         "KCAL_PER_STEP_STEP == 0.0001"),
     ),
     "indicadores_corporais": (
         ("ABRUPT_CHANGE_CM: Final[float] = 2.0", "const ABRUPT_MAX_GAP_DAYS = 3;", "ROLLING_MEAN_PREVIOUS = 4",

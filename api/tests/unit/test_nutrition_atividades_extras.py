@@ -407,11 +407,14 @@ def test_referencias_do_plano_automatico_usam_a_rotina_e_nao_o_fallback_com_exer
     perfil_active = Subject(sex=Sex.MALE, age_years=30, height_cm=180, weight_kg=80, activity_level=ActivityLevel.ACTIVE)
     sem_nivel = Subject(sex=Sex.MALE, age_years=30, height_cm=180, weight_kg=80, activity_level=None)
     settings = svc.settings_from_row(_db().plans[1])
+    def entradas(sujeito):
+        return type("I", (), {"subject": sujeito, "ffm_age_days": None, "scale_bmr_kcal": None, "steps": None})()
+
     for sujeito in (perfil_active, sem_nivel):
-        macros = wc._macros_of_day(settings, type("I", (), {"subject": sujeito, "ffm_age_days": None, "scale_bmr_kcal": None})(), HOJE)
+        macros = wc._macros_of_day(settings, entradas(sujeito), HOJE)
         assert macros.kcal == pytest.approx(TMB * 1.3)  # rotina leve (1,3), nunca 1,725 nem sem kcal
-    base = wc._base_tdee_kcal(settings, perfil_active, TMB)
-    assert base == pytest.approx(TMB * 1.3)
+    base = wc._base_tdee(settings, entradas(perfil_active), TMB)
+    assert base.kcal == pytest.approx(TMB * 1.3)
 
 
 def test_plano_automatico_sem_nivel_no_perfil_e_bloqueado_com_erro_do_motor():
@@ -669,5 +672,6 @@ def test_contrato_do_treino_e_da_comparacao_sempre_traz_bruto_desconto_e_liquido
     rotulos = lb.activity_block_labels()
     assert rotulos["activities_title"] == "Atividades do Intervals" and rotulos["net_suffix"] == "líquido do repouso da sessão"
     assert set(rotulos["excluded_reasons"]) == {
-        ee.EXCLUDED_DUPLICATE, ee.EXCLUDED_ABOVE_CEILING, ee.EXCLUDED_NO_KCAL, ee.EXCLUDED_BY_USER
+        ee.EXCLUDED_DUPLICATE, ee.EXCLUDED_ABOVE_CEILING, ee.EXCLUDED_NO_KCAL, ee.EXCLUDED_BY_USER,
+        ee.EXCLUDED_STEPS_COUNTED,  # #591: modo NEAT
     }

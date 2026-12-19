@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import motorConstants from './motor-constants.generated.json';
 import { ApiError } from './api';
 import {
+  KCAL_PER_STEP_MAX,
+  KCAL_PER_STEP_MIN,
+  KCAL_PER_STEP_RANGE_MESSAGE,
+  kcalPerStepClientError,
+  kcalPerStepPayload,
+  NEAT_STEPS_MISSING_CODE,
+  neatAvg7Text,
+  neatStepsMissing,
+  fieldServerError,
   ACTIVITY_FACTOR_DECIMALS,
   ACTIVITY_FACTOR_MAX,
   ACTIVITY_FACTOR_MIN,
@@ -194,5 +203,49 @@ describe('fator de atividade informado (#587)', () => {
     expect(activityFactorServerError(erro)).toBe(msg);
     expect(activityFactorServerError(new ApiError('422', 422, [{ loc: ['body', 'notes'], msg: 'x' }]))).toBeUndefined();
     expect(activityFactorServerError(new Error('x'))).toBeUndefined();
+  });
+});
+
+describe('kcal por passo do modo NEAT (#591)', () => {
+  const K = motorConstants.nutrition.kcal_per_step_input;
+
+  it('faixa e mensagem vêm do espelho', () => {
+    expect([KCAL_PER_STEP_MIN, KCAL_PER_STEP_MAX, KCAL_PER_STEP_RANGE_MESSAGE]).toEqual([K.min, K.max, K.error_message]);
+  });
+
+  it('payload: número no NEAT, vazio = null (padrão); fora do NEAT, null', () => {
+    expect(kcalPerStepPayload(true, 0.03)).toBe(0.03);
+    expect(kcalPerStepPayload(true, '')).toBeNull();
+    expect(kcalPerStepPayload(false, 0.03)).toBeNull();
+  });
+
+  it('erro do cliente: vazio vale; fora da faixa, a mensagem do dono', () => {
+    expect(kcalPerStepClientError('')).toBeUndefined();
+    expect(kcalPerStepClientError(K.min)).toBeUndefined();
+    expect(kcalPerStepClientError(K.max)).toBeUndefined();
+    expect(kcalPerStepClientError(K.max * 2)).toBe(K.error_message);
+    expect(kcalPerStepClientError(K.min / 2)).toBe(K.error_message);
+  });
+
+  it('erro do servidor pelo campo', () => {
+    const erro = new ApiError('422', 422, [{ loc: ['body', 'kcal_per_step'], msg: `Value error, ${K.error_message}` }]);
+    expect(fieldServerError(erro, 'kcal_per_step')).toBe(K.error_message);
+    expect(fieldServerError(erro, 'activity_factor')).toBeUndefined();
+  });
+
+  it('sem passos: acha o código na prévia (geral ou da meta de hoje)', () => {
+    const item = { code: NEAT_STEPS_MISSING_CODE, label: 'x' };
+    expect(neatStepsMissing({ limitations: [item], target: { limitations: [] } })).toEqual(item);
+    expect(neatStepsMissing({ limitations: [], target: { limitations: [item] } })).toEqual(item);
+    expect(neatStepsMissing({ limitations: [], target: { limitations: [] } })).toBeNull();
+    expect(neatStepsMissing(undefined)).toBeNull();
+  });
+
+  it('aviso da média só com avg7, com a janela do espelho', () => {
+    expect(neatAvg7Text({ steps_source: 'day', steps_last_date: null })).toBeNull();
+    expect(neatAvg7Text(null)).toBeNull();
+    expect(neatAvg7Text({ steps_source: 'avg7', steps_last_date: '2026-12-17' })).toContain(
+      `últimos ${motorConstants.nutrition.neat_steps_avg_window_days} dias registrados (último registro em 17/12/2026)`,
+    );
   });
 });

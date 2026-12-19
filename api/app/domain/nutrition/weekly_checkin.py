@@ -53,6 +53,7 @@ from typing import Any, Final, Optional, Sequence
 
 from . import bmr as bmr_mod
 from . import energy_expenditure as ee
+from . import neat
 from .adaptive_energy import CONFIDENCE_MEDIUM_FROM, AdaptiveEnergyState, DayEnergyEstimate, estimate_for_day
 from .adaptive_tdee import MIN_WEIGHT_SPAN_DAYS, PREFERRED_WINDOW_DAYS, AdaptiveTdee, observed_tdee, weight_trend
 from .anthropometrics import Subject, positive_number
@@ -280,6 +281,8 @@ class CheckinInputs:
     plan_id: Optional[int] = None  # plano VIGENTE (o que a proposta muda); None = não filtra os dias por plano
     adaptive: Optional[AdaptiveWeek] = None  # plano adaptativo: o estimador na semana (None = só informa, como antes)
     previous: Optional[PreviousCheckin] = None  # o check-in da semana anterior (None = não há)
+    # #591: passos do período (média) no plano NEAT; None = sem passos (o gasto fica desconhecido: `neat_steps_missing`).
+    steps: Optional[neat.StepsInput] = None
 
     @property
     def strategy_changed_in_week(self) -> bool:
@@ -509,6 +512,7 @@ def _builder_args(settings: PlanSettings) -> dict[str, Any]:
         "tdee_mode": settings.tdee_mode.value,
         "activity_level": settings.activity_level.value if settings.activity_level else None,
         "activity_factor": settings.activity_factor,  # #587: o aceite não perde o fator informado
+        "kcal_per_step": settings.kcal_per_step,  # #591: idem para o coeficiente do NEAT
         "meals_per_day": settings.meals_per_day,
         "goal_body_fat_percent": settings.goal_body_fat_percent,
         "goal_weight_kg": settings.goal_weight_kg,
@@ -543,12 +547,18 @@ def apply_changes(settings: PlanSettings, changes: dict[str, Any]) -> PlanValida
     return PlanValidation(settings=validacao.settings if not novos else None, errors=novos)
 
 
-def _base_tdee_kcal(settings: PlanSettings, subject: Subject, bmr_kcal: Optional[float]) -> Optional[float]:
-    """Gasto de um dia SEM treino (a base do plano): é o que o ritmo e o superávit multiplicam."""
+def _base_tdee(settings: PlanSettings, inputs: CheckinInputs, bmr_kcal: Optional[float]) -> ee.TdeeResult:
+    """Gasto de um dia SEM treino (a base do plano): é o que o ritmo e o superávit multiplicam. No NEAT soma os passos."""
+    subject = inputs.subject
+    entrada_neat = (
+        ee.neat_input_for(subject.weight_kg, subject.height_cm, settings.kcal_per_step, inputs.steps)
+        if settings.tdee_mode == ee.TdeeMode.NEAT_STEPS
+        else None
+    )
     return ee.rest_tdee(
         bmr_kcal, subject.activity_level, settings.tdee_mode, settings.activity_level,
-        informed_factor=settings.activity_factor,
-    ).kcal
+        informed_factor=settings.activity_factor, neat_input=entrada_neat,
+    )
 
 
 def _adaptive_estimate(settings: PlanSettings, inputs: CheckinInputs) -> Optional[DayEnergyEstimate]:
@@ -559,7 +569,7 @@ def _adaptive_estimate(settings: PlanSettings, inputs: CheckinInputs) -> Optiona
 
 
 def _macros_of_day(settings: PlanSettings, inputs: CheckinInputs, day: date) -> DayMacros:
-    contexto = rest_day_context(settings.tdee_mode, day)
+    contexto = replace(rest_day_context(settings.tdee_mode, day), steps=inputs.steps)
     estimativa = _adaptive_estimate(settings, inputs)
     if estimativa is not None:  # sem ela o adaptativo cairia na estimativa inicial (TMB × fator), longe da meta real
         contexto = replace(contexto, energy_estimate=replace(estimativa, day=day))
@@ -748,7 +758,8 @@ def _propose(
     """Transforma o ajuste de kcal/dia em metas novas e confere os pisos. `(None, motivos)` = não propõe."""
     settings, subject = inputs.settings, inputs.subject
     bmr_kcal = positive_number(bmr_mod.bmr(subject, settings.bmr_formula, inputs.ffm_age_days).kcal)
-    tdee_base = _base_tdee_kcal(settings, subject, bmr_kcal)
+    base = _base_tdee(settings, inputs, bmr_kcal)
+    tdee_base = base.kcal
     if settings.is_adaptive:  # o gasto do plano adaptativo é o do estimador (gravado nas metas), não a estimativa inicial
         estimativa = _adaptive_estimate(settings, inputs)
         gasto = None if estimativa is None else positive_number(estimativa.estimated_kcal)
@@ -756,7 +767,8 @@ def _propose(
         mean_tdee_kcal = tdee_base  # o percentual converte o passo no MESMO gasto das metas antes/depois
     fat_mass = resolved_fat_mass_kg(subject)
     if tdee_base is None:
-        return None, (REASON_PROPOSAL_INVALID,)
+        # #591: NEAT sem passos não inventa gasto: devolve a limitação do dono do gasto.
+        return None, (ee.LIMIT_NEAT_STEPS_MISSING,) if ee.LIMIT_NEAT_STEPS_MISSING in base.limitations else (REASON_PROPOSAL_INVALID,)
     if settings.manual_macros is not None:
         tdee_ref = tdee_base if settings.manual_adds_training else (positive_number(mean_tdee_kcal) or tdee_base)
         aplicado, motivos = _manual_changes(inputs, delta, tdee_ref, bmr_kcal, fat_mass)

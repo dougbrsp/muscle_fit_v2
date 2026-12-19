@@ -1,0 +1,69 @@
+# ADR 0084: Modo NEAT por passos no plano nutricional (issue #591, fase 1)
+
+- **Status**: Proposta, 2026-12-19
+- **Data**: 2026-12-19
+- **Issue**: #591
+- **Relaciona-se a**: ADR 0082 (fator informado), mapa dos motores (`docs/motores/FONTES_DA_VERDADE.md`, linha "Modo NEAT por passos" e padrão `neat_kcal_por_passo`). Código: `api/app/domain/nutrition/neat.py` (dono do coeficiente, da faixa, da origem dos passos e das atividades que geram passos), `energy_expenditure.py` (dono do modo e do gasto do dia), `plan.py`, `daily_target.py`, `labels.py`, `__init__.py` (espelho), `api/app/nutrition_plans.py`, `api/app/nutrition_targets_service.py`, `api/app/request_models.py`, migração `api/db/migrations/145_nutrition_plans_kcal_per_step.py`.
+
+## Contexto
+
+Os modos atuais estimam a rotina fora do exercício por um fator × TMB. Quem mede os passos do dia tem um dado melhor do que um degrau de escala. O usuário pediu um modo em que o gasto do dia venha dos passos.
+
+## Decisão
+
+- Novo `TdeeMode.NEAT_STEPS` (`neat_steps`): gasto do dia = TMB + passos × kcal/passo + treino de força (mesma regra do explícito, líquido do repouso) + cardio do Intervals que NÃO gera passos. Caminhada, corrida, trilha e esteira (`intervals_activity_kind.STEP_PATTERNS`, por `neat.generates_steps`) ficam fora do cardio, com o motivo `counted_in_steps`, para nada contar duas vezes.
+- Sem fator de atividade: `activity_factor_applies(neat_steps)` é falso e o plano recusa o fator informado.
+- Coeficiente padrão (decisão do usuário, 19/12): 0,5 kcal/kg/km × peso × passada, passada = 0,415 × altura (`neat.default_kcal_per_step`, 4 casas). Ajustável: `nutrition_plans.kcal_per_step` DECIMAL(5,4), faixa 0,0050–0,1000, passo 0,0001, recusa sem arredondar; NULL = padrão. Origem `informed`/`default` no payload.
+- Passos do dia por parâmetro (`neat.StepsInput`). Sem passos no dia: média dos registros dos 7 dias anteriores (janela `domain/steps.STEPS_AVG_WINDOW_DAYS`, dono de passos da #590; `source = avg7`, limitação `neat_steps_avg7`, nota na composição). Sem nenhum registro: gasto desconhecido e a meta não publica (`neat_steps_missing`). Sem peso ou altura e sem número informado: `neat_kcal_per_step_missing`.
+- Composição pronta: `tdee.neat` (passos, origem, data do último registro, coeficiente, origem, kcal), `tdee.neat_label` e `tdee_breakdown` com base `bmr`, parcela `neat`, força e atividades; rótulos em `labels.py`.
+- Ciclo de carboidratos: a base sem treino é TMB + passos; o treino segue a regra do explícito.
+- Líquido × bruto (pedido do usuário, 19/12): a TMB entra inteira, então tudo o que se soma a ela é LÍQUIDO, acima do repouso.
+  - O coeficiente kcal/passo é líquido (`neat.NEAT_COEFFICIENT_NATURE = 'net'`). Os 0,5 kcal/kg/km padrão são o custo líquido da caminhada; o bruto fica em torno de 0,8 a 1,0. O número informado também é lido como líquido.
+  - Parcela bruta desconta o repouso da janela, TMB/1440 × minutos, pela regra única `activity_energy.net_of_resting_kcal` (via `energy_expenditure._net_kcal`). Não há fórmula nova.
+  - A força por MET (MET × peso × horas) é bruta, porque inclui 1 MET de repouso (`MET_KCAL_CALORIE_MODE = gross`), e é descontada.
+  - A kcal informada (sessão do app e atividades do Intervals) segue a ADR 0016: o campo do Intervals é `calories`, sem distinção entre ativa e total, e o padrão é ativa, que entra inteira. Uma correção manual `reclassify` para bruta desconta.
+  - O desconto já valia no modo explícito (ADR 0008/0016); o NEAT usa a mesma regra. Os outros modos não mudam (replay).
+  - Parcela bruta sem duração: entra como veio, com `rest_not_discounted` e a limitação `training_rest_not_discounted`.
+  - Composição:
+    - `tdee.neat.kcal_per_step_nature`;
+    - `tdee.neat.activity_parcels`: `code`, `energy_nature` (`net`/`gross`), `gross_kcal`, `resting_discount_kcal`, `kcal` e `rest_not_discounted`;
+    - em `tdee_breakdown.parts`, só no NEAT: `energy_nature`, `energy_nature_label` e `resting_discount_kcal`;
+    - o `neat_label` cita a natureza de cada parcela.
+- Fase 1: o provedor de passos do serviço (`nutrition_targets_service.load_steps_by_day`) devolve "sem dados" (comentário `shortcut:`) até o merge da #590, dona do dado de passos. O modo pode ser escolhido e salvo, mas só publica meta na fase 2.
+
+## Consequências
+
+- Modos atuais idênticos: o campo novo só entra no `to_dict` quando informado ou no NEAT; replay coberto em `test_nutricao_modo_neat_591.py`.
+- Migração 145 aditiva (coluna nula), com leitura e escrita tolerantes à ausência da coluna.
+- Check-in semanal no NEAT fica sem gasto-base até a fase 2 (sem passos no `CheckinInputs`).
+- Fase 2: ligar `load_steps_by_day` ao dado da #590; nenhum outro ponto muda.
+
+## Política de passos
+
+- O dia corrente parcial entra como `day` (o que já foi registrado até agora, sem projeção).
+- 0 passos conta como ausente: o dia cai para a média de 7 dias (`avg7`, com aviso); sem nenhum registro, o gasto é desconhecido e a meta não publica.
+- A lista de atividades que geram passos (`STEP_PATTERNS`) é do dono da classificação, `intervals_activity_kind.py`, e é subconjunto de `CARDIO_PATTERNS`. `trilha` e `esteira` passam a contar como cardio, equivalentes em português de `trail` e `treadmill`, que já contavam.
+
+## Impacto em produção
+
+- Leitura em produção de 19/12/2026: 10 planos publicados (`included_in_factor` 3, `explicit_training` 2, `auto_intervals` 2, `adaptive_balance` 3) e nenhum em `neat_steps`.
+- Os modos atuais saem idênticos pelo replay GOLDEN (`test_nutricao_modo_neat_591.py`).
+- Medição em produção de 19/12/2026, só com leitura: 0 atividades em `intervals_activities` com "trilha" ou "esteira" no tipo ou no nome (0 usuários). A reclassificação dessas atividades como cardio não altera nenhum dado existente.
+- A migração 145 é aditiva (coluna nula). A promoção exige `RUN_DB_MIGRATIONS=true`.
+- Smoke pós-migração: `information_schema` mostra `nutrition_plans.kcal_per_step` como `decimal(5,4)` NULL, e os planos existentes ficam com `kcal_per_step` nulo.
+- A medição de trilha e esteira é pontual (19/12); a reclassificação afeta só as importações novas.
+- Na fase 1, o modo NEAT pode ser salvo como rascunho, mas não publica: `neat_publish_errors` bloqueia a prévia e o `publish_draft` (teste `test_sem_passos_bloqueia`, em `test_nutricao_modo_neat_591.py`).
+
+## Limites conhecidos
+
+- `generates_steps` casa por substring de tipo mais rótulo, com a mesma heurística do classificador. Um treino misto com "corrida" no nome é descartado do cardio.
+- `generates_steps` casa por substring; na fase 2 passa a casar por token ou por `sport_type`.
+- Os passos do dia corrente são parciais (o dia ainda não fechou).
+- Ambos ficam como pendência da fase 2.
+
+## Pendências da fase 2
+
+- Ponto de injeção dos passos: `nutrition_targets_service.load_steps_by_day` (marcado com `shortcut:`), a ligar ao dado da #590.
+- Check-in semanal: o motor já usa `NeatInput` e `DayContext.steps` (`CheckinInputs.steps`), mas `nutrition_checkins.py` ainda não passa `steps` ao `CheckinInputs`; a fase 2 liga isso. Sem passos devolve `neat_steps_missing`.
+- Decisão sobre o dia parcial: manter como `day` ou projetar/ignorar até o dia fechar.
+

@@ -49,7 +49,8 @@ from .domain.nutrition.daily_target import (
 from .domain.nutrition.energy_expenditure import (
     NO_EXTRA_ACTIVITY_KCAL,
     TdeeBasis,
-    TdeeMode,
+    TDEE_MODES_TRAINING_APART,
+    TDEE_MODES_COUNTING_STEPS,
     activity_total_kcal,
     compare_sessions_kcal,
     met_for_session,
@@ -242,11 +243,13 @@ def _late_activity(cur: Any, user_id: int, day: date, today: date, meta: dict[st
         em_vigor = load_published_plans(cur, user_id).for_day(day)
         if em_vigor is None or not em_vigor[1].sums_extra_activities:
             return None
+        gravado = read_stored_tdee(cur, user_id, day) or {}  # o modo da META congelada, não o do plano atual
+        sem_passos = gravado.get("mode") in {m.value for m in TDEE_MODES_COUNTING_STEPS}
         atual = load_user_inputs(cur, user_id, day, day, today, plans=(em_vigor[1],))
         sessoes = day_context_for(day, today, atual.sessions.get(day, ())).training_sessions
         kcal = late_activity_kcal(
             day, today, (meta.get("extra_activity") or {}).get("kcal"), atual.extra_activities.get(day, ()),
-            meta.get("bmr_kcal"), sessoes,
+            meta.get("bmr_kcal"), sessoes, exclude_step_activities=sem_passos,
         )
         return nutrition_labels.late_activity_public(kcal)
     except Exception as erro:  # noqa: BLE001 - seção aditiva: o diário não cai por causa dela
@@ -368,7 +371,7 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
         if meta:
             try:
                 gravado = read_stored_tdee(cur, aluno, local_date)
-                desconta = (gravado or {}).get("mode") == TdeeMode.EXPLICIT_TRAINING.value
+                desconta = (gravado or {}).get("mode") in {m.value for m in TDEE_MODES_TRAINING_APART}
             except Exception as erro:  # noqa: BLE001 - sem o modo gravado o treino segue bruto; a seção de explicação trata a falha
                 gravado = _NOT_READ
                 logger.warning("nutrition.day_stored_tdee_failed error=%s", type(erro).__name__)

@@ -445,3 +445,21 @@ def test_training_block_sem_desconto_por_padrao_no_explicito_e_no_embutido_e_nul
     db.plans[db.plano]["training_kcal_mode"] = "included_in_factor"
     embutido = _client().get(f"/nutrition/days/{HOJE.isoformat()}").json()["training"]
     assert embutido["training_block"] == {"gross_kcal": 410.0, "resting_discount_kcal": 0.0, "kcal": 410.0}
+
+
+def test_atividade_tardia_decide_pelo_modo_gravado_na_meta_e_nao_pelo_plano_atual(monkeypatch):
+    from types import SimpleNamespace
+    from app.domain.nutrition.energy_expenditure import TdeeMode
+    plano_atual = SimpleNamespace(sums_extra_activities=True, tdee_mode=TdeeMode.EXPLICIT_TRAINING)
+    capturado = {}
+    monkeypatch.setattr(days_mod, "is_target_frozen", lambda d, t: True)
+    monkeypatch.setattr(days_mod, "load_published_plans",
+                        lambda cur, uid: SimpleNamespace(for_day=lambda d: (None, plano_atual)))
+    monkeypatch.setattr(days_mod, "load_user_inputs",
+                        lambda *a, **k: SimpleNamespace(sessions={}, extra_activities={}))
+    monkeypatch.setattr(days_mod, "day_context_for", lambda *a: SimpleNamespace(training_sessions=()))
+    monkeypatch.setattr(days_mod, "late_activity_kcal", lambda *a, **k: capturado.update(k))
+    for gravado, esperado in (({"mode": "neat_steps"}, True), ({"mode": "explicit_training"}, False), (None, False)):
+        monkeypatch.setattr(days_mod, "read_stored_tdee", lambda cur, uid, d, g=gravado: g)
+        days_mod._late_activity(None, 1, HOJE, HOJE + timedelta(days=1), {})
+        assert capturado["exclude_step_activities"] is esperado
