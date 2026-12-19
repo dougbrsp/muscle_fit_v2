@@ -49,7 +49,7 @@ from decimal import ROUND_HALF_DOWN, Decimal, InvalidOperation
 from typing import Any, Iterable, Optional, Sequence
 
 from ..load_conventions import equipment_exercises_join_sql
-from ..set_types import normalize_set_type, sql_is_working, sql_not_preparatory, sql_set_confirmed
+from ..set_types import is_cluster_set, normalize_set_type, sql_is_working, sql_not_preparatory, sql_set_confirmed
 from .form_practice import FORM_PRACTICE_COLUMN, counts_for_progression, is_form_practice
 from .progression_reset import PROGRESSION_RESET_COLUMN, excluded_by_reset, sql_excluded_by_reset
 from .set_measures import DEFAULT_MEASURE, SetMeasure, is_rep_based, normalize_measure
@@ -264,6 +264,9 @@ class SetRecord:
     # segundos da serie por tempo (janela em `max_reps`).
     measure: SetMeasure = DEFAULT_MEASURE
     duration_seconds: Optional[int] = None
+    # #508 E6: serie em cluster (142, predicado do dono `set_types.is_cluster_set`): fica na
+    # sessao (volume, recuperacao, tempo), mas a progressao nao a ve (`progression_view_all_goals`).
+    is_cluster: bool = False
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> "SetRecord":
@@ -281,6 +284,7 @@ class SetRecord:
             anchor_set_number=parse_int(row.get("anchor_set_number")),
             measure=normalize_measure(row.get("measure")),
             duration_seconds=parse_int(row.get("duration_seconds")),
+            is_cluster=is_cluster_set(row),
         )
 
 
@@ -573,8 +577,12 @@ class SessionRecord:
         tirar devolve a propria instancia."""
         if self.is_deload:
             return self if not self.exercises else replace(self, exercises=())
-        exercises = tuple(item for item in self.exercises if counts_for_progression(item.form_practice, item.progression_reset))
-        if len(exercises) == len(self.exercises):
+        exercises = tuple(
+            _without_cluster_sets(item)
+            for item in self.exercises
+            if counts_for_progression(item.form_practice, item.progression_reset)
+        )
+        if len(exercises) == len(self.exercises) and all(a is b for a, b in zip(exercises, self.exercises)):
             return self
         return replace(self, exercises=exercises)
 
@@ -658,6 +666,7 @@ SELECT
   es.technique_code           AS technique_code,
   es.anchor_set_number        AS anchor_set_number,
   es.measure                  AS measure,
+  es.is_cluster               AS is_cluster,
   es.duration_seconds         AS duration_seconds
 FROM (
   SELECT a.id AS activity_id, a.local_date, a.started_at, a.ended_at, a.workout_plan_id,
@@ -692,6 +701,14 @@ WHERE es.exercise_id IN ({{placeholders}}) AND {sql_is_working("es.set_type")}
   AND {sql_set_confirmed('es.reps_pending')}
 GROUP BY es.exercise_id
 """
+
+
+def _without_cluster_sets(execution: ExerciseExecution) -> ExerciseExecution:
+    """#508 E6: a execucao sem as series em cluster (nao sao carga de partida nem referencia da
+    progressao). Nenhuma a tirar devolve a propria instancia."""
+    if not any(s.is_cluster for s in execution.sets):
+        return execution
+    return replace(execution, sets=tuple(s for s in execution.sets if not s.is_cluster))
 
 
 def build_sessions(rows: Iterable[dict[str, Any]]) -> list[SessionRecord]:

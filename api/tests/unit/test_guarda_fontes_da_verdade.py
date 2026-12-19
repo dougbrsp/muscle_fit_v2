@@ -2743,6 +2743,19 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py"}),
         escopo=("api/app/",),
     ),
+    Padrao(
+        chave="motor_forca_cluster_conta",
+        regra="conta do cluster da série de força (reps totais, descanso entre blocos) fora do dono",
+        # #508 E6 (2026-12-18): reps totais (`set_plan.cluster_total_reps`, já em `reps_min`/`reps_max`) e
+        # descanso entre blocos no tempo (`prescription.estimate_set_plan_seconds`) só no dono. Tela, rota e
+        # SQL leem os campos prontos; `reps_per_block`/`intra_rest_seconds` (ou camelCase) junto de `*`/`+` acusa.
+        regex=re.compile(
+            r"""[*+]\s*[\w.(\[\]"']*?\b(?:reps_per_block|intra_rest_seconds|repsPerBlock|intraRestSeconds)\b"""
+            r"""|\b(?:reps_per_block|intra_rest_seconds|repsPerBlock|intraRestSeconds)\b["'\])]*\s*[*+]"""
+        ),
+        donos=("api/app/domain/strength/set_plan.py", "api/app/domain/strength/prescription.py"),
+        inventario="#508 (motor de força)",
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2780,6 +2793,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "objetivo_treino_filtro_sql": {},
     "motor_forca_vocabulario": {},  # #508 (2026-12-13): nasce vazia
     "motor_forca_historico_sql": {},  # #508 E5 (2026-12-17): nasce vazia
+    "motor_forca_cluster_conta": {},  # #508 E6 (2026-12-18): nasce vazia
     "objetivo_treino_literal": {
         # Outra semântica, permanente: TIPO de atividade do Intervals.icu (`STRENGTH = "strength"` e o
         # padrão de nome de atividade "strength"), não o objetivo de treino. Nunca cresce.
@@ -3392,6 +3406,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("methodology_intent = 'standard'", "intent: str = 'standard'", "if training_engine == ENGINE_STRENGTH_V1:",
          "training_engine_of(header)", "engine_value(row.get('training_engine'))", "strength_v1_notes",
          "tipo = 'standard_set'"),
+    ),
+    "motor_forca_cluster_conta": (
+        ('blocks * cluster["reps_per_block"]', "c.blocks * c.repsPerBlock", "(blocks - 1) * intra_rest_seconds",
+         "total + cluster.intraRestSeconds", "reps_per_block * blocks"),
+        ('"reps_per_block": 2', "cluster.intraRestSeconds", "limits.cluster_reps_per_block_max + 1",
+         "sp.CLUSTER_INTRA_REST_SECONDS_MAX", "intra_rest_seconds=20"),
     ),
     "motor_forca_historico_sql": (
         ("AND wpe.set_plan_json IS NOT NULL", "WHERE sp.set_plan_json is null",

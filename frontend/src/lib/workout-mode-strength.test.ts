@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import motorConstants from './motor-constants.generated.json';
 import { SET_TYPE_OPTIONS } from './strength-set-plan';
 import {
   hasStrengthSeries,
+  strengthClusterGuide,
   strengthPlanApplies,
   strengthPrefill,
   strengthSetLabel,
@@ -99,5 +101,24 @@ describe('workout-mode-strength (#508 E4)', () => {
     expect(strengthSkipsAfterSave(skips, 'outro', 'working')).toEqual({ k: 1 });
     // base ainda carregando (null/undefined) não zera nada e o pulo vale
     expect(strengthIndexFromServer(4, { currentIndex: null }, skips.k)).toBe(1);
+  });
+});
+
+describe('cluster no Modo Treino (#508 E6)', () => {
+  const TEMPLATE = motorConstants.strength_editor.cluster_template;
+
+  it('guia em texto com os números da série', () => {
+    expect(strengthClusterGuide(TEMPLATE)).toBe(
+      `${TEMPLATE.blocks} blocos de ${TEMPLATE.reps_per_block} rep, ${TEMPLATE.intra_rest_seconds} s entre blocos`,
+    );
+    expect(strengthClusterGuide({ blocks: 3, reps_per_block: 2, intra_rest_seconds: 15 })).toBe('3 blocos de 2 reps, 15 s entre blocos');
+    expect(strengthClusterGuide(null)).toBeNull();
+    expect(strengthClusterGuide(undefined)).toBeNull();
+  });
+
+  it('registro numa linha: pré-preenche o total que o backend devolve', () => {
+    const item = { type: 'top_set', logged_set_type: 'working', reps_min: 5, reps_max: 5, reps_prefill: 5, load_kg: 100, cluster: TEMPLATE };
+    expect(strengthPrefill(item).reps).toBe(5);
+    expect(strengthSetPayload(item)).toEqual({ set_type: 'working', planned_weight_kg: 100 });
   });
 });

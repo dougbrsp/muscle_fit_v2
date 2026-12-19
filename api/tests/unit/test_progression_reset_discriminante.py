@@ -36,7 +36,7 @@ CREATE TABLE activities (id INTEGER PRIMARY KEY, user_id INTEGER, local_date TEX
 CREATE TABLE exercises (id INTEGER PRIMARY KEY, activity_id INTEGER, mapping_id INTEGER, sequence INTEGER,
                         equipment_id INTEGER, workout_plan_exercise_id INTEGER,
                         form_practice INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE exercise_sets (id INTEGER PRIMARY KEY, exercise_id INTEGER, set_number INTEGER, set_type TEXT,
+CREATE TABLE exercise_sets (id INTEGER PRIMARY KEY, is_cluster INTEGER NOT NULL DEFAULT 0, exercise_id INTEGER, set_number INTEGER, set_type TEXT,
                             reps INTEGER, weight_kg REAL, rpe REAL, measure TEXT NOT NULL DEFAULT 'reps',
                             reps_pending INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE exercise_legacy_id_map (old_exercise_id INTEGER, canonical_exercise_id INTEGER);

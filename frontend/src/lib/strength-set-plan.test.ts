@@ -7,6 +7,7 @@ import {
   STRENGTH_STRUCTURES,
   addSet,
   addWarmup,
+  clusterShape,
   hasAnySetPlan,
   isStrengthEngine,
   loadMode,
@@ -14,6 +15,7 @@ import {
   removeSet,
   setPlanPayload,
   structureRows,
+  toggleCluster,
   toggleLoadMode,
   withoutSetPlans,
 } from './strength-set-plan';
@@ -90,5 +92,46 @@ describe('strength-set-plan', () => {
     expect(hasAnySetPlan(out)).toBe(false);
     expect(out[0].items[0].id).toBe(1);
     expect(slots[0].items[0].set_plan).not.toBeNull();
+  });
+});
+
+describe('cluster por série (#508 E6)', () => {
+  const TEMPLATE = motorConstants.strength_editor.cluster_template;
+  const base = () => structureRows(STRENGTH_STRUCTURES[0].code)[0];
+
+  it('liga com o modelo do dono (cópia) e desliga tirando a chave', () => {
+    const on = toggleCluster(base());
+    expect(on.cluster).toEqual(TEMPLATE);
+    expect(on.cluster).not.toBe(TEMPLATE);
+    expect('cluster' in toggleCluster(on)).toBe(false);
+  });
+
+  it('o payload envia só os três campos do cluster e omite as reps (o total é do dono)', () => {
+    const row = { ...toggleCluster(base()), cluster: { ...TEMPLATE, extra: 1 } as typeof TEMPLATE };
+    const [out] = setPlanPayload([row])!;
+    expect(out.cluster).toEqual(TEMPLATE);
+    expect(out).not.toHaveProperty('reps_min');
+    expect(out).not.toHaveProperty('reps_max');
+  });
+
+  it('sem cluster o payload não muda', () => {
+    const [out] = setPlanPayload([base()])!;
+    expect(out).not.toHaveProperty('cluster');
+    expect(out.reps_max).toBe(STRENGTH_STRUCTURES[0].sets[0].reps_max);
+  });
+
+  it('mostra "blocos × reps" sem calcular o total', () => {
+    expect(clusterShape(TEMPLATE)).toBe(`${TEMPLATE.blocks} × ${TEMPLATE.reps_per_block}`);
+  });
+
+  it('a onda 3/2/1 vem do catálogo gerado', () => {
+    const wave = STRENGTH_STRUCTURES.find((s) => s.code === 'wave_321');
+    expect(wave?.label).toBe('Onda 3/2/1');
+    expect(structureRows('wave_321')).toEqual(wave?.sets);
+  });
+
+  it('limites do cluster vêm do espelho', () => {
+    expect(STRENGTH_LIMITS.cluster_blocks_min).toBeLessThanOrEqual(TEMPLATE.blocks);
+    expect(STRENGTH_LIMITS.cluster_blocks_max).toBeGreaterThanOrEqual(TEMPLATE.blocks);
   });
 });

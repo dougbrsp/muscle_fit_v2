@@ -48,6 +48,7 @@ from .domain.set_measures import REPS_BELOW_MIN, REPS_REQUIRED, normalize_measur
 from .domain.set_sides import SIDE_FIELDS, apply_canonical
 from .domain.training_safety import RPE_TARGET_SOURCE_PROTOCOL
 from .set_types import (
+    IS_CLUSTER_COLUMN,
     REPS_PENDING_COLUMN,
     can_add_set_type,
     can_change_set_type,
@@ -94,6 +95,9 @@ SERVER_KEPT_SET_FIELDS: tuple[str, ...] = (
     "rpe_target_effective",
     # #182: RPE esperado da serie, gravado no POST; o Registro so o preserva.
     "rpe_target_planned",
+    # #508 E6: serie em cluster, marcada no POST/PUT pela posicao no plano da sessao. A edicao
+    # PRESERVA (a ficha viva pode ter mudado desde o treino); serie nova nasce 0.
+    IS_CLUSTER_COLUMN,
 )
 
 # PATCH de UMA série do Modo Intensivo (confirmar reps pendentes, corrigir

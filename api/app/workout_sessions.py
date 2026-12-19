@@ -103,9 +103,11 @@ from .exercise_set_update_merge import keeps_protocol_target, merge_set_patch
 from .set_measure_input import ensure_valid_set_measure, set_measure_columns
 from .laboral_catalog import load_laboral_ids
 from .set_types import (
+    IS_CLUSTER_COLUMN,
     LABORAL,
     TECHNIQUE_APPLICATION_SET_TYPES,
     WORKING,
+    is_cluster_set,
     is_laboral_set,
     is_pending_set,
     is_preparatory_set,
@@ -1556,6 +1558,27 @@ def _evaluate_set(
     return reading, next_set
 
 
+def _sync_cluster_flags(cur: Any, exercise_id: int, exercise_row: dict) -> None:
+    """#508 E6: regrava `exercise_sets.is_cluster` das series CONFIRMADAS do exercicio pela posicao
+    no plano da sessao (dono `strength.live.cluster_set_numbers`, deload incluso). Roda no POST e no
+    PUT (chegada fora de ordem e confirmacao de pendente mudam as posicoes); so escreve o que muda.
+    Sem plano de forca: nada (a coluna fica no DEFAULT 0)."""
+    plan, _ = strength_live.read_plan(exercise_row.get("set_plan_json"))
+    if not plan:
+        return
+    cur.execute(
+        f"SELECT id, set_number, set_type, {IS_CLUSTER_COLUMN} FROM exercise_sets "
+        f"WHERE exercise_id = %s AND {sql_set_confirmed('reps_pending')} ORDER BY set_number FOR UPDATE",
+        (exercise_id,),
+    )
+    rows = list(cur.fetchall() or [])
+    flagged = strength_live.cluster_set_numbers(plan, rows, deload=is_deload_session(exercise_row.get("deload_source")))
+    for row in rows:
+        want = 1 if row["set_number"] in flagged else 0
+        if want != (1 if is_cluster_set(row) else 0):
+            cur.execute(f"UPDATE exercise_sets SET {IS_CLUSTER_COLUMN} = %s WHERE id = %s", (want, row["id"]))
+
+
 def _resync_planned_rpe_after_late_set(cur: Any, exercise_id: int, set_number: int, exercise_row: dict, intensity: Any) -> None:
     """#241 (decisao do usuario, 21/11/2026): serie de trabalho que chega fora
     de ordem muda a posicao ordinal das seguintes; regrava o `rpe_target_planned`
@@ -2064,6 +2087,7 @@ def add_session_set(
                 and not is_form_practice(exercise_row.get(FORM_PRACTICE_COLUMN))
             ):
                 _resync_planned_rpe_after_late_set(cur, exercise_id, set_number, exercise_row, intensity)
+            _sync_cluster_flags(cur, exercise_id, exercise_row)
 
             for clamp in intensity.clamps:
                 log_event(
@@ -2227,6 +2251,7 @@ def update_session_set(
                         "UPDATE exercise_sets SET rpe_target_planned = %s WHERE id = %s", (planned_now, stored["id"])
                     )
                 _resync_planned_rpe_after_late_set(cur, exercise_id, set_number, exercise_row, intensity)
+            _sync_cluster_flags(cur, exercise_id, exercise_row)
             if safety_event in SAFETY_ALERT_EVENTS and safety_event != stored.get("safety_event"):
                 log_event(
                     EVENT_SAFETY_RPE_ABOVE_CEILING,

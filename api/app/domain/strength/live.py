@@ -25,7 +25,7 @@ from ...set_types import WARMUP, WORKING
 from ..deload import deload_kept_set_indices, deload_load_kg, deload_session_plan, deload_set_plan
 from ..next_set_load import REASON_RULE_MATCHED, NextSetLoad, SetFacts, derived_direction, pain_next_set_load
 from ..progression_engine import HOLD, cap_load_to_ceiling
-from .generation import cap_rpe, cap_set_plan_rpe, increment_for_step, logged_set_type, reps_prefill
+from .generation import cap_rpe, cap_set_plan_rpe, cluster_field, increment_for_step, logged_set_type, reps_prefill
 from .prescription import anchor_index, from_executed_anchor, resolve_set_loads
 from .set_plan import SET_TYPE_LABELS, normalize_set_plan
 
@@ -35,9 +35,11 @@ class PlannedNextSetLoad(NextSetLoad):
     cliente nao conta series, so le o indice pronto."""
 
     plan_index: Optional[int] = None
+    # Cluster da serie (#508 E6): so entra no payload quando a serie tem, para a tela guiar os blocos.
+    cluster: Optional[dict[str, Any]] = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {**super().to_dict(), "plan_index": self.plan_index}
+        return {**super().to_dict(), "plan_index": self.plan_index, **({"cluster": self.cluster} if self.cluster else {})}
 
 
 def e1rm_window_end(local_date: Any, started_at: Any) -> Optional[date]:
@@ -99,7 +101,8 @@ def next_planned_set(
     """Proxima serie do plano. `recorded` = series ja registradas do exercicio na sessao, em
     ordem (`weight_kg`, `set_type`). Devolve `index`, `type`, `logged_set_type`, `reps_min`,
     `reps_max`, `rpe`, `rest_seconds`, `load_kg` (float ou `None` sem referencia),
-    `anchor_executed_kg` (carga real da ancora, ou `None`); `None` com o plano concluido.
+    `anchor_executed_kg` (carga real da ancora, ou `None`) e `cluster` (so se a serie tem; a serie
+    com cluster e 1 posicao do plano, registrada numa linha com as reps totais); `None` com o plano concluido.
     A carga nunca passa de `max_load_kg` (teto do par); o RPE do plano e cortado pelo teto de
     RPE (`rpe_ceiling`) ANTES da carga, como na geracao (a ancora pelo RPE x reps usa o RPE cortado).
     Deload (#508 E5b): o plano de deload (series cortadas, RPE do deload); a carga e a prevista do
@@ -137,6 +140,7 @@ def next_planned_set(
         "rest_seconds": s.get("rest_seconds"),
         "load_kg": None if load is None else float(load),
         "anchor_executed_kg": None if anchor is None else float(anchor),
+        **cluster_field(s),
     }
 
 
@@ -161,6 +165,20 @@ def planned_rpe_for_set(
     position = plan_position([r for r in rows if r["set_number"] < set_number], set_plan)
     rpe = set_plan[position].get("rpe") if 0 <= position < len(set_plan) else None
     return cap_rpe(rpe, ceiling)
+
+
+def cluster_set_numbers(
+    set_plan: Sequence[dict[str, Any]], rows: Sequence[Mapping[str, Any]], *, deload: bool = False
+) -> set[Any]:
+    """#508 E6: `set_number` das series registradas (`rows`, confirmadas, em qualquer ordem) que
+    ocupam uma posicao do plano da SESSAO (`session_plan`, ja com o deload) com `cluster`. Mesma
+    contagem de posicao do Modo Treino (`_align`): so a serie casada com o item (tipo igual) conta;
+    aquecimento, tipo que nao casa, serie alem do plano e item sem plano ficam fora."""
+    plan = session_plan(set_plan, deload)
+    if not plan:
+        return set()
+    _, matched = _align(sorted(rows, key=lambda r: r["set_number"]), plan)
+    return {r["set_number"] for i, r in matched.items() if plan[i].get("cluster") and r.get("set_type") != WARMUP}
 
 
 def next_set_load_from_plan(
@@ -220,9 +238,11 @@ def next_set_load_from_plan(
         return PlannedNextSetLoad(
             **{**pain.__dict__, "load_kg": load, "direction": derived_direction(load, executed), "planned_rpe": planned_rpe},
             plan_index=nxt["index"],
+            cluster=nxt.get("cluster"),
         )
     return PlannedNextSetLoad(
         plan_index=nxt["index"],
+        cluster=nxt.get("cluster"),
         direction=derived_direction(load, executed) if load is not None else HOLD,
         load_kg=load,
         reason=REASON_RULE_MATCHED,
