@@ -1148,7 +1148,7 @@ PADROES: tuple[Padrao, ...] = (
     ),
     Padrao(
         chave="neat_kcal_por_passo",
-        regra="coeficiente kcal/passo do NEAT, faixa ou janela da média de passos redefinidos fora do dono (#591)",
+        regra="coeficiente kcal/passo do NEAT ou sua faixa redefinidos fora do dono (#591)",
         regex=re.compile(
             r"\b(?:KCAL_PER_STEP_(?:MIN|MAX|STEP|DECIMALS)|NEAT_KCAL_PER_KG_PER_KM|STRIDE_HEIGHT_RATIO)"
             r"\s*(?::[^=\n]+)?=\s*\d"

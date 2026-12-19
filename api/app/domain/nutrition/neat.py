@@ -5,12 +5,13 @@ O modo em si (o gasto do dia) é de `energy_expenditure`. Python puro, sem I/O."
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Final, Optional
 
 from ...intervals_activity_kind import STEP_PATTERNS, normalize_text
-from ..steps import STEPS_AVG_WINDOW_DAYS
+from ..steps import STEPS_AVG_WINDOW_DAYS, StepsForDay, avg7, daily_max, steps_for_day  # noqa: F401 - reexporta a janela
 from .anthropometrics import positive_number
 
 # Coeficiente padrão (decisão do usuário, 19/12): 0,5 kcal por kg por km × peso × passada, passada ≈ 0,415 × altura.
@@ -44,6 +45,7 @@ STEPS_SOURCE_DAY: Final[str] = "day"
 STEPS_SOURCE_AVG7: Final[str] = "avg7"
 # `STEPS_AVG_WINDOW_DAYS`: dono é `domain/steps.py` (#590), reexportado aqui para os consumidores do NEAT.
 
+_STEP_TERMS: Final[frozenset[str]] = frozenset(normalize_text(p) for p in STEP_PATTERNS)
 # Atividades do Intervals que GERAM passos (caminhada, corrida, trilha, esteira; lista em `intervals_activity_kind.STEP_PATTERNS`): no modo NEAT já entram pelos passos e
 # não somam como cardio (nada conta duas vezes). Comparação pela forma normalizada de `intervals_activity_kind`.
 
@@ -89,22 +91,55 @@ class StepsInput:
 NO_STEPS: Final[StepsInput] = StepsInput()
 
 
-def resolve_steps(day_steps: Any, recent: Any = ()) -> StepsInput:
-    """Passos do dia; sem eles, a média dos registros dos `STEPS_AVG_WINDOW_DAYS` dias antes (`recent` = pares
-    (data, passos)), marcando `avg7` e a data do último; sem nenhum registro, `NO_STEPS` (o modo não publica)."""
-    do_dia = positive_number(day_steps)
-    if do_dia is not None:
-        return StepsInput(do_dia, STEPS_SOURCE_DAY)
-    validos = sorted((d, float(p)) for d, p in recent or () if positive_number(p) is not None)[-STEPS_AVG_WINDOW_DAYS:]
-    if not validos:
+def _day_wins(registered: Optional[int], media: Optional[int]) -> bool:
+    return registered is not None and (media is None or registered >= media)
+
+
+def resolve_steps(steps_by_day: Any, day: date, today: date) -> StepsInput:
+    """Passos que o gasto do dia usa (#591 fase 2). Registro e média vêm do dono `domain/steps` (`steps_for_day`, `avg7`);
+    aqui só a política do dia: passado = registrado, ou a média dos 7 dias anteriores; futuro = média dos 7 dias até hoje;
+    HOJE (dia aberto, o total ainda cresce) = o MAIOR entre o registrado e a média dos 7 dias anteriores. Sem registro
+    nenhum, `NO_STEPS` (o modo não publica). `steps_by_day` = {data: passos}; passos <= 0 não contam como registro."""
+    linhas = [{"local_date": d, "steps": int(p)} for d, p in (steps_by_day or {}).items() if positive_number(p) is not None]
+    if day > today:
+        base = dict(daily_max(linhas))
+        media = avg7(base, today).value
+        ultimo = max((d for d in base if d <= today), default=None)
+        return NO_STEPS if media is None else StepsInput(float(media), STEPS_SOURCE_AVG7, ultimo)
+    do_dia = steps_for_day(linhas, day)
+    if day == today:
+        base = daily_max(linhas)
+        media = avg7(base, day - timedelta(days=1)).value
+        registrado = base[day][0] if day in base else None
+        if _day_wins(registrado, media):
+            return StepsInput(float(registrado), STEPS_SOURCE_DAY, do_dia.last_date)
+        do_dia = StepsForDay(media, STEPS_SOURCE_AVG7 if media is not None else None, do_dia.last_date)
+    if do_dia.steps is None:
         return NO_STEPS
-    return StepsInput(sum(p for _, p in validos) / len(validos), STEPS_SOURCE_AVG7, validos[-1][0])
+    return StepsInput(float(do_dia.steps), do_dia.source, do_dia.last_date if do_dia.source == STEPS_SOURCE_AVG7 else None)
+
+
+_WORD_RE = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")  # palavras e partes de CamelCase (TrailRun)
+
+
+def _word_matches(word: str, term: str) -> bool:
+    """Palavra normalizada x termo. Termo curto (<4, `run`): igual, plural com `s` ou sufixo (`Longrun`); nunca prefixo
+    (`Runway`). Termo longo: prefixo do radical (sem o `a` final: `Corridinha`, `Caminhadas`, `Walks`) ou sufixo."""
+    if len(term) < 4:
+        return word in (term, term + "s") or word.endswith(term)
+    return word.startswith(term[:-1] if term.endswith("a") else term) or word.endswith(term)
 
 
 def generates_steps(*texts: Any) -> bool:
-    """A atividade (tipo e/ou nome) gera passos?"""
-    texto = normalize_text(" ".join(str(t or "") for t in texts))
-    return any(normalize_text(p) in texto for p in STEP_PATTERNS)
+    """A atividade (tipo e/ou nome) gera passos? Casa por palavra (normalizada, com CamelCase separado) ou pelo texto
+    inteiro (`Virtual Run`); prefixo/sufixo cobre plurais e compostos (como o classificador do Intervals, que usa
+    substring), mas 'Brunch', 'Prune' e 'Runway' não são corrida."""
+    for texto in texts:
+        bruto = str(texto or "")
+        palavras = [normalize_text(w) for w in _WORD_RE.findall(bruto)] + [normalize_text(bruto)]
+        if any(_word_matches(w, t) for w in palavras for t in _STEP_TERMS):
+            return True
+    return False
 
 
 def neat_kcal(steps: Any, kcal_per_step: Any) -> Optional[float]:

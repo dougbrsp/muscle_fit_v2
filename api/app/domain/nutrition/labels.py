@@ -303,7 +303,8 @@ TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: "Sem ajuste pela atividade: falta atividade do dia ou histórico para comparar.",
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PLANNED: "Ajuste pelo treino previsto de hoje, a partir do histórico.",
     ee_mod.BREAKDOWN_NOTE_NEAT_STEPS_AVG7: (
-        f"Sem passos registrados no dia: usada a média dos últimos {neat_mod.STEPS_AVG_WINDOW_DAYS} dias registrados."
+        f"Passos pela média dos últimos {neat_mod.STEPS_AVG_WINDOW_DAYS} dias registrados: "
+        "dia sem registro ou, hoje, registro parcial abaixo da média."
     ),
 }
 
