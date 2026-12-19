@@ -101,7 +101,7 @@ from .nutrition_energy_service import (
 )
 from .nutrition_phase_periods import load_phase_periods
 from .nutrition_planned_training import load_planned_training
-from .nutrition_schema import has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
+from .nutrition_schema import _has_column, has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
 
 logger = logging.getLogger(__name__)
 
@@ -114,10 +114,13 @@ PLAN_SETTINGS_COLUMNS = (
     "strategy, advanced, bmr_formula, activity_level, training_kcal_mode, goal_body_fat_percent, goal_weight_kg, "
     "weekly_rate_share, surplus_share, protein_g_per_kg, fat_kcal_share, carb_min_g_per_kg, meals_per_day, "
     "macro_priority, manual_targets_json, carb_cycling_json, maintenance_kcal_adjust, diet_break_pattern, "
-    "energy_params_json, carb_cycle_policy, refeed_weekdays"
+    "energy_params_json, carb_cycle_policy, refeed_weekdays, activity_factor"
 )
+# Sem a migração 143 a coluna do fator informado não existe: a leitura usa a lista SEM ela (fator pela escala, como antes).
+PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR = PLAN_SETTINGS_COLUMNS.replace(", activity_factor", "")
+PLAN_ACTIVITY_FACTOR_COLUMN = "activity_factor"
 # Sem a migração 128 a coluna dos dias de refeed não existe: a leitura usa a lista SEM ela (sem refeed por padrão).
-PLAN_SETTINGS_COLUMNS_WITHOUT_REFEED = PLAN_SETTINGS_COLUMNS.replace(", refeed_weekdays", "")
+PLAN_SETTINGS_COLUMNS_WITHOUT_REFEED = PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR.replace(", refeed_weekdays", "")
 # Sem a migração 123 a coluna da política não existe (nem a da 128, posterior): a leitura usa a lista SEM elas.
 PLAN_SETTINGS_COLUMNS_WITHOUT_POLICY = PLAN_SETTINGS_COLUMNS_WITHOUT_REFEED.replace(", carb_cycle_policy", "")
 # Sem a migração 106 a coluna `energy_params_json` não existe: a leitura dos planos publicados usa a lista SEM ela (planos
@@ -129,6 +132,11 @@ PLAN_SETTINGS_COLUMNS_WITHOUT_ENERGY = PLAN_SETTINGS_COLUMNS_WITHOUT_POLICY.repl
 # seguinte até este cálculo terminar.
 _PUBLISHED_PLANS_SQL = (
     f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS} FROM {PLANS_TABLE} "
+    "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
+)
+
+_PUBLISHED_PLANS_WITHOUT_FACTOR_SQL = (
+    f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR} FROM {PLANS_TABLE} "
     "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
 )
 
@@ -285,6 +293,12 @@ _PLANS_WITH_INVALID_POLICY_LOGGED: set[Any] = set()
 MAX_INVALID_POLICY_LOGGED_PLANS = 1000
 
 
+def has_plan_activity_factor_column(cursor: Any) -> bool:
+    """A coluna do fator informado (143) existe NESTE schema? Mesmo probe com cache só do positivo de `nutrition_schema`.
+    shortcut: o helper público mora em `nutrition_schema.py` (fora do escopo da #587); mover para lá quando for editado."""
+    return _has_column(cursor, PLANS_TABLE, PLAN_ACTIVITY_FACTOR_COLUMN)
+
+
 def settings_from_row(row: dict[str, Any]) -> PlanSettings:
     """`PlanSettings` de uma linha de `nutrition_plans`. Linha gravada já passou
     pela validação; se a faixa do motor mudar depois, o orquestrador avisa
@@ -321,6 +335,8 @@ def settings_from_row(row: dict[str, Any]) -> PlanSettings:
         # #385 L93c2: padrão de fases; coluna ausente (sem a 128) = sem refeed. Valor inválido gravado = padrão (só avisa).
         break_protocol=row.get("diet_break_pattern"),
         refeed_weekdays=row.get("refeed_weekdays"),
+        # #587: coluna 143 (Decimal/str pela Data API); ausente ou NULL = fator pela escala, como antes.
+        activity_factor=_float(row.get("activity_factor")),
     )
     if validacao.settings is None:  # pragma: no cover - estratégia gravada sempre veio do motor
         raise ValueError(f"plano {row.get('id')} com estratégia desconhecida: {row.get('strategy')!r}")
@@ -360,7 +376,7 @@ def load_published_plans(cur: Any, user_id: int) -> PublishedPlans:
         sql = _PUBLISHED_PLANS_WITHOUT_ENERGY_SQL
     else:  # sem a 123 a política é a padrão; mesma regra de cache só do positivo
         if has_plan_refeed_column(cur):
-            sql = _PUBLISHED_PLANS_SQL
+            sql = _PUBLISHED_PLANS_SQL if has_plan_activity_factor_column(cur) else _PUBLISHED_PLANS_WITHOUT_FACTOR_SQL
         else:
             sql = _PUBLISHED_PLANS_WITHOUT_REFEED_SQL if has_plan_policy_column(cur) else _PUBLISHED_PLANS_WITHOUT_POLICY_SQL
     cur.execute(sql, (int(user_id), PUBLISHED))

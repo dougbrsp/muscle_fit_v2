@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -22,7 +23,7 @@ from app import nutrition_targets_service as svc
 from app.domain.nutrition import weekly_checkin as wc
 from app.nutrition_schema import checkin_tables_missing_error
 from app.security import Identity, get_current_identity
-from tests.support.nutrition_checkins_fake import FakeCheckinDB
+from tests.support.nutrition_checkins_fake import FakeCheckinCursor, FakeCheckinDB
 
 pytestmark = pytest.mark.usefixtures("permissoes_por_papel")
 
@@ -49,6 +50,8 @@ def db(monkeypatch):
     for modulo in (ck_mod, dash_mod, days_mod, plans_mod):
         monkeypatch.setattr(modulo, "_today_for", lambda conn, user_id: banco.hoje)
     monkeypatch.setattr(svc, "has_body_measurements_table", lambda cur: True)
+    # Como a conexão real (`Connection.database`): o schema declarado dispensa o `SELECT DATABASE()` de cada probe de coluna.
+    monkeypatch.setattr(FakeCheckinCursor, "_conn", SimpleNamespace(database="nutrition_test"), raising=False)
     banco.hoje = HOJE
     return banco
 

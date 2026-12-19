@@ -173,6 +173,7 @@ FIELD_MANUAL_TARGETS = "manual_targets"
 FIELD_MANUAL_TRAINING_MODE = "manual_training_mode"
 FIELD_MACRO_PRIORITY = "macro_priority"
 FIELD_ENERGY_PARAMS = "energy_params"
+FIELD_ACTIVITY_FACTOR = "activity_factor"  # #587
 FIELD_CARB_CYCLE_POLICY = "carb_cycle_policy"
 # Padrão de fases do plano (#385 L93c2): protocolo de diet break e dias de refeed. Só têm efeito no CUTTING; fora dele são
 # aceitos e normalizados para o padrão (não gravam nem entram no hash): trocar a estratégia com o campo omitido (herdado
@@ -368,6 +369,7 @@ class PlanSettings:
     calorie_balance: Optional[CalorieBalance] = None  # #372: só entra no to_dict/hash quando ligado
     fat_g_per_kg: Optional[float] = None  # #450: gordura em g/kg de nível de plano; só no to_dict/hash quando ligada
     break_protocol: BreakProtocol = DEFAULT_BREAK_PROTOCOL  # #385 L93c2: só no cutting; só entra fora do padrão
+    activity_factor: Optional[float] = None  # #587: fator informado (None = escala); só entra no to_dict quando informado
     refeed_weekdays: tuple[int, ...] = ()  # #385 L93c2: 0 = segunda; ordenados; só no cutting; só entra fora do padrão
 
     @property
@@ -466,6 +468,7 @@ class PlanSettings:
             manual_training_mode=self.manual_macros.training_mode if self.manual_macros else DEFAULT_MANUAL_TRAINING_MODE,
             cycle_kinds=self.cycle_kinds,
             carb_cycle_policy=self.carb_cycle_policy,
+            activity_factor=self.activity_factor,
         )
 
     def fingerprint_dict(self) -> dict[str, Any]:
@@ -510,6 +513,7 @@ class PlanSettings:
             **({} if self.carb_cycle_policy == DEFAULT_CARB_CYCLE_POLICY else {FIELD_CARB_CYCLE_POLICY: self.carb_cycle_policy.value}),
             **({} if self.calorie_balance is None else {CALORIE_BALANCE_KEY: self.calorie_balance.to_dict()}),
             **({} if self.fat_g_per_kg is None else {PLAN_FAT_G_PER_KG_KEY: self.fat_g_per_kg}),
+            **({} if self.activity_factor is None else {FIELD_ACTIVITY_FACTOR: self.activity_factor}),
             **({} if self.break_protocol == DEFAULT_BREAK_PROTOCOL else {FIELD_BREAK_PROTOCOL: self.break_protocol.value}),
             **({} if not self.refeed_weekdays else {FIELD_REFEED_WEEKDAYS: list(self.refeed_weekdays)}),
         }
@@ -613,6 +617,7 @@ def build_plan_settings(
     cycle_policy: Any = None,
     break_protocol: Any = None,
     refeed_weekdays: Any = None,
+    activity_factor: Any = None,
 ) -> PlanValidation:
     """Normaliza e valida o plano. Campo ausente (None) recebe o default da
     estratégia; valor fora da faixa da fonte vira `param_out_of_range:<campo>`.
@@ -710,6 +715,15 @@ def build_plan_settings(
         nivel = normalize_activity_level(activity_level)
         if nivel is None:
             erros.append(_code(ERR_INVALID_CODE, "activity_level"))
+    # #587: fator informado (faixa e passo do dono `energy_expenditure`). O adaptativo não usa fator × TMB: recusado.
+    fator_informado: Optional[float] = None
+    if activity_factor is not None:
+        fator_informado = ee.activity_factor_input(activity_factor)
+        if fator_informado is None:
+            erros.append(_code(LIMIT_PARAM_OUT_OF_RANGE, FIELD_ACTIVITY_FACTOR))
+        elif not ee.activity_factor_applies(modo):
+            erros.append(_code(ERR_PARAM_NOT_APPLICABLE, FIELD_ACTIVITY_FACTOR))
+            fator_informado = None
 
     refeicoes: Optional[int] = None
     if meals_per_day is not None:
@@ -785,6 +799,7 @@ def build_plan_settings(
         bmr_formula=formula,
         tdee_mode=modo,
         activity_level=nivel,
+        activity_factor=fator_informado,
         meals_per_day=refeicoes,
         goal_body_fat_percent=gordura_alvo,
         goal_weight_kg=peso_alvo,

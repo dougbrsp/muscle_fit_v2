@@ -62,10 +62,10 @@ function plano(sobre: Record<string, unknown>): NutritionPlan {
   } as unknown as NutritionPlan;
 }
 
-async function montar(p: NutritionPlan, energy: AdaptiveEnergyState | null = null) {
+async function montar(p: NutritionPlan, energy: AdaptiveEnergyState | null = null, activityFactorLabel: string | null = null, activityFactorSource: string | null = null) {
   root = createRoot(host);
   await act(async () => {
-    root!.render(createElement(MantineProvider, { env: 'test' }, createElement(PlanSummary, { plan: p, energy })));
+    root!.render(createElement(MantineProvider, { env: 'test' }, createElement(PlanSummary, { plan: p, energy, activityFactorLabel, activityFactorSource })));
   });
 }
 
@@ -133,5 +133,31 @@ describe('PlanSummary: modelo energético', () => {
     });
     await montar(plano({ fat_g_per_kg: null }));
     expect(host.textContent).toContain('das kcal');
+  });
+});
+
+describe('PlanSummary: fator de atividade informado (#587)', () => {
+  it('com o rótulo pronto da API, mostra o rótulo no lugar do nível', async () => {
+    await montar(plano({ activity_factor: 1.11, activity_level: 'light' }), null, 'fator 1,11 (informado)', 'informed');
+    expect(host.textContent).toContain('fator 1,11 (informado)');
+  });
+
+  it('rótulo "(pela escala)" e plano sem fator: mostra o nível, não o rótulo', async () => {
+    await montar(plano({ activity_factor: null }), null, 'fator 1,375 (pela escala)', 'level');
+    expect(host.textContent).not.toContain('(pela escala)');
+    expect(host.textContent).toContain('O do perfil');
+  });
+
+  it('sem a prévia, mostra só o número gravado, sem texto de rótulo', async () => {
+    await montar(plano({ activity_factor: 1.11 }));
+    expect(host.textContent).toContain('1,11');
+    expect(host.textContent).not.toContain('(informado)');
+    expect(host.textContent).not.toContain('O do perfil');
+  });
+
+  it('plano sem fator informado: o nível como antes', async () => {
+    await montar(plano({ activity_factor: null }));
+    expect(host.textContent).toContain('O do perfil');
+    expect(host.textContent).not.toContain('(informado)');
   });
 });

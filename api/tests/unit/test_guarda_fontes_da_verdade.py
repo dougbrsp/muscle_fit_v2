@@ -1139,6 +1139,14 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts", "md"}),
     ),
     Padrao(
+        chave="fator_atividade_informado",
+        regra="faixa/passo do fator de atividade informado redefinidos fora do dono (#587: 1,00–2,50, passo 0,01)",
+        regex=re.compile(r"\bACTIVITY_FACTOR_(?:INPUT_)?(?:MIN|MAX|STEP|DECIMALS)\s*(?::[^=\n]+)?=\s*\d"),
+        donos=("api/app/domain/nutrition/energy_expenditure.py",),
+        inventario="NUTRICAO-587",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="indicadores_corporais",
         regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
         regex=re.compile(
@@ -2928,6 +2936,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "densidade_energetica": {},
     "faixa_proteina": {},  # HYP-031/032 (RAG geral) conferidos: sem g/kg
     "ffmi_normalizado": {},
+    "fator_atividade_informado": {},  # #587 (18/12/2026): dono novo, nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3830,6 +3839,14 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "const MET_KCAL_DIVISOR = 200;", "kcal = met * 0.0175 * kg * min", "MET × 0,0175 × kg"),
         ("ee.training_kcal_met(peso, minutos)", "x / 2000", "status === 200", "MET_KCAL_DIVISOR * x",
          "ee.MET_STRENGTH_VIGOROUS", "10.0175", "0.01750"),
+    ),
+    "fator_atividade_informado": (
+        ("ACTIVITY_FACTOR_INPUT_MIN: Final[float] = 1.00", "const ACTIVITY_FACTOR_INPUT_MAX = 2.5;",
+         "ACTIVITY_FACTOR_INPUT_STEP = 0.01",
+         "ACTIVITY_FACTOR_MAX = 2.5", "ACTIVITY_FACTOR_INPUT_DECIMALS: Final[int] = 2"),
+        ("ee.ACTIVITY_FACTOR_INPUT_MIN", "if fator <= ACTIVITY_FACTOR_INPUT_MAX:", "min: ACTIVITY_FACTOR_INPUT_MIN,",
+         "ACTIVITY_FACTOR_INPUT_STEP == 0.01",
+         "ACTIVITY_FACTOR_DECIMALS = ee.ACTIVITY_FACTOR_INPUT_DECIMALS", "ACTIVITY_FACTOR_MAX: float = F.max"),
     ),
     "indicadores_corporais": (
         ("ABRUPT_CHANGE_CM: Final[float] = 2.0", "const ABRUPT_MAX_GAP_DAYS = 3;", "ROLLING_MEAN_PREVIOUS = 4",

@@ -508,6 +508,7 @@ def _builder_args(settings: PlanSettings) -> dict[str, Any]:
         "bmr_formula": settings.bmr_formula.value,
         "tdee_mode": settings.tdee_mode.value,
         "activity_level": settings.activity_level.value if settings.activity_level else None,
+        "activity_factor": settings.activity_factor,  # #587: o aceite não perde o fator informado
         "meals_per_day": settings.meals_per_day,
         "goal_body_fat_percent": settings.goal_body_fat_percent,
         "goal_weight_kg": settings.goal_weight_kg,
@@ -544,7 +545,10 @@ def apply_changes(settings: PlanSettings, changes: dict[str, Any]) -> PlanValida
 
 def _base_tdee_kcal(settings: PlanSettings, subject: Subject, bmr_kcal: Optional[float]) -> Optional[float]:
     """Gasto de um dia SEM treino (a base do plano): é o que o ritmo e o superávit multiplicam."""
-    return ee.rest_tdee(bmr_kcal, subject.activity_level, settings.tdee_mode, settings.activity_level).kcal
+    return ee.rest_tdee(
+        bmr_kcal, subject.activity_level, settings.tdee_mode, settings.activity_level,
+        informed_factor=settings.activity_factor,
+    ).kcal
 
 
 def _adaptive_estimate(settings: PlanSettings, inputs: CheckinInputs) -> Optional[DayEnergyEstimate]:

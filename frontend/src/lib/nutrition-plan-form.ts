@@ -2,6 +2,7 @@
 // nada; o motor valida na API (400 com o código) e devolve os avisos. Aqui ficam apenas as regras
 // de FORMULÁRIO: gramas manuais mandam sobre a prioridade, e dias desligados viram null.
 
+import { ApiError } from './api';
 import motorConstants from './motor-constants.generated.json';
 import { CALORIE_BALANCE_RANGES, DEFAULT_MACRO_PRIORITY, DEFAULT_MANUAL_TRAINING_MODE, type NutritionCode } from './nutrition-constants';
 import { diaryKeys, nutritionKeys } from './nutrition-api';
@@ -214,4 +215,45 @@ export function toggleRefeedDay(
   if (days.includes(day)) return { days: days.filter((d) => d !== day), exceeded: false };
   if (days.length >= max) return { days: [...days], exceeded: true };
   return { days: [...days, day], exceeded: false };
+}
+
+/** Fator de atividade informado (#587): faixa e passo do dono (`energy_expenditure.activity_factor_input`, espelho gerado). */
+const ACTIVITY_FACTOR_INPUT = motorConstants.nutrition.activity_factor_input;
+export const ACTIVITY_FACTOR_MIN: number = ACTIVITY_FACTOR_INPUT.min;
+export const ACTIVITY_FACTOR_MAX: number = ACTIVITY_FACTOR_INPUT.max;
+export const ACTIVITY_FACTOR_STEP: number = ACTIVITY_FACTOR_INPUT.step;
+/** Casas do campo (`decimalScale`), do dono: o servidor rejeita (422) o que passar disso. */
+export const ACTIVITY_FACTOR_DECIMALS: number = ACTIVITY_FACTOR_INPUT.decimals;
+
+/** Como o fator entra no formulário: pela escala de nível ou pelo número digitado. */
+export type ActivityFactorUnit = 'level' | 'number';
+
+/** Campos do fator no formulário a partir do plano gravado (`activity_factor` do GET): sem o valor, pela escala. */
+export function activityFactorFormFields(factor: number | null | undefined): { activityFactorUnit: ActivityFactorUnit; activityFactor: FormNumber } {
+  return factor == null ? { activityFactorUnit: 'level', activityFactor: '' } : { activityFactorUnit: 'number', activityFactor: factor };
+}
+
+/**
+ * `activity_factor` do corpo: o número no modo "Número"; `null` na escala e onde o fator não se aplica (adaptativo),
+ * que para a API é "volta à escala". A chave vai sempre: omitida, a edição herdaria o valor gravado.
+ */
+export function activityFactorPayload(applies: boolean, unit: ActivityFactorUnit, value: FormNumber): number | null {
+  return applies && unit === 'number' ? numberOrNull(value) : null;
+}
+
+/** Mensagem do campo fora da faixa: a do dono (a API responde o mesmo texto no 422). */
+export const ACTIVITY_FACTOR_RANGE_MESSAGE: string = ACTIVITY_FACTOR_INPUT.error_message;
+
+/** Erro do campo no cliente: só vazio e faixa do espelho (as casas são do `decimalScale` e do 422); válido, `undefined`. */
+export function activityFactorClientError(value: FormNumber): string | undefined {
+  const n = numberOrNull(value);
+  if (n == null) return value === '' || value == null ? 'Informe o fator de atividade.' : ACTIVITY_FACTOR_RANGE_MESSAGE;
+  return n < ACTIVITY_FACTOR_MIN || n > ACTIVITY_FACTOR_MAX ? ACTIVITY_FACTOR_RANGE_MESSAGE : undefined;
+}
+
+/** Mensagem do 422 do servidor para `activity_factor` (validação do Pydantic, sem o prefixo "Value error, "). */
+export function activityFactorServerError(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || !Array.isArray(error.detail)) return undefined;
+  const item = (error.detail as { loc?: unknown[]; msg?: unknown }[]).find((d) => d?.loc?.includes('activity_factor'));
+  return typeof item?.msg === 'string' ? item.msg.replace(/^Value error,\s*/, '') : undefined;
 }
