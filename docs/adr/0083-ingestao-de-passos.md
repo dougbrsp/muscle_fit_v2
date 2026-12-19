@@ -30,3 +30,7 @@ O usuário quer enviar o total de passos do dia a partir de um app ou atalho do 
 - Limite conhecido: o `GREATEST` impede corrigir um valor para baixo; a correção manual é uma melhoria futura.
 - Limite conhecido (shortcut): o teto de tokens não é atômico; a contagem de tokens ativos não trava a linha; duas criações simultâneas podem passar do teto por um.
 - A guarda ganhou o padrão `passos_media_teto`: `AVG(steps)`/`SUM(steps)` ou redefinir `STEPS_MAX_PER_DAY` fora do dono falha o teste.
+
+## Nota de 19/12 (#594)
+
+Decisão de 19/12 (#594): a ingestão é feita só pelo MCP (`registrar_passos`). As rotas de token (`/steps/ingest-tokens`, `POST /ingest/steps`) continuam no backend, sem uso pela interface.

@@ -1,5 +1,4 @@
 import { apiFetch } from './api';
-import { getApiBaseUrl } from './config';
 import { formatDateBR } from './physical-indicators-types';
 
 // Passos diários (#590). Média, último registro e teto vêm prontos do dono
@@ -27,20 +26,7 @@ export function stepsDefaultDate(today: string | undefined, now: Date = new Date
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
-export type StepsIngestToken = {
-  id: number;
-  prefix: string;
-  created_at: string | null;
-  last_used_at: string | null;
-  revoked_at: string | null;
-  revoked: boolean;
-};
-
-/** Resposta de `POST /steps/ingest-tokens`: o token cru só vem aqui, uma vez. */
-export type CreatedStepsIngestToken = { status: string; id: number; prefix: string; token: string };
-
 export const STEPS_QUERY_KEY = ['steps'] as const;
-export const STEPS_TOKENS_QUERY_KEY = ['steps', 'ingest-tokens'] as const;
 // Fonte gravada pelo registro manual da tela.
 export const STEPS_MANUAL_SOURCE = 'manual';
 
@@ -50,23 +36,6 @@ export function fetchSteps() {
 
 export function logSteps(body: { date: string; steps: number; source: string }) {
   return apiFetch('/steps', { method: 'POST', body: JSON.stringify(body) });
-}
-
-export function fetchStepsIngestTokens() {
-  return apiFetch<{ items: StepsIngestToken[] }>('/steps/ingest-tokens');
-}
-
-export function createStepsIngestToken() {
-  return apiFetch<CreatedStepsIngestToken>('/steps/ingest-tokens', { method: 'POST' });
-}
-
-export function revokeStepsIngestToken(id: number) {
-  return apiFetch(`/steps/ingest-tokens/${id}`, { method: 'DELETE' });
-}
-
-/** URL da ingestão externa a partir da base da API, sem barra dupla. */
-export function stepsIngestUrl(apiBaseUrl: string = getApiBaseUrl()): string {
-  return `${apiBaseUrl.replace(/\/+$/, '')}/ingest/steps`;
 }
 
 /** Linhas do gráfico: dia sem registro fica `null` (lacuna), nunca 0. */
