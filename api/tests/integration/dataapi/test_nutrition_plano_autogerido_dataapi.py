@@ -245,7 +245,8 @@ def test_gramas_manuais_sem_peso_do_aluno_nao_gravam(usuarios, raw, db_backend):
 def test_puxar_do_modelo_le_os_slots_da_versao_vigente(usuarios, raw, db_backend, monkeypatch):
     # #552: a proposta pesa o tempo planejado; os slots aqui não têm itens, então o tempo do slot é fixo e o teste
     # cobre a leitura do Modelo vigente pelo carregador (`get_template_if_assigned`) no banco real.
-    monkeypatch.setattr(nutrition_plans, "estimate_slot_time", lambda items: {"total_seconds": 3600})
+    # `template_slots_of` importa `estimate_slot_time` na chamada, então o patch vai na origem.
+    monkeypatch.setattr("app.periodization.time_estimate.estimate_slot_time", lambda items: {"total_seconds": 3600})
     with raw.cursor() as cur:
         cur.execute(
             "INSERT INTO workout_plan_templates (name, template_type, is_active, created_by_user_id) "

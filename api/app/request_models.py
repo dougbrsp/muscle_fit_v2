@@ -245,6 +245,11 @@ class NutritionPlanSettingsIn(_StrictIn):
     # #591: kcal por passo do modo NEAT (None = padrão derivado de peso e altura). Faixa e passo do dono
     # `neat.kcal_per_step_input`; fora dela, 422 em português. Na edição, ausente herda enquanto o plano segue no NEAT.
     kcal_per_step: Optional[Number] = None
+    # #598: equilíbrio semanal; ausente = rascunho novo liga, edição herda (nutrition_plans). Faixas validadas pelo dono
+    # `weekly_balance` em `build_plan_settings` (422 em português).
+    weekly_balance: Optional[bool] = None
+    weekly_balance_floor_kcal: Optional[Number] = None
+    weekly_balance_cap_kcal: Optional[Number] = None
 
     @field_validator("kcal_per_step", mode="before")
     @classmethod

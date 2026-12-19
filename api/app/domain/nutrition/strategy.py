@@ -465,6 +465,12 @@ def daily_kcal_limits(strategy: Strategy, tdee_kcal: Any) -> tuple[Optional[floa
     return tdee * (1.0 - CUT_MAX_DEFICIT_SHARE), maximo
 
 
+def cutting_safety_floor_kcal(strategy: Strategy, bmr_kcal: Any) -> Optional[float]:
+    """Piso de segurança do cutting: `CUT_MIN_INTAKE_BMR_MULTIPLE` × TMB (None fora do cutting ou sem TMB)."""
+    tmb = positive_number(bmr_kcal)
+    return CUT_MIN_INTAKE_BMR_MULTIPLE * tmb if strategy == Strategy.CUTTING and tmb is not None else None
+
+
 def below_daily_min(kcal: float, minimo: Optional[float]) -> bool:
     return minimo is not None and kcal < minimo * (1.0 - DAILY_CAP_REL_TOL)
 

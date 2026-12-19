@@ -188,3 +188,20 @@ describe('PlanSummary: modo NEAT (#591)', () => {
     expect(host.textContent).not.toContain('kcal por passo');
   });
 });
+
+describe('PlanSummary: equilíbrio semanal (#598)', () => {
+  it('ativo: linha com piso e teto; sem piso/teto mostra TMB e sem teto', async () => {
+    await montar(plano({ weekly_balance: true, weekly_balance_active: true, weekly_balance_floor_kcal: 1600, weekly_balance_cap_kcal: 3000 }));
+    expect((host.textContent ?? '').replace(/\u00a0/g, ' ')).toContain('Equilíbrio semanalLigado · piso 1.600 kcal · teto 3.000 kcal');
+  });
+
+  it('ativo sem piso e teto: TMB e sem teto', async () => {
+    await montar(plano({ weekly_balance: true, weekly_balance_active: true }));
+    expect(host.textContent).toContain('piso TMB · teto sem teto');
+  });
+
+  it('ligado mas inativo (gramas manuais) ou legado: sem a linha', async () => {
+    await montar(plano({ weekly_balance: true, weekly_balance_active: false }));
+    expect(host.textContent).not.toContain('Equilíbrio semanal');
+  });
+});

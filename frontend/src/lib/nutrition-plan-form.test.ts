@@ -31,6 +31,9 @@ import {
   formatBalancePercent,
   formatGPerKg,
   withCalorieBalance,
+  weeklyBalanceApplies,
+  weeklyBalanceFormFields,
+  weeklyBalancePayload,
 } from './nutrition-plan-form';
 import type { NutritionPlanSettingsPayload } from './nutrition-types';
 
@@ -247,5 +250,29 @@ describe('kcal por passo do modo NEAT (#591)', () => {
     expect(neatAvg7Text({ steps_source: 'avg7', steps_last_date: '2026-12-17' })).toContain(
       `últimos ${motorConstants.nutrition.neat_steps_avg_window_days} dias registrados (último registro em 17/12/2026)`,
     );
+  });
+});
+
+describe('equilíbrio semanal (#598)', () => {
+  const W = motorConstants.nutrition.weekly_balance;
+  const modo = W.tdee_modes[0];
+
+  it('a chave só vale nos modos do espelho', () => {
+    for (const m of W.tdee_modes) expect(weeklyBalanceApplies(m)).toBe(true);
+    expect(weeklyBalanceApplies('fator_inexistente')).toBe(false);
+  });
+
+  it('rascunho novo: ligado pelo padrão do espelho, piso e teto vazios; plano gravado: o que ele tem (sem a chave, desligado)', () => {
+    expect(weeklyBalanceFormFields(null)).toEqual({ weeklyBalance: W.default_for_new_draft, weeklyFloor: '', weeklyCap: '' });
+    expect(weeklyBalanceFormFields({})).toEqual({ weeklyBalance: false, weeklyFloor: '', weeklyCap: '' });
+    expect(weeklyBalanceFormFields({ weekly_balance: true, weekly_balance_floor_kcal: 1600, weekly_balance_cap_kcal: 3000 })).toEqual({
+      weeklyBalance: true, weeklyFloor: 1600, weeklyCap: 3000,
+    });
+  });
+
+  it('corpo: vazio vira null (TMB, sem teto); fora dos modos do espelho as chaves não vão', () => {
+    expect(weeklyBalancePayload(modo, true, '', '')).toEqual({ weekly_balance: true, weekly_balance_floor_kcal: null, weekly_balance_cap_kcal: null });
+    expect(weeklyBalancePayload(modo, false, '1600', 3000)).toEqual({ weekly_balance: false, weekly_balance_floor_kcal: 1600, weekly_balance_cap_kcal: 3000 });
+    expect(weeklyBalancePayload('fator_inexistente', true, 1600, 3000)).toEqual({});
   });
 });

@@ -10,6 +10,7 @@ import { PlanComparison } from './PlanComparison';
 import { TdeeBreakdown } from './TdeeBreakdown';
 import { SubjectCard } from './SubjectCard';
 import { WeekTargetsTable } from './WeekTargetsTable';
+import { WeeklyBalanceTable } from './WeeklyBalanceTable';
 import { formatNumberOrDash } from '@/lib/format';
 import {
   nutritionErrorCode,
@@ -334,6 +335,8 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
 
   const preview = previewQuery.data;
   if (!preview) return null;
+  // #598: o bloco se repete em cada dia da prévia; lê do primeiro (ou da meta de hoje).
+  const equilibrio = preview.week[0]?.weekly_balance ?? preview.target.weekly_balance ?? null;
   const diasExibidos = preview.week.filter((target) => !isDraft || preview.publish_days.includes(target.local_date));
   const publishError = publishMutation.isError ? nutritionErrorInfo(publishMutation.error, 'Não foi possível publicar.') : null;
   // #591: a API põe `neat_steps_missing` em `blocking`; a tela só lê `can_publish` e a frase de onde vêm os passos.
@@ -388,6 +391,7 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
             </div>
           ))}
       </Stack>
+      {equilibrio && <WeeklyBalanceTable balance={equilibrio} />}
       <NutritionLimitations items={withoutDayWarnings(preview.limitations, diasExibidos)} title="Avisos do motor nesta semana" />
       {comparar && <PlanComparison plan={plan} current={comparar} enabled={previewQuery.isSuccess} />}
 

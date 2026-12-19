@@ -311,3 +311,10 @@ export const MEAL_PHOTO_EVIDENCE_OPTIONS = optionsOf(MEAL_PHOTO.evidences, MEAL_
 export const MEAL_PHOTO_UNCERTAINTY_OPTIONS = optionsOf(MEAL_PHOTO.uncertainties, MEAL_PHOTO.uncertainty_labels);
 /** Legibilidade que a leitura devolve (tabela legível, parcial, ilegível). */
 export const LABEL_LEGIBILITY_OPTIONS = optionsOf(NUTRITION.label_legibilities, NUTRITION.label_legibility_labels);
+
+/** Equilíbrio semanal (#598): faixas, padrão do rascunho novo e modos de gasto variável, do dono (`weekly_balance`, espelho gerado). */
+const WEEKLY_BALANCE = motorConstants.nutrition.weekly_balance;
+export const WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT: boolean = WEEKLY_BALANCE.default_for_new_draft;
+export const WEEKLY_BALANCE_FLOOR_RANGE: ReadonlyArray<number> = WEEKLY_BALANCE.floor_kcal_range;
+export const WEEKLY_BALANCE_CAP_RANGE: ReadonlyArray<number> = WEEKLY_BALANCE.cap_kcal_range;
+export const WEEKLY_BALANCE_TDEE_MODES: ReadonlyArray<NutritionCode> = WEEKLY_BALANCE.tdee_modes;

@@ -45,6 +45,8 @@ import {
   STRATEGY_OPTIONS,
   TDEE_MODE_OPTIONS,
   WATCH_CALORIE_MODE_OPTIONS,
+  WEEKLY_BALANCE_CAP_RANGE,
+  WEEKLY_BALANCE_FLOOR_RANGE,
   fieldAppliesToStrategy,
   nutritionLabel,
   strategyFormRanges,
@@ -77,6 +79,10 @@ import {
   KCAL_PER_STEP_STEP,
   kcalPerStepClientError,
   kcalPerStepPayload,
+  weeklyBalanceApplies,
+  weeklyBalanceFormFields,
+  weeklyBalancePayload,
+  WEEKLY_BALANCE_CAP_BELOW_FLOOR_CODE,
   neatAvg7Text,
   neatStepsMissing,
   NEAT_STEPS_SOURCE_HINT,
@@ -131,6 +137,10 @@ type FormState = {
   activityFactor: NumberField;
   /** kcal por passo do NEAT (#591); vazio = padrão do motor. Fica guardado ao trocar de modo. */
   kcalPerStep: NumberField;
+  /** Equilíbrio semanal (#598); piso/teto vazios = TMB / sem teto. Ficam guardados ao alternar a chave. */
+  weeklyBalance: boolean;
+  weeklyFloor: NumberField;
+  weeklyCap: NumberField;
   meals: NumberField;
   goalBodyFat: NumberField;
   goalWeight: NumberField;
@@ -235,6 +245,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
       activityLevel: plan.activity_level,
       ...activityFactorFormFields(plan.activity_factor),
       kcalPerStep: asField(plan.kcal_per_step),
+      ...weeklyBalanceFormFields(plan),
       meals: asField(plan.meals_per_day),
       goalBodyFat: asField(plan.goal_body_fat_percent),
       goalWeight: asField(plan.goal_weight_kg),
@@ -269,6 +280,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
     activityLevel: null,
     ...activityFactorFormFields(null),
     kcalPerStep: '',
+    ...weeklyBalanceFormFields(null),
     meals: '',
     goalBodyFat: '',
     goalWeight: '',
@@ -388,7 +400,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   };
 
   function update(patch: Partial<FormState>) {
-    if ('activityFactor' in patch || 'activityFactorUnit' in patch || 'kcalPerStep' in patch) saveMutation.reset(); // limpa o 422 antigo
+    if ('activityFactor' in patch || 'activityFactorUnit' in patch || 'kcalPerStep' in patch || 'weeklyFloor' in patch || 'weeklyCap' in patch) saveMutation.reset(); // limpa o 422 antigo
     setForm((atual) => ({ ...atual, ...patch }));
   }
 
@@ -419,6 +431,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     activity_factor: activityFactorPayload(!adaptativo && !neat, form.activityFactorUnit, form.activityFactor),
     // Só o NEAT envia `kcal_per_step` (null = padrão): o payload dos outros modos não muda e a API zera ao sair do NEAT.
     ...(neat ? { kcal_per_step: kcalPerStepPayload(true, form.kcalPerStep) } : {}),
+    ...weeklyBalancePayload(form.tdeeMode, form.weeklyBalance, form.weeklyFloor, form.weeklyCap),
     meals_per_day: inputNumberOrNull(form.meals),
     goal_body_fat_percent: inputNumberOrNull(form.goalBodyFat),
     goal_weight_kg: inputNumberOrNull(form.goalWeight),
@@ -456,6 +469,10 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   const itensDeCampo = [...(erro?.items ?? []), ...((balanceOn || fatGkgOn) && preview && !semSalvar ? (preview.blocking ?? []) : [])];
   const erroDoCampo = (campo: string) => fieldErrorText(itensDeCampo, campo);
   const erroFator = erroFatorCliente ?? (saveMutation.isError ? activityFactorServerError(saveMutation.error) : undefined) ?? erroDoCampo('activity_factor');
+  const erroPiso = saveMutation.isError ? erroDoCampo('weekly_balance_floor_kcal') : undefined;
+  const erroTeto = saveMutation.isError
+    ? (erroDoCampo('weekly_balance_cap_kcal') ?? itensDeCampo.find((i) => i.code === WEEKLY_BALANCE_CAP_BELOW_FLOOR_CODE)?.label)
+    : undefined;
   const erroCoef = erroCoefCliente ?? (saveMutation.isError ? fieldServerError(saveMutation.error, 'kcal_per_step') : undefined) ?? erroDoCampo('kcal_per_step');
 
   // Base TMB × fator e rótulo do formulário COMO ESTÁ: prévia do motor sem gravar (`POST /nutrition/plan-preview`).
@@ -1017,6 +1034,48 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               days={form.refeedDays}
               onDaysChange={(refeedDays) => update({ refeedDays })}
             />
+          )}
+
+          {weeklyBalanceApplies(form.tdeeMode) && (
+            <Stack gap={4} data-testid="equilibrio-semanal">
+              <Switch
+                label="Equilibrar na semana"
+                description="Distribui o alvo da semana pelos dias conforme o gasto de cada um. Não vale com gramas manuais."
+                checked={form.weeklyBalance}
+                onChange={(event) => update({ weeklyBalance: event.currentTarget.checked })}
+                data-testid="equilibrio-chave"
+              />
+              {form.weeklyBalance && (
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                  <NumberInput
+                    label="Piso diário (kcal)"
+                    placeholder="TMB"
+                    value={form.weeklyFloor}
+                    onChange={(weeklyFloor) => update({ weeklyFloor })}
+                    min={WEEKLY_BALANCE_FLOOR_RANGE[0]}
+                    max={WEEKLY_BALANCE_FLOOR_RANGE[1]}
+                    allowNegative={false}
+                    allowDecimal={false}
+                    clampBehavior="none"
+                    error={erroPiso}
+                    data-testid="equilibrio-piso"
+                  />
+                  <NumberInput
+                    label="Teto diário (kcal)"
+                    placeholder="sem teto"
+                    value={form.weeklyCap}
+                    onChange={(weeklyCap) => update({ weeklyCap })}
+                    min={WEEKLY_BALANCE_CAP_RANGE[0]}
+                    max={WEEKLY_BALANCE_CAP_RANGE[1]}
+                    allowNegative={false}
+                    allowDecimal={false}
+                    clampBehavior="none"
+                    error={erroTeto}
+                    data-testid="equilibrio-teto"
+                  />
+                </SimpleGrid>
+              )}
+            </Stack>
           )}
 
           <Textarea

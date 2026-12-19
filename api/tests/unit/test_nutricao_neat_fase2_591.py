@@ -143,6 +143,6 @@ def test_faixa_de_datas_dos_passos_no_load_user_inputs(monkeypatch, date_from, e
     cur = MagicMock()
     cur.fetchone.return_value = {}
     cur.fetchall.return_value = []
-    plano = SimpleNamespace(is_neat=True, is_adaptive=False, strategy=None, is_auto_intervals=False, sums_extra_activities=False)
+    plano = SimpleNamespace(is_neat=True, weekly_balance_active=False, is_adaptive=False, strategy=None, is_auto_intervals=False, sums_extra_activities=False)
     svc.load_user_inputs(cur, 1, date_from, date_from + timedelta(days=3), HOJE, [plano])
     assert chamadas == [(esperado_ini, min(date_from + timedelta(days=3), HOJE))]

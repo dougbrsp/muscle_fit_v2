@@ -425,6 +425,9 @@ class FakeCursor:
             self._guard_policy_column(sql)
             return self._result(self._project(sql, [r for r in db.plans.values()
                                                     if r["user_id"] == p[0] and r["status"] == p[1] and r["effective_from"] is not None]))
+        if sql == svc._STORED_KCAL_SQL:  # #598: metas gravadas dos dias anteriores a hoje
+            return self._result([{"local_date": dia, "kcal_target": r.get("kcal_target")} for (uid, dia), r in db.targets.items()
+                                 if uid == p[0] and p[1] <= dia < p[2]])
         if sql == svc._TARGETS_SQL:
             linhas = [r for (uid, dia), r in db.targets.items() if uid == p[0] and p[1] <= dia <= p[2]]
             # Projeta SÓ as colunas que a SQL pede (como o banco): coluna não selecionada não existe na linha, e o JSON

@@ -246,6 +246,12 @@ class DayContext:
     planned_training: Optional[PlannedTraining] = None
     # #591: só no plano NEAT: passos do dia (ou média de 7 dias) para o motor; None = não se aplica (fora do hash).
     steps: Optional[neat_mod.StepsInput] = None
+    # #598: alvo kcal do dia já distribuído pela semana (dono: `weekly_balance`); substitui `alvo.kcal` antes do split de macros.
+    # Só entra no to_dict/hash quando informado (o hash do dia muda se o gasto de OUTRO dia mudar a distribuição).
+    kcal_override: Optional[float] = None
+    # #598: gasto PREVISTO de um dia a vir (média dos mesmos dias da semana, dono `weekly_balance.forecast_expenditure`);
+    # substitui o gasto do dia. Só no hash quando informado.
+    tdee_override_kcal: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
         extras = {"extra_activities": [item.to_dict() for item in self.extra_activities]} if self.extra_activities else {}
@@ -263,6 +269,10 @@ class DayContext:
             extras["planned_training"] = self.planned_training.to_dict()
         if self.steps is not None:
             extras["steps"] = self.steps.to_dict()
+        if self.kcal_override is not None:
+            extras["kcal_override"] = self.kcal_override
+        if self.tdee_override_kcal is not None:
+            extras["tdee_override_kcal"] = self.tdee_override_kcal
         return {
             **extras,
             "day": self.day.isoformat(),
@@ -540,6 +550,8 @@ def compute_daily_target(
                 gasto.neat, activity_parcels=ee.neat_activity_parcels(treino if com_treino else None, extra)
             ))
 
+    if day_context.tdee_override_kcal is not None and gasto.kcal is not None:
+        gasto = replace(gasto, kcal=day_context.tdee_override_kcal)  # #598: gasto previsto do dia futuro
     params = plan_params.strategy_params
     limitacoes_fase: tuple[str, ...] = ()
     fase = day_context.phase_kind
@@ -548,6 +560,9 @@ def compute_daily_target(
         params = params.as_maintenance()
     massa_gorda = resolved_fat_mass_kg(subject)
     alvo = strategy_mod.kcal_target(params, gasto.kcal, tmb.kcal, subject.weight_kg, massa_gorda)
+    if day_context.kcal_override is not None and alvo.kcal is not None and gasto.kcal is not None:
+        # #598: a distribuição semanal manda no alvo do dia; o ciclo e os tetos diários seguem por cima.
+        alvo = replace(alvo, kcal=day_context.kcal_override, delta_kcal=day_context.kcal_override - gasto.kcal)
 
     mlg = resolved_ffm_kg(subject)
     limitacoes_manual: tuple[str, ...] = ()

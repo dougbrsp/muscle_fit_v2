@@ -136,7 +136,8 @@ def test_sql_sem_a_143_e_o_de_antes():
     assert "activity_factor" in nutrition_plans._BY_ID_SQL
     # #591: a 145 vem depois da 143; sem a 143 também falta a 145.
     assert nutrition_plans._INSERT_NO_FACTOR_SQL.count("%s") + 1 == nutrition_plans._INSERT_NO_STEP_SQL.count("%s")
-    assert nutrition_plans._INSERT_NO_STEP_SQL.count("%s") + 1 == nutrition_plans._INSERT_SQL.count("%s")
+    assert nutrition_plans._INSERT_NO_STEP_SQL.count("%s") + 1 == nutrition_plans._INSERT_NO_BALANCE_SQL.count("%s")  # #598: a 146 vem depois da 145
+    assert nutrition_plans._INSERT_NO_BALANCE_SQL.count("%s") + 3 == nutrition_plans._INSERT_SQL.count("%s")
     assert len(nutrition_plans._settings_write_values(_settings(), None)) == len(nutrition_plans._SETTINGS_WRITE_COLUMNS)
 
 

@@ -1141,6 +1141,24 @@
       "stride_height_ratio": 0.415
     },
     "neat_steps_avg_window_days": 7,
+    "weekly_balance": {
+      "spread_share": 0.5,
+      "default_for_new_draft": true,
+      "floor_kcal_range": [
+        1000,
+        4000
+      ],
+      "cap_kcal_range": [
+        1200,
+        8000
+      ],
+      "tdee_modes": [
+        "adaptive_balance",
+        "auto_intervals",
+        "explicit_training",
+        "neat_steps"
+      ]
+    },
     "auto_tdee_mode": "auto_intervals",
     "adaptive_tdee_mode": "adaptive_balance",
     "adaptive_field_hints": {

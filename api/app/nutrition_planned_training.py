@@ -98,6 +98,32 @@ def load_planned_training(cur: Any, user_id: int, day: date) -> Optional[dt.Plan
     return dt.PlannedTraining(minutes=row["minutes"], source=str(row["source"]))
 
 
+def template_slots_of(template: Mapping[str, Any]) -> list[tuple[Optional[int], bool, float]]:
+    """Slots do Modelo como `(dia da semana 1=seg…7=dom | None, é treino, minutos)`: a entrada de
+    `plan.training_weekdays_from_template` e `plan.propose_cycle_from_template` (fonte única da leitura dos slots)."""
+    from .intelligence.methodology_volume import is_training_slot_type
+    from .periodization.time_estimate import estimate_slot_time
+
+    return [
+        (
+            int(slot["weekday"]) if slot.get("weekday") is not None else None,
+            is_training_slot_type(slot.get("slot_type")),
+            estimate_slot_time(slot.get("items") or [])["total_seconds"] / dt.SECONDS_PER_MINUTE,
+        )
+        for slot in (template.get("slots") or [])
+    ]
+
+
+def load_template_slots(user_id: int) -> Optional[list[tuple[Optional[int], bool, float]]]:
+    """Slots do Modelo ativo do aluno (equilíbrio semanal, #598); None = sem Modelo atribuído."""
+    from .template_assignments import resolve_active_template_id
+    from .workout_plan_templates_engine import get_template_if_assigned
+
+    template_id = resolve_active_template_id(user_id)
+    template = get_template_if_assigned(template_id, user_id) if template_id is not None else None
+    return None if template is None else template_slots_of(template)
+
+
 class PlannedTrainingUnavailable(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)

@@ -24,6 +24,7 @@ from . import ai_usage as ai_usage_mod
 from . import bmr as bmr_mod
 from . import body_composition as bc_mod
 from . import carb_cycling as cc_mod
+from . import weekly_balance as wbal_mod
 from . import catalog as catalog_mod
 from . import daily_target as dt_mod
 from . import dashboard as dash_mod
@@ -909,6 +910,9 @@ PLAN_FIELD_LABELS: Final[Mapping[str, str]] = {
     "activity_level": "Nível de atividade",
     plan_mod.FIELD_ACTIVITY_FACTOR: "Fator de atividade informado",
     plan_mod.FIELD_KCAL_PER_STEP: "kcal por passo",
+    wbal_mod.FIELD_WEEKLY_BALANCE: "equilíbrio semanal",
+    wbal_mod.FIELD_WEEKLY_BALANCE_FLOOR: "piso diário do equilíbrio semanal",
+    wbal_mod.FIELD_WEEKLY_BALANCE_CAP: "teto diário do equilíbrio semanal",
     manual_mod.FIELD_PROTEIN: "Proteína (g)",
     manual_mod.FIELD_CARB: "Carboidrato (g)",
     manual_mod.FIELD_FAT: "Gordura (g)",
@@ -985,6 +989,17 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     ee_mod.LIMIT_NEAT_STEPS_AVG7: (
         f"Sem passos no dia: o gasto usa a média dos últimos {neat_mod.STEPS_AVG_WINDOW_DAYS} dias registrados."
     ),
+    wbal_mod.LIMIT_WEEKLY_BALANCE_INFEASIBLE: (
+        "Equilíbrio semanal: o piso e o teto escolhidos não deixam fechar a meta da semana; os dias ficam no limite."
+    ),
+    wbal_mod.LIMIT_WEEKLY_BALANCE_INCOMPLETE_WEEK: "Equilíbrio semanal calculado com menos de 7 dias.",
+    wbal_mod.LIMIT_WEEKLY_BALANCE_NO_FORECAST: (
+        "Equilíbrio semanal sem previsão dos treinos futuros: o Modelo ativo não tem o dia da semana em todos os slots."
+    ),
+    wbal_mod.LIMIT_WEEKLY_BALANCE_FORECAST_UNAVAILABLE: (
+        "Equilíbrio semanal sem previsão dos treinos futuros: não foi possível ler o Modelo ativo agora."
+    ),
+    wbal_mod.LIMIT_WEEKLY_BALANCE_UNAVAILABLE: "Equilíbrio semanal indisponível: um dia da semana está sem gasto calculado.",
     ee_mod.LIMIT_NEAT_KCAL_PER_STEP_MISSING: "Sem kcal por passo: informe o número ou registre peso e altura.",
     strategy_mod.LIMIT_MISSING_TDEE: "Gasto total (TDEE) não calculável.",
     strategy_mod.LIMIT_MISSING_BMR_FOR_FLOOR: "Sem TMB para aplicar o piso de ingestão do cutting.",
@@ -1735,6 +1750,9 @@ def projection_observed_source_label(kind: Any, window_days: Any) -> str:
     if kind == phases_mod.CURVE_SOURCE_SCREEN_PERIOD:
         return "ritmo do período selecionado na tela"
     return f"ritmo da janela passada de {window_days} dias" if window_days else "ritmo da janela passada"
+
+
+WEEKLY_BALANCE_MEAN_EXPENDITURE_LABEL = "Gasto médio dos dias em aberto"  # #598: rótulo do gasto médio da prévia semanal
 
 
 def limitation_items(codes: Any) -> list[dict[str, str]]:

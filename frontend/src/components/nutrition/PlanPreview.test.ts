@@ -443,3 +443,35 @@ describe('TodayTargetCard: configurado × efetivo (#385 L96b)', () => {
     expect(host.textContent).not.toContain('Ritmo de perda efetivo');
   });
 });
+
+describe('PlanPreview: equilíbrio semanal (#598)', () => {
+  const montarPrevia = async (week: unknown[]) => {
+    const plano = { id: 9, user_id: 1, updated_at: 't', state: 'current' } as never;
+    const previa = {
+      plan: plano, today: '2026-12-15', publish_days: [], limitations: [], blocking: [], can_publish: true, manual_check: null,
+      subject: {}, goal: {}, projection: { status: 'x', reason_items: [] }, warnings: [], week, target: alvo({}),
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(planPreviewQuery(plano).queryKey, previa);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(createElement(QueryClientProvider, { client }, createElement(MantineProvider, { env: 'test' }, createElement(PlanPreview, { plan: plano, currentPlan: null, onPublished: () => {} }))));
+    });
+  };
+  const dia = (extra: Record<string, unknown>) => ({ local_date: '2026-12-15', fat_g: 70, kcal: 2000, limitations: [], macro_kcal_shares: { protein: 0.3, carb: 0.4, fat: 0.3 }, ...extra });
+
+  it('com o bloco em semana[0]: mostra a tabela semanal', async () => {
+    const weekly_balance = {
+      weekly_target_kcal: 14000, mean_target_kcal: 2000, mean_expenditure_kcal: 2500, floor_kcal: 1600, cap_kcal: null, limitations: [],
+      days: [{ local_date: '2026-12-15', tdee_kcal: 2000, kcal: 1600, floor_applied: true, cap_applied: false, fixed: false }],
+    };
+    await montarPrevia([dia({ weekly_balance })]);
+    expect(host.querySelector('[data-testid="weekly-balance"]')).not.toBeNull();
+    expect(host.textContent).toContain('Piso aplicado');
+  });
+
+  it('sem o bloco (equilíbrio inativo): sem tabela semanal', async () => {
+    await montarPrevia([dia({})]);
+    expect(host.querySelector('[data-testid="weekly-balance"]')).toBeNull();
+  });
+});

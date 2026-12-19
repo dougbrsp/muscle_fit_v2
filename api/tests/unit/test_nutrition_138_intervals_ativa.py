@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+from dataclasses import replace
 import pytest
 
 from app import intervals_store
@@ -259,8 +260,8 @@ def test_servico_entrega_a_correcao_da_atividade_vinculada_a_sessao(monkeypatch)
     (sessao,) = entradas.sessions[HOJE_S]
     assert sessao.correction == ae.ActivityCorrection("7", "reclassify", "gross")
     com = svc.compute_day(entradas, plano, HOJE_S, HOJE_S)
-    entradas.sessions[HOJE_S] = [SessionFacts(calories_kcal=428, duration_seconds=3600,
-                                              correction=ae.ActivityCorrection("7", "exclude"))]
+    entradas = replace(entradas, sessions={**entradas.sessions, HOJE_S: [SessionFacts(
+        calories_kcal=428, duration_seconds=3600, correction=ae.ActivityCorrection("7", "exclude"))]})  # entradas novas: o bruto é memoizado
     excluida = svc.compute_day(entradas, plano, HOJE_S, HOJE_S)
     assert excluida.target.tdee.training_kcal == pytest.approx(428.0)  # exclusão ignorada: o treino continua contando
     assert 0 < com.target.tdee.training_kcal < 428.0  # bruta: desconta o repouso da janela
