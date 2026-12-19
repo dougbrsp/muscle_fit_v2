@@ -4,12 +4,11 @@
 // pré-preencher e como mapear para o payload da série. Rótulos vêm do espelho
 // `strength_editor` (`strength-set-plan.ts`) e o vocabulário de tipos de `set-types.ts`.
 
-import { SET_TYPE_OPTIONS } from './strength-set-plan';
+import { SET_TYPE_OPTIONS, type SetRow, type StrengthCluster } from './strength-set-plan';
 import { isPreparatorySetType } from './set-types';
-import type { WorkoutPlanTemplateSetPlanEntry } from './workout-plan-templates-types';
 
 /** Série do plano devolvida por `GET /workout-plans/{id}` (`exercises[i].series`). */
-export type StrengthSeries = WorkoutPlanTemplateSetPlanEntry & {
+export type StrengthSeries = SetRow & {
   /** Vocabulário gravado em `exercise_sets.set_type`. */
   logged_set_type: string;
   /** Reps de pré-preenchimento, escolhidas pelo dono; ausente em fichas antigas (use `reps_max`). */
@@ -72,6 +71,14 @@ export function strengthSkipsAfterSave(
   if (isPreparatorySetType(savedSetType) || !(key in skips)) return skips as Record<string, number>;
   const { [key]: _dropped, ...rest } = skips;
   return rest;
+}
+
+/** Guia do cluster: "5 blocos de 1 rep, 20 s entre blocos" (só texto; os números vêm da série). */
+export function strengthClusterGuide(cluster: StrengthCluster | null | undefined): string | null {
+  if (!cluster) return null;
+  const blocks = `${cluster.blocks} ${cluster.blocks === 1 ? 'bloco' : 'blocos'}`;
+  const reps = `${cluster.reps_per_block} ${cluster.reps_per_block === 1 ? 'rep' : 'reps'}`;
+  return `${blocks} de ${reps}, ${cluster.intra_rest_seconds} s entre blocos`;
 }
 
 export function strengthSetStatus(index: number, currentIndex: number): StrengthSetStatus {

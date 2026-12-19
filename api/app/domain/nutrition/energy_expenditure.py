@@ -840,6 +840,15 @@ class TdeeResult:
     limitations: tuple[str, ...] = ()
     # Só no modo adaptativo; nos outros fica `None` e NÃO entra no `to_dict` (o `inputs_json` legado não muda).
     adaptive: Optional[AdaptiveParts] = None
+    # #587: o fator veio do número informado no plano (não da escala). Só `True` entra no `to_dict` (replay intacto).
+    factor_informed: bool = False
+
+    @property
+    def activity_factor_source(self) -> Optional[str]:
+        """Origem do fator: `informed` (número do plano), `level` (escala) ou `None` (sem fator)."""
+        if self.activity_factor is None:
+            return None
+        return ACTIVITY_FACTOR_SOURCE_INFORMED if self.factor_informed else ACTIVITY_FACTOR_SOURCE_LEVEL
 
     @property
     def base_kcal(self) -> Optional[float]:
@@ -864,11 +873,73 @@ class TdeeResult:
         }
         if self.adaptive is not None:
             dados["adaptive"] = self.adaptive.to_dict()
+        if self.factor_informed:
+            dados["activity_factor_source"] = ACTIVITY_FACTOR_SOURCE_INFORMED
         return dados
 
 
-def activity_factor_for(level: Optional[ActivityLevel], mode: TdeeMode) -> Optional[float]:
-    if level is None or mode == TdeeMode.ADAPTIVE_BALANCE:  # o adaptativo não usa fator × TMB
+# --- #587: fator de atividade informado como número no plano (ADR 0082) ---------------------------------------------
+# Faixa e passo do número digitado (dono único; a tela lê do espelho `motor-constants.generated.json`). O piso fica abaixo
+# do menor fator da escala (1,2) de propósito: quem tem TMB alta e rotina pouco ativa precisa de base sem exercício < 1,2.
+ACTIVITY_FACTOR_INPUT_MIN: Final[float] = 1.00
+ACTIVITY_FACTOR_INPUT_MAX: Final[float] = 2.50
+ACTIVITY_FACTOR_INPUT_STEP: Final[float] = 0.01
+ACTIVITY_FACTOR_INPUT_DECIMALS: Final[int] = 2
+ACTIVITY_FACTOR_SOURCE_INFORMED: Final[str] = "informed"
+ACTIVITY_FACTOR_SOURCE_LEVEL: Final[str] = "level"
+ACTIVITY_FACTOR_INPUT_ERROR_MESSAGE: Final[str] = (
+    f"Fator de atividade deve ser um número entre {ACTIVITY_FACTOR_INPUT_MIN:.2f} e {ACTIVITY_FACTOR_INPUT_MAX:.2f}".replace(".", ",")
+    + ", com no máximo duas casas decimais."
+)
+
+
+def activity_factor_input(value: Any) -> Optional[float]:
+    """Número informado -> fator válido (float com 2 casas) ou `None` se inválido: bool, não finito, fora da faixa ou
+    com mais casas que o passo (recusado, não arredondado: a coluna DECIMAL(4,2) arredondaria calada)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        if not math.isfinite(value):
+            return None
+        passos = round(value / ACTIVITY_FACTOR_INPUT_STEP)
+        if abs(passos * ACTIVITY_FACTOR_INPUT_STEP - value) > 1e-9:
+            return None
+    except (OverflowError, ValueError):  # inteiro enorme (int/float estoura): inválido, 422 e não 500
+        return None
+    fator = round(passos * ACTIVITY_FACTOR_INPUT_STEP, ACTIVITY_FACTOR_INPUT_DECIMALS)
+    return fator if ACTIVITY_FACTOR_INPUT_MIN <= fator <= ACTIVITY_FACTOR_INPUT_MAX else None
+
+
+def activity_factor_applies(mode: Any) -> bool:
+    """O fator informado vale no modo? Só nos que multiplicam TMB × fator (todos, menos o adaptativo). Aceita o enum ou o
+    código (normaliza espaço e caixa); código desconhecido não decide aqui (o plano recusa o código), então vale."""
+    try:
+        mode = TdeeMode(str(getattr(mode, "value", mode)).strip().lower())
+    except ValueError:
+        return True
+    return mode != TdeeMode.ADAPTIVE_BALANCE
+
+
+def informed_factor_for_day(plan_mode: "TdeeMode", informed: Optional[float], effective_mode: "TdeeMode") -> Optional[float]:
+    """Fator informado que vale NO DIA. Adaptativo: nunca (não usa fator × TMB; o plano recusa o campo). Automático: o
+    número substitui o fator da ROTINA (sem exercício), então só vale com o dia sincronizado (modo efetivo explícito);
+    no fallback sem sincronização a base é o fator COM exercício do perfil e o número sem exercício subestimaria o dia."""
+    if informed is None or not activity_factor_applies(plan_mode):
+        return None
+    if plan_mode == TdeeMode.AUTO_INTERVALS and effective_mode != TdeeMode.EXPLICIT_TRAINING:
+        return None
+    return informed
+
+
+def activity_factor_for(
+    level: Optional[ActivityLevel], mode: TdeeMode, informed_factor: Optional[float] = None
+) -> Optional[float]:
+    """Fator × TMB do modo: o informado no plano (#587) substitui o da escala; sem ele, a escala do modo."""
+    if mode == TdeeMode.ADAPTIVE_BALANCE:  # o adaptativo não usa fator × TMB
+        return None
+    if informed_factor is not None:
+        return informed_factor
+    if level is None:
         return None
     explicito = mode in (TdeeMode.EXPLICIT_TRAINING, TdeeMode.AUTO_INTERVALS)
     tabela = NON_EXERCISE_ACTIVITY_FACTORS if explicito else ACTIVITY_FACTORS
@@ -880,11 +951,15 @@ def rest_tdee(
     profile_level: Optional[ActivityLevel],
     mode: TdeeMode = DEFAULT_TDEE_MODE,
     routine_level: Optional[ActivityLevel] = None,
+    informed_factor: Optional[float] = None,
 ) -> TdeeResult:
     """Gasto-base de um dia SEM atividade medida (o que o ritmo e o superávit multiplicam): no automático, a rotina
     fora do exercício; nos clássicos, o TDEE sem treino."""
     if mode == TdeeMode.AUTO_INTERVALS:
-        return tdee(bmr_kcal, routine_level or ROUTINE_ACTIVITY_LEVEL_DEFAULT, TdeeMode.EXPLICIT_TRAINING, 0.0)
+        return tdee(
+            bmr_kcal, routine_level or ROUTINE_ACTIVITY_LEVEL_DEFAULT, TdeeMode.EXPLICIT_TRAINING, 0.0,
+            informed_factor=informed_factor,
+        )
     if mode == TdeeMode.ADAPTIVE_BALANCE:
         # Sem estimativa do dia (referências do check-in e dos pisos): a estimativa inicial (mesmo fator da estimativa
         # do `adaptive_energy`: uma fonte só).
@@ -893,7 +968,7 @@ def rest_tdee(
         if tmb is None:
             return TdeeResult(None, TdeeMode.ADAPTIVE_BALANCE, fator, None, None, (LIMIT_MISSING_BMR,))
         return TdeeResult(tmb * fator, TdeeMode.ADAPTIVE_BALANCE, fator, tmb, None)
-    return tdee(bmr_kcal, profile_level, mode, 0.0)
+    return tdee(bmr_kcal, profile_level, mode, 0.0, informed_factor=informed_factor)
 
 
 def adaptive_tdee_result(estimate: Any, bmr_kcal: Any) -> TdeeResult:
@@ -931,6 +1006,7 @@ def tdee(
     mode: TdeeMode = DEFAULT_TDEE_MODE,
     training_kcal: Any = None,
     adaptive_estimate: Any = None,
+    informed_factor: Optional[float] = None,
 ) -> TdeeResult:
     """TDEE do dia. No modo explícito, o treino entra em kcal (0 em dia sem
     treino); no modo embutido, o treino é ignorado (já está no fator). O modo automático NÃO é resolvido aqui:
@@ -941,7 +1017,8 @@ def tdee(
     if mode == TdeeMode.AUTO_INTERVALS:
         mode = TdeeMode.EXPLICIT_TRAINING
     tmb = positive_number(bmr_kcal)
-    fator = activity_factor_for(activity_level, mode)
+    fator = activity_factor_for(activity_level, mode, informed_factor)
+    informado = informed_factor is not None and fator is not None
     limitacoes: list[str] = []
     if tmb is None:
         limitacoes.append(LIMIT_MISSING_BMR)
@@ -950,10 +1027,11 @@ def tdee(
     treino = non_negative_number(training_kcal) if mode == TdeeMode.EXPLICIT_TRAINING else None
     if tmb is None or fator is None:
         return TdeeResult(
-            kcal=None, mode=mode, activity_factor=fator, bmr_kcal=tmb, training_kcal=treino, limitations=tuple(limitacoes)
+            kcal=None, mode=mode, activity_factor=fator, bmr_kcal=tmb, training_kcal=treino, limitations=tuple(limitacoes),
+            factor_informed=informado,
         )
     total = tmb * fator + (treino or 0.0)
-    return TdeeResult(kcal=total, mode=mode, activity_factor=fator, bmr_kcal=tmb, training_kcal=treino)
+    return TdeeResult(kcal=total, mode=mode, activity_factor=fator, bmr_kcal=tmb, training_kcal=treino, factor_informed=informado)
 
 
 # --- Composição do gasto para a tela (prévia do plano): parcelas prontas, sem conta no front -------------------------
@@ -1129,6 +1207,7 @@ def tdee_result_from_stored(tdee: Mapping[str, Any]) -> Optional[TdeeResult]:
         bmr_kcal=_stored_number(tdee.get("bmr_kcal")),
         training_kcal=_stored_number(tdee.get("training_kcal")),
         adaptive=adaptativo,
+        factor_informed=tdee.get("activity_factor_source") == ACTIVITY_FACTOR_SOURCE_INFORMED,
     )
 
 

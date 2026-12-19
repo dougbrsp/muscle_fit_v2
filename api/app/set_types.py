@@ -313,3 +313,39 @@ def working_sets(sets: Iterable[Mapping[str, Any]] | None) -> list[Mapping[str, 
 def non_preparatory_sets(sets: Iterable[Mapping[str, Any]] | None) -> list[Mapping[str, Any]]:
     """Remove aquecimento/ajuste, mantendo trabalho e aplicacoes de tecnica."""
     return [s for s in (sets or []) if not is_preparatory_set(s)]
+
+
+# ---------------------------------------------------------------------------
+# Série em CLUSTER (#508 E6, migração 142; decisão do usuário de 18/12)
+# ---------------------------------------------------------------------------
+# A série em cluster (blocos com descanso curto entre eles, registrada numa
+# linha com as reps totais) NÃO é marca de carga: fica fora do e1RM, do
+# recorde, da progressão e da referência de carga. CONTINUA no volume, na
+# tonelagem, na recuperação, no tempo e na aderência. A marca é gravada pela
+# posição no plano (dono `domain/strength/live.cluster_set_numbers`); aqui mora
+# só o predicado de leitura. Guarda: `tests/unit/test_motor_forca_cluster_e1rm_508.py`.
+
+IS_CLUSTER_COLUMN = "is_cluster"
+_SQL_ALIAS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def sql_counts_for_e1rm(alias: str = "es") -> str:
+    """Predicado SQL: a linha `alias` de `exercise_sets` conta para e1RM, recorde
+    e referência de carga (não é série em cluster). `alias` é identificador fixo do código."""
+    if not _SQL_ALIAS_RE.match(alias or ""):
+        raise ValueError(f"Alias SQL invalido para is_cluster: {alias!r}")
+    return f"COALESCE({alias}.{IS_CLUSTER_COLUMN}, 0) = 0"
+
+
+def is_cluster_set(set_or_row: Any) -> bool:
+    """True para série em cluster. Linha sem a chave (leitura antiga, payload) = não é."""
+    value = _field(set_or_row, IS_CLUSTER_COLUMN)
+    try:
+        return bool(int(value or 0))
+    except (TypeError, ValueError):
+        return bool(value)
+
+
+def counts_for_e1rm(set_or_row: Any) -> bool:
+    """Mesma regra de `sql_counts_for_e1rm`, em Python."""
+    return not is_cluster_set(set_or_row)

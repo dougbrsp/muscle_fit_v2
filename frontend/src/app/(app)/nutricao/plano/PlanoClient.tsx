@@ -37,7 +37,7 @@ async function fetchCurrentUser(): Promise<SessionUser> {
 /** Card Plano do selecionado; a confiança do adaptativo vem do retrato (`target.energy`) da MESMA prévia que a tela mostra abaixo. */
 function SelectedPlanSummary({ plan }: { plan: NutritionPlan }) {
   const previewQuery = useQuery(planPreviewQuery(plan));
-  return <PlanSummary plan={plan} energy={previewQuery.data?.target.energy ?? null} />;
+  return <PlanSummary plan={plan} energy={previewQuery.data?.target.energy ?? null} activityFactorLabel={previewQuery.data?.target.tdee.activity_factor_label ?? null} activityFactorSource={previewQuery.data?.target.tdee.activity_factor_source ?? null} />;
 }
 
 type Editing = { mode: 'new' } | { mode: 'edit'; plan: NutritionPlan } | null;

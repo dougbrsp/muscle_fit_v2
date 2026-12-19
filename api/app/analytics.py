@@ -1289,6 +1289,8 @@ def _fetch_exercise_set_rows(
             es.rpe_target_effective,
             es.rpe_target_planned,
             es.safety_event,
+            -- #508 E6: serie em cluster fora do e1RM/carga (dono `set_types`, via `exposure_service`).
+            es.is_cluster,
             CAST(e.equipment_id AS SIGNED) AS gym_equipment_id,
             e.id AS exercise_row_id,
             e.training_goal AS training_goal,
@@ -1791,7 +1793,7 @@ def _fetch_group_e1rm_rows(
     from .domain.deload import sql_not_deload
     from .domain.e1rm import MissingRpePolicy, reliable_e1rm, reliable_reps_sql
     from .domain.form_practice import sql_counts_for_progression
-    from .set_types import sql_is_working
+    from .set_types import sql_counts_for_e1rm, sql_is_working
 
     lc = load_convention_expr if load_convention_expr is not None else _load_convention_expr()
     canonical = "COALESCE(elm.canonical_exercise_id, e.mapping_id)"
@@ -1831,6 +1833,7 @@ def _fetch_group_e1rm_rows(
           AND {sql_counts_for_progression("e")}
           AND {sql_is_working("es.set_type")}
           AND {sql_is_rep_based("es.measure")}
+          AND {sql_counts_for_e1rm("es")}
           AND {reliable_reps_sql("es.reps")}
           AND es.weight_kg > 0
         GROUP BY period, {canonical}, ge.equipment_id{group_lc}, ge.gym_id, et.code, es.reps, es.rpe

@@ -24,6 +24,7 @@ from .generation.alternative_rotation import MAX_OPTIONS as _ROTATION_MAX_OPTION
 from .domain.equipment_context import MANUFACTURER_MAX_LENGTH
 from .domain.resistance_profile import SUGGEST_MAX_PAIRS_PER_REQUEST
 from .domain.nutrition import activity_energy as _activity_energy
+from .domain.nutrition import energy_expenditure as _energy_expenditure
 from .domain.nutrition.phases import DAYS_PER_WEEK as _DAYS_PER_WEEK
 from .domain.nutrition.plan_suggestion import CURRENT_NUMBER_MAX
 from .domain.nutrition.catalog import PER_100_FIELDS as _PER_100_FIELDS
@@ -226,6 +227,20 @@ class NutritionPlanSettingsIn(_StrictIn):
     refeed_weekdays: Optional[List[Any]] = Field(default=None, max_length=_DAYS_PER_WEEK)
     # N7: kcal/dia da manutencao (inteiro; faixa e regra do motor `strategy.MAINT_KCAL_ADJUST_RANGE`).
     maintenance_kcal_adjust: Optional[int] = None
+    # #587: fator de atividade informado como número (None = escala do nível). Faixa e passo do dono
+    # `energy_expenditure.activity_factor_input`; fora dela, 422 com a mensagem em português. Na edição, ausente herda.
+    activity_factor: Optional[Number] = None
+
+    @field_validator("activity_factor", mode="before")
+    @classmethod
+    def _activity_factor_in_range(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        fator = _energy_expenditure.activity_factor_input(value)
+        if fator is None:
+            raise ValueError(_energy_expenditure.ACTIVITY_FACTOR_INPUT_ERROR_MESSAGE)
+        return fator
+
     # Lote C: parâmetros do modelo de gasto (hoje `{"watch_calorie_mode": "active" | "gross" | "unknown"}`, padrão `active` pela ADR 0016), só no modo
     # `adaptive_balance`. Chaves e valores são validados pelo motor (`plan.build_plan_settings`, 400 com o código).
     energy_params: Optional[dict[str, Any]] = None
@@ -263,6 +278,8 @@ class PlanSuggestionCurrentIn(_StrictIn):
     activity_level: Optional[str] = Field(default=None, max_length=16)
     tdee_mode: Optional[str] = Field(default=None, max_length=24)
     bmr_formula: Optional[str] = Field(default=None, max_length=24)
+    # #587: fator informado do formulário (normalizado pelo dono em `normalize_current`; inválido vira None).
+    activity_factor: Optional[Number] = None
     # As gramas manuais estão ligadas? Só o sinal: as gramas não vão para a IA.
     manual_targets: bool = False
     # Ajuste de kcal da manutenção do formulário (N7): a sugestão o preserva ou mostra que deixa de valer. Não vai para a IA.

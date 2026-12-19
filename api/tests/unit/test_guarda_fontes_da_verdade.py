@@ -1139,6 +1139,14 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts", "md"}),
     ),
     Padrao(
+        chave="fator_atividade_informado",
+        regra="faixa/passo do fator de atividade informado redefinidos fora do dono (#587: 1,00–2,50, passo 0,01)",
+        regex=re.compile(r"\bACTIVITY_FACTOR_(?:INPUT_)?(?:MIN|MAX|STEP|DECIMALS)\s*(?::[^=\n]+)?=\s*\d"),
+        donos=("api/app/domain/nutrition/energy_expenditure.py",),
+        inventario="NUTRICAO-587",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="indicadores_corporais",
         regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
         regex=re.compile(
@@ -2743,6 +2751,19 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py"}),
         escopo=("api/app/",),
     ),
+    Padrao(
+        chave="motor_forca_cluster_conta",
+        regra="conta do cluster da série de força (reps totais, descanso entre blocos) fora do dono",
+        # #508 E6 (2026-12-18): reps totais (`set_plan.cluster_total_reps`, já em `reps_min`/`reps_max`) e
+        # descanso entre blocos no tempo (`prescription.estimate_set_plan_seconds`) só no dono. Tela, rota e
+        # SQL leem os campos prontos; `reps_per_block`/`intra_rest_seconds` (ou camelCase) junto de `*`/`+` acusa.
+        regex=re.compile(
+            r"""[*+]\s*[\w.(\[\]"']*?\b(?:reps_per_block|intra_rest_seconds|repsPerBlock|intraRestSeconds)\b"""
+            r"""|\b(?:reps_per_block|intra_rest_seconds|repsPerBlock|intraRestSeconds)\b["'\])]*\s*[*+]"""
+        ),
+        donos=("api/app/domain/strength/set_plan.py", "api/app/domain/strength/prescription.py"),
+        inventario="#508 (motor de força)",
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2780,6 +2801,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "objetivo_treino_filtro_sql": {},
     "motor_forca_vocabulario": {},  # #508 (2026-12-13): nasce vazia
     "motor_forca_historico_sql": {},  # #508 E5 (2026-12-17): nasce vazia
+    "motor_forca_cluster_conta": {},  # #508 E6 (2026-12-18): nasce vazia
     "objetivo_treino_literal": {
         # Outra semântica, permanente: TIPO de atividade do Intervals.icu (`STRENGTH = "strength"` e o
         # padrão de nome de atividade "strength"), não o objetivo de treino. Nunca cresce.
@@ -2914,6 +2936,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "densidade_energetica": {},
     "faixa_proteina": {},  # HYP-031/032 (RAG geral) conferidos: sem g/kg
     "ffmi_normalizado": {},
+    "fator_atividade_informado": {},  # #587 (18/12/2026): dono novo, nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3393,6 +3416,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "training_engine_of(header)", "engine_value(row.get('training_engine'))", "strength_v1_notes",
          "tipo = 'standard_set'"),
     ),
+    "motor_forca_cluster_conta": (
+        ('blocks * cluster["reps_per_block"]', "c.blocks * c.repsPerBlock", "(blocks - 1) * intra_rest_seconds",
+         "total + cluster.intraRestSeconds", "reps_per_block * blocks"),
+        ('"reps_per_block": 2', "cluster.intraRestSeconds", "limits.cluster_reps_per_block_max + 1",
+         "sp.CLUSTER_INTRA_REST_SECONDS_MAX", "intra_rest_seconds=20"),
+    ),
     "motor_forca_historico_sql": (
         ("AND wpe.set_plan_json IS NOT NULL", "WHERE sp.set_plan_json is null",
          "SELECT wpe.set_plan_json IS NOT NULL AS is_strength"),
@@ -3810,6 +3839,14 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "const MET_KCAL_DIVISOR = 200;", "kcal = met * 0.0175 * kg * min", "MET × 0,0175 × kg"),
         ("ee.training_kcal_met(peso, minutos)", "x / 2000", "status === 200", "MET_KCAL_DIVISOR * x",
          "ee.MET_STRENGTH_VIGOROUS", "10.0175", "0.01750"),
+    ),
+    "fator_atividade_informado": (
+        ("ACTIVITY_FACTOR_INPUT_MIN: Final[float] = 1.00", "const ACTIVITY_FACTOR_INPUT_MAX = 2.5;",
+         "ACTIVITY_FACTOR_INPUT_STEP = 0.01",
+         "ACTIVITY_FACTOR_MAX = 2.5", "ACTIVITY_FACTOR_INPUT_DECIMALS: Final[int] = 2"),
+        ("ee.ACTIVITY_FACTOR_INPUT_MIN", "if fator <= ACTIVITY_FACTOR_INPUT_MAX:", "min: ACTIVITY_FACTOR_INPUT_MIN,",
+         "ACTIVITY_FACTOR_INPUT_STEP == 0.01",
+         "ACTIVITY_FACTOR_DECIMALS = ee.ACTIVITY_FACTOR_INPUT_DECIMALS", "ACTIVITY_FACTOR_MAX: float = F.max"),
     ),
     "indicadores_corporais": (
         ("ABRUPT_CHANGE_CM: Final[float] = 2.0", "const ABRUPT_MAX_GAP_DAYS = 3;", "ROLLING_MEAN_PREVIOUS = 4",

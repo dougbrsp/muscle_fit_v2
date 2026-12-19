@@ -393,6 +393,19 @@ describe('validateSlots', () => {
     expect(run([{ type: 'work', load_kg: 100, reps_min: 5, reps_max: 5 }])).toBeNull();
   });
 
+  it('série em cluster: ignora reps escondidas e valida os 3 campos do cluster', () => {
+    const run = (plan: object[]) =>
+      validateSlots([slot({ items: [{ ...okEquipment(), sets_count: null, set_plan: plan as never }] })], 'equipment_series', null);
+    const cluster = { blocks: 3, reps_per_block: 2, intra_rest_seconds: 20 };
+    const row = { type: 'work', load_kg: 100, cluster };
+    expect(run([row])).toBeNull();
+    expect(run([{ ...row, cluster: { ...cluster, blocks: null } }])).toMatch(/série 1.*blocos/);
+    expect(run([{ ...row, cluster: { ...cluster, blocks: 99 } }])).toMatch(/blocos/);
+    expect(run([{ ...row, cluster: { ...cluster, reps_per_block: 1.5 } }])).toMatch(/reps por bloco/);
+    expect(run([{ ...row, cluster: { ...cluster, intra_rest_seconds: 0 } }])).toMatch(/descanso entre blocos/);
+    expect(run([{ ...row, load_kg: null }])).toMatch(/carga/);
+  });
+
   it('plano só de aquecimento não vale: exige série de trabalho e cita o slot', () => {
     const w = { type: WARMUP_TYPE_CODE, load_kg: 20, reps_min: 10, reps_max: 10 };
     const run = (plan: object[]) =>

@@ -3,7 +3,7 @@
 // sem mudança de comportamento: tipos do formulário, hidratação a partir do
 // backend, conversão para o payload de save, validação client-side e o
 // casamento dos avisos de segurança (PR-12) com os itens do builder.
-import { STRENGTH_LIMITS, WARMUP_TYPE_CODE, setPlanPayload } from './strength-set-plan';
+import { STRENGTH_LIMITS, WARMUP_TYPE_CODE, setPlanPayload, type SetRow } from './strength-set-plan';
 import { isSetsOnlyTechnique } from '@/lib/advanced-techniques';
 import {
   CARDIO_LIMITS,
@@ -651,13 +651,31 @@ export type ValidateSlotsOptions = {
 };
 
 /** Série do plano de força sem reps válidas ou sem carga (limites do dono; a validação final é do backend). */
+function clusterFieldsError(at: string, c: NonNullable<SetRow['cluster']>): string | null {
+  const L = STRENGTH_LIMITS;
+  const fields = [
+    ['blocos', c.blocks, L.cluster_blocks_min, L.cluster_blocks_max, ''],
+    ['reps por bloco', c.reps_per_block, L.cluster_reps_per_block_min, L.cluster_reps_per_block_max, ''],
+    ['descanso entre blocos', c.intra_rest_seconds, L.cluster_intra_rest_seconds_min, L.cluster_intra_rest_seconds_max, ' s'],
+  ] as const;
+  for (const [label, v, min, max, unit] of fields) {
+    if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) {
+      return `${at}: informe ${label} do cluster, um número inteiro entre ${min} e ${max}${unit}.`;
+    }
+  }
+  return null;
+}
+
 function setPlanError(slotName: string, plan: ItemState['set_plan']): string | null {
   const L = STRENGTH_LIMITS;
   for (let i = 0; i < (plan?.length ?? 0); i++) {
-    const r = plan![i];
+    const r = plan![i] as SetRow;
     const at = `Slot "${slotName}", série ${i + 1}`;
     const ok = (v: unknown) => Number.isInteger(v);
-    if (!ok(r.reps_min) || !ok(r.reps_max) || r.reps_min < L.reps_min || r.reps_max > L.reps_max || r.reps_min > r.reps_max) {
+    // Com cluster, reps_min/max ficam escondidas (o total é do backend, que também limita o teto).
+    const clusterError = r.cluster ? clusterFieldsError(at, r.cluster) : null;
+    if (clusterError) return clusterError;
+    if (!r.cluster && (!ok(r.reps_min) || !ok(r.reps_max) || r.reps_min < L.reps_min || r.reps_max > L.reps_max || r.reps_min > r.reps_max)) {
       return `${at}: informe reps mínimas e máximas inteiras entre ${L.reps_min} e ${L.reps_max}, com mínimo não maior que o máximo.`;
     }
     const kgOk = r.load_kg != null && r.load_kg >= L.load_kg_min && r.load_kg <= L.load_kg_max;

@@ -59,6 +59,11 @@ describe('pedido da sugestão', () => {
     expect(texto).not.toContain('cycle_days');
   });
 
+  it('repassa o fator de atividade digitado; sem ele vai null', () => {
+    expect(suggestionCurrentPayload({ ...FORM, activity_factor: 1.55 }, false).activity_factor).toBe(1.55);
+    expect(suggestionCurrentPayload(FORM, false).activity_factor).toBeNull();
+  });
+
   it('estratégia vazia vai como null', () => {
     expect(suggestionCurrentPayload({ ...FORM, strategy: '' }, false).strategy).toBeNull();
   });

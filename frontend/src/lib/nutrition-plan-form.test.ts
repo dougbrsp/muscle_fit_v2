@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import motorConstants from './motor-constants.generated.json';
+import { ApiError } from './api';
 import {
+  ACTIVITY_FACTOR_DECIMALS,
+  ACTIVITY_FACTOR_MAX,
+  ACTIVITY_FACTOR_MIN,
+  ACTIVITY_FACTOR_RANGE_MESSAGE,
+  ACTIVITY_FACTOR_STEP,
+  activityFactorClientError,
+  activityFactorFormFields,
+  activityFactorPayload,
+  activityFactorServerError,
   balanceFormFields,
   balancePercentToShare,
   balanceShareToPercent,
@@ -146,5 +156,43 @@ describe('gordura em g/kg de nível de plano (#450)', () => {
     expect(FAT_G_PER_KG_DECIMALS).toBe(FG.decimals);
     expect(fatGPerKgWarningRange('bulking')).toEqual(FG.warning_range.bulking);
     expect(fatGPerKgWarningRange('cutting')).toBeUndefined();
+  });
+});
+
+describe('fator de atividade informado (#587)', () => {
+  const F = N.activity_factor_input;
+
+  it('faixa e passo vêm do espelho gerado', () => {
+    expect([ACTIVITY_FACTOR_MIN, ACTIVITY_FACTOR_MAX, ACTIVITY_FACTOR_STEP]).toEqual([F.min, F.max, F.step]);
+    expect(ACTIVITY_FACTOR_DECIMALS).toBe(F.decimals);
+  });
+
+  it('formulário a partir do plano: sem valor, escala; com valor, número', () => {
+    expect(activityFactorFormFields(null)).toEqual({ activityFactorUnit: 'level', activityFactor: '' });
+    expect(activityFactorFormFields(F.min)).toEqual({ activityFactorUnit: 'number', activityFactor: F.min });
+  });
+
+  it('corpo: número só no modo número e onde se aplica; senão null (volta à escala)', () => {
+    expect(activityFactorPayload(true, 'number', F.min)).toBe(F.min);
+    expect(activityFactorPayload(true, 'number', String(F.max).replace('.', ','))).toBe(F.max);
+    expect(activityFactorPayload(true, 'level', F.min)).toBeNull();
+    expect(activityFactorPayload(false, 'number', F.min)).toBeNull();
+  });
+
+  it('validação no cliente com a faixa e as casas do espelho', () => {
+    expect(activityFactorClientError(F.min)).toBeUndefined();
+    expect(activityFactorClientError(F.max)).toBeUndefined();
+    expect(activityFactorClientError(F.min - F.step)).toBe(ACTIVITY_FACTOR_RANGE_MESSAGE);
+    expect(activityFactorClientError(F.max + F.step)).toBe(ACTIVITY_FACTOR_RANGE_MESSAGE);
+    expect(activityFactorClientError('')).toBe('Informe o fator de atividade.');
+    expect(ACTIVITY_FACTOR_RANGE_MESSAGE).toBe(F.error_message);
+  });
+
+  it('422 do servidor: a mensagem do campo sem o prefixo do Pydantic', () => {
+    const msg = 'Fator de atividade deve ser um número entre X e Y.';
+    const erro = new ApiError('422', 422, [{ loc: ['body', 'activity_factor'], msg: `Value error, ${msg}`, type: 'value_error' }]);
+    expect(activityFactorServerError(erro)).toBe(msg);
+    expect(activityFactorServerError(new ApiError('422', 422, [{ loc: ['body', 'notes'], msg: 'x' }]))).toBeUndefined();
+    expect(activityFactorServerError(new Error('x'))).toBeUndefined();
   });
 });

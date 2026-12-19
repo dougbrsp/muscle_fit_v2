@@ -1,23 +1,27 @@
 'use client';
 
 import { useState } from 'react';
-import { ActionIcon, Button, Group, Modal, NativeSelect, NumberInput, Stack, Table, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Checkbox, Group, Modal, NativeSelect, NumberInput, Stack, Table, Text, TextInput } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconTrash } from '@tabler/icons-react';
 import { RPE_TARGET_SCALE } from '@/lib/workout-plan-template-form';
-import type { WorkoutPlanTemplateSetPlanEntry as SetRow } from '@/lib/workout-plan-templates-types';
 import {
+  type SetRow,
+  type StrengthCluster,
   LOAD_BASIS_OPTIONS,
   SET_TYPE_OPTIONS,
   STRENGTH_LIMITS as L,
   STRENGTH_STRUCTURES,
   addSet,
   addWarmup,
+  clusterShape,
   loadMode,
   moveSet,
   removeSet,
   structureRows,
+  toggleCluster,
   toggleLoadMode,
 } from '@/lib/strength-set-plan';
+import { strengthClusterGuide } from '@/lib/workout-mode-strength';
 
 type Props = {
   rows: SetRow[];
@@ -33,7 +37,7 @@ const label = (opts: readonly { code: string; label: string }[], code: string | 
 function describeRow(r: SetRow): string {
   const load = r.load_kg != null ? `${r.load_kg} kg` : `${r.load_pct ?? '—'}% ${label(LOAD_BASIS_OPTIONS, r.load_basis)}`;
   const reps = r.reps_min === r.reps_max ? `${r.reps_min}` : `${r.reps_min}-${r.reps_max}`;
-  return [label(SET_TYPE_OPTIONS, r.type), `${reps} reps`, load, r.rpe != null ? `RPE ${r.rpe}` : null, r.rest_seconds != null ? `${r.rest_seconds} s` : null]
+  return [label(SET_TYPE_OPTIONS, r.type), `${reps} reps`, strengthClusterGuide(r.cluster), load, r.rpe != null ? `RPE ${r.rpe}` : null, r.rest_seconds != null ? `${r.rest_seconds} s` : null]
     .filter(Boolean)
     .join(' · ');
 }
@@ -61,6 +65,8 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
   }
 
   const patch = (i: number, p: Partial<SetRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  const patchCluster = (i: number, p: Partial<StrengthCluster>) =>
+    onChange(rows.map((r, j) => (j === i && r.cluster ? { ...r, cluster: { ...r.cluster, ...p } } : r)));
   const apply = (code: string) => (rows.length > 0 ? setPending(code) : onChange(structureRows(code)));
   const atMax = rows.length >= L.max_sets;
 
@@ -73,7 +79,7 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
           </Button>
         ))}
       </Group>
-      <Table.ScrollContainer minWidth={900}>
+      <Table.ScrollContainer minWidth={1100}>
         <Table verticalSpacing={4} horizontalSpacing={4} aria-label="Plano por série">
           <Table.Thead>
             <Table.Tr>
@@ -82,6 +88,7 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
               <Table.Th>Carga</Table.Th>
               <Table.Th>Reps mín.</Table.Th>
               <Table.Th>Reps máx.</Table.Th>
+              <Table.Th>Cluster</Table.Th>
               <Table.Th>RPE</Table.Th>
               <Table.Th>Descanso (s)</Table.Th>
               <Table.Th>Cadência</Table.Th>
@@ -92,6 +99,7 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
           <Table.Tbody>
             {rows.map((r, i) => {
               const kg = loadMode(r) === 'kg';
+              const c = r.cluster ?? null;
               const n = i + 1;
               return (
                 <Table.Tr key={i}>
@@ -144,11 +152,34 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
                       </Button>
                     </Group>
                   </Table.Td>
+                  {c ? (
+                    // Com cluster as reps são o total do dono: só leitura, como "blocos × reps".
+                    <Table.Td colSpan={2}>
+                      <Text size="sm" data-testid={`strength-cluster-reps-${n}`}>
+                        {clusterShape(c)} reps
+                      </Text>
+                    </Table.Td>
+                  ) : (
+                    <>
+                      <Table.Td>
+                        <NumberInput size="xs" w={70} aria-label={`Reps mínimas da série ${n}`} min={L.reps_min} max={L.reps_max} allowDecimal={false} value={r.reps_min} onChange={(v) => patch(i, { reps_min: num(v) as number })} />
+                      </Table.Td>
+                      <Table.Td>
+                        <NumberInput size="xs" w={70} aria-label={`Reps máximas da série ${n}`} min={L.reps_min} max={L.reps_max} allowDecimal={false} value={r.reps_max} onChange={(v) => patch(i, { reps_max: num(v) as number })} />
+                      </Table.Td>
+                    </>
+                  )}
                   <Table.Td>
-                    <NumberInput size="xs" w={70} aria-label={`Reps mínimas da série ${n}`} min={L.reps_min} max={L.reps_max} allowDecimal={false} value={r.reps_min} onChange={(v) => patch(i, { reps_min: num(v) as number })} />
-                  </Table.Td>
-                  <Table.Td>
-                    <NumberInput size="xs" w={70} aria-label={`Reps máximas da série ${n}`} min={L.reps_min} max={L.reps_max} allowDecimal={false} value={r.reps_max} onChange={(v) => patch(i, { reps_max: num(v) as number })} />
+                    <Group gap={4} wrap="nowrap">
+                      <Checkbox size="xs" label="Cluster" aria-label={`Cluster na série ${n}`} checked={c != null} onChange={() => onChange(rows.map((x, j) => (j === i ? toggleCluster(x) : x)))} />
+                      {c && (
+                        <>
+                          <NumberInput size="xs" w={60} aria-label={`Blocos do cluster da série ${n}`} min={L.cluster_blocks_min} max={L.cluster_blocks_max} allowDecimal={false} value={c.blocks ?? ''} onChange={(v) => patchCluster(i, { blocks: num(v) as number })} />
+                          <NumberInput size="xs" w={60} aria-label={`Reps por bloco da série ${n}`} min={L.cluster_reps_per_block_min} max={L.cluster_reps_per_block_max} allowDecimal={false} value={c.reps_per_block ?? ''} onChange={(v) => patchCluster(i, { reps_per_block: num(v) as number })} />
+                          <NumberInput size="xs" w={70} suffix=" s" aria-label={`Descanso entre blocos da série ${n}`} min={L.cluster_intra_rest_seconds_min} max={L.cluster_intra_rest_seconds_max} allowDecimal={false} value={c.intra_rest_seconds ?? ''} onChange={(v) => patchCluster(i, { intra_rest_seconds: num(v) as number })} />
+                        </>
+                      )}
+                    </Group>
                   </Table.Td>
                   <Table.Td>
                     <NumberInput size="xs" w={70} aria-label={`RPE da série ${n}`} min={RPE_TARGET_SCALE.min} max={RPE_TARGET_SCALE.max} step={RPE_TARGET_SCALE.step} decimalScale={1} value={r.rpe ?? ''} onChange={(v) => patch(i, { rpe: num(v) })} />

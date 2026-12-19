@@ -4,8 +4,14 @@ Dono do FORMATO e dos limites; sem regra de progressao (entrega 5). Python puro.
 
 Cada serie: `type`, carga relativa (`load_pct` + `load_basis`) OU `load_kg`
 (nunca os dois, e uma das duas), `reps_min`/`reps_max`, e opcionais `rpe`,
-`rest_seconds`, `tempo`, `note`. A forma canonica so traz as chaves preenchidas,
-em ordem fixa.
+`rest_seconds`, `tempo`, `note` e `cluster` (#508 E6). A forma canonica so traz as
+chaves preenchidas, em ordem fixa.
+
+Cluster (#508 E6): `cluster = {blocks, reps_per_block, intra_rest_seconds}` divide a serie
+em blocos com descanso curto entre eles. O `type` vale como sempre (ancora, carga, tipo
+registrado); a serie e registrada numa linha com as reps TOTAIS e conta como 1 serie de
+trabalho. Na forma canonica `reps_min = reps_max = blocks x reps_per_block` (o dono deriva;
+reps enviadas pelo cliente sao substituidas). O RPE-alvo vale para o ultimo bloco.
 """
 
 from __future__ import annotations
@@ -38,10 +44,19 @@ REST_SECONDS_MIN = REST_SECONDS_FIELD_MIN
 REST_SECONDS_MAX = REST_SECONDS_FIELD_MAX
 TEMPO_MAX_LEN = 16
 NOTE_MAX_LEN = 200
+# Cluster (#508 E6, default de desenho revisavel): 2 a 6 blocos de 1 a 5 reps (total <= REPS_MAX),
+# 5 a 60 s de descanso entre blocos.
+CLUSTER_BLOCKS_MIN = 2
+CLUSTER_BLOCKS_MAX = 6
+CLUSTER_REPS_PER_BLOCK_MIN = 1
+CLUSTER_REPS_PER_BLOCK_MAX = 5
+CLUSTER_INTRA_REST_SECONDS_MIN = 5
+CLUSTER_INTRA_REST_SECONDS_MAX = 60
+CLUSTER_FIELDS = ("blocks", "reps_per_block", "intra_rest_seconds")
 
 # Ordem das chaves na forma canonica.
 FIELDS = (
-    "type", "load_pct", "load_basis", "load_kg", "reps_min", "reps_max", "rpe", "rest_seconds", "tempo", "note",
+    "type", "load_pct", "load_basis", "load_kg", "reps_min", "reps_max", "rpe", "rest_seconds", "tempo", "note", "cluster",
 )
 
 
@@ -107,6 +122,29 @@ def _text(n: int, name: str, value: Any, max_len: int) -> Optional[str]:
     return value or None
 
 
+def cluster_total_reps(cluster: Mapping[str, Any]) -> int:
+    """Reps totais da serie com cluster (as registradas numa linha)."""
+    return int(cluster["blocks"]) * int(cluster["reps_per_block"])
+
+
+def _normalize_cluster(n: int, raw: Any) -> dict[str, int]:
+    if not isinstance(raw, Mapping) or set(raw) != set(CLUSTER_FIELDS):
+        _fail(n, f"cluster deve ter exatamente {', '.join(CLUSTER_FIELDS)}.")
+    out = {
+        "blocks": _int(n, "cluster.blocks", raw["blocks"], CLUSTER_BLOCKS_MIN, CLUSTER_BLOCKS_MAX),
+        "reps_per_block": _int(
+            n, "cluster.reps_per_block", raw["reps_per_block"], CLUSTER_REPS_PER_BLOCK_MIN, CLUSTER_REPS_PER_BLOCK_MAX
+        ),
+        "intra_rest_seconds": _int(
+            n, "cluster.intra_rest_seconds", raw["intra_rest_seconds"],
+            CLUSTER_INTRA_REST_SECONDS_MIN, CLUSTER_INTRA_REST_SECONDS_MAX,
+        ),
+    }
+    if cluster_total_reps(out) > REPS_MAX:
+        _fail(n, f"cluster passa de {REPS_MAX} reps no total.")
+    return out
+
+
 def _normalize_set(n: int, raw: Any) -> dict[str, Any]:
     if not isinstance(raw, Mapping):
         _fail(n, "formato invalido.")
@@ -136,10 +174,14 @@ def _normalize_set(n: int, raw: Any) -> dict[str, Any]:
             _fail(n, f"load_kg deve ficar entre {LOAD_KG_MIN:g} e {LOAD_KG_MAX:g}.")
         out["load_kg"] = k
 
-    lo = _int(n, "reps_min", raw.get("reps_min"), REPS_MIN, REPS_MAX)
-    hi = _int(n, "reps_max", raw.get("reps_max"), REPS_MIN, REPS_MAX)
-    if lo > hi:
-        _fail(n, "reps_min nao pode ser maior que reps_max.")
+    if raw.get("cluster") is not None:
+        out["cluster"] = _normalize_cluster(n, raw["cluster"])
+        lo = hi = cluster_total_reps(out["cluster"])  # reps do cliente substituidas pelo total
+    else:
+        lo = _int(n, "reps_min", raw.get("reps_min"), REPS_MIN, REPS_MAX)
+        hi = _int(n, "reps_max", raw.get("reps_max"), REPS_MIN, REPS_MAX)
+        if lo > hi:
+            _fail(n, "reps_min nao pode ser maior que reps_max.")
     out["reps_min"], out["reps_max"] = lo, hi
 
     if raw.get("rpe") is not None:

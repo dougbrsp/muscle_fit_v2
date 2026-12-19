@@ -5,6 +5,9 @@ passo (`progression_engine.round_to_equipment_step`) e tempo
 (`periodization/time_estimate`). Nenhuma formula ou constante nova.
 Entrada: o formato canonico de `set_plan.normalize_set_plan`.
 
+Cluster (#508 E6): uma carga so por serie, igual em todos os blocos, por este mesmo caminho;
+o RPE x reps usa as reps TOTAIS da serie (`reps_max`), leitura conservadora (carga de serie continua).
+
 Serie ancora: a primeira `top_set`; sem ela, na piramide, a serie de maior carga
 (`load_kg`, senao `load_pct`; empate = a primeira). Sem nenhuma das duas, nao ha ancora.
 
@@ -46,6 +49,12 @@ def _from_rpe(s: dict[str, Any], e1rm: Optional[Decimal]) -> Optional[float]:
     if rpe is not None and reps and e1rm is not None:
         return float(e1rm) / epley_multiplier(reps, rir_from_rpe(rpe))
     return None
+
+
+def from_executed_anchor(s: dict[str, Any], anchor_kg: Optional[Decimal]) -> bool:
+    """A carga da serie sai de `anchor_kg` em `resolve_set_loads` (% da ancora, sem carga absoluta)?
+    Com a ancora EXECUTADA, a serie ja nasce da carga real (ex.: ja reduzida no deload)."""
+    return anchor_kg is not None and s.get("load_kg") is None and s.get("load_pct") is not None and s.get("load_basis") == BASIS_ANCHOR
 
 
 def _from_reference(s: dict[str, Any], anchor: Optional[Decimal], e1rm: Optional[Decimal]) -> Optional[float]:
@@ -101,9 +110,16 @@ def estimate_set_plan_seconds(set_plan: Sequence[dict[str, Any]], *, peak_contra
     """Soma, por serie, execucao do topo da faixa de reps + descanso da serie
     (`rest_seconds`; ausente = `REST_WHEN_UNDEFINED_SECONDS`, como a estimativa
     do Modelo). O `tempo` (cadencia) e texto livre e o dono do tempo nao tem regra
-    para ele: nao entra na conta."""
+    para ele: nao entra na conta. Cluster (#508 E6): execucao das reps de cada bloco
+    (o total, `reps_max`) + `(blocks - 1) x intra_rest_seconds` + descanso da serie."""
     return sum(
         reps_execution_seconds(s["reps_max"], peak_contraction_seconds)
+        + _cluster_intra_rest_seconds(s.get("cluster"))
         + int(s.get("rest_seconds", REST_WHEN_UNDEFINED_SECONDS))
         for s in set_plan
     )
+
+
+def _cluster_intra_rest_seconds(cluster: Optional[dict[str, Any]]) -> int:
+    """Descanso entre os blocos do cluster (0 sem cluster)."""
+    return 0 if not cluster else (int(cluster["blocks"]) - 1) * int(cluster["intra_rest_seconds"])

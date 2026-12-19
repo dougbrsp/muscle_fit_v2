@@ -13,12 +13,12 @@ const series: StrengthSeries[] = [
   { type: 'back_off', logged_set_type: 'backoff', reps_min: 8, reps_max: 8, rpe: null, rest_seconds: null, load_kg: null },
 ];
 
-function render(currentIndex: number, currentLoadKg?: number | null, onSkipWarmup?: () => void): string {
+function render(currentIndex: number, currentLoadKg?: number | null, onSkipWarmup?: () => void, rows = series): string {
   return renderToStaticMarkup(
     createElement(
       MantineProvider,
       { theme },
-      createElement(StrengthPlanSets, { series, currentIndex, currentLoadKg, weightUnit: 'kg', onSkipWarmup }),
+      createElement(StrengthPlanSets, { series: rows, currentIndex, currentLoadKg, weightUnit: 'kg', onSkipWarmup }),
     ),
   );
 }
@@ -53,5 +53,31 @@ describe('StrengthPlanSets', () => {
     const html = render(0, null, () => undefined);
     expect(html).toContain('Pular aquecimento');
     expect(html.match(/Pular aquecimento/g)?.length).toBe(2); // aria-label + texto, uma só linha
+  });
+});
+
+describe('StrengthPlanSets com cluster (#508 E6)', () => {
+  const cluster = { blocks: 5, reps_per_block: 1, intra_rest_seconds: 20 };
+  const withCluster: StrengthSeries[] = [{ ...series[0], reps_min: 5, reps_max: 5, cluster }, series[1]];
+
+  it('série atual com cluster mostra o guia e o timer do descanso entre blocos', () => {
+    const html = render(0, null, undefined, withCluster);
+    expect(html).toContain('Cluster: 5 blocos de 1 rep, 20 s entre blocos');
+    expect(html).toContain('data-testid="strength-cluster-timer"');
+    expect(html).toContain('Timer entre blocos');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('5 reps');
+  });
+
+  it('série com cluster que não é a atual mostra só o guia', () => {
+    const html = render(1, null, undefined, withCluster);
+    expect(html).toContain('strength-cluster-guide-1');
+    expect(html).not.toContain('strength-cluster-timer');
+  });
+
+  it('sem cluster nada muda', () => {
+    const html = render(0);
+    expect(html).not.toContain('Cluster:');
+    expect(html).not.toContain('strength-cluster-timer');
   });
 });

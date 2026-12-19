@@ -762,14 +762,10 @@ WHERE e.id IN ({placeholders})
 """
 
 
-def failure_allowed_by_logged_exercise(conn: Any, exercise_row_ids: Sequence[Any]) -> dict[int, bool]:
-    """`exercises.id` -> a falha concentrica era permitida naquele exercicio
-    lancado? Mesma regra da gravacao da serie (`intensity_for_row`): a
-    prescricao congelada - que ja compos o par com o contrato de recuperacao
-    projetado (B1) - com o overlay de seguranca; sem ficha, so o par (como o
-    avaliador do motor, que compoe com READY quando nao recebe contrato).
-    M76 (C6): antes, os analytics olhavam SO o equipamento. Leitura em LOTE
-    (duas queries), sem N+1. Par desconhecido -> `False` (D3)."""
+def resolve_for_logged_exercises(conn: Any, exercise_row_ids: Sequence[Any]) -> dict[int, EffectiveIntensity]:
+    """Versao em LOTE de `resolve_for_logged_exercise` (`exercises.id` -> intensidade
+    efetiva): 1 SELECT + a leitura em lote da seguranca, sem N+1. Id sem linha ->
+    `UNKNOWN_INTENSITY`; lista vazia -> `{}` sem consulta."""
     from .training_safety import resolve_training_safety_bulk
 
     ids = sorted({value for value in (_int_or_none(item) for item in exercise_row_ids) if value is not None})
@@ -785,9 +781,19 @@ def failure_allowed_by_logged_exercise(conn: Any, exercise_row_ids: Sequence[Any
         if _int_or_none(row.get("mapping_id")) and _int_or_none(row.get("catalog_equipment_id"))
     }
     safety = resolve_training_safety_bulk(conn, pairs) if pairs else {}
-    result: dict[int, bool] = {}
+    result: dict[int, EffectiveIntensity] = {i: UNKNOWN_INTENSITY for i in ids}
     for row in rows:
         key = (_int_or_none(row.get("mapping_id")), _int_or_none(row.get("catalog_equipment_id")))
-        intensity = intensity_for_row(row, safety.get(key) if None not in key else None)
-        result[int(row["id"])] = bool(intensity.known and intensity.failure_allowed)
+        result[int(row["id"])] = intensity_for_row(row, safety.get(key) if None not in key else None)
     return result
+
+
+def failure_allowed_by_logged_exercise(conn: Any, exercise_row_ids: Sequence[Any]) -> dict[int, bool]:
+    """`exercises.id` -> a falha concentrica era permitida naquele exercicio
+    lancado? Mesma regra da gravacao da serie (`intensity_for_row`), via
+    `resolve_for_logged_exercises`. M76 (C6): antes, os analytics olhavam SO o
+    equipamento. Par desconhecido -> `False` (D3)."""
+    return {
+        i: bool(intensity.known and intensity.failure_allowed)
+        for i, intensity in resolve_for_logged_exercises(conn, exercise_row_ids).items()
+    }

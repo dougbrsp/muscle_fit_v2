@@ -22,7 +22,16 @@ function withDate(texto: string, isoDate: string | null): string {
 }
 
 /** Quem recebe o plano, como o motor o montou para o dia (perfil + leituras). */
-export function SubjectCard({ subject, title = 'Perfil de hoje' }: { subject: NutritionSubject; title?: string }) {
+export function SubjectCard({
+  subject,
+  title = 'Perfil de hoje',
+  activityFactorLabel = null,
+}: {
+  subject: NutritionSubject;
+  title?: string;
+  /** Rótulo pronto do fator do plano (`target.tdee.activity_factor_label`, #587), ex.: "fator 1,11 (informado)". */
+  activityFactorLabel?: string | null;
+}) {
   const gordura = formatNumberOrDash(subject.body_fat_percent, 1);
   const metodo = nutritionLabel(BODY_FAT_METHOD_OPTIONS, subject.body_fat_method);
   const linhas: { label: string; value: string }[] = [
@@ -36,6 +45,7 @@ export function SubjectCard({ subject, title = 'Perfil de hoje' }: { subject: Nu
     },
     { label: 'Massa livre de gordura', value: withUnit(subject.ffm_kg, 'kg') },
     { label: 'Nível de atividade', value: nutritionLabel(ACTIVITY_LEVEL_OPTIONS, subject.activity_level) ?? '-' },
+    ...(activityFactorLabel ? [{ label: 'Fator de atividade', value: activityFactorLabel }] : []),
     { label: 'IMC', value: formatNumberOrDash(subject.bmi, 1) },
     { label: 'TMB da balança', value: formatKcal(subject.scale_bmr_kcal) },
   ];

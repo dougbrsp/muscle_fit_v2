@@ -54,6 +54,8 @@ export type PlanSuggestionCurrent = {
   goal_weight_kg: number | null;
   goal_body_fat_percent: number | null;
   activity_level: string | null;
+  /** Fator de atividade digitado (N7): a sugestão parte dele, não da escala. */
+  activity_factor?: number | null;
   tdee_mode: string | null;
   bmr_formula: string | null;
   manual_targets: boolean;
@@ -111,6 +113,7 @@ export function suggestionCurrentPayload(payload: NutritionPlanSettingsPayload, 
     goal_weight_kg: payload.goal_weight_kg,
     goal_body_fat_percent: payload.goal_body_fat_percent,
     activity_level: payload.activity_level ?? null,
+    activity_factor: payload.activity_factor ?? null,
     tdee_mode: payload.tdee_mode ?? null,
     bmr_formula: payload.bmr_formula ?? null,
     manual_targets: manualOn,

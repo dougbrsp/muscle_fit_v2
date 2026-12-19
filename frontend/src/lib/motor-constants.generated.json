@@ -1114,6 +1114,13 @@
       "very_active": 1.6
     },
     "default_routine_level": "light",
+    "activity_factor_input": {
+      "min": 1.0,
+      "max": 2.5,
+      "step": 0.01,
+      "decimals": 2,
+      "error_message": "Fator de atividade deve ser um número entre 1,00 e 2,50, com no máximo duas casas decimais."
+    },
     "auto_tdee_mode": "auto_intervals",
     "adaptive_tdee_mode": "adaptive_balance",
     "adaptive_field_hints": {
@@ -1939,6 +1946,11 @@
       "e1rm": 80.0,
       "anchor": 100.0
     },
+    "cluster_template": {
+      "blocks": 5,
+      "reps_per_block": 1,
+      "intra_rest_seconds": 20
+    },
     "engines": [
       {
         "code": "standard",
@@ -1992,7 +2004,13 @@
       "rest_seconds_min": 1,
       "rest_seconds_max": 600,
       "tempo_max_len": 16,
-      "note_max_len": 200
+      "note_max_len": 200,
+      "cluster_blocks_min": 2,
+      "cluster_blocks_max": 6,
+      "cluster_reps_per_block_min": 1,
+      "cluster_reps_per_block_max": 5,
+      "cluster_intra_rest_seconds_min": 5,
+      "cluster_intra_rest_seconds_max": 60
     },
     "structures": [
       {
@@ -2128,6 +2146,60 @@
             "reps_min": 2,
             "reps_max": 2,
             "rest_seconds": 150
+          }
+        ]
+      },
+      {
+        "code": "wave_321",
+        "label": "Onda 3/2/1",
+        "sets": [
+          {
+            "type": "pyramid",
+            "load_pct": 85.0,
+            "load_basis": "e1rm",
+            "reps_min": 3,
+            "reps_max": 3,
+            "rest_seconds": 180
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 90.0,
+            "load_basis": "e1rm",
+            "reps_min": 2,
+            "reps_max": 2,
+            "rest_seconds": 180
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 95.0,
+            "load_basis": "e1rm",
+            "reps_min": 1,
+            "reps_max": 1,
+            "rest_seconds": 180
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 87.5,
+            "load_basis": "e1rm",
+            "reps_min": 3,
+            "reps_max": 3,
+            "rest_seconds": 180
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 92.5,
+            "load_basis": "e1rm",
+            "reps_min": 2,
+            "reps_max": 2,
+            "rest_seconds": 180
+          },
+          {
+            "type": "pyramid",
+            "load_pct": 97.5,
+            "load_basis": "e1rm",
+            "reps_min": 1,
+            "reps_max": 1,
+            "rest_seconds": 180
           }
         ]
       }

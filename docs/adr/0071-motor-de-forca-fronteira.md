@@ -21,7 +21,7 @@
 | Aposentar o M97 agora | Recusada (decisão do usuário) | Os dois convivem. O modo força atual fica intocado; a aposentadoria fica para depois, com dados já medidos |
 | Flag booleana `strength_engine` | Recusada | Não cabe um terceiro motor sem nova coluna. Um vocabulário fechado (`standard`, `strength_v1`) cresce sem migração de forma |
 | Tabela própria de séries | Recusada | `alternatives_json` (ADR 0069) já mostrou que o campo JSON cabe, sem join nem migração de dados; o plano por série é lido sempre junto do item |
-| Cluster (técnica por série) na v1 | Recusada (decisão do usuário) | O contrato "técnica por série" da #507 não existe; a v1 não tem Cluster |
+| Cluster (técnica por série) na v1 | Recusada (decisão do usuário); substituída pela [ADR 0081](0081-cluster-e-ondas-motor-de-forca.md) | O contrato "técnica por série" da #507 não existe; o cluster entrou na #508 E6 como campo da série do `set_plan`, fora do e1RM e do recorde (ADR 0081) |
 | Motor de força como segundo caminho dentro de `mode_b` | Recusada | Entraria no motor de hipertrofia e no `freeze_mode_b`; a regra é não tocar esses motores |
 
 ## Decisão

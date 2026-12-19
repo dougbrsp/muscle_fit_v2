@@ -55,7 +55,7 @@ from ...domain.training_goal import goal_value, sql_goal_is
 from ...domain.training_history import parse_decimal, parse_int, parse_reps_range
 from ...load_conventions import counts_in_tonnage, load_convention_select_expr
 from ...observability import log_event
-from ...set_types import sql_is_working, sql_set_confirmed
+from ...set_types import IS_CLUSTER_COLUMN, counts_for_e1rm, is_cluster_set, sql_is_working, sql_set_confirmed
 from .comparability import (
     PAIR_METRIC_BETTER_WHEN,
     REASON_EQUIPMENT_CALIBRATING,
@@ -156,7 +156,8 @@ SELECT
   es.measure                AS measure,
   es.duration_seconds       AS duration_seconds,
   es.rest_seconds           AS rest_seconds,
-  es.notes                  AS notes
+  es.notes                  AS notes,
+  es.is_cluster             AS is_cluster
 FROM (
   SELECT ranked.exercise_row_id, ranked.occurred_at
   FROM (
@@ -313,6 +314,8 @@ def build_exposures(rows) -> list[dict[str, Any]]:
                 "measure_text": format_set_measure(
                     row.get("measure"), row.get("reps"), row.get("duration_seconds")
                 ),
+                # #508 E6: serie em cluster conta em reps/tonelagem, fora de carga e e1RM (dono `set_types`).
+                "is_cluster": is_cluster_set(row),
             }
         )
     return list(por_exposicao.values())
@@ -343,8 +346,11 @@ def _summarize_sets(sets: list[dict[str, Any]], convention: LoadConvention) -> d
     comparabilidade a declara NOT_COMPARABLE."""
     sets = [item for item in sets if is_rep_based(item.get("measure"))]
     total_reps = sum(item["reps"] for item in sets if item["reps"] is not None)
-    loads = [item["weight_kg"] for item in sets if item["weight_kg"] is not None]
     rpes = [item["rpe"] for item in sets if item["rpe"] is not None]
+    # #508 E6: a serie em cluster nao e marca de carga (melhor carga e e1RM); reps,
+    # RPE medio e tonelagem a contam (predicado do dono `set_types.counts_for_e1rm`).
+    marks = [item for item in sets if counts_for_e1rm(item)]
+    loads = [item["weight_kg"] for item in marks if item["weight_kg"] is not None]
 
     best_load: Optional[float] = None
     if loads:
@@ -356,7 +362,7 @@ def _summarize_sets(sets: list[dict[str, Any]], convention: LoadConvention) -> d
     best_reliable_e1rm: Optional[float] = None
     best_unreliable_e1rm: Optional[float] = None
     if supports_e1rm(convention):
-        for item in sets:
+        for item in marks:
             value = e1rm.estimated_1rm(item["weight_kg"], item["reps"], item["rpe"])
             if value is None:
                 continue
@@ -492,7 +498,7 @@ def to_summaries(exposures: list[dict[str, Any]]) -> list[ExposureSummary]:
             sets=tuple(
                 WorkingSet(reps=serie["reps"], weight_kg=serie["weight_kg"], rpe=serie.get("rpe"))
                 for serie in item["sets"]
-                if is_rep_based(serie.get("measure"))
+                if is_rep_based(serie.get("measure")) and counts_for_e1rm(serie)
             ),
             has_non_rep_sets=bool(item.get("has_non_rep_sets")),
         )
@@ -1022,7 +1028,8 @@ def _data_quality(
         limitations.append(
             "Contexto de fadiga previa nao medido: a comparacao nao separou as exposicoes pela ordem na sessao."
         )
-    if any(item["e1rm"] is None for item in exposures):
+    # #508 E6: exposicao so de cluster nao tem e1RM por regra, nao por falta de RPE.
+    if any(item["e1rm"] is None and any(counts_for_e1rm(s) for s in item["sets"]) for item in exposures):
         limitations.append("e1RM ausente em alguma exposicao (serie sem RPE ou convencao sem carga levantada).")
     if status is ExerciseProgressionStatus.PLATEAU_SUSPECTED:
         limitations.append("Suspeita de plato nao e diagnostico: e ausencia de progresso nas ultimas exposicoes.")
@@ -1171,6 +1178,8 @@ def _public_exposure(item: Mapping[str, Any]) -> dict[str, Any]:
     publica de que serie veio o e1RM (`e1rm_reps`) e se ele e confiavel
     (`e1rm_reliable`, teto de reps da regra)."""
     public = {key: value for key, value in item.items() if not key.startswith("_")}
+    if "sets" in public:  # #508 E6: `is_cluster` e interno (filtro do e1RM), fora do contrato `ExerciseSetOut`
+        public["sets"] = [{k: v for k, v in s.items() if k != IS_CLUSTER_COLUMN} for s in public["sets"]]
     public["e1rm_reps"] = item.get("_e1rm_reps")
     public["e1rm_reliable"] = e1rm_reliable(item)
     return public
@@ -1467,7 +1476,8 @@ SELECT
   es.measure                AS measure,
   es.duration_seconds       AS duration_seconds,
   NULL                      AS rest_seconds,
-  NULL                      AS notes
+  NULL                      AS notes,
+  es.is_cluster             AS is_cluster
 FROM ("""
 
 _BATCH_SELECTION_SQL = f"""

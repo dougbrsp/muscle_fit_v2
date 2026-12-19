@@ -7,6 +7,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from app import workout_sessions
+from app.domain import effective_intensity
 from app.domain import progression_engine as pe
 from app.domain.strength import live
 from app.domain.strength.generation import build_strength_item
@@ -272,8 +273,6 @@ def test_filtro_de_tipos_do_plano():
 def _get_sessao(monkeypatch, sets, *, deload_source=None, plan=None, convention=None, teto=Decimal(90), e1rm=None, prescription=None, intensidade=None):
     import json
 
-    from app.domain import effective_intensity
-
     def _intensidade(conn, exercise_id):
         if intensidade is None:
             raise RuntimeError("sem leitura")  # GET cai na carga congelada (sem e1RM)
@@ -308,7 +307,9 @@ def _get_sessao(monkeypatch, sets, *, deload_source=None, plan=None, convention=
     monkeypatch.setattr(workout_sessions, "_strength_pair_inputs_bulk", lambda *a: {7: (Decimal("2.5"), teto)})
     monkeypatch.setattr(workout_sessions, "read_pair_load_convention", lambda *a: convention)
     monkeypatch.setattr(workout_sessions, "_strength_current_e1rm", lambda c, u, pairs, *a: e1rm or {})
-    monkeypatch.setattr(effective_intensity, "resolve_for_logged_exercise", _intensidade)
+    monkeypatch.setattr(
+        effective_intensity, "resolve_for_logged_exercises", lambda conn, ids: {i: _intensidade(conn, i) for i in ids}
+    )
     return workout_sessions.get_session_detail(1, type("I", (), {"user_id": 1})())
 
 
