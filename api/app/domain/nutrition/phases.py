@@ -283,6 +283,11 @@ class PhasePeriod:
     end: date
 
 
+def period_is_over(period: PhasePeriod, today: date, cancelled: bool = False) -> bool:
+    """Encerrado = cancelado ou terminou antes de `today` (o dia do fim ainda conta como ativo). Dono da regra (#595)."""
+    return bool(cancelled) or period.end < today
+
+
 # Duração máxima (dias, inclusivos) de um período com data (#385 L93c2; defaults de desenho: refeed curto, diet break
 # de até 4 semanas).
 MAX_REFEED_PERIOD_DAYS: Final[int] = 3

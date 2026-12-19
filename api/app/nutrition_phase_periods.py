@@ -112,9 +112,10 @@ def _period(row: Mapping[str, Any]) -> phases.PhasePeriod:
     return phases.PhasePeriod(phases.PhaseKind(row["kind"]), _as_date(row["starts_on"]), _as_date(row["ends_on"]))
 
 
-def _public(row: Mapping[str, Any]) -> dict[str, Any]:
+def _public(row: Mapping[str, Any], today: date) -> dict[str, Any]:
     out = {key: row.get(key) for key in ("id", "user_id", "kind", "starts_on", "ends_on", "created_at", "cancelled_at")}
     out["cancelled"] = row.get("cancelled_at") is not None
+    out["ended"] = phases.period_is_over(_period(row), today, out["cancelled"])  # a regra é do dono; o front só filtra
     return out
 
 
@@ -171,7 +172,8 @@ def list_phase_periods(
             else:
                 cur.execute(LIST_SQL, (alvo, LIST_LIMIT))
                 rows = cur.fetchall() or []
-    return {"user_id": alvo, "items": [_public(row) for row in rows], "constants": _constants()}
+        hoje = _today_for(conn, alvo)
+    return {"user_id": alvo, "items": [_public(row, hoje) for row in rows], "constants": _constants()}
 
 
 @router.post("", status_code=201)
@@ -190,14 +192,15 @@ def create_phase_period(
             cur.execute(ACTIVE_FOR_UPDATE_SQL, (alvo,))
             for row in cur.fetchall() or []:
                 if phases.periods_overlap(novo, _period(row)):
-                    raise _error(409, phases.ERR_PHASE_PERIOD_OVERLAP, period=jsonable_encoder(_public(row)))
+                    raise _error(409, phases.ERR_PHASE_PERIOD_OVERLAP, period=jsonable_encoder(_public(row, _today_for(conn, alvo))))
             cur.execute(INSERT_SQL, (alvo, novo.kind.value, novo.start, novo.end))
             cur.execute(BY_ID_SQL, (cur.lastrowid,))
             row = cur.fetchone()
         if not row:  # pragma: no cover - defesa: o INSERT acabou de escrever
             raise HTTPException(status_code=500, detail="Período não encontrado após gravar.")
         _rewrite_targets(conn, alvo, novo)
-    return {"status": "created", "item": _public(row)}
+        hoje = _today_for(conn, alvo)
+    return {"status": "created", "item": _public(row, hoje)}
 
 
 @router.post("/{period_id}/cancel")
@@ -225,7 +228,8 @@ def cancel_phase_period(
                 row = cur.fetchone() or row
         if mudou:
             _rewrite_targets(conn, int(row["user_id"]), _period(row))
-    return {"status": "cancelled", "item": _public(row)}
+        hoje = _today_for(conn, int(row["user_id"]))
+    return {"status": "cancelled", "item": _public(row, hoje)}
 
 
 __all__ = ["has_table", "load_phase_periods", "reset_table_cache", "router"]

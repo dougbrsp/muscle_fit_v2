@@ -12,6 +12,8 @@ export type PhasePeriod = {
   created_at?: string | null;
   cancelled_at?: string | null;
   cancelled: boolean;
+  // Calculado pela API (cancelado ou fim já passou, no fuso do usuário); a home só mostra ended=false.
+  ended: boolean;
 };
 
 export type PhasePeriodList = {
