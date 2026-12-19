@@ -19,7 +19,7 @@ O usuário quer enviar o total de passos do dia a partir de um app ou atalho do 
 - Rotas do usuário com RBAC `corpo.indicadores`: `GET /steps` (ver; dias do período, último registro e média prontos), `POST /steps` (editar; mesmo upsert). Gestão dos tokens (`GET`/`POST /steps/ingest-tokens`, `DELETE /steps/ingest-tokens/{id}`) exige sessão de usuário: token MCP, dispositivo e token mestre recebem 403.
 - MCP: leitura `passos` (período) e escrita `registrar_passos` na seção `evolucao`, com `idempotency_key`. Nomes em português como as demais ferramentas (`registrar_sono`). Por não ser "só cria", `registrar_passos` fica fora da checagem de registro existente (`_EXISTING_LOOKUP`).
 
-- O token é o escopo: a ingestão não reavalia o RBAC a cada chamada. Se o usuário perder a permissão, os tokens já emitidos continuam válidos até serem revogados.
+- A ingestão reavalia `corpo.indicadores:editar` do dono a cada chamada (403 genérico se perdeu a permissão; mesma função de permissões do `require_permission`). A rota fica nas públicas aprovadas da guarda de cobertura (autenticação no handler, como `POST /mcp`).
 - A data aceita vai até hoje em UTC mais 1 dia (`local_date_max()`), a mesma regra das medidas corporais; um registro com data futura não aparece no GET.
 
 ## Consequências

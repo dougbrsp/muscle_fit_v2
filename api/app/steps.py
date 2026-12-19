@@ -18,7 +18,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
-from .access import require_permission
+from .access import require_permission, service as access_service
 from .body_measurements import local_date_max
 from .db import transaction
 from .domain import steps as dono
@@ -159,6 +159,9 @@ def require_ingest_token(authorization: Optional[str] = Header(default=None)) ->
             status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_TOKEN_DETAIL,
             headers={"WWW-Authenticate": "Bearer"},
         )
+    # RBAC reavaliado a cada chamada, pela mesma funcao do require_permission (403 generico).
+    perms = access_service.resolve_permissions(Identity(user_id=user_id, role="regular", source="session"))
+    access_service.require(perms, "corpo.indicadores", "editar")
     return user_id
 
 

@@ -197,6 +197,7 @@ def user(db, monkeypatch):
     """Sessao do usuario 7 com a permissao concedida (RBAC fora do escopo deste teste)."""
     monkeypatch.setattr(deps, "permissions_for_request", lambda request, identity: None)
     monkeypatch.setattr(deps.service, "require", lambda perms, resource, action: None)
+    monkeypatch.setattr(deps.service, "resolve_permissions", lambda identity: None)
     return _app(Identity(user_id=7, role="regular", source="session"))
 
 
@@ -278,6 +279,21 @@ def test_token_de_um_usuario_grava_so_nele_e_nao_revoga_o_alheio(user, db):
     assert user.delete("/steps/ingest-tokens/2").status_code == 404  # token do 8 pela sessao do 7
     assert db.tokens[1]["revoked_at"] is None
     assert [t["id"] for t in outro.get("/steps/ingest-tokens").json()["items"]] == [2]
+
+
+def test_ingestao_reavalia_rbac_do_dono(user, db, monkeypatch):
+    raw = _token(user)
+    body = {"date": D(0), "steps": 10, "source": "a"}
+    assert _ingest(user, raw, **body).status_code == 200
+
+    def negar(perms, resource, action):
+        assert (resource, action) == ("corpo.indicadores", "editar")
+        raise deps.service.forbidden()
+
+    db.steps.clear()
+    monkeypatch.setattr(deps.service, "require", negar)
+    r = _ingest(user, raw, **body)
+    assert r.status_code == 403 and db.steps == {}
 
 
 def test_limite_de_tokens_ativos(user, db):
