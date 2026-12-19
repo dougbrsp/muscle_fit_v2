@@ -130,11 +130,10 @@ def test_coeficiente_so_no_modo_neat():
 
 
 # --- passos -----------------------------------------------------------------------------------------------------------
-def test_resolve_passos_dia_avg7_e_sem_dados():
-    assert neat.resolve_steps(9000) == neat.StepsInput(9000.0, "day")
-    media = neat.resolve_steps(None, [(date(2026, 12, 14), 8000), (date(2026, 12, 15), 10000)])
-    assert media == neat.StepsInput(9000.0, "avg7", date(2026, 12, 15))
-    assert neat.resolve_steps(None, []) == neat.NO_STEPS
+def test_resolve_passos_dia_avg7_e_sem_dados():  # a regra por data tem os testes da fase 2 (test_nutricao_neat_fase2_591.py)
+    hoje = date(2026, 12, 16)
+    assert neat.resolve_steps({date(2026, 12, 15): 9000}, date(2026, 12, 15), hoje) == neat.StepsInput(9000.0, "day")
+    assert neat.resolve_steps({}, hoje, hoje) == neat.NO_STEPS
 
 
 def test_caminhada_gera_passos_bike_nao():

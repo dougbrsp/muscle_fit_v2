@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -38,6 +38,7 @@ from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition import weekly_checkin as wc
 from .domain.nutrition.plan import plan_in_force
 from .domain.nutrition.subject import resolve_subject
+from .domain.steps import STEPS_AVG_WINDOW_DAYS
 from .domain.nutrition.weekly_budget import intake_macros, target_macros
 from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
@@ -60,6 +61,8 @@ from .nutrition_targets_service import (
     load_published_plans,
     load_user_inputs,
     read_targets,
+    load_steps_by_day,
+    steps_input_for_day,
     settings_from_row,
 )
 from .request_models import NutritionCheckinSettingsIn
@@ -292,11 +295,19 @@ def _build_inputs(
         scale_bmr_kcal=sujeito.scale_bmr_kcal,
         ffm_age_days=sujeito.ffm_age_days,
         plan_id=plan_id,
+        # #591: passos reais do dia de referência (hoje: o maior entre o registrado e a média); só no plano NEAT.
+        steps=_checkin_steps(cur, aluno, hoje) if settings.is_neat else None,
         adaptive=_adaptive_week(cur, aluno, settings, week_start, hoje) if settings.is_adaptive else None,
         previous=None if anterior is None else wc.PreviousCheckin(
             verdict=anterior.get("verdict"), reasons=tuple((_json(anterior.get("result_json")) or {}).get("reasons") or ()),
         ),
     )
+
+
+def _checkin_steps(cur: Any, aluno: int, hoje: date) -> Any:
+    """Passos do plano NEAT no check-in: a mesma leitura e regra da meta do dia (provedor + `neat.resolve_steps`)."""
+    janela = hoje - timedelta(days=STEPS_AVG_WINDOW_DAYS)
+    return steps_input_for_day(load_steps_by_day(cur, aluno, janela, hoje), hoje, hoje)
 
 
 def _adaptive_week(cur: Any, aluno: int, settings: Any, week_start: date, hoje: date) -> Optional[wc.AdaptiveWeek]:

@@ -40,7 +40,7 @@ Os modos atuais estimam a rotina fora do exercício por um fator × TMB. Quem me
 
 ## Política de passos
 
-- O dia corrente parcial entra como `day` (o que já foi registrado até agora, sem projeção).
+- Fase 1: o dia corrente parcial entrava como `day` (substituído pela regra de hoje da fase 2, abaixo).
 - 0 passos conta como ausente: o dia cai para a média de 7 dias (`avg7`, com aviso); sem nenhum registro, o gasto é desconhecido e a meta não publica.
 - A lista de atividades que geram passos (`STEP_PATTERNS`) é do dono da classificação, `intervals_activity_kind.py`, e é subconjunto de `CARDIO_PATTERNS`. `trilha` e `esteira` passam a contar como cardio, equivalentes em português de `trail` e `treadmill`, que já contavam.
 
@@ -56,14 +56,15 @@ Os modos atuais estimam a rotina fora do exercício por um fator × TMB. Quem me
 
 ## Limites conhecidos
 
-- `generates_steps` casa por substring de tipo mais rótulo, com a mesma heurística do classificador. Um treino misto com "corrida" no nome é descartado do cardio.
-- `generates_steps` casa por substring; na fase 2 passa a casar por token ou por `sport_type`.
-- Os passos do dia corrente são parciais (o dia ainda não fechou).
-- Ambos ficam como pendência da fase 2.
+- `generates_steps` casa palavra ou termo inteiro (inclusive partes de CamelCase, como `TrailRun`), em tipo e rótulo. Um treino misto com "corrida" no nome segue descartado do cardio; só sinônimos fora de `STEP_PATTERNS` escapam.
+- Os passos de hoje são parciais; a regra de hoje (fase 2) protege contra o subregistro, mas não projeta o dia.
 
-## Pendências da fase 2
+## Fase 2: passos reais (#591)
 
-- Ponto de injeção dos passos: `nutrition_targets_service.load_steps_by_day` (marcado com `shortcut:`), a ligar ao dado da #590.
-- Check-in semanal: o motor já usa `NeatInput` e `DayContext.steps` (`CheckinInputs.steps`), mas `nutrition_checkins.py` ainda não passa `steps` ao `CheckinInputs`; a fase 2 liga isso. Sem passos devolve `neat_steps_missing`.
-- Decisão sobre o dia parcial: manter como `day` ou projetar/ignorar até o dia fechar.
-
+- Leitura única: `load_steps_by_day` lê `daily_steps` por `app.steps.load_daily_steps` e aplica `domain.steps.daily_max`; a média é a do dono (`domain.steps.avg7`, inteiro, meio para cima). `neat.resolve_steps` não soma nem faz média própria. Schema sem `daily_steps` = sem passos.
+- Passos do dia, por data: passado = o registrado, ou a média dos 7 dias anteriores registrados (`avg7`); futuro = a média dos 7 dias até hoje (`avg7`); hoje (dia aberto) = o MAIOR entre o registrado hoje e a média dos 7 dias anteriores (1.500 contra média de 8.000 dá 8.000, fonte `avg7`; 12.000 contra 8.000 dá 12.000, fonte `day`). Empate fica com `day`. A regra de hoje é do NEAT (`neat.py`), sem número novo.
+- Limites conhecidos da fase 2: (1) passo 0 conta como ausência só no NEAT (decisão da fase 1), então a média do NEAT ignora zeros e pode diferir da `avg7` do dono mostrada na tela e no MCP; (2) dias futuros usam a média até hoje, que inclui o total parcial de hoje; (3) o check-in recebe um único valor de passos (o de hoje) para toda a janela.
+- Sem nenhum registro: `NO_STEPS`, o gasto fica desconhecido e o plano não publica (`neat_steps_missing`). Com registro, a prévia e a publicação liberam. A data do último registro segue na tela.
+- A contagem de atividades importadas no plano NEAT exclui as que geram passos, como a meta (`imported_counted_from_extras`).
+- Check-in semanal: `CheckinInputs.steps` recebe os passos de hoje pelo mesmo provedor e regra.
+- Impacto em produção: nenhum plano publicado em `neat_steps` (0 de 10 em 19/12); os demais modos não mudam (GOLDEN idênticos).

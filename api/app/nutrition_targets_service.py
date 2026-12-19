@@ -87,6 +87,7 @@ from .domain.nutrition.plan import (
     training_kcal_of_day,
 )
 from .domain.nutrition.strategy import Strategy
+from .domain.steps import daily_max
 from .domain.nutrition.subject import NAVY_SITE_FIELDS, Reading, ResolvedSubject, SubjectSeries, resolve_subject
 from .intelligence.dashboard.time_windows import user_today_for
 from .intervals_activity_kind import classify
@@ -102,11 +103,13 @@ from .nutrition_energy_service import (
 )
 from .nutrition_phase_periods import load_phase_periods
 from .nutrition_planned_training import load_planned_training
-from .nutrition_schema import _has_column, has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
+from .steps import load_daily_steps
+from .nutrition_schema import _has_column, _has_tables, has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
 
 logger = logging.getLogger(__name__)
 
 PLANS_TABLE = "nutrition_plans"
+STEPS_TABLE = "daily_steps"
 TARGETS_TABLE = "nutrition_daily_targets"
 PUBLISHED = "published"
 
@@ -313,19 +316,17 @@ def has_plan_kcal_per_step_column(cursor: Any) -> bool:
     return _has_column(cursor, PLANS_TABLE, PLAN_KCAL_PER_STEP_COLUMN)
 
 
-def load_steps_by_day(cur: Any, user_id: int, date_from: date, date_to: date) -> dict[date, float]:
-    """Passos registrados por dia (#591), entrada do modo NEAT.
-    shortcut: devolve "sem dados" até o merge da #590 (dona do dado de passos); a fase 2 liga aqui
-    `domain/steps.steps_for_day` e o modo NEAT passa a publicar."""
-    return {}
+def load_steps_by_day(cur: Any, user_id: int, date_from: date, date_to: date) -> dict[date, int]:
+    """Passos por dia (#591 fase 2): linhas de `daily_steps` no período, o maior valor do dia pelo dono `domain/steps`
+    (`daily_max`). Schema sem a tabela (anterior à #590) = sem passos."""
+    if not _has_tables(cur, (STEPS_TABLE,)):
+        return {}
+    return {d: v[0] for d, v in daily_max(load_daily_steps(cur, user_id, date_from, date_to)).items()}
 
 
-def steps_input_for_day(steps_by_day: dict[date, float], day: date, today: date) -> neat_mod.StepsInput:
-    """Passos do dia ou a média dos registros dos 7 dias antes (dia futuro: os 7 antes de amanhã). Regra no dono `neat`."""
-    referencia = min(day, today + timedelta(days=1))
-    janela = referencia - timedelta(days=neat_mod.STEPS_AVG_WINDOW_DAYS)
-    recentes = [(d, p) for d, p in steps_by_day.items() if janela <= d < referencia]
-    return neat_mod.resolve_steps(steps_by_day.get(day) if day <= today else None, recentes)
+def steps_input_for_day(steps_by_day: dict[date, int], day: date, today: date) -> neat_mod.StepsInput:
+    """Passos do dia no plano NEAT. Regra no dono `neat.resolve_steps` (sobre `domain/steps`)."""
+    return neat_mod.resolve_steps(steps_by_day, day, today)
 
 
 def settings_from_row(row: dict[str, Any]) -> PlanSettings:
@@ -458,7 +459,7 @@ class UserInputs:
     # Retrato do treino previsto de HOJE (#385 L95a, migração 129); None = sem retrato (meta e hash como antes).
     planned_training: Optional[PlannedTraining] = None
     # #591: passos por dia (só com plano NEAT em jogo; vazio = sem registro).
-    steps: dict[date, float] = field(default_factory=dict)
+    steps: dict[date, int] = field(default_factory=dict)
 
     def covers(self, plans: Iterable[PlanSettings]) -> bool:
         """As entradas têm o histórico (ou a falha registrada) de TODO modo adaptativo dos `plans`?"""
@@ -601,7 +602,7 @@ def load_user_inputs(
         extras_loaded=com_extras,
         phase_inputs=fases,
         steps=(
-            load_steps_by_day(cur, uid, date_from - timedelta(days=neat_mod.STEPS_AVG_WINDOW_DAYS), fim_sessoes)
+            load_steps_by_day(cur, uid, min(date_from, today) - timedelta(days=neat_mod.STEPS_AVG_WINDOW_DAYS), fim_sessoes)
             if any(plano.is_neat for plano in planos) else {}
         ),
         **_load_energy(cur, uid, today, series, planos, fases, previsto),
@@ -651,13 +652,14 @@ def without_day_phase(inputs: UserInputs) -> UserInputs:
     return replace(inputs, phase_inputs=None)
 
 
-def imported_counted_from_extras(extras: Iterable[ExtraActivity]) -> int:
+def imported_counted_from_extras(extras: Iterable[ExtraActivity], exclude_step_activities: bool = False) -> int:
     """Atividades importadas que CONTAM no dia nos modos que não leem o histórico adaptativo (explícito/automático). O dono
     da normalização, dos tetos, das exclusões do usuário e da desduplicação é `activity_energy` (via
     `energy_expenditure.extra_activity_kcal`); aqui só se lê o resultado, SEM depender da sincronização em dia (o diário
-    conta a atividade importada do mesmo jeito). Modo embutido não carrega extras nem previsto: o previsto nunca vale ali."""
+    conta a atividade importada do mesmo jeito). No plano NEAT (`exclude_step_activities`) as que geram passos não contam, como na
+    meta (#591). Modo embutido não carrega extras nem previsto: o previsto nunca vale ali."""
     itens = tuple(extras)
-    return sum(1 for linha in (extra_activity_kcal(itens).lines if itens else ()) if linha.excluded_reason is None)
+    return sum(1 for linha in (extra_activity_kcal(itens, exclude_step_activities=exclude_step_activities).lines if itens else ()) if linha.excluded_reason is None)
 
 
 def compute_day(
@@ -686,7 +688,7 @@ def compute_day(
             historico_indisponivel = True
     importadas = (
         historico.counted_imported_on(day) if settings.is_adaptive and historico is not None
-        else imported_counted_from_extras(inputs.extra_activities.get(day, ()))
+        else imported_counted_from_extras(inputs.extra_activities.get(day, ()), settings.is_neat)
     )  # fato único do previsto (ADR 0059): a MESMA contagem do diário (`DayActivity.counted`)
     contexto = day_context_for(
         day, today, inputs.sessions.get(day, ()), extras,
