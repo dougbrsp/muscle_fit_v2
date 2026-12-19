@@ -531,147 +531,76 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             )}
           </SimpleGrid>
 
-          {ranges && (
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <NumberInput
+              label="Peso-alvo (kg)"
+              value={form.goalWeight}
+              onChange={(goalWeight) => update({ goalWeight })}
+              {...bounds(NUTRITION_FORM_RANGES.weight_kg)}
+              decimalScale={1}
+              decimalSeparator=","
+            />
+            <NumberInput
+              label="% de gordura alvo"
+              description={stopBodyFatHint(form.strategy)}
+              value={form.goalBodyFat}
+              onChange={(goalBodyFat) => update({ goalBodyFat })}
+              {...bounds(NUTRITION_FORM_RANGES.body_fat_percent)}
+              decimalScale={1}
+              decimalSeparator=","
+              suffix="%"
+            />
+          </SimpleGrid>
+
+          {!adaptativo && !neat && (
             <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-              {!form.manualOn && (
-                <NumberInput
-                  label="Proteína (g/kg)"
-                  description={[proteinBasis, rangeHint(ranges.protein_g_per_kg, ' g/kg')].filter(Boolean).join(' · ')}
-                  value={form.protein}
-                  onChange={(protein) => update({ protein })}
-                  {...bounds(ranges.protein_g_per_kg)}
-                  step={0.1}
-                  decimalScale={2}
-                  decimalSeparator=","
-                  error={erroDoCampo('protein_g_per_kg')}
+              <Stack gap={4} data-testid="fator-atividade">
+                <Select
+                  label="Fator de atividade"
+                  data={[
+                    { value: 'level', label: 'Escala de nível' },
+                    { value: 'number', label: 'Número' },
+                  ]}
+                  value={form.activityFactorUnit}
+                  onChange={(unit) => update({ activityFactorUnit: unit === 'number' ? 'number' : 'level' })}
+                  allowDeselect={false}
+                  data-testid="fator-modo"
                 />
-              )}
-              {!form.manualOn && !balanceOn && !precisaEscolher && (
-                <Stack gap={4} data-testid="gordura-campo">
-                  <Select
-                    label="Unidade da gordura"
-                    data={[
-                      { value: 'percent', label: '% das kcal' },
-                      { value: 'gkg', label: 'g/kg' },
-                    ]}
-                    value={form.fatUnit}
-                    onChange={(fatUnit) => update({ fatUnit: fatUnit === 'gkg' ? 'gkg' : 'percent' })}
-                    allowDeselect={false}
-                    data-testid="gordura-unidade"
+                {fatorNumero && (
+                  <NumberInput
+                    label="Fator (número)"
+                    description={
+                      automatico
+                        ? 'Vale para a rotina fora do exercício nos dias sincronizados; sem sincronização vale o fator da escala.'
+                        : 'Substitui o fator da escala de nível na conta do gasto.'
+                    }
+                    value={form.activityFactor}
+                    onChange={(activityFactor) => update({ activityFactor })}
+                    min={ACTIVITY_FACTOR_MIN}
+                    max={ACTIVITY_FACTOR_MAX}
+                    step={ACTIVITY_FACTOR_STEP}
+                    decimalScale={ACTIVITY_FACTOR_DECIMALS}
+                    decimalSeparator=","
+                    allowNegative={false}
+                    clampBehavior="none"
+                    error={erroFator}
+                    data-testid="fator-numero"
                   />
-                  {form.fatUnit === 'gkg' ? (
-                    <NumberInput
-                      label="Gordura (g/kg)"
-                      description={['Por kg do peso corporal total registrado.', rangeHint(fatGPerKgWarningRange(form.strategy), ' g/kg')]
-                        .filter(Boolean)
-                        .join(' · ')}
-                      value={form.fatGPerKg}
-                      onChange={(fatGPerKg) => update({ fatGPerKg })}
-                      min={0}
-                      allowNegative={false}
-                      step={0.1}
-                      decimalScale={FAT_G_PER_KG_DECIMALS}
-                      decimalSeparator=","
-                      error={erroDoCampo('fat_g_per_kg') ?? (gkgVazio ? FAT_G_PER_KG_LABELS['param_out_of_range:fat_g_per_kg'] : undefined)}
-                      data-testid="gordura-gkg"
-                    />
-                  ) : (
-                    <NumberInput
-                      label="Gordura (% das kcal)"
-                      description={rangeHint(ranges.fat_kcal_share, '%', true)}
-                      value={form.fatPercent}
-                      onChange={(fatPercent) => update({ fatPercent })}
-                      {...percentBounds(ranges.fat_kcal_share)}
-                      step={1}
-                      decimalScale={1}
-                      decimalSeparator=","
-                      suffix="%"
-                    />
-                  )}
-                  {fatGkgOn && preview && !semSalvar && (
-                    <Text size="xs" c="var(--mf-ink-2)" data-testid="gordura-gkg-previa">
-                      Rascunho salvo: {formatKcal(preview.target.kcal)} · proteína {formatNumberOrDash(preview.target.protein_g, 0)} g ·
-                      carboidrato {formatNumberOrDash(preview.target.carbs_g, 0)} g · gordura {formatNumberOrDash(preview.target.fat_g, 0)} g
-                      {preview.calorie_balance?.weight_kg != null
-                        ? ` · peso de referência ${formatNumberOrDash(preview.calorie_balance.weight_kg, 1)} kg`
-                        : ''}
-                    </Text>
-                  )}
-                </Stack>
-              )}
-              {form.fatUnit === 'gkg' && (form.manualOn || balanceOn) && (
-                <Text size="sm" c="var(--mf-ink-2)" data-testid="gordura-gkg-oculta">
-                  {FAT_G_PER_KG_LABELS.fat_g_per_kg_with_balance_or_manual_targets}
-                </Text>
-              )}
-              {usaRitmo && !balanceOn && !precisaEscolher && (
-                <NumberInput
-                  label="Ritmo de perda (% do peso por semana)"
-                  description={rangeHint(ranges.weekly_rate_share, '%', true)}
-                  value={form.ratePercent}
-                  onChange={(ratePercent) => update({ ratePercent })}
-                  {...percentBounds(ranges.weekly_rate_share)}
-                  step={0.1}
-                  decimalScale={2}
-                  decimalSeparator=","
-                  suffix="%"
-                />
-              )}
-              {usaSuperavit && !balanceOn && (
-                <NumberInput
-                  label="Superávit (% do gasto)"
-                  description={rangeHint(surplusRange, '%', true)}
-                  value={form.surplusPercent}
-                  onChange={(surplusPercent) => update({ surplusPercent })}
-                  {...percentBounds(surplusRange)}
-                  step={1}
-                  decimalScale={1}
-                  decimalSeparator=","
-                  suffix="%"
-                />
-              )}
-              {usaCarboMinimo && !balanceOn && !precisaEscolher && !fatGkgOn && (
-                <NumberInput
-                  label="Carboidrato mínimo (g/kg)"
-                  description={rangeHint(ranges.carb_min_g_per_kg, ' g/kg')}
-                  value={form.carbMin}
-                  onChange={(carbMin) => update({ carbMin })}
-                  {...bounds(ranges.carb_min_g_per_kg)}
-                  step={0.5}
-                  decimalScale={2}
-                  decimalSeparator=","
-                />
-              )}
-              {balanceOn && (
-                <Text size="sm" c="var(--mf-ink-2)" data-testid="ajuste-percentual-oculta">
-                  No ajuste calórico percentual, gordura (% das kcal), ritmo, superávit e carboidrato mínimo não se aplicam: a
-                  meta sai do percentual sobre o gasto.
-                </Text>
-              )}
-              {usaAjusteManutencao && !!ajusteManutencao && (
-                <Text size="sm" c="var(--mf-ink-2)">
-                  Ajuste da manutenção em vigor: {ajusteManutencao > 0 ? '+' : ''}
-                  {ajusteManutencao} kcal por dia sobre o gasto. Quem o muda é o check-in semanal; salvar mantém o valor.
-                </Text>
-              )}
+                )}
+                {fatorNumero && corpoDoFator !== null && (
+                  <Text size="xs" c="var(--mf-ink-2)" aria-live="polite" data-testid="fator-base">
+                    {previaFator.isError
+                      ? nutritionErrorInfo(previaFator.error, 'Não foi possível calcular a base agora.').message
+                      : tdeeFator?.base_kcal != null
+                        ? `Base (TMB × fator): ${formatKcal(tdeeFator.base_kcal)}${tdeeFator.activity_factor_label ? ` · ${tdeeFator.activity_factor_label}` : ''}`
+                        : previaFator.isFetching
+                          ? 'Calculando a base…'
+                          : 'Base indisponível: faltam dados do perfil (TMB).'}
+                  </Text>
+                )}
+              </Stack>
             </SimpleGrid>
           )}
-
-          <Select
-            label="Prioridade de macros"
-            description={
-              balanceOn
-                ? 'No ajuste calórico percentual a gordura fica em g/kg: a prioridade não se aplica e o plano usa a equilibrada.'
-                : fatGkgOn
-                  ? FAT_G_PER_KG_LABELS.fat_g_per_kg_with_macro_priority
-                  : 'Como o motor reparte as calorias que sobram depois da proteína.'
-            }
-            data={[...MACRO_PRIORITY_OPTIONS]}
-            value={form.macroPriority}
-            onChange={(macroPriority) => update({ macroPriority: macroPriority ?? DEFAULT_MACRO_PRIORITY })}
-            disabled={form.manualOn || balanceOn || fatGkgOn}
-            allowDeselect={false}
-          />
 
           <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
             <Select
@@ -694,16 +623,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               }}
               allowDeselect={false}
             />
-            {automatico ? (
-              <Select
-                label="Rotina fora do exercício"
-                description="Como é o seu dia sem contar o treino. O treino e o cardio medidos pelo Intervals entram à parte."
-                data={[...ROUTINE_LEVEL_OPTIONS]}
-                value={form.activityLevel ?? DEFAULT_ROUTINE_LEVEL}
-                onChange={(activityLevel) => update({ activityLevel: activityLevel ?? DEFAULT_ROUTINE_LEVEL })}
-                allowDeselect={false}
-              />
-            ) : neat ? null : ( // #591: o NEAT não usa a escala do fator; o valor fica no estado e no corpo
+            {!automatico && !neat && ( // #591: o NEAT não usa a escala do fator; o valor fica no estado e no corpo
               <Select
                 label="Nível de atividade"
                 description={
@@ -721,162 +641,102 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             )}
           </SimpleGrid>
 
-          {neat && (
-            <Stack gap={4} data-testid="neat-passos">
-              <NumberInput
-                label="kcal por passo"
-                description={`Vazio usa o padrão do motor: ${NEAT_DEFAULT_COEFFICIENT.kcal_per_kg_per_km.toLocaleString('pt-BR')} kcal/kg/km × peso × passada (${NEAT_DEFAULT_COEFFICIENT.stride_height_ratio.toLocaleString('pt-BR')} × altura). Líquido, acima do repouso.`}
-                placeholder="Padrão (peso e altura)"
-                value={form.kcalPerStep}
-                onChange={(kcalPerStep) => update({ kcalPerStep })}
-                min={KCAL_PER_STEP_MIN}
-                max={KCAL_PER_STEP_MAX}
-                step={KCAL_PER_STEP_STEP}
-                decimalScale={KCAL_PER_STEP_DECIMALS}
-                decimalSeparator=","
-                allowNegative={false}
-                clampBehavior="none"
-                error={erroCoef}
-                data-testid="neat-coeficiente"
+          {automatico && (
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <Select
+                label="Rotina fora do exercício"
+                description="Como é o seu dia sem contar o treino. O treino e o cardio medidos pelo Intervals entram à parte."
+                data={[...ROUTINE_LEVEL_OPTIONS]}
+                value={form.activityLevel ?? DEFAULT_ROUTINE_LEVEL}
+                onChange={(activityLevel) => update({ activityLevel: activityLevel ?? DEFAULT_ROUTINE_LEVEL })}
+                allowDeselect={false}
               />
-              <Button
-                variant="subtle"
-                size="compact-sm"
-                style={{ alignSelf: 'flex-start' }}
-                onClick={() => update({ kcalPerStep: '' })}
-                disabled={form.kcalPerStep === ''}
-                data-testid="neat-coeficiente-padrao"
-              >
-                Voltar ao padrão
-              </Button>
-              {corpoDoFator !== null && (
-                <Stack gap={4} aria-live="polite" data-testid="neat-composicao">
-                  {previaFator.isError ? (
-                    <Text size="xs" c="var(--mf-ink-2)">
-                      {nutritionErrorInfo(previaFator.error, 'Não foi possível calcular o NEAT agora.').message}
-                    </Text>
-                  ) : tdeeFator?.neat_label || neatSemPassos ? (
-                    <>
-                      {neatSemPassos && (
-                        <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-sem-passos">
-                          {neatSemPassos.label} {NEAT_STEPS_SOURCE_HINT}
-                        </Text>
-                      )}
-                      {tdeeFator?.neat_label && (
-                        <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-rotulo">
-                          {tdeeFator.neat_label}
-                        </Text>
-                      )}
-                      {neatMedia && (
-                        <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-media">
-                          {neatMedia}
-                        </Text>
-                      )}
-                      {!neatSemPassos && alvoPrevia?.tdee_breakdown && <TdeeBreakdownLines breakdown={alvoPrevia.tdee_breakdown} />}
-                      {!neatSemPassos && (
-                        <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-alvo">
-                          {`Alvo: ${formatKcal(alvoPrevia?.kcal)}${alvoPrevia?.kcal_delta == null ? '' : ` (ajuste ${alvoPrevia.kcal_delta > 0 ? '+' : ''}${formatNumberOrDash(alvoPrevia.kcal_delta, 0)} kcal)`}`}
-                        </Text>
-                      )}
-                    </>
-                  ) : previaFator.isFetching ? (
-                    <Text size="xs" c="var(--mf-ink-2)">Calculando o NEAT…</Text>
-                  ) : (
-                    <Text size="xs" c="var(--mf-ink-2)">NEAT indisponível: faltam dados do perfil (TMB, peso ou altura).</Text>
-                  )}
-                </Stack>
-              )}
-            </Stack>
+            </SimpleGrid>
           )}
 
-          {!adaptativo && !neat && (
-            <Stack gap={4} data-testid="fator-atividade">
-              <Select
-                label="Fator de atividade"
-                data={[
-                  { value: 'level', label: 'Escala de nível' },
-                  { value: 'number', label: 'Número' },
-                ]}
-                value={form.activityFactorUnit}
-                onChange={(unit) => update({ activityFactorUnit: unit === 'number' ? 'number' : 'level' })}
-                allowDeselect={false}
-                data-testid="fator-modo"
-              />
-              {fatorNumero && (
+          {neat && (
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <Stack gap={4} data-testid="neat-passos">
                 <NumberInput
-                  label="Fator (número)"
-                  description={
-                    automatico
-                      ? 'Vale para a rotina fora do exercício nos dias sincronizados; sem sincronização vale o fator da escala.'
-                      : 'Substitui o fator da escala de nível na conta do gasto.'
-                  }
-                  value={form.activityFactor}
-                  onChange={(activityFactor) => update({ activityFactor })}
-                  min={ACTIVITY_FACTOR_MIN}
-                  max={ACTIVITY_FACTOR_MAX}
-                  step={ACTIVITY_FACTOR_STEP}
-                  decimalScale={ACTIVITY_FACTOR_DECIMALS}
+                  label="kcal por passo"
+                  description={`Vazio usa o padrão do motor: ${NEAT_DEFAULT_COEFFICIENT.kcal_per_kg_per_km.toLocaleString('pt-BR')} kcal/kg/km × peso × passada (${NEAT_DEFAULT_COEFFICIENT.stride_height_ratio.toLocaleString('pt-BR')} × altura). Líquido, acima do repouso.`}
+                  placeholder="Padrão (peso e altura)"
+                  value={form.kcalPerStep}
+                  onChange={(kcalPerStep) => update({ kcalPerStep })}
+                  min={KCAL_PER_STEP_MIN}
+                  max={KCAL_PER_STEP_MAX}
+                  step={KCAL_PER_STEP_STEP}
+                  decimalScale={KCAL_PER_STEP_DECIMALS}
                   decimalSeparator=","
                   allowNegative={false}
                   clampBehavior="none"
-                  error={erroFator}
-                  data-testid="fator-numero"
+                  error={erroCoef}
+                  data-testid="neat-coeficiente"
                 />
-              )}
-              {fatorNumero && corpoDoFator !== null && (
-                <Text size="xs" c="var(--mf-ink-2)" aria-live="polite" data-testid="fator-base">
-                  {previaFator.isError
-                    ? nutritionErrorInfo(previaFator.error, 'Não foi possível calcular a base agora.').message
-                    : tdeeFator?.base_kcal != null
-                      ? `Base (TMB × fator): ${formatKcal(tdeeFator.base_kcal)}${tdeeFator.activity_factor_label ? ` · ${tdeeFator.activity_factor_label}` : ''}`
-                      : previaFator.isFetching
-                        ? 'Calculando a base…'
-                        : 'Base indisponível: faltam dados do perfil (TMB).'}
-                </Text>
-              )}
-            </Stack>
+                <Button
+                  variant="subtle"
+                  size="compact-sm"
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={() => update({ kcalPerStep: '' })}
+                  disabled={form.kcalPerStep === ''}
+                  data-testid="neat-coeficiente-padrao"
+                >
+                  Voltar ao padrão
+                </Button>
+                {corpoDoFator !== null && (
+                  <Stack gap={4} aria-live="polite" data-testid="neat-composicao">
+                    {previaFator.isError ? (
+                      <Text size="xs" c="var(--mf-ink-2)">
+                        {nutritionErrorInfo(previaFator.error, 'Não foi possível calcular o NEAT agora.').message}
+                      </Text>
+                    ) : tdeeFator?.neat_label || neatSemPassos ? (
+                      <>
+                        {neatSemPassos && (
+                          <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-sem-passos">
+                            {neatSemPassos.label} {NEAT_STEPS_SOURCE_HINT}
+                          </Text>
+                        )}
+                        {tdeeFator?.neat_label && (
+                          <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-rotulo">
+                            {tdeeFator.neat_label}
+                          </Text>
+                        )}
+                        {neatMedia && (
+                          <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-media">
+                            {neatMedia}
+                          </Text>
+                        )}
+                        {!neatSemPassos && alvoPrevia?.tdee_breakdown && <TdeeBreakdownLines breakdown={alvoPrevia.tdee_breakdown} />}
+                        {!neatSemPassos && (
+                          <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-alvo">
+                            {`Alvo: ${formatKcal(alvoPrevia?.kcal)}${alvoPrevia?.kcal_delta == null ? '' : ` (ajuste ${alvoPrevia.kcal_delta > 0 ? '+' : ''}${formatNumberOrDash(alvoPrevia.kcal_delta, 0)} kcal)`}`}
+                          </Text>
+                        )}
+                      </>
+                    ) : previaFator.isFetching ? (
+                      <Text size="xs" c="var(--mf-ink-2)">Calculando o NEAT…</Text>
+                    ) : (
+                      <Text size="xs" c="var(--mf-ink-2)">NEAT indisponível: faltam dados do perfil (TMB, peso ou altura).</Text>
+                    )}
+                  </Stack>
+                )}
+              </Stack>
+            </SimpleGrid>
           )}
 
           {adaptativo && (
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
             <Select
-              label="Calorias do relógio"
-              description={adaptiveFieldHint('watch_calorie_mode')}
-              data={[...WATCH_CALORIE_MODE_OPTIONS]}
-              value={form.watchCalorieMode}
-              onChange={(modo) => update({ watchCalorieMode: (modo as NutritionWatchCalorieMode | null) ?? DEFAULT_WATCH_CALORIE_MODE })}
-              allowDeselect={false}
-              data-testid="plano-calorias-relogio"
-            />
+                label="Calorias do relógio"
+                description={adaptiveFieldHint('watch_calorie_mode')}
+                data={[...WATCH_CALORIE_MODE_OPTIONS]}
+                value={form.watchCalorieMode}
+                onChange={(modo) => update({ watchCalorieMode: (modo as NutritionWatchCalorieMode | null) ?? DEFAULT_WATCH_CALORIE_MODE })}
+                allowDeselect={false}
+                data-testid="plano-calorias-relogio"
+              />
+            </SimpleGrid>
           )}
-
-          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
-            <NumberInput
-              label="Refeições por dia"
-              description={rangeHint(NUTRITION_FORM_RANGES.meals_per_day, '')}
-              value={form.meals}
-              onChange={(meals) => update({ meals })}
-              {...bounds(NUTRITION_FORM_RANGES.meals_per_day)}
-              allowDecimal={false}
-            />
-            <NumberInput
-              label="% de gordura alvo"
-              description={stopBodyFatHint(form.strategy)}
-              value={form.goalBodyFat}
-              onChange={(goalBodyFat) => update({ goalBodyFat })}
-              {...bounds(NUTRITION_FORM_RANGES.body_fat_percent)}
-              decimalScale={1}
-              decimalSeparator=","
-              suffix="%"
-            />
-            <NumberInput
-              label="Peso-alvo (kg)"
-              value={form.goalWeight}
-              onChange={(goalWeight) => update({ goalWeight })}
-              {...bounds(NUTRITION_FORM_RANGES.weight_kg)}
-              decimalScale={1}
-              decimalSeparator=","
-            />
-          </SimpleGrid>
 
           <Stack gap="xs">
             <Switch
@@ -887,17 +747,19 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               onChange={(event) => update({ manualOn: event.currentTarget.checked, ...(event.currentTarget.checked ? { balanceOn: false } : {}) })}
             />
             {form.manualOn && (
-              <Select
-                label="Gramas manuais e treino"
-                description={MANUAL_TRAINING_MODE_HINTS[modosManuais.includes(form.manualMode) ? form.manualMode : DEFAULT_MANUAL_TRAINING_MODE]}
-                data={MANUAL_TRAINING_MODE_OPTIONS.filter((opcao) => modosManuais.includes(opcao.value))}
-                value={modosManuais.includes(form.manualMode) ? form.manualMode : DEFAULT_MANUAL_TRAINING_MODE}
-                onChange={(manualMode) => update({ manualMode: manualMode ?? DEFAULT_MANUAL_TRAINING_MODE })}
-                allowDeselect={false}
-              />
+              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                <Select
+                  label="Gramas manuais e treino"
+                  description={MANUAL_TRAINING_MODE_HINTS[modosManuais.includes(form.manualMode) ? form.manualMode : DEFAULT_MANUAL_TRAINING_MODE]}
+                  data={MANUAL_TRAINING_MODE_OPTIONS.filter((opcao) => modosManuais.includes(opcao.value))}
+                  value={modosManuais.includes(form.manualMode) ? form.manualMode : DEFAULT_MANUAL_TRAINING_MODE}
+                  onChange={(manualMode) => update({ manualMode: manualMode ?? DEFAULT_MANUAL_TRAINING_MODE })}
+                  allowDeselect={false}
+                />
+              </SimpleGrid>
             )}
             {form.manualOn && (
-              <SimpleGrid cols={{ base: 1, xs: 3 }} spacing="md">
+              <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
                 <NumberInput
                   label="Proteína (g)"
                   description={shareText(shares?.protein)}
@@ -951,7 +813,6 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               data-testid="deficit-modo"
             />
           )}
-
           <Stack gap="xs">
             {/* Cutting escolhe o modo no Select acima; o Switch fica para os demais (superávit, manutenção). */}
             {!usaRitmo && (
@@ -1012,29 +873,159 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             )}
           </Stack>
 
-          <PlanCycleDays
-            enabled={form.cycleOn}
-            // Ao limpar o ciclo a política volta ao padrão (o motor recusa compensação sem ciclo).
-            onEnabledChange={(cycleOn) => update({ cycleOn })}
-            policy={form.cyclePolicy}
-            onPolicyChange={(cyclePolicy) => update({ cyclePolicy })}
-            value={form.cycleDays}
-            onChange={(cycleDays) => update({ cycleDays })}
-            userId={userId}
-            week={semSalvar ? undefined : preview?.week}
-            manualOn={form.manualOn}
-            ignoredManualLabel={semSalvar ? null : ignoredManualLabel(preview)}
-          />
-          {form.cycleOn && preview && !semSalvar && <NutritionLimitations items={withoutDayWarnings(preview.warnings, preview.week)} title="Avisos do rascunho salvo" />}
-
-          {ehCutting && (
-            <PlanBreakRefeed
-              protocol={form.breakProtocol}
-              onProtocolChange={(breakProtocol) => update({ breakProtocol })}
-              days={form.refeedDays}
-              onDaysChange={(refeedDays) => update({ refeedDays })}
-            />
+          {ranges && (
+            <Stack gap="md">
+              {((usaRitmo && !balanceOn && !precisaEscolher) || (usaSuperavit && !balanceOn)) && (
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                  {usaRitmo && !balanceOn && !precisaEscolher && (
+                    <NumberInput
+                      label="Ritmo de perda (% do peso por semana)"
+                      description={rangeHint(ranges.weekly_rate_share, '%', true)}
+                      value={form.ratePercent}
+                      onChange={(ratePercent) => update({ ratePercent })}
+                      {...percentBounds(ranges.weekly_rate_share)}
+                      step={0.1}
+                      decimalScale={2}
+                      decimalSeparator=","
+                      suffix="%"
+                    />
+                  )}
+                  {usaSuperavit && !balanceOn && (
+                    <NumberInput
+                      label="Superávit (% do gasto)"
+                      description={rangeHint(surplusRange, '%', true)}
+                      value={form.surplusPercent}
+                      onChange={(surplusPercent) => update({ surplusPercent })}
+                      {...percentBounds(surplusRange)}
+                      step={1}
+                      decimalScale={1}
+                      decimalSeparator=","
+                      suffix="%"
+                    />
+                  )}
+                </SimpleGrid>
+              )}
+              {!form.manualOn && !balanceOn && !precisaEscolher && (
+                <Stack gap={4} data-testid="gordura-campo">
+                  <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                    <Select
+                      label="Unidade da gordura"
+                      data={[
+                        { value: 'percent', label: '% das kcal' },
+                        { value: 'gkg', label: 'g/kg' },
+                      ]}
+                      value={form.fatUnit}
+                      onChange={(fatUnit) => update({ fatUnit: fatUnit === 'gkg' ? 'gkg' : 'percent' })}
+                      allowDeselect={false}
+                      data-testid="gordura-unidade"
+                    />
+                    {form.fatUnit === 'gkg' ? (
+                      <NumberInput
+                        label="Gordura (g/kg)"
+                        description={['Por kg do peso corporal total registrado.', rangeHint(fatGPerKgWarningRange(form.strategy), ' g/kg')]
+                          .filter(Boolean)
+                          .join(' · ')}
+                        value={form.fatGPerKg}
+                        onChange={(fatGPerKg) => update({ fatGPerKg })}
+                        min={0}
+                        allowNegative={false}
+                        step={0.1}
+                        decimalScale={FAT_G_PER_KG_DECIMALS}
+                        decimalSeparator=","
+                        error={erroDoCampo('fat_g_per_kg') ?? (gkgVazio ? FAT_G_PER_KG_LABELS['param_out_of_range:fat_g_per_kg'] : undefined)}
+                        data-testid="gordura-gkg"
+                      />
+                    ) : (
+                      <NumberInput
+                        label="Gordura (% das kcal)"
+                        description={rangeHint(ranges.fat_kcal_share, '%', true)}
+                        value={form.fatPercent}
+                        onChange={(fatPercent) => update({ fatPercent })}
+                        {...percentBounds(ranges.fat_kcal_share)}
+                        step={1}
+                        decimalScale={1}
+                        decimalSeparator=","
+                        suffix="%"
+                      />
+                    )}
+                  </SimpleGrid>
+                  {fatGkgOn && preview && !semSalvar && (
+                    <Text size="xs" c="var(--mf-ink-2)" data-testid="gordura-gkg-previa">
+                      Rascunho salvo: {formatKcal(preview.target.kcal)} · proteína {formatNumberOrDash(preview.target.protein_g, 0)} g ·
+                      carboidrato {formatNumberOrDash(preview.target.carbs_g, 0)} g · gordura {formatNumberOrDash(preview.target.fat_g, 0)} g
+                      {preview.calorie_balance?.weight_kg != null
+                        ? ` · peso de referência ${formatNumberOrDash(preview.calorie_balance.weight_kg, 1)} kg`
+                        : ''}
+                    </Text>
+                  )}
+                </Stack>
+              )}
+              {form.fatUnit === 'gkg' && (form.manualOn || balanceOn) && (
+                <Text size="sm" c="var(--mf-ink-2)" data-testid="gordura-gkg-oculta">
+                  {FAT_G_PER_KG_LABELS.fat_g_per_kg_with_balance_or_manual_targets}
+                </Text>
+              )}
+              {balanceOn && (
+                <Text size="sm" c="var(--mf-ink-2)" data-testid="ajuste-percentual-oculta">
+                  No ajuste calórico percentual, gordura (% das kcal), ritmo, superávit e carboidrato mínimo não se aplicam: a
+                  meta sai do percentual sobre o gasto.
+                </Text>
+              )}
+              {usaAjusteManutencao && !!ajusteManutencao && (
+                <Text size="sm" c="var(--mf-ink-2)">
+                  Ajuste da manutenção em vigor: {ajusteManutencao > 0 ? '+' : ''}
+                  {ajusteManutencao} kcal por dia sobre o gasto. Quem o muda é o check-in semanal; salvar mantém o valor.
+                </Text>
+              )}
+              {(!form.manualOn || (usaCarboMinimo && !balanceOn && !precisaEscolher && !fatGkgOn)) && (
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                  {!form.manualOn && (
+                    <NumberInput
+                      label="Proteína (g/kg)"
+                      description={[proteinBasis, rangeHint(ranges.protein_g_per_kg, ' g/kg')].filter(Boolean).join(' · ')}
+                      value={form.protein}
+                      onChange={(protein) => update({ protein })}
+                      {...bounds(ranges.protein_g_per_kg)}
+                      step={0.1}
+                      decimalScale={2}
+                      decimalSeparator=","
+                      error={erroDoCampo('protein_g_per_kg')}
+                    />
+                  )}
+                  {usaCarboMinimo && !balanceOn && !precisaEscolher && !fatGkgOn && (
+                    <NumberInput
+                      label="Carboidrato mínimo (g/kg)"
+                      description={rangeHint(ranges.carb_min_g_per_kg, ' g/kg')}
+                      value={form.carbMin}
+                      onChange={(carbMin) => update({ carbMin })}
+                      {...bounds(ranges.carb_min_g_per_kg)}
+                      step={0.5}
+                      decimalScale={2}
+                      decimalSeparator=","
+                    />
+                  )}
+                </SimpleGrid>
+              )}
+            </Stack>
           )}
+
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <Select
+              label="Prioridade de macros"
+              description={
+                balanceOn
+                  ? 'No ajuste calórico percentual a gordura fica em g/kg: a prioridade não se aplica e o plano usa a equilibrada.'
+                  : fatGkgOn
+                    ? FAT_G_PER_KG_LABELS.fat_g_per_kg_with_macro_priority
+                    : 'Como o motor reparte as calorias que sobram depois da proteína.'
+              }
+              data={[...MACRO_PRIORITY_OPTIONS]}
+              value={form.macroPriority}
+              onChange={(macroPriority) => update({ macroPriority: macroPriority ?? DEFAULT_MACRO_PRIORITY })}
+              disabled={form.manualOn || balanceOn || fatGkgOn}
+              allowDeselect={false}
+            />
+          </SimpleGrid>
 
           {weeklyBalanceApplies(form.tdeeMode) && (
             <Stack gap={4} data-testid="equilibrio-semanal">
@@ -1077,6 +1068,41 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               )}
             </Stack>
           )}
+
+          <PlanCycleDays
+            enabled={form.cycleOn}
+            // Ao limpar o ciclo a política volta ao padrão (o motor recusa compensação sem ciclo).
+            onEnabledChange={(cycleOn) => update({ cycleOn })}
+            policy={form.cyclePolicy}
+            onPolicyChange={(cyclePolicy) => update({ cyclePolicy })}
+            value={form.cycleDays}
+            onChange={(cycleDays) => update({ cycleDays })}
+            userId={userId}
+            week={semSalvar ? undefined : preview?.week}
+            manualOn={form.manualOn}
+            ignoredManualLabel={semSalvar ? null : ignoredManualLabel(preview)}
+          />
+          {form.cycleOn && preview && !semSalvar && <NutritionLimitations items={withoutDayWarnings(preview.warnings, preview.week)} title="Avisos do rascunho salvo" />}
+
+          {ehCutting && (
+            <PlanBreakRefeed
+              protocol={form.breakProtocol}
+              onProtocolChange={(breakProtocol) => update({ breakProtocol })}
+              days={form.refeedDays}
+              onDaysChange={(refeedDays) => update({ refeedDays })}
+            />
+          )}
+
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <NumberInput
+                label="Refeições por dia"
+                description={rangeHint(NUTRITION_FORM_RANGES.meals_per_day, '')}
+                value={form.meals}
+                onChange={(meals) => update({ meals })}
+                {...bounds(NUTRITION_FORM_RANGES.meals_per_day)}
+                allowDecimal={false}
+              />
+          </SimpleGrid>
 
           <Textarea
             label="Observações"

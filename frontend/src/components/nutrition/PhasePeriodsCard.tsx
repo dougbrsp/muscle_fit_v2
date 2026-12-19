@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Badge, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -55,7 +55,7 @@ export function PhasePeriodsCard({ userId }: { userId: number | null }) {
   const tipos = Object.keys(lista.data?.constants.max_days ?? {});
   const opcoes = PHASE_KIND_OPTIONS.filter((o) => tipos.includes(o.value));
   const rotulo = (codigo: string) => PHASE_KIND_OPTIONS.find((o) => o.value === codigo)?.label ?? codigo;
-  const itens = lista.data?.items ?? [];
+  const itens = (lista.data?.items ?? []).filter((p) => !p.ended);
 
   return (
     <Paper withBorder radius="md" p="md" bg="var(--mf-card)" data-testid="phase-periods-card">
@@ -75,13 +75,9 @@ export function PhasePeriodsCard({ userId }: { userId: number | null }) {
             <Text size="sm">
               {rotulo(periodo.kind)}: {formatLocalDate(periodo.starts_on)} a {formatLocalDate(periodo.ends_on)}
             </Text>
-            {periodo.cancelled ? (
-              <Badge color="gray">Encerrado</Badge>
-            ) : (
-              <Button size="xs" variant="default" onClick={() => setAEncerrar(periodo)}>
-                Encerrar
-              </Button>
-            )}
+            <Button size="xs" variant="default" onClick={() => setAEncerrar(periodo)}>
+              Encerrar
+            </Button>
           </Group>
         ))}
 

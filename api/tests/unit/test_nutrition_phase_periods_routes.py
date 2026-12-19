@@ -69,12 +69,13 @@ def test_cria_lista_e_cancela_de_forma_idempotente(db):
 
     lista = cliente.get("/nutrition/phase-periods", params={"user_id": ALUNO}).json()
     assert [i["id"] for i in lista["items"]] == [item["id"]]
+    assert item["ended"] is False and [i["ended"] for i in lista["items"]] == [False]
     assert lista["constants"]["max_days"] == {"refeed": phases.MAX_REFEED_PERIOD_DAYS,
                                               "diet_break": phases.MAX_DIET_BREAK_PERIOD_DAYS}
 
     antes = len(db.locks)
     primeiro = cliente.post(f"/nutrition/phase-periods/{item['id']}/cancel")
-    assert primeiro.status_code == 200 and primeiro.json()["item"]["cancelled"] is True
+    assert primeiro.status_code == 200 and primeiro.json()["item"]["cancelled"] is True and primeiro.json()["item"]["ended"] is True
     novas = list(db.locks)[antes:]
     assert novas.index(("current", ALUNO)) < novas.index(("user", ALUNO))  # mesma ordem no encerramento
     cancelado_em = primeiro.json()["item"]["cancelled_at"]
@@ -84,7 +85,7 @@ def test_cria_lista_e_cancela_de_forma_idempotente(db):
     assert db.writes == escritas  # idempotente: nada gravado de novo
 
     lista = cliente.get("/nutrition/phase-periods", params={"user_id": ALUNO}).json()
-    assert [i["cancelled"] for i in lista["items"]] == [True]  # cancelado continua na lista, com flag
+    assert [(i["cancelled"], i["ended"]) for i in lista["items"]] == [(True, True)]  # cancelado continua na lista, com flag
     with db.conn() as conn, conn.cursor() as cur:
         assert mod.load_phase_periods(cur, ALUNO) == ()
 
@@ -236,3 +237,16 @@ def test_criar_e_cancelar_regrava_a_meta_guardada_do_dia(db, monkeypatch):
     # criar e cancelar: janela = só os 2 dias do período, sem criar dia novo
     assert [(j.date_from, j.date_to) for j in janelas] == [(amanha, amanha + timedelta(days=1))] * 2
     assert all(j.create_until < j.date_from for j in janelas)
+
+
+def test_ended_sem_cancelamento_so_depois_do_ultimo_dia(db, monkeypatch):
+    cliente = _client()
+    criado = _criar(cliente, "refeed", dias=2).json()["item"]  # 05/12 a 06/12
+    assert criado["ended"] is False
+    # 409 traz o periodo com a flag.
+    assert _criar(cliente, "diet_break", dias=3).json()["detail"]["period"]["ended"] is False
+    ultimo_dia = INICIO + timedelta(days=1)
+    for hoje, esperado in ((ultimo_dia, False), (ultimo_dia + timedelta(days=1), True)):
+        monkeypatch.setattr(mod, "_today_for", lambda conn, user_id, h=hoje: h)
+        itens = cliente.get("/nutrition/phase-periods", params={"user_id": ALUNO}).json()["items"]
+        assert [(i["cancelled"], i["ended"]) for i in itens] == [(False, esperado)]
