@@ -17,7 +17,6 @@ import {
   stepsDefaultDate,
   stepsLatestLabel,
 } from '@/lib/steps-api';
-import { StepsTokenCard } from './StepsTokenCard';
 
 // COD-14: recharts sob demanda; o placeholder tem a altura do gráfico.
 const StepsDailyChart = dynamic(() => import('./StepsCharts').then((m) => m.StepsDailyChart), {
@@ -157,7 +156,9 @@ export function StepsSection() {
         </>
       )}
 
-      <StepsTokenCard />
+      <Text size="xs" c="var(--mf-ink-2)">
+        O registro automático é feito pelo agente via MCP (ferramenta registrar_passos).
+      </Text>
     </Stack>
   );
 }
