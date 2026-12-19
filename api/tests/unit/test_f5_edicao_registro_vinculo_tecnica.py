@@ -156,7 +156,8 @@ def _run_update(monkeypatch, sets, stored_sets, plan_technique=None):
     # Lote T3: as duas colunas da medida vieram depois do vinculo da tecnica;
     # Modo Intensivo (092): mais 5 colunas (pendencia, conclusao, carga planejada, origens) no fim;
     # M102 (100): mais 4 (lados da serie unilateral).
-    return [(p[1], p[2], p[-13], p[-12]) for p in cur.inserts], cur.read_plan
+    # #508 E6 (142): mais 1 (is_cluster).
+    return [(p[1], p[2], p[-14], p[-13]) for p in cur.inserts], cur.read_plan
 
 
 def test_update_grava_o_vinculo_preservado_e_o_derivado(monkeypatch):
