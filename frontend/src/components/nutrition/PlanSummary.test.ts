@@ -62,10 +62,10 @@ function plano(sobre: Record<string, unknown>): NutritionPlan {
   } as unknown as NutritionPlan;
 }
 
-async function montar(p: NutritionPlan, energy: AdaptiveEnergyState | null = null, activityFactorLabel: string | null = null, activityFactorSource: string | null = null) {
+async function montar(p: NutritionPlan, energy: AdaptiveEnergyState | null = null, activityFactorLabel: string | null = null, activityFactorSource: string | null = null, neatLabel: string | null = null) {
   root = createRoot(host);
   await act(async () => {
-    root!.render(createElement(MantineProvider, { env: 'test' }, createElement(PlanSummary, { plan: p, energy, activityFactorLabel, activityFactorSource })));
+    root!.render(createElement(MantineProvider, { env: 'test' }, createElement(PlanSummary, { plan: p, energy, activityFactorLabel, activityFactorSource, neatLabel })));
   });
 }
 
@@ -159,5 +159,49 @@ describe('PlanSummary: fator de atividade informado (#587)', () => {
     await montar(plano({ activity_factor: null }));
     expect(host.textContent).toContain('O do perfil');
     expect(host.textContent).not.toContain('(informado)');
+  });
+});
+
+describe('PlanSummary: modo NEAT (#591)', () => {
+  const NEAT = motorConstants.nutrition.neat_tdee_mode;
+  const rotuloModo = motorConstants.nutrition.tdee_mode_labels.neat_steps;
+
+  it('sem coeficiente informado: modo NEAT e o padrão, sem nível nem fator', async () => {
+    await montar(plano({ tdee_mode: NEAT, kcal_per_step: null }));
+    expect(host.textContent).toContain(`Gasto do treino${rotuloModo}`);
+    expect(host.textContent).toContain('kcal por passoPadrão (peso e altura)');
+    expect(host.textContent).not.toContain('Nível de atividade');
+  });
+
+  it('coeficiente informado: o número gravado com as casas do espelho; com o rótulo da API, ele', async () => {
+    await montar(plano({ tdee_mode: NEAT, kcal_per_step: 0.03 }));
+    expect(host.textContent).toContain('kcal por passo0,0300');
+    await act(async () => {
+      root?.unmount();
+    });
+    await montar(plano({ tdee_mode: NEAT, kcal_per_step: 0.03 }), null, null, null, '8.000 passos (do dia) × 0,0300 kcal/passo');
+    expect(host.textContent).toContain('kcal por passo8.000 passos (do dia) × 0,0300 kcal/passo');
+  });
+
+  it('outros modos: sem a linha do NEAT', async () => {
+    await montar(plano({}));
+    expect(host.textContent).not.toContain('kcal por passo');
+  });
+});
+
+describe('PlanSummary: equilíbrio semanal (#598)', () => {
+  it('ativo: linha com piso e teto; sem piso/teto mostra TMB e sem teto', async () => {
+    await montar(plano({ weekly_balance: true, weekly_balance_active: true, weekly_balance_floor_kcal: 1600, weekly_balance_cap_kcal: 3000 }));
+    expect((host.textContent ?? '').replace(/\u00a0/g, ' ')).toContain('Equilíbrio semanalLigado · piso 1.600 kcal · teto 3.000 kcal');
+  });
+
+  it('ativo sem piso e teto: TMB e sem teto', async () => {
+    await montar(plano({ weekly_balance: true, weekly_balance_active: true }));
+    expect(host.textContent).toContain('piso TMB · teto sem teto');
+  });
+
+  it('ligado mas inativo (gramas manuais) ou legado: sem a linha', async () => {
+    await montar(plano({ weekly_balance: true, weekly_balance_active: false }));
+    expect(host.textContent).not.toContain('Equilíbrio semanal');
   });
 });

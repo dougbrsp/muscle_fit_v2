@@ -46,8 +46,8 @@ beforeEach(() => {
     user_id: 7,
     constants: { max_days: { refeed: 2, diet_break: 14 } },
     items: [
-      { id: 1, user_id: 7, kind: 'refeed', starts_on: '2026-12-01', ends_on: '2026-12-02', cancelled: false },
-      { id: 2, user_id: 7, kind: 'diet_break', starts_on: '2026-11-01', ends_on: '2026-11-07', cancelled: true },
+      { id: 1, user_id: 7, kind: 'refeed', starts_on: '2026-12-01', ends_on: '2026-12-02', cancelled: false, ended: false },
+      { id: 2, user_id: 7, kind: 'diet_break', starts_on: '2026-11-01', ends_on: '2026-11-07', cancelled: true, ended: true },
     ],
   });
 });
@@ -87,13 +87,35 @@ async function esperar(cond: () => boolean, ms = 3000) {
 }
 
 describe('PhasePeriodsCard', () => {
-  it('lista ativos e encerrados do aluno-alvo', async () => {
+  it('lista só os períodos com ended=false do aluno-alvo', async () => {
     await montar();
     expect(fetchPhasePeriods).toHaveBeenCalledWith(7);
     const linhas = host.querySelectorAll('[data-testid="phase-period-row"]');
-    expect(linhas).toHaveLength(2);
+    expect(linhas).toHaveLength(1);
     expect(linhas[0].textContent).toContain('01/12/2026 a 02/12/2026');
-    expect(linhas[1].textContent).toContain('Encerrado');
+    expect(host.textContent).not.toContain('Encerrado');
+    expect(host.textContent).not.toContain('01/11/2026');
+  });
+
+  it('item sem ended (API antiga durante o deploy) aparece na lista', async () => {
+    vi.mocked(fetchPhasePeriods).mockResolvedValue({
+      user_id: 7,
+      constants: { max_days: { refeed: 2, diet_break: 14 } },
+      items: [{ id: 3, user_id: 7, kind: 'refeed', starts_on: '2026-12-05', ends_on: '2026-12-06', cancelled: false }] as never,
+    });
+    await montar();
+    expect(host.querySelectorAll('[data-testid="phase-period-row"]')).toHaveLength(1);
+  });
+
+  it('com todos encerrados mostra o estado vazio', async () => {
+    vi.mocked(fetchPhasePeriods).mockResolvedValue({
+      user_id: 7,
+      constants: { max_days: { refeed: 2, diet_break: 14 } },
+      items: [{ id: 2, user_id: 7, kind: 'diet_break', starts_on: '2026-11-01', ends_on: '2026-11-07', cancelled: false, ended: true }],
+    });
+    await montar();
+    expect(host.querySelectorAll('[data-testid="phase-period-row"]')).toHaveLength(0);
+    expect(host.textContent).toContain('Nenhum período cadastrado.');
   });
 
   it('mostra o rótulo do backend no 409 ao adicionar', async () => {

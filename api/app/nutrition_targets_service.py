@@ -45,7 +45,9 @@ from typing import Any, Iterable, Optional, Sequence
 
 from .body_measurements_schema import has_body_measurements_table
 from .domain.nutrition import ENGINE_VERSION, compute_daily_target
+from .domain.nutrition import neat as neat_mod
 from .domain.nutrition import phases as phases_mod
+from .domain.nutrition import weekly_balance as weekly_balance_mod
 from .domain.session_status import SESSION_STATUS_DONE
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition.activity_energy import ActivityCorrection, activity_duration_seconds
@@ -84,8 +86,11 @@ from .domain.nutrition.plan import (
     build_plan_settings,
     plan_in_force,
     training_kcal_of_day,
+    training_weekdays_from_template,
 )
+from .domain.nutrition.weekly_budget import week_days
 from .domain.nutrition.strategy import Strategy
+from .domain.steps import daily_max
 from .domain.nutrition.subject import NAVY_SITE_FIELDS, Reading, ResolvedSubject, SubjectSeries, resolve_subject
 from .intelligence.dashboard.time_windows import user_today_for
 from .intervals_activity_kind import classify
@@ -100,12 +105,14 @@ from .nutrition_energy_service import (
     load_history,
 )
 from .nutrition_phase_periods import load_phase_periods
-from .nutrition_planned_training import load_planned_training
-from .nutrition_schema import _has_column, has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
+from .nutrition_planned_training import load_planned_training, load_template_slots
+from .steps import load_daily_steps
+from .nutrition_schema import _has_column, _has_tables, has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
 
 logger = logging.getLogger(__name__)
 
 PLANS_TABLE = "nutrition_plans"
+STEPS_TABLE = "daily_steps"
 TARGETS_TABLE = "nutrition_daily_targets"
 PUBLISHED = "published"
 
@@ -114,10 +121,19 @@ PLAN_SETTINGS_COLUMNS = (
     "strategy, advanced, bmr_formula, activity_level, training_kcal_mode, goal_body_fat_percent, goal_weight_kg, "
     "weekly_rate_share, surplus_share, protein_g_per_kg, fat_kcal_share, carb_min_g_per_kg, meals_per_day, "
     "macro_priority, manual_targets_json, carb_cycling_json, maintenance_kcal_adjust, diet_break_pattern, "
-    "energy_params_json, carb_cycle_policy, refeed_weekdays, activity_factor"
+    "energy_params_json, carb_cycle_policy, refeed_weekdays, activity_factor, kcal_per_step, "
+    "weekly_balance, weekly_balance_floor_kcal, weekly_balance_cap_kcal"
 )
+# Sem a migração 146 (#598) as colunas do equilíbrio semanal não existem: leitura SEM elas (chave desligada).
+PLAN_SETTINGS_COLUMNS_WITHOUT_BALANCE = PLAN_SETTINGS_COLUMNS.replace(
+    ", weekly_balance, weekly_balance_floor_kcal, weekly_balance_cap_kcal", ""
+)
+PLAN_WEEKLY_BALANCE_COLUMN = "weekly_balance"
 # Sem a migração 143 a coluna do fator informado não existe: a leitura usa a lista SEM ela (fator pela escala, como antes).
-PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR = PLAN_SETTINGS_COLUMNS.replace(", activity_factor", "")
+# Sem a migração 145 (#591) a coluna do kcal/passo não existe: leitura SEM ela (coeficiente padrão).
+PLAN_SETTINGS_COLUMNS_WITHOUT_STEP = PLAN_SETTINGS_COLUMNS_WITHOUT_BALANCE.replace(", kcal_per_step", "")
+PLAN_KCAL_PER_STEP_COLUMN = "kcal_per_step"
+PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR = PLAN_SETTINGS_COLUMNS_WITHOUT_STEP.replace(", activity_factor", "")
 PLAN_ACTIVITY_FACTOR_COLUMN = "activity_factor"
 # Sem a migração 128 a coluna dos dias de refeed não existe: a leitura usa a lista SEM ela (sem refeed por padrão).
 PLAN_SETTINGS_COLUMNS_WITHOUT_REFEED = PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR.replace(", refeed_weekdays", "")
@@ -132,6 +148,16 @@ PLAN_SETTINGS_COLUMNS_WITHOUT_ENERGY = PLAN_SETTINGS_COLUMNS_WITHOUT_POLICY.repl
 # seguinte até este cálculo terminar.
 _PUBLISHED_PLANS_SQL = (
     f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS} FROM {PLANS_TABLE} "
+    "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
+)
+
+_PUBLISHED_PLANS_WITHOUT_BALANCE_SQL = (
+    f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS_WITHOUT_BALANCE} FROM {PLANS_TABLE} "
+    "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
+)
+
+_PUBLISHED_PLANS_WITHOUT_STEP_SQL = (
+    f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS_WITHOUT_STEP} FROM {PLANS_TABLE} "
     "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
 )
 
@@ -154,6 +180,8 @@ _PUBLISHED_PLANS_WITHOUT_ENERGY_SQL = (
     f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS_WITHOUT_ENERGY} FROM {PLANS_TABLE} "
     "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
 )
+
+_STORED_KCAL_SQL = f"SELECT local_date, kcal_target, inputs_json FROM {TARGETS_TABLE} WHERE user_id = %s AND local_date >= %s AND local_date < %s"
 
 _TARGET_COLUMNS = (
     "local_date, plan_id, day_kind, is_training_day, training_known, phase_kind, kcal_target, protein_g, carbs_g, "
@@ -299,6 +327,29 @@ def has_plan_activity_factor_column(cursor: Any) -> bool:
     return _has_column(cursor, PLANS_TABLE, PLAN_ACTIVITY_FACTOR_COLUMN)
 
 
+def has_plan_weekly_balance_column(cursor: Any) -> bool:
+    """As colunas do equilíbrio semanal (146, #598) existem NESTE schema? Mesmo probe com cache só do positivo."""
+    return _has_column(cursor, PLANS_TABLE, PLAN_WEEKLY_BALANCE_COLUMN)
+
+
+def has_plan_kcal_per_step_column(cursor: Any) -> bool:
+    """A coluna do kcal/passo (145, #591) existe NESTE schema? Mesmo probe com cache só do positivo."""
+    return _has_column(cursor, PLANS_TABLE, PLAN_KCAL_PER_STEP_COLUMN)
+
+
+def load_steps_by_day(cur: Any, user_id: int, date_from: date, date_to: date) -> dict[date, int]:
+    """Passos por dia (#591 fase 2): linhas de `daily_steps` no período, o maior valor do dia pelo dono `domain/steps`
+    (`daily_max`). Schema sem a tabela (anterior à #590) = sem passos."""
+    if not _has_tables(cur, (STEPS_TABLE,)):
+        return {}
+    return {d: v[0] for d, v in daily_max(load_daily_steps(cur, user_id, date_from, date_to)).items()}
+
+
+def steps_input_for_day(steps_by_day: dict[date, int], day: date, today: date) -> neat_mod.StepsInput:
+    """Passos do dia no plano NEAT. Regra no dono `neat.resolve_steps` (sobre `domain/steps`)."""
+    return neat_mod.resolve_steps(steps_by_day, day, today)
+
+
 def settings_from_row(row: dict[str, Any]) -> PlanSettings:
     """`PlanSettings` de uma linha de `nutrition_plans`. Linha gravada já passou
     pela validação; se a faixa do motor mudar depois, o orquestrador avisa
@@ -337,6 +388,12 @@ def settings_from_row(row: dict[str, Any]) -> PlanSettings:
         refeed_weekdays=row.get("refeed_weekdays"),
         # #587: coluna 143 (Decimal/str pela Data API); ausente ou NULL = fator pela escala, como antes.
         activity_factor=_float(row.get("activity_factor")),
+        # #591: coluna 145; ausente ou NULL = coeficiente padrão derivado de peso e altura.
+        kcal_per_step=_float(row.get("kcal_per_step")),
+        # #598: colunas 146; ausentes ou 0 = desligado (todo plano antigo).
+        weekly_balance=bool(int(row.get("weekly_balance") or 0)),
+        weekly_balance_floor_kcal=row.get("weekly_balance_floor_kcal"),
+        weekly_balance_cap_kcal=row.get("weekly_balance_cap_kcal"),
     )
     if validacao.settings is None:  # pragma: no cover - estratégia gravada sempre veio do motor
         raise ValueError(f"plano {row.get('id')} com estratégia desconhecida: {row.get('strategy')!r}")
@@ -376,7 +433,13 @@ def load_published_plans(cur: Any, user_id: int) -> PublishedPlans:
         sql = _PUBLISHED_PLANS_WITHOUT_ENERGY_SQL
     else:  # sem a 123 a política é a padrão; mesma regra de cache só do positivo
         if has_plan_refeed_column(cur):
-            sql = _PUBLISHED_PLANS_SQL if has_plan_activity_factor_column(cur) else _PUBLISHED_PLANS_WITHOUT_FACTOR_SQL
+            if has_plan_activity_factor_column(cur):
+                if not has_plan_kcal_per_step_column(cur):
+                    sql = _PUBLISHED_PLANS_WITHOUT_STEP_SQL
+                else:
+                    sql = _PUBLISHED_PLANS_SQL if has_plan_weekly_balance_column(cur) else _PUBLISHED_PLANS_WITHOUT_BALANCE_SQL
+            else:
+                sql = _PUBLISHED_PLANS_WITHOUT_FACTOR_SQL
         else:
             sql = _PUBLISHED_PLANS_WITHOUT_REFEED_SQL if has_plan_policy_column(cur) else _PUBLISHED_PLANS_WITHOUT_POLICY_SQL
     cur.execute(sql, (int(user_id), PUBLISHED))
@@ -423,6 +486,19 @@ class UserInputs:
     phase_inputs: Optional[phases_mod.PhaseInputs] = None
     # Retrato do treino previsto de HOJE (#385 L95a, migração 129); None = sem retrato (meta e hash como antes).
     planned_training: Optional[PlannedTraining] = None
+    # #591: passos por dia (só com plano NEAT em jogo; vazio = sem registro).
+    steps: dict[date, int] = field(default_factory=dict)
+    # #598: equilíbrio semanal. `balance_loaded` = a janela cobre a semana inteira e `stored_kcal` traz as metas já gravadas
+    # dos dias ANTERIORES a hoje na semana (sem elas o dia passado fica no alvo bruto).
+    balance_loaded: bool = False
+    stored_kcal: dict[date, float] = field(default_factory=dict)  # alvo PRÉ-ciclo gravado (a base do dia fixo, #598)
+    # #598: Modelo ativo para prever os treinos futuros. None = sem dia da semana em todos os slots (sem previsão).
+    model_weekdays: Optional[frozenset[int]] = None
+    model_minutes: dict[int, float] = field(default_factory=dict)  # minutos planejados por dia da semana (0 = segunda)
+    model_failed: bool = False  # a LEITURA do Modelo levantou (diferente de "Modelo sem dias")
+    # Cache da distribuição por (segunda, hoje, plano): os 7 dias brutos e o `distribute()` rodam UMA vez por semana.
+    # init=False: `replace(inputs, ...)` não herda o cache de outras entradas.
+    week_cache: dict[Any, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def covers(self, plans: Iterable[PlanSettings]) -> bool:
         """As entradas têm o histórico (ou a falha registrada) de TODO modo adaptativo dos `plans`?"""
@@ -462,6 +538,13 @@ def load_user_inputs(
     """Perfil e séries cruas até `date_to` e as sessões concluídas de
     `[date_from, min(date_to, hoje)]`. `published` = planos publicados já lidos pelo chamador (poupa 1 SELECT)."""
     uid = int(user_id)
+    plans = list(plans)
+    equilibrio = any(plano.weekly_balance_active for plano in plans)
+    inicio_semana = date_from
+    if equilibrio:  # #598: a distribuição lê a semana inteira (seg-dom) do dia pedido e as semanas anteriores (previsão)
+        inicio_semana = week_days(date_from)[0]
+        date_from = inicio_semana - timedelta(weeks=weekly_balance_mod.WEEKLY_BALANCE_HISTORY_WEEKS)
+        date_to = max(date_to, week_days(date_to)[-1])
     cur.execute(_PROFILE_SQL, (uid,))
     perfil = _decimal_free(cur.fetchone() or {})
 
@@ -536,6 +619,7 @@ def load_user_inputs(
                         external_id=None if row.get("external_id") is None else str(row.get("external_id")),
                         activity_id=None if row.get("id") is None else str(row.get("id")),
                         correction=_correcao(row.get("id")),
+                        sport_type=row.get("sport_type"),
                     )
                 )
     em_dia = False
@@ -554,7 +638,22 @@ def load_user_inputs(
     previsto = None
     if date_from <= today <= date_to and any(p.sums_extra_activities or p.is_adaptive for p in planos):
         previsto = load_planned_training(cur, uid, today)
+    guardadas: dict[date, float] = {}
+    if equilibrio and inicio_semana < today:
+        cur.execute(_STORED_KCAL_SQL, (uid, inicio_semana, min(today, week_days(inicio_semana)[-1] + timedelta(days=1))))
+        for row in cur.fetchall() or []:
+            dia = _as_date(row.get("local_date"))
+            guardado = ((_json_value(row.get("inputs_json")) or {}).get("kcal_target") or {}).get("kcal")  # PRÉ-ciclo
+            kcal = _float(guardado if guardado is not None else row.get("kcal_target"))
+            if dia is not None and kcal is not None:
+                guardadas[dia] = kcal
+    dias_modelo, minutos_modelo, modelo_falhou = _model_weekdays(user_id) if equilibrio else (None, {}, False)
     return UserInputs(
+        balance_loaded=equilibrio,
+        stored_kcal=guardadas,
+        model_weekdays=dias_modelo,
+        model_minutes=minutos_modelo,
+        model_failed=modelo_falhou,
         planned_training=previsto,
         series=series,
         sessions=sessoes,
@@ -563,8 +662,27 @@ def load_user_inputs(
         intervals_loaded=com_intervals,
         extras_loaded=com_extras,
         phase_inputs=fases,
+        steps=(
+            load_steps_by_day(cur, uid, min(date_from, today) - timedelta(days=neat_mod.STEPS_AVG_WINDOW_DAYS), fim_sessoes)
+            if any(plano.is_neat for plano in planos) else {}
+        ),
         **_load_energy(cur, uid, today, series, planos, fases, previsto),
     )
+
+
+def _model_weekdays(user_id: int) -> tuple[Optional[frozenset[int]], dict[int, float], bool]:
+    """(dias da semana de treino do Modelo ativo, minutos por dia, leitura falhou), pelos donos
+    (`plan.training_weekdays_from_template`, `weekly_balance.planned_minutes_by_weekday`). Sem Modelo ou sem dia da semana em
+    todos os slots: (None, {}, False) = sem previsão; leitura que levantou: (None, {}, True), sinal próprio."""
+    try:
+        slots = load_template_slots(int(user_id))
+    except Exception:  # noqa: BLE001 - isolamento deliberado: a meta nunca devolve 500 por causa da leitura do Modelo
+        logger.warning("nutrition.model_slots_failed user_id=%s", user_id, exc_info=True)
+        return None, {}, True
+    dias = None if slots is None else training_weekdays_from_template(slots)
+    if dias is None:
+        return None, {}, False
+    return frozenset(dias), dict(enumerate(weekly_balance_mod.planned_minutes_by_weekday(slots or []))), False
 
 
 def _load_energy(
@@ -602,6 +720,7 @@ class DayComputation:
     subject: ResolvedSubject
     context: DayContext
     settings: PlanSettings
+    weekly_balance: Optional[dict[str, Any]] = None  # #598: bloco pronto da semana (`weekly_balance.WeekDistribution.to_dict`)
 
 
 def without_day_phase(inputs: UserInputs) -> UserInputs:
@@ -610,16 +729,115 @@ def without_day_phase(inputs: UserInputs) -> UserInputs:
     return replace(inputs, phase_inputs=None)
 
 
-def imported_counted_from_extras(extras: Iterable[ExtraActivity]) -> int:
+def imported_counted_from_extras(extras: Iterable[ExtraActivity], exclude_step_activities: bool = False) -> int:
     """Atividades importadas que CONTAM no dia nos modos que não leem o histórico adaptativo (explícito/automático). O dono
     da normalização, dos tetos, das exclusões do usuário e da desduplicação é `activity_energy` (via
     `energy_expenditure.extra_activity_kcal`); aqui só se lê o resultado, SEM depender da sincronização em dia (o diário
-    conta a atividade importada do mesmo jeito). Modo embutido não carrega extras nem previsto: o previsto nunca vale ali."""
+    conta a atividade importada do mesmo jeito). No plano NEAT (`exclude_step_activities`) as que geram passos não contam, como na
+    meta (#591). Modo embutido não carrega extras nem previsto: o previsto nunca vale ali."""
     itens = tuple(extras)
-    return sum(1 for linha in (extra_activity_kcal(itens).lines if itens else ()) if linha.excluded_reason is None)
+    return sum(1 for linha in (extra_activity_kcal(itens, exclude_step_activities=exclude_step_activities).lines if itens else ()) if linha.excluded_reason is None)
+
+
+def _forecast_comp(
+    inputs: UserInputs, settings: PlanSettings, comp: DayComputation, today: date
+) -> DayComputation:
+    """Dia a vir (ou hoje ainda sem treino) com treino previsto pelo Modelo: o gasto vem da previsão do dono
+    (`weekly_balance.forecast_expenditure`). Sem Modelo com dias, ou dia já realizado, devolve o dia como está."""
+    dia, dias_modelo = comp.day, inputs.model_weekdays
+    treina = dias_modelo is not None and dia.weekday() in dias_modelo
+    if dias_modelo is None or not weekly_balance_mod.needs_forecast(
+        dia, today, comp.context.is_training_day, treina, comp.context.planned_training is not None
+    ):
+        return comp
+    historico = []
+    for anterior in weekly_balance_mod.history_dates(dia):
+        c = compute_day_raw(inputs, settings, anterior, today)
+        historico.append((anterior, c.context.is_training_day, c.target.tdee.kcal))
+    previsao = weekly_balance_mod.forecast_expenditure(
+        treina, historico, today, settings.is_adaptive, inputs.model_minutes.get(dia.weekday(), 0.0)
+    )
+    contexto = comp.context
+    if previsao.source == weekly_balance_mod.FORECAST_HISTORY:
+        contexto = replace(contexto, tdee_override_kcal=previsao.tdee_kcal)
+    elif previsao.source == weekly_balance_mod.FORECAST_PLANNED:  # o previsto do motor pelos minutos do slot ("Vou treinar hoje")
+        contexto = replace(contexto, planned_training=PlannedTraining(previsao.planned_minutes, weekly_balance_mod.FORECAST_PLANNED_TRAINING_SOURCE))
+    if contexto is comp.context:
+        return comp
+    meta = compute_daily_target(comp.subject.subject, settings.plan_params(comp.subject.ffm_age_days), contexto, scale_bmr=comp.subject.scale_bmr_kcal)
+    return replace(comp, target=meta, context=contexto)
+
+
+def _week_distribution(
+    inputs: UserInputs, settings: PlanSettings, day: date, today: date
+) -> Optional[tuple[weekly_balance_mod.WeekDistribution, dict[date, DayContext]]]:
+    """Distribuição da semana de `day` (uma vez por semana, plano e hoje: cache em `inputs.week_cache`) e o contexto de
+    cada dia (com a previsão). None = algum dia sem gasto ou meta calculável: a semana não fecha."""
+    chave = (week_days(day)[0], today, repr(settings))
+    if chave in inputs.week_cache:
+        return inputs.week_cache[chave]
+    entradas: list[weekly_balance_mod.DayInput] = []
+    contextos: dict[date, DayContext] = {}
+    resultado = None
+    for d in week_days(day):
+        c = _forecast_comp(inputs, settings, compute_day_raw(inputs, settings, d, today), today)
+        t = c.target
+        if t.kcal_target.kcal is None or t.tdee.kcal is None:
+            entradas = []
+            break
+        piso, teto = weekly_balance_mod.day_limits(
+            settings.strategy, t.tdee.kcal, t.bmr.kcal, settings.weekly_balance_floor_kcal, settings.weekly_balance_cap_kcal
+        )
+        entradas.append(weekly_balance_mod.DayInput(
+            d, t.tdee.kcal, t.kcal_target.kcal, piso, teto, inputs.stored_kcal.get(d, t.kcal_target.kcal) if d < today else None,
+        ))
+        contextos[d] = c.context
+    if entradas:
+        distribuicao = weekly_balance_mod.distribute(entradas)
+        if inputs.model_weekdays is None and any(d >= today for d in week_days(day)):
+            sem_previsao = weekly_balance_mod.LIMIT_WEEKLY_BALANCE_FORECAST_UNAVAILABLE if inputs.model_failed else weekly_balance_mod.LIMIT_WEEKLY_BALANCE_NO_FORECAST
+            distribuicao = replace(distribuicao, limitations=(*distribuicao.limitations, sem_previsao))
+        resultado = (distribuicao, contextos)
+    inputs.week_cache[chave] = resultado
+    return resultado
 
 
 def compute_day(
+    inputs: UserInputs, settings: PlanSettings, day: date, today: date, *, raw: bool = False,
+) -> DayComputation:
+    """Meta de UM dia. Com o equilíbrio semanal ligado (#598) o alvo vem da distribuição da semana (dono:
+    `weekly_balance`); `raw=True` (ou entradas sem a semana) devolve o dia isolado, como sempre."""
+    comp = compute_day_raw(inputs, settings, day, today)
+    if raw or not settings.weekly_balance_active or not inputs.balance_loaded:
+        return comp
+    semana = _week_distribution(inputs, settings, day, today)
+    if semana is None:  # dia sem gasto ou meta calculável: o dia volta isolado, avisando
+        return replace(comp, weekly_balance={
+            "limitations": nutrition_labels.limitation_items((weekly_balance_mod.LIMIT_WEEKLY_BALANCE_UNAVAILABLE,))
+        })
+    distribuicao, contextos = semana
+    contexto = replace(contextos[day], kcal_override=distribuicao.kcal_for(day))
+    meta = compute_daily_target(
+        comp.subject.subject, settings.plan_params(comp.subject.ffm_age_days), contexto, scale_bmr=comp.subject.scale_bmr_kcal
+    )
+    bloco = distribuicao.to_dict()
+    bloco["limitations"] = nutrition_labels.limitation_items(distribuicao.limitations)
+    bloco["mean_expenditure_label"] = nutrition_labels.WEEKLY_BALANCE_MEAN_EXPENDITURE_LABEL
+    return replace(comp, target=meta, context=contexto, weekly_balance=bloco)
+
+
+def compute_day_raw(
+    inputs: UserInputs, settings: PlanSettings, day: date, today: date,
+) -> DayComputation:
+    """Meta de UM dia pelo motor, memoizada por (dia, hoje, plano) em `inputs.week_cache` (entradas imutáveis: o resultado é
+    idêntico; a previsão do equilíbrio relê os mesmos dias das semanas anteriores)."""
+    chave = ("raw", day, today, repr(settings))
+    if chave not in inputs.week_cache:
+        inputs.week_cache[chave] = _compute_day_raw(inputs, settings, day, today)
+    return inputs.week_cache[chave]
+
+
+def _compute_day_raw(
     inputs: UserInputs, settings: PlanSettings, day: date, today: date,
 ) -> DayComputation:
     """Meta de UM dia pelo motor (sem gravar). A fase do dia (#385 L93c2) é do dono `phases.phase_kind_for` sobre
@@ -645,7 +863,7 @@ def compute_day(
             historico_indisponivel = True
     importadas = (
         historico.counted_imported_on(day) if settings.is_adaptive and historico is not None
-        else imported_counted_from_extras(inputs.extra_activities.get(day, ()))
+        else imported_counted_from_extras(inputs.extra_activities.get(day, ()), settings.is_neat)
     )  # fato único do previsto (ADR 0059): a MESMA contagem do diário (`DayActivity.counted`)
     contexto = day_context_for(
         day, today, inputs.sessions.get(day, ()), extras,
@@ -654,6 +872,7 @@ def compute_day(
         phase_kind=phases_mod.phase_kind_for(day, inputs.phase_inputs),
         planned_training=inputs.planned_training,
         imported_activities_today=importadas,
+        steps=steps_input_for_day(inputs.steps, day, today) if settings.is_neat else None,
     )
     meta = compute_daily_target(
         sujeito.subject, settings.plan_params(sujeito.ffm_age_days), contexto, scale_bmr=sujeito.scale_bmr_kcal
@@ -671,7 +890,7 @@ def past_training_window(
     kcal: list[Optional[float]] = []
     dias_de_treino: list[bool] = []
     for dia in (inicio + timedelta(days=i) for i in range(PROJECTION_TRAINING_WINDOW_DAYS)):
-        comp = compute_day(inputs, settings, dia, today)
+        comp = compute_day(inputs, settings, dia, today, raw=True)
         treino = training_kcal_of_day(comp.context.is_training_day, comp.target.training_kcal.kcal)
         kcal.append(activity_total_kcal(treino, comp.target.extra_activity.kcal))
         dias_de_treino.append(comp.context.is_training_day)
@@ -749,6 +968,7 @@ def day_public(comp: DayComputation, today: date) -> dict[str, Any]:
         "engine_version": meta.engine_version,
         "computed_at": None,
         "frozen": is_target_frozen(comp.day, today),
+        **({"weekly_balance": getattr(comp, "weekly_balance")} if getattr(comp, "weekly_balance", None) is not None else {}),
     }
 
 
@@ -939,12 +1159,14 @@ def ensure_daily_targets(
                 or (any(p.is_auto_intervals for p in planos_dos_dias) and not entradas.intervals_loaded)
                 or (any(p.sums_extra_activities for p in planos_dos_dias) and not entradas.extras_loaded)
                 or not entradas.covers(planos_dos_dias)
+                or (any(p.weekly_balance_active for p in planos_dos_dias) and not entradas.balance_loaded)
                 or (needs_phase_inputs(planos_dos_dias) and entradas.phase_inputs is None)
             ):
                 entradas = load_user_inputs(cur, user_id, dias[0][0], dias[-1][0], hoje, planos_dos_dias, planos)
             for dia, plano_id, settings in dias:
                 if _history_failed_and_stored(entradas, settings, plano_id, existentes.get(dia)):
                     continue  # falha transitória do histórico: mantém a meta gravada (a estimativa inicial a degradaria)
+                # #598: dia congelado nem chega aqui (`days_to_materialize`); o passado em aberto recalcula sobre o PRÉ-ciclo gravado.
                 comp = compute_day(entradas, settings, dia, hoje)
                 impressao = inputs_fingerprint(plano_id, comp)
                 if not _unchanged(existentes.get(dia), plano_id, impressao):

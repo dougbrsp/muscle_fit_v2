@@ -36,7 +36,7 @@ MCP_WRITE_SECTIONS_META: dict[str, tuple[str, str]] = {
     "exercicios": ("Catálogo de exercícios", "treino"),
     "nutricao": ("Refeições", "nutricao"),
     "alimentos_receitas": ("Alimentos e receitas", "nutricao"),
-    "evolucao": ("Medidas, composição, sono e check-in", "evolucao"),
+    "evolucao": ("Medidas, composição, sono, check-in e passos", "evolucao"),
 }
 MCP_WRITE_SECTIONS: tuple[str, ...] = tuple(MCP_WRITE_SECTIONS_META)
 MCP_WRITE_SECTION_DOMAIN: dict[str, str] = {k: v[1] for k, v in MCP_WRITE_SECTIONS_META.items()}

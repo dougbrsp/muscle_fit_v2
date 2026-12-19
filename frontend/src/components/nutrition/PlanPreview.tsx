@@ -10,6 +10,7 @@ import { PlanComparison } from './PlanComparison';
 import { TdeeBreakdown } from './TdeeBreakdown';
 import { SubjectCard } from './SubjectCard';
 import { WeekTargetsTable } from './WeekTargetsTable';
+import { WeeklyBalanceTable } from './WeeklyBalanceTable';
 import { formatNumberOrDash } from '@/lib/format';
 import {
   nutritionErrorCode,
@@ -22,6 +23,7 @@ import {
   BMR_FORMULA_OPTIONS,
   PROJECTION_STATUS_OPTIONS,
   RANGE_STATUS_OPTIONS,
+  NEAT_TDEE_MODE,
   TDEE_MODE_OPTIONS,
   TRAINING_KCAL_NATURE_OPTIONS,
   calorieBalanceDirection,
@@ -30,7 +32,7 @@ import {
 } from '@/lib/nutrition-constants';
 import { formatGrams, formatKcal, formatShareAsPercent, weekdayShort } from '@/lib/nutrition-format';
 import { DayFatSummary, withoutDayWarnings } from './PlanCycleDays';
-import { formatBalancePercent, formatGPerKg, targetsChangedKeys } from '@/lib/nutrition-plan-form';
+import { formatBalancePercent, formatGPerKg, NEAT_STEPS_MISSING_CODE, NEAT_STEPS_SOURCE_HINT, targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import type {
   NutritionCalorieBalanceReference,
   NutritionGoal,
@@ -90,9 +92,14 @@ export function TodayTargetCard({
           value={target.training_known ? formatKcal(target.training.kcal) : 'A definir'}
         />
         <Line
-          label={`Gasto total (${nutritionLabel(TDEE_MODE_OPTIONS, target.tdee.mode) ?? '-'} · fator ${fator})`}
+          label={`Gasto total (${nutritionLabel(TDEE_MODE_OPTIONS, target.tdee.mode) ?? '-'}${target.tdee.mode === NEAT_TDEE_MODE ? '' : ` · fator ${fator}`})`}
           value={formatKcal(target.tdee.kcal)}
         />
+        {target.tdee.neat_label && (
+          <Text size="xs" c="dimmed" data-testid="plano-neat-rotulo">
+            {target.tdee.neat_label}
+          </Text>
+        )}
         <TdeeBreakdown breakdown={target.tdee_breakdown} />
         {target.energy && <AdaptiveEnergyStatus state={target.energy} />}
         <Line
@@ -328,8 +335,14 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
 
   const preview = previewQuery.data;
   if (!preview) return null;
+  // #598: o bloco se repete em cada dia da prévia; lê do primeiro (ou da meta de hoje).
+  const equilibrio = preview.week[0]?.weekly_balance ?? preview.target.weekly_balance ?? null;
   const diasExibidos = preview.week.filter((target) => !isDraft || preview.publish_days.includes(target.local_date));
   const publishError = publishMutation.isError ? nutritionErrorInfo(publishMutation.error, 'Não foi possível publicar.') : null;
+  // #591: a API põe `neat_steps_missing` em `blocking`; a tela só lê `can_publish` e a frase de onde vêm os passos.
+  const semPassos = preview.blocking.find((b) => b.code === NEAT_STEPS_MISSING_CODE);
+  const podePublicar = preview.can_publish;
+  const motivoBloqueio = semPassos ? `${semPassos.label} ${NEAT_STEPS_SOURCE_HINT}` : (preview.blocking[0]?.label ?? 'O motor bloqueou este plano.');
   const recomputeError = recomputeMutation.isError
     ? nutritionErrorInfo(recomputeMutation.error, 'Não foi possível recalcular.')
     : null;
@@ -337,7 +350,11 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
   return (
     <Stack gap="md">
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
-        <SubjectCard subject={preview.subject} activityFactorLabel={preview.target.tdee.activity_factor_source === 'informed' ? (preview.target.tdee.activity_factor_label ?? null) : null} />
+        <SubjectCard
+          subject={preview.subject}
+          activityFactorLabel={preview.target.tdee.activity_factor_source === 'informed' ? (preview.target.tdee.activity_factor_label ?? null) : null}
+          neatLabel={preview.target.tdee.neat_label ?? null}
+        />
         <TodayTargetCard
           target={preview.target}
           usageLabel={preview.adjustment_usage_label}
@@ -374,6 +391,7 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
             </div>
           ))}
       </Stack>
+      {equilibrio && <WeeklyBalanceTable balance={equilibrio} />}
       <NutritionLimitations items={withoutDayWarnings(preview.limitations, diasExibidos)} title="Avisos do motor nesta semana" />
       {comparar && <PlanComparison plan={plan} current={comparar} enabled={previewQuery.isSuccess} />}
 
@@ -393,14 +411,14 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
             color="mf"
             leftSection={<IconCheck size={16} />}
             onClick={openConfirm}
-            disabled={!preview.can_publish}
-            title={preview.can_publish ? undefined : (preview.blocking[0]?.label ?? 'O motor bloqueou este plano.')}
+            disabled={!podePublicar}
+            title={podePublicar ? undefined : motivoBloqueio}
           >
             Publicar plano
           </Button>
-          {!preview.can_publish && (
-            <Text size="xs" c="red">
-              {preview.blocking[0]?.label ?? 'O motor bloqueou este plano.'}
+          {!podePublicar && (
+            <Text size="xs" c="red" data-testid="plano-publicar-bloqueio">
+              {motivoBloqueio}
             </Text>
           )}
         </Group>

@@ -16,6 +16,7 @@ from app.domain.nutrition import weekly_checkin as wc
 from app.domain.nutrition.anthropometrics import ActivityLevel, Sex, Subject
 from app.domain.nutrition.daily_target import DayContext, compute_daily_target
 from app.domain.nutrition.macros import Macros
+from app.domain.nutrition.neat import StepsInput
 from app.domain.nutrition.plan import build_plan_settings, check_cycle_floors
 from app.domain.nutrition.strategy import (
     BULK_SURPLUS_SHARE_RANGE,
@@ -59,15 +60,17 @@ def _cenario(
     musculo: Optional[dict[int, float]] = None,
     peso_final: float = 80.0,
     dias_plano_antigo: Optional[int] = None,
+    passos: Optional[float] = None,
 ) -> wc.CheckinInputs:
     """28 dias terminando no domingo `SEGUNDA + 6` (índice 27). `mudanca_kg_semana` None = sem nenhuma pesagem;
     o peso termina em `peso_final` e anda `mudanca_kg_semana` por semana."""
     settings = settings or _settings()
+    entrada_passos = None if passos is None else StepsInput(passos, "avg7", None)
     inicio = SEGUNDA + timedelta(days=6) - timedelta(days=wc.BODY_WINDOW_DAYS - 1)
     dias = []
     for i in range(wc.BODY_WINDOW_DAYS):
         dia = inicio + timedelta(days=i)
-        meta = compute_daily_target(SUJEITO, settings.plan_params(), DayContext(day=dia))
+        meta = compute_daily_target(SUJEITO, settings.plan_params(), DayContext(day=dia, steps=entrada_passos))
         alvo = target_macros(meta.macros.kcal, meta.macros.protein_g, meta.macros.carb_g, meta.macros.fat_g)
         na_semana = i >= wc.BODY_WINDOW_DAYS - 7
         completo = (i - (wc.BODY_WINDOW_DAYS - 7)) < dias_completos if na_semana else True
@@ -100,7 +103,7 @@ def _cenario(
             posicao = i - (wc.BODY_WINDOW_DAYS - 7)
             ajustados.append(replace(dia, plan_id=1 if posicao < dias_plano_antigo else 2))
         return wc.CheckinInputs(settings=settings, subject=SUJEITO, days=tuple(ajustados), reference_day=HOJE, plan_id=2)
-    return wc.CheckinInputs(settings=settings, subject=SUJEITO, days=tuple(dias), reference_day=HOJE)
+    return wc.CheckinInputs(settings=settings, subject=SUJEITO, days=tuple(dias), reference_day=HOJE, steps=entrada_passos)
 
 
 def _esperado(settings) -> float:
@@ -775,3 +778,27 @@ def test_checkin_preserva_o_padrao_de_fases():
     s = build_plan_settings(strategy="cutting", break_protocol="matador", refeed_weekdays=[5, 6]).settings
     aplicado = wc.apply_changes(s, {})
     assert aplicado.ok and aplicado.settings.break_protocol.value == "matador" and aplicado.settings.refeed_weekdays == (5, 6)
+
+
+def test_builder_args_preserva_kcal_per_step():
+    settings = build_plan_settings(strategy="cutting", tdee_mode="neat_steps", activity_level="moderate", kcal_per_step=0.0312).settings
+    assert wc._builder_args(settings)["kcal_per_step"] == 0.0312
+    assert wc._builder_args(_settings())["kcal_per_step"] is None
+
+
+# --- NEAT (#591) ---------------------------------------------------------------------------------------------------------
+
+
+def test_checkin_neat_com_passos_calcula_o_gasto_e_propoe():
+    cfg = _settings("maintenance", tdee_mode="neat_steps", kcal_per_step=0.04)
+    resultado = wc.evaluate_week(_cenario(cfg, mudanca_kg_semana=-0.8, passos=8000.0))
+    assert resultado.summary.mean_tdee_kcal and resultado.summary.mean_tdee_kcal > 1500
+    assert "neat_steps_missing" not in resultado.reasons
+    assert resultado.proposal is not None
+
+
+def test_checkin_neat_sem_passos_devolve_a_limitacao_sem_inventar_gasto():
+    cfg = _settings("maintenance", tdee_mode="neat_steps", kcal_per_step=0.04)
+    entrada = replace(_cenario(cfg, mudanca_kg_semana=-0.8, passos=8000.0), steps=None)
+    _, bloqueios = wc._propose(entrada, -100.0, None)
+    assert bloqueios == ("neat_steps_missing",)

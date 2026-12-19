@@ -322,6 +322,9 @@ def _session_identity(x_api_token: str) -> Optional["Identity"]:
 # um `mfp_` enviado à API REST (header ou cookie) não autentica (401).
 MCP_TOKEN_SOURCE = "mcp_token"
 MCP_TOKEN_PREFIX = "mfp_"
+# #590: token de ingestao de passos (`mfs_...`). So autentica `POST /ingest/steps`
+# (app/steps.py); em qualquer outra rota da API (header ou cookie) responde 401.
+STEPS_INGEST_TOKEN_PREFIX = "mfs_"
 _MCP_INTERNAL_MARKER = "mcpi_" + secrets.token_urlsafe(32)
 _MCP_IDENTITY: ContextVar[Optional["Identity"]] = ContextVar("mcp_identity", default=None)
 # Lote 2: só o despacho de ESCRITA de um token write publica True; sem a marca,
@@ -356,7 +359,7 @@ def resolve_identity(x_api_token: Optional[str]) -> Identity:
         x_api_token.encode("utf-8"), _MCP_INTERNAL_MARKER.encode("utf-8")
     ):
         return mcp_identity
-    if x_api_token.startswith((MCP_TOKEN_PREFIX, "mcpi_")):
+    if x_api_token.startswith((MCP_TOKEN_PREFIX, "mcpi_", STEPS_INGEST_TOKEN_PREFIX)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token inválido.")
 
     expected_master = os.environ.get("API_TOKEN", "")

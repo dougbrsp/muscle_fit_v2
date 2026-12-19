@@ -2,10 +2,11 @@
 
 import { planPolicyLabel } from '@/lib/nutrition-cycle-policy';
 import { Badge, Card, Group, SimpleGrid, Stack, Text, Title } from '@mantine/core';
-import { formatNumberOrDash } from '@/lib/format';
+import { formatFixed, formatNumberOrDash } from '@/lib/format';
 import {
   ACTIVITY_LEVEL_OPTIONS,
   AUTO_TDEE_MODE,
+  NEAT_TDEE_MODE,
   DEFAULT_ROUTINE_LEVEL,
   ROUTINE_LEVEL_OPTIONS,
   BMR_FORMULA_OPTIONS,
@@ -21,7 +22,7 @@ import {
   nutritionLabel,
 } from '@/lib/nutrition-constants';
 import { formatShareAsPercent } from '@/lib/nutrition-format';
-import { formatBalancePercent, formatGPerKg } from '@/lib/nutrition-plan-form';
+import { formatBalancePercent, formatGPerKg, KCAL_PER_STEP_DECIMALS } from '@/lib/nutrition-plan-form';
 import { ADAPTIVE_TDEE_MODE, DEFAULT_WATCH_CALORIE_MODE, adaptiveLabel, type AdaptiveEnergyState } from '@/lib/nutrition-dashboard';
 import { fmtInt } from '@/lib/dashboard-format';
 import type { NutritionGoal, NutritionPlan } from '@/lib/nutrition-types';
@@ -55,6 +56,7 @@ export function PlanSummary({
   energy = null,
   activityFactorLabel = null,
   activityFactorSource = null,
+  neatLabel = null,
 }: {
   plan: NutritionPlan;
   goal?: NutritionGoal | null;
@@ -65,6 +67,8 @@ export function PlanSummary({
   activityFactorLabel?: string | null;
   /** Origem do fator na prévia: o rótulo da API só vale quando é 'informed'. */
   activityFactorSource?: string | null;
+  /** Composição pronta do NEAT (`target.tdee.neat_label` da prévia, #591), quando a tela a tem. */
+  neatLabel?: string | null;
 }) {
   // #587: com o rótulo da API, ele; com fator informado sem prévia, o número gravado; senão o nível, como antes.
   const rotuloFator = activityFactorSource === 'informed' ? activityFactorLabel : null;
@@ -122,12 +126,25 @@ export function PlanSummary({
       value: WEEKDAY_OPTIONS.map((dia) => `${dia.label.slice(0, 3)}: ${nutritionLabel(DAY_KIND_OPTIONS, dias[dia.value]) ?? '-'}`).join(' · '),
     });
   }
+  if (plan.weekly_balance_active) {
+    const kcal = (v: number | null | undefined, vazio: string) => (v == null ? vazio : `${formatNumberOrDash(v, 0)} kcal`);
+    linhas.push({
+      label: 'Equilíbrio semanal',
+      value: `Ligado · piso ${kcal(plan.weekly_balance_floor_kcal, 'TMB')} · teto ${kcal(plan.weekly_balance_cap_kcal, 'sem teto')}`,
+    });
+  }
   const politica = planPolicyLabel(plan);
   if (politica) linhas.push({ label: 'Política do ciclo', value: politica });
   linhas.push(
     { label: 'Fórmula da TMB', value: nutritionLabel(BMR_FORMULA_OPTIONS, plan.bmr_formula) ?? '-' },
     { label: 'Gasto do treino', value: nutritionLabel(TDEE_MODE_OPTIONS, plan.tdee_mode) ?? '-' },
-    plan.tdee_mode === AUTO_TDEE_MODE
+    // #591: o NEAT não usa fator nem nível; mostra o kcal/passo (rótulo da API quando a tela o tem; senão o gravado).
+    plan.tdee_mode === NEAT_TDEE_MODE
+      ? {
+          label: 'kcal por passo',
+          value: neatLabel ?? (plan.kcal_per_step != null ? formatFixed(plan.kcal_per_step, KCAL_PER_STEP_DECIMALS) : 'Padrão (peso e altura)'),
+        }
+      : plan.tdee_mode === AUTO_TDEE_MODE
       ? {
           label: 'Rotina fora do exercício',
           value: rotuloFator ?? fatorInformado ?? nutritionLabel(ROUTINE_LEVEL_OPTIONS, plan.activity_level ?? DEFAULT_ROUTINE_LEVEL) ?? '-',

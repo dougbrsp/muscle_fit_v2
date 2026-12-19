@@ -40,6 +40,8 @@ from typing import Any, Final, Mapping, Optional, Sequence
 
 from . import energy_expenditure as ee
 from . import adaptive_energy
+from . import neat as neat_mod
+from . import weekly_balance as weekly_balance_mod
 from .activity_energy import DEFAULT_REPORTED_CALORIE_MODE, CalorieMode
 from .anthropometrics import ActivityLevel, Subject, non_negative_number, normalize_activity_level, positive_number, weight_is_valid
 from .body_composition import body_fat_is_valid, resolved_fat_mass_kg, resolved_ffm_kg, target_weight_for_body_fat
@@ -66,7 +68,7 @@ from .daily_target import (
     rest_day_context,
 )
 from .macros import LIMIT_KCAL_BELOW_PROTEIN_AND_FAT, PROTEIN_FAT_EXCESS_FIELDS, meals_per_day_is_valid
-from .energy_density import DAYS_PER_WEEK, weekly_kg_for_daily_kcal
+from .energy_density import weekly_kg_for_daily_kcal
 from .macros import kcal_from_macros
 from .manual_targets import (
     DEFAULT_MANUAL_TRAINING_MODE,
@@ -174,6 +176,7 @@ FIELD_MANUAL_TRAINING_MODE = "manual_training_mode"
 FIELD_MACRO_PRIORITY = "macro_priority"
 FIELD_ENERGY_PARAMS = "energy_params"
 FIELD_ACTIVITY_FACTOR = "activity_factor"  # #587
+FIELD_KCAL_PER_STEP = "kcal_per_step"  # #591: só no modo NEAT
 FIELD_CARB_CYCLE_POLICY = "carb_cycle_policy"
 # Padrão de fases do plano (#385 L93c2): protocolo de diet break e dias de refeed. Só têm efeito no CUTTING; fora dele são
 # aceitos e normalizados para o padrão (não gravam nem entram no hash): trocar a estratégia com o campo omitido (herdado
@@ -371,6 +374,16 @@ class PlanSettings:
     break_protocol: BreakProtocol = DEFAULT_BREAK_PROTOCOL  # #385 L93c2: só no cutting; só entra fora do padrão
     activity_factor: Optional[float] = None  # #587: fator informado (None = escala); só entra no to_dict quando informado
     refeed_weekdays: tuple[int, ...] = ()  # #385 L93c2: 0 = segunda; ordenados; só no cutting; só entra fora do padrão
+    kcal_per_step: Optional[float] = None  # #591: kcal/passo informado no NEAT (None = padrão do dono `neat`); só no to_dict quando informado
+    # #598: equilíbrio semanal (dono: `weekly_balance`). Só entram no to_dict/hash quando LIGADO (plano antigo = hash igual).
+    weekly_balance: bool = False
+    weekly_balance_floor_kcal: Optional[int] = None  # None = TMB
+    weekly_balance_cap_kcal: Optional[int] = None  # None = sem teto
+
+    @property
+    def weekly_balance_active(self) -> bool:
+        """A chave vale neste plano (modo de gasto variável e sem gramas manuais; dono: `weekly_balance.applies`)."""
+        return weekly_balance_mod.applies(self.tdee_mode, self.weekly_balance, self.manual_macros is not None)
 
     @property
     def refeed_weekdays_stored(self) -> Optional[str]:
@@ -404,6 +417,11 @@ class PlanSettings:
     def sums_extra_activities(self) -> bool:
         """O gasto do plano soma as atividades extras do Intervals (`ee.TDEE_MODES_WITH_EXTRA_ACTIVITIES`)."""
         return self.tdee_mode in ee.TDEE_MODES_WITH_EXTRA_ACTIVITIES
+
+    @property
+    def is_neat(self) -> bool:
+        """Plano `neat_steps` (#591): o gasto usa os passos do dia (`energy_expenditure.neat_tdee_result`)."""
+        return self.tdee_mode == ee.TdeeMode.NEAT_STEPS
 
     @property
     def is_adaptive(self) -> bool:
@@ -469,6 +487,7 @@ class PlanSettings:
             cycle_kinds=self.cycle_kinds,
             carb_cycle_policy=self.carb_cycle_policy,
             activity_factor=self.activity_factor,
+            kcal_per_step=self.kcal_per_step,
         )
 
     def fingerprint_dict(self) -> dict[str, Any]:
@@ -514,6 +533,14 @@ class PlanSettings:
             **({} if self.calorie_balance is None else {CALORIE_BALANCE_KEY: self.calorie_balance.to_dict()}),
             **({} if self.fat_g_per_kg is None else {PLAN_FAT_G_PER_KG_KEY: self.fat_g_per_kg}),
             **({} if self.activity_factor is None else {FIELD_ACTIVITY_FACTOR: self.activity_factor}),
+            **({} if self.kcal_per_step is None else {FIELD_KCAL_PER_STEP: self.kcal_per_step}),
+            **(
+                {} if not self.weekly_balance else {
+                    weekly_balance_mod.FIELD_WEEKLY_BALANCE: True,
+                    **({} if self.weekly_balance_floor_kcal is None else {weekly_balance_mod.FIELD_WEEKLY_BALANCE_FLOOR: self.weekly_balance_floor_kcal}),
+                    **({} if self.weekly_balance_cap_kcal is None else {weekly_balance_mod.FIELD_WEEKLY_BALANCE_CAP: self.weekly_balance_cap_kcal}),
+                }
+            ),
             **({} if self.break_protocol == DEFAULT_BREAK_PROTOCOL else {FIELD_BREAK_PROTOCOL: self.break_protocol.value}),
             **({} if not self.refeed_weekdays else {FIELD_REFEED_WEEKDAYS: list(self.refeed_weekdays)}),
         }
@@ -544,7 +571,7 @@ def normalize_priority(value: Any) -> Optional[MacroPriority]:
 def manual_training_modes_for(tdee_mode: ee.TdeeMode) -> tuple[ManualTrainingMode, ...]:
     """Modos das gramas manuais que valem para o modo de gasto do treino: `add_training` só com o treino à parte
     (explícito); com o treino já no fator do gasto só o `fixed`. A tela só oferece estes."""
-    if tdee_mode in (ee.TdeeMode.EXPLICIT_TRAINING, ee.TdeeMode.AUTO_INTERVALS):
+    if tdee_mode in ee.TDEE_MODES_WITH_EXTRA_ACTIVITIES:
         # No automático, `add_training` soma o treino e os extras no dia sincronizado; no dia de fallback vale como `fixed`.
         return (ManualTrainingMode.FIXED, ManualTrainingMode.ADD_TRAINING)
     return (ManualTrainingMode.FIXED,)
@@ -618,6 +645,10 @@ def build_plan_settings(
     break_protocol: Any = None,
     refeed_weekdays: Any = None,
     activity_factor: Any = None,
+    kcal_per_step: Any = None,
+    weekly_balance: Any = None,
+    weekly_balance_floor_kcal: Any = None,
+    weekly_balance_cap_kcal: Any = None,
 ) -> PlanValidation:
     """Normaliza e valida o plano. Campo ausente (None) recebe o default da
     estratégia; valor fora da faixa da fonte vira `param_out_of_range:<campo>`.
@@ -724,6 +755,21 @@ def build_plan_settings(
         elif not ee.activity_factor_applies(modo):
             erros.append(_code(ERR_PARAM_NOT_APPLICABLE, FIELD_ACTIVITY_FACTOR))
             fator_informado = None
+    # #598: equilíbrio semanal. Ausente = desligado; piso e teto validados pelo dono (faixas e teto >= piso).
+    equilibrio = bool(weekly_balance)
+    piso_eq = teto_eq = None
+    if equilibrio:  # chave desligada zera piso e teto sem validar (o rascunho antigo não quebra)
+        piso_eq, teto_eq, erros_eq = weekly_balance_mod.validate_limits(weekly_balance_floor_kcal, weekly_balance_cap_kcal)
+        erros.extend(erros_eq)
+    # #591: kcal/passo informado (faixa e passo do dono `neat`); só no modo NEAT.
+    coef_passo: Optional[float] = None
+    if kcal_per_step is not None:
+        coef_passo = neat_mod.kcal_per_step_input(kcal_per_step)
+        if coef_passo is None:
+            erros.append(_code(LIMIT_PARAM_OUT_OF_RANGE, FIELD_KCAL_PER_STEP))
+        elif modo != ee.TdeeMode.NEAT_STEPS:
+            erros.append(_code(ERR_PARAM_NOT_APPLICABLE, FIELD_KCAL_PER_STEP))
+            coef_passo = None
 
     refeicoes: Optional[int] = None
     if meals_per_day is not None:
@@ -800,6 +846,10 @@ def build_plan_settings(
         tdee_mode=modo,
         activity_level=nivel,
         activity_factor=fator_informado,
+        kcal_per_step=coef_passo,
+        weekly_balance=equilibrio,
+        weekly_balance_floor_kcal=piso_eq,
+        weekly_balance_cap_kcal=teto_eq,
         meals_per_day=refeicoes,
         goal_body_fat_percent=gordura_alvo,
         goal_weight_kg=peso_alvo,
@@ -1019,12 +1069,15 @@ def projection_tdee(
     if tdee.mode == ee.TdeeMode.ADAPTIVE_BALANCE:
         # Adaptativo: a BASE adaptativa do dia (sem o ajuste pela atividade, que oscila dia a dia); sem estimativa, nada.
         return (tdee.base_kcal if tdee.kcal is not None else None), ()
-    if tdee.kcal is None or tdee.mode != ee.TdeeMode.EXPLICIT_TRAINING:
+    if tdee.kcal is None or tdee.mode not in ee.TDEE_MODES_TRAINING_APART:
         return tdee.kcal, ()
-    bmr, fator = positive_number(tdee.bmr_kcal), positive_number(tdee.activity_factor)
-    if bmr is None or fator is None:
-        return tdee.kcal, ()
-    base = bmr * fator
+    if tdee.neat is not None:  # #591: a base sem treino é TMB + passos do dia; o treino segue a média abaixo
+        base = tdee.kcal - (non_negative_number(tdee.training_kcal) or 0.0)
+    else:
+        bmr, fator = positive_number(tdee.bmr_kcal), positive_number(tdee.activity_factor)
+        if bmr is None or fator is None:
+            return tdee.kcal, ()
+        base = bmr * fator
     if training_in_targets:
         # Gramas manuais que SOMAM o treino em carbo: o saldo de todo dia é a meta de repouso contra a base sem treino,
         # então o treino não entra no TDEE da projeção (contaria duas vezes).
@@ -1227,6 +1280,11 @@ def partial_week_warnings(settings: PlanSettings, today: date) -> tuple[str, ...
     return (WARN_CYCLE_PARTIAL_WEEK,) if settings.cycle_kinds is not None and today.weekday() != 0 else ()
 
 
+def neat_publish_errors(target: Any) -> tuple[str, ...]:
+    """#591: o modo NEAT sem nenhum passo registrado (nem a média de 7 dias) não publica; o rascunho salva."""
+    return (ee.LIMIT_NEAT_STEPS_MISSING,) if ee.LIMIT_NEAT_STEPS_MISSING in target.tdee.limitations else ()
+
+
 def calorie_balance_checks(
     settings: PlanSettings,
     subject: Subject,
@@ -1324,8 +1382,4 @@ def propose_cycle_from_template(slots: Sequence[TemplateSlot]) -> Optional[Cycle
     `carb_cycling.day_kinds_from_planned_load`."""
     if not slots_have_weekdays(_weekday_slots(slots)):
         return None
-    carga = [0.0] * DAYS_PER_WEEK
-    for dia, treino, minutos in slots:
-        if treino:
-            carga[int(dia) - 1] += max(0.0, float(minutos or 0.0))
-    return CycleDays(kinds=day_kinds_from_planned_load(carga))
+    return CycleDays(kinds=day_kinds_from_planned_load(list(weekly_balance_mod.planned_minutes_by_weekday(slots))))

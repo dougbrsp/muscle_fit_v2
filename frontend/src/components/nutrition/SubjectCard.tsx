@@ -26,11 +26,14 @@ export function SubjectCard({
   subject,
   title = 'Perfil de hoje',
   activityFactorLabel = null,
+  neatLabel = null,
 }: {
   subject: NutritionSubject;
   title?: string;
   /** Rótulo pronto do fator do plano (`target.tdee.activity_factor_label`, #587), ex.: "fator 1,11 (informado)". */
   activityFactorLabel?: string | null;
+  /** Composição pronta do NEAT do plano (`target.tdee.neat_label`, #591): passos, kcal/passo e origem. */
+  neatLabel?: string | null;
 }) {
   const gordura = formatNumberOrDash(subject.body_fat_percent, 1);
   const metodo = nutritionLabel(BODY_FAT_METHOD_OPTIONS, subject.body_fat_method);
@@ -46,6 +49,7 @@ export function SubjectCard({
     { label: 'Massa livre de gordura', value: withUnit(subject.ffm_kg, 'kg') },
     { label: 'Nível de atividade', value: nutritionLabel(ACTIVITY_LEVEL_OPTIONS, subject.activity_level) ?? '-' },
     ...(activityFactorLabel ? [{ label: 'Fator de atividade', value: activityFactorLabel }] : []),
+    ...(neatLabel ? [{ label: 'NEAT (passos)', value: neatLabel }] : []),
     { label: 'IMC', value: formatNumberOrDash(subject.bmi, 1) },
     { label: 'TMB da balança', value: formatKcal(subject.scale_bmr_kcal) },
   ];

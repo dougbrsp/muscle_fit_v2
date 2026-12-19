@@ -36,7 +36,7 @@ RECORDS = {
 WRITE_TOOLS = {
     "registrar_refeicao", "corrigir_refeicao", "registrar_medida", "corrigir_medida",
     "registrar_composicao", "registrar_checkin_diario", "corrigir_composicao", "corrigir_checkin_diario",
-    "registrar_sono", "corrigir_sono",
+    "registrar_sono", "corrigir_sono", "registrar_passos",
 }
 EVOLUCAO = ("/body-measurements", "/body-composition", "/daily-checkins", "/sleep-metrics")
 KEY = "chave-0001"

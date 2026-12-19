@@ -319,3 +319,14 @@ def test_phase_kind_for_sem_padrao_nem_periodo_e_sempre_none():
     d0 = date(2026, 3, 2)
     entradas = ph.PhaseInputs((_ref(1, d0),), {1: ph.PhasePattern(Strategy.CUTTING)}, ())
     assert all(ph.phase_kind_for(d0 + timedelta(days=i), entradas) is None for i in range(120))
+
+
+@pytest.mark.parametrize(
+    ("fim", "cancelado", "esperado"),
+    [(-1, False, True), (0, False, False), (3, False, False), (3, True, True)],
+    ids=["fim_ontem", "fim_hoje", "futuro", "cancelado"],
+)
+def test_period_is_over(fim, cancelado, esperado):
+    hoje = date(2026, 12, 19)
+    periodo = ph.PhasePeriod(ph.PhaseKind.REFEED, hoje - timedelta(days=2), hoje + timedelta(days=fim))
+    assert ph.period_is_over(periodo, hoje, cancelado) is esperado

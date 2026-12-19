@@ -94,6 +94,8 @@ from . import (  # noqa: F401  (reexport dos módulos do pacote)
     food_text,
     label_photo,
     meal_photo,
+    neat,
+    weekly_balance,
     plan_suggestion,
     labels,
     macros,
@@ -194,6 +196,29 @@ def export_for_frontend() -> dict[str, Any]:
             "step": energy_expenditure.ACTIVITY_FACTOR_INPUT_STEP,
             "decimals": energy_expenditure.ACTIVITY_FACTOR_INPUT_DECIMALS,
             "error_message": energy_expenditure.ACTIVITY_FACTOR_INPUT_ERROR_MESSAGE,
+        },
+        # #591: modo NEAT, faixa do kcal/passo informado e a fórmula do padrão (só para o texto; o número padrão do
+        # usuário vem pronto da prévia em `tdee.neat.kcal_per_step`). Dono: `neat`.
+        "neat_tdee_mode": energy_expenditure.TdeeMode.NEAT_STEPS.value,
+        "kcal_per_step_input": {
+            "min": neat.KCAL_PER_STEP_MIN,
+            "max": neat.KCAL_PER_STEP_MAX,
+            "step": neat.KCAL_PER_STEP_STEP,
+            "decimals": neat.KCAL_PER_STEP_DECIMALS,
+            "error_message": neat.KCAL_PER_STEP_ERROR_MESSAGE,
+        },
+        "neat_default_coefficient": {
+            "kcal_per_kg_per_km": neat.NEAT_KCAL_PER_KG_PER_KM,
+            "stride_height_ratio": neat.STRIDE_HEIGHT_RATIO,
+        },
+        "neat_steps_avg_window_days": neat.STEPS_AVG_WINDOW_DAYS,
+        # #598: equilíbrio semanal (dono: `weekly_balance`); o front só exibe e valida a faixa.
+        "weekly_balance": {
+            "spread_share": weekly_balance.WEEKLY_BALANCE_SPREAD_SHARE,
+            "default_for_new_draft": weekly_balance.WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT,
+            "floor_kcal_range": list(weekly_balance.WEEKLY_BALANCE_FLOOR_RANGE_KCAL),
+            "cap_kcal_range": list(weekly_balance.WEEKLY_BALANCE_CAP_RANGE_KCAL),
+            "tdee_modes": sorted(m.value for m in weekly_balance.WEEKLY_BALANCE_TDEE_MODES),
         },
         "auto_tdee_mode": energy_expenditure.TdeeMode.AUTO_INTERVALS.value,
         # Modo adaptativo (Lote C): o frontend usa o código para mostrar os campos e as dicas; sem regra numérica.

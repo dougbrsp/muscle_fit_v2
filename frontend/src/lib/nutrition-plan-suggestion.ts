@@ -56,6 +56,8 @@ export type PlanSuggestionCurrent = {
   activity_level: string | null;
   /** Fator de atividade digitado (N7): a sugestão parte dele, não da escala. */
   activity_factor?: number | null;
+  /** kcal por passo do modo NEAT (#591): a sugestão parte dele; `null` = padrão do motor. */
+  kcal_per_step?: number | null;
   tdee_mode: string | null;
   bmr_formula: string | null;
   manual_targets: boolean;
@@ -114,6 +116,7 @@ export function suggestionCurrentPayload(payload: NutritionPlanSettingsPayload, 
     goal_body_fat_percent: payload.goal_body_fat_percent,
     activity_level: payload.activity_level ?? null,
     activity_factor: payload.activity_factor ?? null,
+    kcal_per_step: payload.kcal_per_step ?? null,
     tdee_mode: payload.tdee_mode ?? null,
     bmr_formula: payload.bmr_formula ?? null,
     manual_targets: manualOn,

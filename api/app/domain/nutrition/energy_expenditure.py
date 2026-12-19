@@ -55,7 +55,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Final, Mapping, Optional
 
-from . import activity_energy, adaptive_energy
+from . import activity_energy, adaptive_energy, neat
 from ...intervals_activity_kind import STRENGTH as STRENGTH_ACTIVITY_KIND  # classe do dono (módulo puro)
 from ..data_nature import DataNature, DataQuality  # vocabulário comum (dono: domain/data_nature.py)
 from .anthropometrics import ACTIVITY_FACTORS, NON_EXERCISE_ACTIVITY_FACTORS, ActivityLevel, non_negative_number, positive_number
@@ -163,6 +163,9 @@ EXCLUDED_NO_KCAL: Final[str] = "no_kcal"  # sem kcal informada: não soma e não
 EXCLUDED_BY_USER: Final[str] = activity_energy.ActivityFlag.EXCLUDED_BY_USER.value
 # Treino que cruza com outro do Intervals por horário/duração (`activity_energy.deduplicate`, só sinaliza): CONTA e avisa.
 LIMIT_POSSIBLE_DOUBLE_COUNT = "possible_double_count"
+# #591: no modo NEAT a atividade que gera passos (caminhada, corrida, trilha: `neat.generates_steps`) já entrou pelos
+# passos e não soma como cardio.
+EXCLUDED_STEPS_COUNTED: Final[str] = "counted_in_steps"
 # A sessão do app entra na deduplicação como atividade de FORÇA, a classe do dono da classificação (módulo puro).
 SESSION_ACTIVITY_KIND: Final[str] = STRENGTH_ACTIVITY_KIND
 _SESSION_ID_PREFIX: Final[str] = "session:"
@@ -189,6 +192,9 @@ class ExtraActivity:
     # para ele (`activity_energy.ActivityCorrection`); aplicada por `extra_activity_kcal` e parte do hash do dia.
     activity_id: Optional[str] = None
     correction: Optional[activity_energy.ActivityCorrection] = None
+    # #591: tipo cru do Intervals (`sport_type`), só para `neat.generates_steps` no modo NEAT. Fora do `to_dict` de propósito:
+    # o hash dos dias dos modos atuais não muda.
+    sport_type: Optional[str] = None
 
     @property
     def duration_min(self) -> Optional[float]:
@@ -291,7 +297,8 @@ def _session_activities(sessions: Any) -> list[activity_energy.RawActivity]:
 
 
 def extra_activity_kcal(
-    activities: Any = (), bmr_kcal: Any = None, calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE, sessions: Any = ()
+    activities: Any = (), bmr_kcal: Any = None, calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE, sessions: Any = (),
+    exclude_step_activities: bool = False,
 ) -> ExtraActivityKcal:
     """Soma a kcal de TODA atividade do Intervals recebida (qualquer tipo), LÍQUIDA do repouso da janela de cada uma
     (mesma regra do treino: `_net_kcal`). Usa a normalização e a deduplicação do dono (`activity_energy`):
@@ -340,6 +347,9 @@ def extra_activity_kcal(
         informada = positive_number(item.calories_kcal)
         if atividade.excluded:
             linhas.append(ExtraLine(item, gross_kcal=informada or 0.0, excluded_reason=EXCLUDED_BY_USER, correction=correcao))
+            continue
+        if exclude_step_activities and neat.generates_steps(item.sport_type, item.label):  # #591: já está nos passos
+            linhas.append(ExtraLine(item, gross_kcal=informada or 0.0, excluded_reason=EXCLUDED_STEPS_COUNTED, correction=correcao))
             continue
         if informada is None:
             sem_kcal = True
@@ -397,12 +407,27 @@ class TdeeMode(str, Enum):
     # Balanço energético adaptativo (2026-11-06, Lote C): o gasto do dia vem da estimativa pronta de
     # `adaptive_energy.DayEnergyEstimate` (alimentação + peso de tendência + Intervals como delta), NÃO de fator × TMB.
     ADAPTIVE_BALANCE = "adaptive_balance"
+    # NEAT por passos (#591, ADR 0084): TMB + passos × kcal/passo (`neat`) + treino de força + cardio que NÃO gera passos.
+    # Não usa fator de atividade (nem o informado nem o da escala).
+    NEAT_STEPS = "neat_steps"
 
 
 DEFAULT_TDEE_MODE: Final[TdeeMode] = TdeeMode.EXPLICIT_TRAINING
 # Modos cujo gasto SOMA as atividades extras do Intervals (cardio, caminhada, outras): o fator de não-exercício não cobre
 # exercício, então excluí-las subconta (decisão do usuário, 2026-11-08). No automático só com o Intervals sincronizado.
-TDEE_MODES_WITH_EXTRA_ACTIVITIES: Final[frozenset[TdeeMode]] = frozenset({TdeeMode.EXPLICIT_TRAINING, TdeeMode.AUTO_INTERVALS})
+TDEE_MODES_WITH_EXTRA_ACTIVITIES: Final[frozenset[TdeeMode]] = frozenset(
+    {TdeeMode.EXPLICIT_TRAINING, TdeeMode.AUTO_INTERVALS, TdeeMode.NEAT_STEPS}
+)
+# Modos EFETIVOS do dia em que a kcal do treino entra à parte no gasto (desconto do repouso, extras, previsto, gramas manuais
+# com treino, base do ciclo sem o treino). O automático sincronizado chega aqui como explícito.
+TDEE_MODES_TRAINING_APART: Final[frozenset[TdeeMode]] = frozenset({TdeeMode.EXPLICIT_TRAINING, TdeeMode.NEAT_STEPS})
+# Modos em que a base do dia muda de um dia para o outro (estimador diário ou passos do dia).
+TDEE_MODES_BASE_VARIES_DAILY: Final[frozenset[TdeeMode]] = frozenset({TdeeMode.ADAPTIVE_BALANCE, TdeeMode.NEAT_STEPS})
+TDEE_MODES_WITHOUT_ACTIVITY_FACTOR: Final[frozenset[TdeeMode]] = frozenset({TdeeMode.ADAPTIVE_BALANCE, TdeeMode.NEAT_STEPS})
+TDEE_MODES_COUNTING_STEPS: Final[frozenset[TdeeMode]] = frozenset({TdeeMode.NEAT_STEPS})  # atividades que geram passos ficam fora do cardio
+LIMIT_NEAT_STEPS_MISSING: Final[str] = "neat_steps_missing"
+LIMIT_NEAT_STEPS_AVG7: Final[str] = "neat_steps_avg7"
+LIMIT_NEAT_KCAL_PER_STEP_MISSING: Final[str] = "neat_kcal_per_step_missing"
 
 
 # Rotina fora do exercício (modo automático): nível padrão do plano que não escolheu; é o fator de NÃO-exercício
@@ -434,11 +459,14 @@ class TdeeBasis(str, Enum):
     # Adaptativo: estimativa inicial por fórmula (confiança 0, sem gasto adaptativo ainda) ou gasto adaptativo.
     ADAPTIVE_BOOTSTRAP = "adaptive_bootstrap"
     ADAPTIVE = "adaptive"
+    NEAT_STEPS = "neat_steps"
 
 
 def tdee_basis_of(mode: "TdeeMode", in_sync: Optional[bool], adaptive_bootstrap: Optional[bool] = None) -> TdeeBasis:
     if mode == TdeeMode.ADAPTIVE_BALANCE:
         return TdeeBasis.ADAPTIVE_BOOTSTRAP if adaptive_bootstrap else TdeeBasis.ADAPTIVE
+    if mode == TdeeMode.NEAT_STEPS:
+        return TdeeBasis.NEAT_STEPS
     if mode != TdeeMode.AUTO_INTERVALS:
         return TdeeBasis.CLASSIC
     return TdeeBasis.AUTO_SYNCED if in_sync else TdeeBasis.AUTO_FALLBACK
@@ -829,6 +857,83 @@ class AdaptiveParts:
 
 
 @dataclass(frozen=True)
+class NeatInput:
+    """Entrada do modo NEAT no dia: passos (`neat.StepsInput`) e o coeficiente kcal/passo já resolvido com a origem."""
+
+    steps: neat.StepsInput = neat.NO_STEPS
+    kcal_per_step: Optional[float] = None
+    kcal_per_step_source: Optional[str] = None
+
+
+def neat_input_for(weight_kg: Any, height_cm: Any, informed_kcal_per_step: Optional[float], steps: Optional[neat.StepsInput]) -> NeatInput:
+    """Coeficiente do plano (informado) ou o padrão derivado de peso e altura (`neat.default_kcal_per_step`)."""
+    passos = steps or neat.NO_STEPS
+    if informed_kcal_per_step is not None:
+        return NeatInput(passos, informed_kcal_per_step, neat.KCAL_PER_STEP_SOURCE_INFORMED)
+    padrao = neat.default_kcal_per_step(weight_kg, height_cm)
+    return NeatInput(passos, padrao, None if padrao is None else neat.KCAL_PER_STEP_SOURCE_DEFAULT)
+
+
+@dataclass(frozen=True)
+class NeatParts:
+    """Composição do NEAT do dia (só no modo `neat_steps`): passos usados e origem, coeficiente e origem, kcal dos passos."""
+
+    # Sem passos (`steps`, `neat_kcal` None) a parte só traz o coeficiente efetivo (prévia do plano; gasto desconhecido).
+    steps: Optional[float]
+    steps_source: Optional[str]
+    steps_last_date: Optional[str]
+    kcal_per_step: float
+    kcal_per_step_source: str
+    neat_kcal: Optional[float]
+    # Parcelas de atividade somadas (força e cardio sem passos) com a natureza da fonte e o repouso descontado
+    # (`neat_activity_parcels`). O coeficiente é sempre líquido (`neat.NEAT_COEFFICIENT_NATURE`).
+    activity_parcels: tuple[Mapping[str, Any], ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "steps": self.steps, "steps_source": self.steps_source, "steps_last_date": self.steps_last_date,
+            "kcal_per_step": self.kcal_per_step, "kcal_per_step_source": self.kcal_per_step_source,
+            "kcal_per_step_nature": neat.NEAT_COEFFICIENT_NATURE,
+            "neat_kcal": self.neat_kcal,
+            "activity_parcels": [dict(p) for p in self.activity_parcels],
+        }
+
+
+def _activity_parcel(code: str, kcal: float, gross_kcal: float, discount: float, rest_missing: bool) -> dict[str, Any]:
+    """Uma parcela do NEAT. Bruta = a fonte trouxe o repouso dentro: houve desconto, ou faltou a duração para descontar
+    (`rest_not_discounted`, a kcal entrou como veio). Agregado de partes mistas (ex.: sessão ativa + MET) vale bruta."""
+    bruta = discount > 0 or rest_missing
+    return {
+        "code": code,
+        "energy_nature": neat.ENERGY_NATURE_GROSS if bruta else neat.ENERGY_NATURE_NET,
+        "gross_kcal": gross_kcal,
+        "resting_discount_kcal": discount,
+        "kcal": kcal,
+        "rest_not_discounted": rest_missing,
+    }
+
+
+def neat_activity_parcels(training: Optional["TrainingKcal"], extra: Optional["ExtraActivityKcal"]) -> tuple[dict[str, Any], ...]:
+    """#591: natureza (líquida/bruta) e repouso descontado de cada parcela de atividade somada no modo NEAT. A kcal já
+    chega LÍQUIDA de `resolve_*_kcal`/`extra_activity_kcal` (desconto TMB/1440 × minutos de `_net_kcal`): a MET é bruta
+    (`MET_KCAL_CALORIE_MODE`); a informada segue o modo do relógio (ADR 0016: ativa por padrão; `reclassify` a torna
+    bruta). Parcela sem kcal não entra."""
+    parcelas: list[dict[str, Any]] = []
+    if training is not None and training.kcal is not None:
+        parcelas.append(_activity_parcel(
+            BREAKDOWN_STRENGTH, training.kcal, training.gross_kcal if training.gross_kcal is not None else training.kcal,
+            training.resting_discount_kcal, LIMIT_REST_NOT_DISCOUNTED in training.limitations,
+        ))
+    if extra is not None and extra.kcal_nature is not None:
+        parcelas.append(_activity_parcel(
+            BREAKDOWN_EXTRAS, extra.kcal, extra.gross_kcal if extra.gross_kcal is not None else extra.kcal,
+            extra.resting_discount_kcal,
+            LIMIT_REST_NOT_DISCOUNTED in extra.limitations,
+        ))
+    return tuple(parcelas)
+
+
+@dataclass(frozen=True)
 class TdeeResult:
     """Gasto total do dia (None = TMB ou nível de atividade ausentes)."""
 
@@ -842,6 +947,8 @@ class TdeeResult:
     adaptive: Optional[AdaptiveParts] = None
     # #587: o fator veio do número informado no plano (não da escala). Só `True` entra no `to_dict` (replay intacto).
     factor_informed: bool = False
+    # #591: só no modo NEAT; fora dele `None` e fora do `to_dict` (replay intacto).
+    neat: Optional[NeatParts] = None
 
     @property
     def activity_factor_source(self) -> Optional[str]:
@@ -858,6 +965,8 @@ class TdeeResult:
         embutido o treino é ignorado e a base é o total)."""
         if self.adaptive is not None:
             return self.adaptive.base_kcal
+        if self.neat is not None:  # NEAT: a base é a TMB (passos e treino são parcelas à parte)
+            return self.bmr_kcal
         if self.bmr_kcal is None or self.activity_factor is None:
             return None
         return self.bmr_kcal * self.activity_factor
@@ -875,6 +984,8 @@ class TdeeResult:
             dados["adaptive"] = self.adaptive.to_dict()
         if self.factor_informed:
             dados["activity_factor_source"] = ACTIVITY_FACTOR_SOURCE_INFORMED
+        if self.neat is not None:
+            dados["neat"] = self.neat.to_dict()
         return dados
 
 
@@ -917,7 +1028,7 @@ def activity_factor_applies(mode: Any) -> bool:
         mode = TdeeMode(str(getattr(mode, "value", mode)).strip().lower())
     except ValueError:
         return True
-    return mode != TdeeMode.ADAPTIVE_BALANCE
+    return mode not in TDEE_MODES_WITHOUT_ACTIVITY_FACTOR  # #591: o NEAT não usa fator
 
 
 def informed_factor_for_day(plan_mode: "TdeeMode", informed: Optional[float], effective_mode: "TdeeMode") -> Optional[float]:
@@ -935,7 +1046,7 @@ def activity_factor_for(
     level: Optional[ActivityLevel], mode: TdeeMode, informed_factor: Optional[float] = None
 ) -> Optional[float]:
     """Fator × TMB do modo: o informado no plano (#587) substitui o da escala; sem ele, a escala do modo."""
-    if mode == TdeeMode.ADAPTIVE_BALANCE:  # o adaptativo não usa fator × TMB
+    if mode in TDEE_MODES_WITHOUT_ACTIVITY_FACTOR:  # adaptativo e NEAT não usam fator × TMB
         return None
     if informed_factor is not None:
         return informed_factor
@@ -952,6 +1063,7 @@ def rest_tdee(
     mode: TdeeMode = DEFAULT_TDEE_MODE,
     routine_level: Optional[ActivityLevel] = None,
     informed_factor: Optional[float] = None,
+    neat_input: Optional[NeatInput] = None,
 ) -> TdeeResult:
     """Gasto-base de um dia SEM atividade medida (o que o ritmo e o superávit multiplicam): no automático, a rotina
     fora do exercício; nos clássicos, o TDEE sem treino."""
@@ -968,7 +1080,8 @@ def rest_tdee(
         if tmb is None:
             return TdeeResult(None, TdeeMode.ADAPTIVE_BALANCE, fator, None, None, (LIMIT_MISSING_BMR,))
         return TdeeResult(tmb * fator, TdeeMode.ADAPTIVE_BALANCE, fator, tmb, None)
-    return tdee(bmr_kcal, profile_level, mode, 0.0, informed_factor=informed_factor)
+    # NEAT: TMB + passos (sem passos o gasto é desconhecido, com `LIMIT_NEAT_STEPS_MISSING`).
+    return tdee(bmr_kcal, profile_level, mode, 0.0, informed_factor=informed_factor, neat_input=neat_input)
 
 
 def adaptive_tdee_result(estimate: Any, bmr_kcal: Any) -> TdeeResult:
@@ -1007,6 +1120,7 @@ def tdee(
     training_kcal: Any = None,
     adaptive_estimate: Any = None,
     informed_factor: Optional[float] = None,
+    neat_input: Optional[NeatInput] = None,
 ) -> TdeeResult:
     """TDEE do dia. No modo explícito, o treino entra em kcal (0 em dia sem
     treino); no modo embutido, o treino é ignorado (já está no fator). O modo automático NÃO é resolvido aqui:
@@ -1014,6 +1128,8 @@ def tdee(
     usa fator × TMB: recebe `adaptive_estimate` pronta (`adaptive_tdee_result`)."""
     if mode == TdeeMode.ADAPTIVE_BALANCE:
         return adaptive_tdee_result(adaptive_estimate, bmr_kcal)
+    if mode == TdeeMode.NEAT_STEPS:
+        return neat_tdee_result(bmr_kcal, neat_input, training_kcal)
     if mode == TdeeMode.AUTO_INTERVALS:
         mode = TdeeMode.EXPLICIT_TRAINING
     tmb = positive_number(bmr_kcal)
@@ -1034,10 +1150,43 @@ def tdee(
     return TdeeResult(kcal=total, mode=mode, activity_factor=fator, bmr_kcal=tmb, training_kcal=treino, factor_informed=informado)
 
 
+def neat_tdee_result(bmr_kcal: Any, neat_input: Optional[NeatInput], training_kcal: Any = None) -> TdeeResult:
+    """#591: gasto do dia = TMB + passos × kcal/passo + treino (força + cardio que não gera passos, já somados por quem
+    chama). Sem TMB, sem passos (`LIMIT_NEAT_STEPS_MISSING`) ou sem coeficiente (`LIMIT_NEAT_KCAL_PER_STEP_MISSING`): gasto
+    desconhecido. Passos da média de 7 dias avisam (`LIMIT_NEAT_STEPS_AVG7`)."""
+    entrada = neat_input or NeatInput()
+    tmb = positive_number(bmr_kcal)
+    treino = non_negative_number(training_kcal)
+    limitacoes: list[str] = []
+    if tmb is None:
+        limitacoes.append(LIMIT_MISSING_BMR)
+    if entrada.steps.steps is None:
+        limitacoes.append(LIMIT_NEAT_STEPS_MISSING)
+    elif entrada.steps.source == neat.STEPS_SOURCE_AVG7:
+        limitacoes.append(LIMIT_NEAT_STEPS_AVG7)
+    if entrada.kcal_per_step is None:
+        limitacoes.append(LIMIT_NEAT_KCAL_PER_STEP_MISSING)
+    kcal_passos = neat.neat_kcal(entrada.steps.steps, entrada.kcal_per_step)
+    sem_passos = kcal_passos is None
+    partes = None if entrada.kcal_per_step is None else NeatParts(
+        steps=None if sem_passos else float(entrada.steps.steps),  # type: ignore[arg-type]
+        steps_source=None if sem_passos else str(entrada.steps.source),
+        steps_last_date=None if sem_passos or entrada.steps.last_date is None else entrada.steps.last_date.isoformat(),
+        kcal_per_step=float(entrada.kcal_per_step),
+        kcal_per_step_source=str(entrada.kcal_per_step_source),
+        neat_kcal=kcal_passos,
+    )
+    if tmb is None or kcal_passos is None:
+        return TdeeResult(None, TdeeMode.NEAT_STEPS, None, tmb, treino, tuple(limitacoes), neat=partes)
+    return TdeeResult(tmb + kcal_passos + (treino or 0.0), TdeeMode.NEAT_STEPS, None, tmb, treino, tuple(limitacoes), neat=partes)
+
+
 # --- Composição do gasto para a tela (prévia do plano): parcelas prontas, sem conta no front -------------------------
 BREAKDOWN_BASE: Final[str] = "base"
 BREAKDOWN_STRENGTH: Final[str] = "training"  # a força, já LÍQUIDA do repouso da sessão (nome alinhado a `training_kcal`)
 BREAKDOWN_EXTRAS: Final[str] = "extras"
+BREAKDOWN_NEAT: Final[str] = "neat"  # #591: passos × kcal/passo
+BREAKDOWN_NOTE_NEAT_STEPS_AVG7: Final[str] = "neat_steps_avg7"
 BREAKDOWN_ACTIVITY_PREFIX: Final[str] = "activity_"  # `activity_<n>`: uma parcela por atividade do Intervals
 BREAKDOWN_NOTE_INCLUDED: Final[str] = "training_included_in_factor"
 BREAKDOWN_NOTE_AUTO_FALLBACK: Final[str] = "auto_fallback"
@@ -1075,6 +1224,7 @@ class BreakdownBase(str, Enum):
     AUTO_FALLBACK = "auto_fallback"
     ADAPTIVE = "adaptive"  # "Gasto adaptativo médio"
     ADAPTIVE_BOOTSTRAP = "adaptive_bootstrap"  # "Estimativa inicial"
+    BMR = "bmr"  # #591: NEAT, a base é a TMB
 
 
 @dataclass(frozen=True)
@@ -1083,6 +1233,9 @@ class BreakdownPart:
     kcal: float
     # Rótulo dinâmico (nome da atividade do Intervals); sem ele a tela usa o rótulo do código.
     label: Optional[str] = None
+    # #591, só no modo NEAT: `net`/`gross` (`neat.ENERGY_NATURE_*`) e o repouso descontado da parcela; fora dele `None`.
+    energy_nature: Optional[str] = None
+    resting_discount_kcal: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -1100,17 +1253,21 @@ def _round_step(value: float) -> float:
     return math.floor(value / BREAKDOWN_KCAL_ROUNDING_STEP + 0.5) * BREAKDOWN_KCAL_ROUNDING_STEP
 
 
-def _activity_parts(extra_items: Any) -> list[tuple[str, float]]:
-    """(rótulo, kcal líquida) das atividades do Intervals a partir de `ExtraActivityKcal.to_dict()["items"]` (ou dos
+def _activity_items(extra_items: Any) -> list[tuple[Mapping[str, Any], str, float]]:
+    """(item, rótulo, kcal líquida) das atividades do Intervals a partir de `ExtraActivityKcal.to_dict()["items"]` (ou dos
     itens gravados na meta). Item sem `net_kcal` (nada descontado) vale a própria kcal informada; sem kcal é ignorado."""
-    partes: list[tuple[str, float]] = []
+    partes: list[tuple[Mapping[str, Any], str, float]] = []
     for item in extra_items or ():
         liquido = non_negative_number(item.get("net_kcal"))
         kcal = liquido if liquido is not None else non_negative_number(item.get("calories_kcal"))
         if kcal is None:
             continue
-        partes.append((str(item.get("label") or EXTRA_ACTIVITY_FALLBACK_LABEL), kcal))
+        partes.append((item, str(item.get("label") or EXTRA_ACTIVITY_FALLBACK_LABEL), kcal))
     return partes
+
+
+def _activity_parts(extra_items: Any) -> list[tuple[str, float]]:
+    return [(rotulo, kcal) for _, rotulo, kcal in _activity_items(extra_items)]
 
 
 def tdee_breakdown(
@@ -1135,6 +1292,8 @@ def tdee_breakdown(
             notes=(BREAKDOWN_NOTE_AUTO_FALLBACK if fallback else BREAKDOWN_NOTE_INCLUDED,),
             total_kcal=total_pub,
         )
+    if tdee_result.neat is not None and tdee_result.neat.neat_kcal is not None:
+        return _neat_breakdown(tdee_result, extra_kcal, extra_items, total_pub)
     atividade = non_negative_number(tdee_result.training_kcal) or 0.0
     forca = _round_step(max(0.0, atividade - (non_negative_number(extra_kcal) or 0.0)))
     por_atividade = [(rotulo, _round_step(kcal)) for rotulo, kcal in _activity_parts(extra_items)]
@@ -1152,6 +1311,42 @@ def tdee_breakdown(
         partes.append(BreakdownPart(BREAKDOWN_STRENGTH, forca))
     partes.extend(extras_parcelas)
     return TdeeBreakdown(parts=tuple(partes), base=BreakdownBase.ROUTINE, notes=(), total_kcal=total_pub)
+
+
+def _neat_breakdown(tdee_result: "TdeeResult", extra_kcal: Any, extra_items: Any, total_pub: float) -> TdeeBreakdown:
+    """NEAT: TMB (base, absorve o arredondamento) + passos + força + cardio sem passos = total."""
+    passos = _round_step(tdee_result.neat.neat_kcal)  # type: ignore[union-attr]
+    resto = tdee_breakdown(replace(tdee_result, neat=None, mode=TdeeMode.EXPLICIT_TRAINING, activity_factor=1.0,
+                                   kcal=(tdee_result.kcal or 0.0) - tdee_result.neat.neat_kcal),  # type: ignore[union-attr]
+                           extra_kcal, TdeeBasis.CLASSIC, extra_items)
+    partes = list(resto.parts) if resto is not None else [BreakdownPart(BREAKDOWN_BASE, total_pub - passos)]
+    partes[0] = BreakdownPart(BREAKDOWN_BASE, total_pub - passos - sum(p.kcal for p in partes[1:]))
+    natureza = {p["code"]: p for p in tdee_result.neat.activity_parcels}  # type: ignore[union-attr]
+    agregado = natureza.get(BREAKDOWN_EXTRAS) or {}
+    # `activity_<n>` (um por atividade com kcal > 0, na ordem de `_activity_parts`): natureza e desconto do próprio item;
+    # sem desconto no item, vale a natureza do agregado só se ele também não descontou (repouso ausente = bruta).
+    itens = [i for i, _, k in _activity_items(extra_items) if _round_step(k) > 0]
+
+    def _por_item(codigo: str) -> Optional[Mapping[str, Any]]:
+        if codigo in natureza:
+            return natureza[codigo]
+        if not codigo.startswith(BREAKDOWN_ACTIVITY_PREFIX) or not agregado:
+            return None
+        n = int(codigo[len(BREAKDOWN_ACTIVITY_PREFIX):])
+        desconto = (non_negative_number(itens[n].get("resting_discount_kcal")) or 0.0) if n < len(itens) else 0.0
+        sem_repouso = not desconto and not agregado.get("resting_discount_kcal")
+        bruta = desconto > 0 or (sem_repouso and agregado.get("energy_nature") == neat.ENERGY_NATURE_GROSS)
+        return {"energy_nature": neat.ENERGY_NATURE_GROSS if bruta else neat.ENERGY_NATURE_NET, "resting_discount_kcal": desconto}
+
+    partes = [
+        replace(p, energy_nature=n.get("energy_nature"), resting_discount_kcal=n.get("resting_discount_kcal"))
+        if (n := _por_item(p.code)) else p
+        for p in partes
+    ]
+    if passos > 0:
+        partes.insert(1, BreakdownPart(BREAKDOWN_NEAT, passos, energy_nature=neat.NEAT_COEFFICIENT_NATURE, resting_discount_kcal=0.0))
+    notas = (BREAKDOWN_NOTE_NEAT_STEPS_AVG7,) if tdee_result.neat.steps_source == neat.STEPS_SOURCE_AVG7 else ()  # type: ignore[union-attr]
+    return TdeeBreakdown(parts=tuple(partes), base=BreakdownBase.BMR, notes=notas, total_kcal=total_pub)
 
 
 def _stored_number(value: Any) -> Optional[float]:
@@ -1200,7 +1395,22 @@ def tdee_result_from_stored(tdee: Mapping[str, Any]) -> Optional[TdeeResult]:
             adjustment_state=_stored_adjustment_state(bruto.get("adjustment_state")),
             provisional_activity_kcal=_stored_number(bruto.get("provisional_activity_kcal")),
         )
+    neat_gravado = tdee.get("neat")
+    partes_neat = None
+    if isinstance(neat_gravado, Mapping) and _stored_number(neat_gravado.get("neat_kcal")) is not None:
+        partes_neat = NeatParts(
+            steps=_stored_number(neat_gravado.get("steps")) or 0.0,
+            steps_source=str(neat_gravado.get("steps_source") or ""),
+            steps_last_date=neat_gravado.get("steps_last_date"),
+            kcal_per_step=_stored_number(neat_gravado.get("kcal_per_step")) or 0.0,
+            kcal_per_step_source=str(neat_gravado.get("kcal_per_step_source") or ""),
+            neat_kcal=_stored_number(neat_gravado.get("neat_kcal")) or 0.0,
+            activity_parcels=tuple(
+                p for p in neat_gravado.get("activity_parcels") or () if isinstance(p, Mapping)
+            ),
+        )
     return TdeeResult(
+        neat=partes_neat,
         kcal=kcal,
         mode=modo,
         activity_factor=_stored_number(tdee.get("activity_factor")),

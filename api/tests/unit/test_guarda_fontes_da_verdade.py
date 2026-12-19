@@ -1147,6 +1147,28 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts"}),
     ),
     Padrao(
+        chave="equilibrio_semanal",
+        regra="fração da diferença de gasto, semanas de histórico, padrão do rascunho novo, faixa do piso/teto ou modos do equilíbrio semanal redefinidos fora do dono (#598)",
+        regex=re.compile(
+            r"\b(?:WEEKLY_BALANCE_SPREAD_SHARE|WEEKLY_BALANCE_HISTORY_WEEKS|WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT"
+            r"|WEEKLY_BALANCE_(?:FLOOR|CAP)_RANGE_KCAL)\s*(?::[^=\n]+)?=\s*(?:[\d(]|True|False)"
+        ),
+        donos=("api/app/domain/nutrition/weekly_balance.py",),
+        inventario="NUTRICAO-598",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
+        chave="neat_kcal_por_passo",
+        regra="coeficiente kcal/passo do NEAT ou sua faixa redefinidos fora do dono (#591)",
+        regex=re.compile(
+            r"\b(?:KCAL_PER_STEP_(?:MIN|MAX|STEP|DECIMALS)|NEAT_KCAL_PER_KG_PER_KM|STRIDE_HEIGHT_RATIO)"
+            r"\s*(?::[^=\n]+)?=\s*\d"
+        ),
+        donos=("api/app/domain/nutrition/neat.py",),
+        inventario="NUTRICAO-591",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="indicadores_corporais",
         regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
         regex=re.compile(
@@ -2764,6 +2786,15 @@ PADROES: tuple[Padrao, ...] = (
         donos=("api/app/domain/strength/set_plan.py", "api/app/domain/strength/prescription.py"),
         inventario="#508 (motor de força)",
     ),
+    Padrao(
+        chave="passos_media_teto",
+        regra="média/soma de passos diários ou teto de passos por dia escritos fora do dono",
+        # #590 (2026-12-19): maior valor do dia, média de 7 dias dos dias registrados (ausência não é 0) e teto
+        # (`STEPS_MAX_PER_DAY`) só em `domain/steps.py`. SQL, rota, MCP e tela leem `avg_7d`/`latest` prontos.
+        regex=re.compile(r"(?i)\b(?:AVG|SUM)\s*\(\s*(?:\w+\.)?steps\s*\)|\bSTEPS_MAX_PER_DAY\s*=(?!=)|\bSTEPS_AVG_WINDOW_DAYS\s*=(?!=)"),
+        donos=("api/app/domain/steps.py",),
+        inventario="#590 (passos diários)",
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2802,6 +2833,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "motor_forca_vocabulario": {},  # #508 (2026-12-13): nasce vazia
     "motor_forca_historico_sql": {},  # #508 E5 (2026-12-17): nasce vazia
     "motor_forca_cluster_conta": {},  # #508 E6 (2026-12-18): nasce vazia
+    "passos_media_teto": {},  # #590 (2026-12-19): nasce vazia
     "objetivo_treino_literal": {
         # Outra semântica, permanente: TIPO de atividade do Intervals.icu (`STRENGTH = "strength"` e o
         # padrão de nome de atividade "strength"), não o objetivo de treino. Nunca cresce.
@@ -2937,6 +2969,8 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "faixa_proteina": {},  # HYP-031/032 (RAG geral) conferidos: sem g/kg
     "ffmi_normalizado": {},
     "fator_atividade_informado": {},  # #587 (18/12/2026): dono novo, nasce vazia
+    "neat_kcal_por_passo": {},  # #591 (19/12/2026): dono novo, nasce vazia
+    "equilibrio_semanal": {},  # #598 (19/12/2026): dono novo, nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3416,6 +3450,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "training_engine_of(header)", "engine_value(row.get('training_engine'))", "strength_v1_notes",
          "tipo = 'standard_set'"),
     ),
+    "passos_media_teto": (
+        ("SELECT AVG(steps) FROM daily_steps", "SUM(ds.steps)", "media = sum(steps) / len(steps)",
+         "STEPS_MAX_PER_DAY = 100_000", "STEPS_AVG_WINDOW_DAYS = 7"),
+        ("GREATEST(steps, VALUES(steps))", "dono.STEPS_MAX_PER_DAY", "if steps == STEPS_MAX_PER_DAY:",
+         "sum(steps_list)", "avg_7d"),
+    ),
     "motor_forca_cluster_conta": (
         ('blocks * cluster["reps_per_block"]', "c.blocks * c.repsPerBlock", "(blocks - 1) * intra_rest_seconds",
          "total + cluster.intraRestSeconds", "reps_per_block * blocks"),
@@ -3847,6 +3887,17 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("ee.ACTIVITY_FACTOR_INPUT_MIN", "if fator <= ACTIVITY_FACTOR_INPUT_MAX:", "min: ACTIVITY_FACTOR_INPUT_MIN,",
          "ACTIVITY_FACTOR_INPUT_STEP == 0.01",
          "ACTIVITY_FACTOR_DECIMALS = ee.ACTIVITY_FACTOR_INPUT_DECIMALS", "ACTIVITY_FACTOR_MAX: float = F.max"),
+    ),
+    "equilibrio_semanal": (
+        ("WEEKLY_BALANCE_SPREAD_SHARE: Final[float] = 0.5", "const WEEKLY_BALANCE_SPREAD_SHARE = 0.5;",
+         "WEEKLY_BALANCE_FLOOR_RANGE_KCAL: Final[tuple[int, int]] = (1000, 4000)"),
+        ("weekly_balance.WEEKLY_BALANCE_SPREAD_SHARE", "spread_share: SPREAD", "WEEKLY_BALANCE_FLOOR_RANGE_KCAL[0]"),
+    ),
+    "neat_kcal_por_passo": (
+        ("KCAL_PER_STEP_MIN: Final[float] = 0.0050", "const KCAL_PER_STEP_MAX = 0.1;", "STRIDE_HEIGHT_RATIO = 0.415",
+         "NEAT_KCAL_PER_KG_PER_KM: float = 0.5"),
+        ("neat.KCAL_PER_STEP_MIN", "if coef <= KCAL_PER_STEP_MAX:", "min: KCAL_PER_STEP_MIN,",
+         "KCAL_PER_STEP_STEP == 0.0001"),
     ),
     "indicadores_corporais": (
         ("ABRUPT_CHANGE_CM: Final[float] = 2.0", "const ABRUPT_MAX_GAP_DAYS = 3;", "ROLLING_MEAN_PREVIOUS = 4",

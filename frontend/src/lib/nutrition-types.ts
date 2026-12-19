@@ -33,6 +33,13 @@ export type NutritionPlanSettings = {
   activity_level: NutritionCode | null;
   /** Fator de atividade informado (#587); `null` = pela escala do nível. */
   activity_factor?: number | null;
+  /** kcal por passo do modo NEAT (#591); `null` = padrão do motor (peso e altura). */
+  kcal_per_step?: number | null;
+  /** Equilíbrio semanal (#598) como gravado; `weekly_balance_active` = vale no modo e sem gramas manuais. */
+  weekly_balance?: boolean;
+  weekly_balance_floor_kcal?: number | null;
+  weekly_balance_cap_kcal?: number | null;
+  weekly_balance_active?: boolean;
   meals_per_day: number | null;
   goal_body_fat_percent: number | null;
   goal_weight_kg: number | null;
@@ -140,6 +147,14 @@ export type NutritionPlanSettingsPayload = {
   activity_level: NutritionCode | null;
   /** Fator de atividade informado (#587); `null` = pela escala do nível. */
   activity_factor?: number | null;
+  /** kcal por passo do modo NEAT (#591); `null` = padrão do motor (peso e altura). */
+  kcal_per_step?: number | null;
+  /** Equilíbrio semanal (#598): ausente em edição = herda o do plano; ausente em rascunho novo = ligado. */
+  weekly_balance?: boolean;
+  /** Piso diário em kcal; `null` = TMB. */
+  weekly_balance_floor_kcal?: number | null;
+  /** Teto diário em kcal; `null` = sem teto. */
+  weekly_balance_cap_kcal?: number | null;
   meals_per_day: number | null;
   goal_body_fat_percent: number | null;
   goal_weight_kg: number | null;
@@ -196,6 +211,30 @@ export type NutritionSubject = {
 /** Fração (0-1) das kcal de cada macro, pelo motor (`manual_targets.macro_kcal_shares`). */
 export type NutritionMacroKcalShares = { protein: number; carb: number; fat: number };
 
+/** Dia do equilíbrio semanal (#598), tudo calculado pela API. */
+export type NutritionWeeklyBalanceDay = {
+  local_date: string;
+  tdee_kcal: number | null;
+  kcal: number | null;
+  floor_applied: boolean;
+  cap_applied: boolean;
+  /** Dia passado com meta gravada: não muda. */
+  fixed: boolean;
+};
+
+/** Bloco `weekly_balance` da meta e da prévia; só vem com o equilíbrio ativo. */
+export type NutritionWeeklyBalance = {
+  weekly_target_kcal: number | null;
+  mean_target_kcal: number | null;
+  mean_expenditure_kcal: number | null;
+  /** Rótulo pronto da API para o gasto médio (dias em aberto). */
+  mean_expenditure_label?: string;
+  floor_kcal: number | null;
+  cap_kcal: number | null;
+  limitations: NutritionLimitation[];
+  days: NutritionWeeklyBalanceDay[];
+};
+
 /** Meta de um dia — calculada (preview) ou materializada (`nutrition_daily_targets`). */
 export type NutritionDayTarget = {
   /** Só na prévia do plano; `null` sem energia. */
@@ -225,6 +264,8 @@ export type NutritionDayTarget = {
   training_kcal: number | null;
   training_kcal_nature: NutritionCode | null;
   limitations: NutritionLimitation[];
+  /** Equilíbrio semanal (#598); só com o equilíbrio ativo. */
+  weekly_balance?: NutritionWeeklyBalance | null;
   engine_version: string | null;
   computed_at: string | null;
   /** Congelada: já não muda (lag do motor após o dia). */
@@ -233,8 +274,32 @@ export type NutritionDayTarget = {
   backfilled?: boolean;
 };
 
+/** Parcela de atividade somada no NEAT (#591), com a natureza da fonte e o repouso descontado. */
+export type NutritionNeatActivityParcel = {
+  code: string;
+  energy_nature: 'net' | 'gross';
+  gross_kcal: number;
+  resting_discount_kcal: number;
+  kcal: number;
+  rest_not_discounted: boolean;
+};
+
+/** `target.tdee.neat` (#591): passos usados e origem, coeficiente e origem, kcal dos passos. */
+export type NutritionNeatParts = {
+  /** `null` sem nenhum registro de passos: o coeficiente continua valendo. */
+  steps: number | null;
+  steps_source: 'day' | 'avg7' | null;
+  steps_last_date: string | null;
+  kcal_per_step: number;
+  kcal_per_step_source: 'informed' | 'default';
+  kcal_per_step_nature: 'net';
+  neat_kcal: number | null;
+  activity_parcels: NutritionNeatActivityParcel[];
+};
+
 export type NutritionTdeeBreakdown = {
-  parts: Array<{ code: string; label: string; kcal: number }>;
+  /** `energy_nature_label` e `resting_discount_kcal` só no modo NEAT (#591). */
+  parts: Array<{ code: string; label: string; kcal: number; energy_nature_label?: string; resting_discount_kcal?: number | null }>;
   notes: Array<{ code: string; label: string }>;
   total_kcal: number;
 };
@@ -255,6 +320,10 @@ export type NutritionTargetDetail = NutritionDayTarget & {
     activity_factor_label?: string | null;
     bmr_kcal: number | null;
     training_kcal: number | null;
+    /** Composição do NEAT (#591); só no modo `neat_steps`; sem passos traz só o coeficiente (`steps` e `neat_kcal` null). */
+    neat?: NutritionNeatParts | null;
+    /** Texto pronto da composição do NEAT (#591); `null` fora do NEAT; sem passos traz só o coeficiente. */
+    neat_label?: string | null;
   };
   /** Composição do gasto total pronta do motor (soma das parcelas = total); ausente em backend antigo. */
   tdee_breakdown?: NutritionTdeeBreakdown | null;

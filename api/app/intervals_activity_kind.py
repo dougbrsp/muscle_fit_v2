@@ -49,14 +49,13 @@ STRENGTH_PATTERNS: Final[tuple[str, ...]] = (
     "gym",
 )
 
-CARDIO_PATTERNS: Final[tuple[str, ...]] = (
-    "virtualrun",
-    "walk",
-    "walking",
-    "caminhada",
-    "run",
-    "running",
-    "corrida",
+# Atividades que GERAM passos (#591, modo NEAT): subconjunto do cardio; consumida por `nutrition/neat.generates_steps`.
+STEP_PATTERNS: Final[tuple[str, ...]] = (
+    "walk", "walking", "caminhada", "run", "running", "corrida", "virtualrun", "hike", "hiking", "trail", "trilha",
+    "treadmill", "esteira",
+)
+
+CARDIO_PATTERNS: Final[tuple[str, ...]] = STEP_PATTERNS + (
     "ride",
     "virtualride",
     "bike",
@@ -66,10 +65,6 @@ CARDIO_PATTERNS: Final[tuple[str, ...]] = (
     "bicicleta",
     "indoorcycling",
     "spinning",
-    "hike",
-    "hiking",
-    "trail",
-    "treadmill",
     "elliptical",
     "cardio",
     "row",

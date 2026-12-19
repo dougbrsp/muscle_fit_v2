@@ -4,10 +4,18 @@
 
 import { ApiError } from './api';
 import motorConstants from './motor-constants.generated.json';
-import { CALORIE_BALANCE_RANGES, DEFAULT_MACRO_PRIORITY, DEFAULT_MANUAL_TRAINING_MODE, type NutritionCode } from './nutrition-constants';
+import {
+  CALORIE_BALANCE_RANGES,
+  DEFAULT_MACRO_PRIORITY,
+  DEFAULT_MANUAL_TRAINING_MODE,
+  WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT,
+  WEEKLY_BALANCE_TDEE_MODES,
+  type NutritionCode,
+} from './nutrition-constants';
 import { diaryKeys, nutritionKeys } from './nutrition-api';
 import { checkinKeys } from './nutrition-checkin';
 import { dashboardKeys } from './nutrition-dashboard';
+import { formatDateBR } from './physical-indicators-types';
 import type { NutritionCalorieBalance, NutritionFatGPerKgInput, NutritionManualTargetsInput, NutritionPlanSettingsPayload } from './nutrition-types';
 
 /** Valor de campo numérico do formulário: número, texto digitado ou vazio. */
@@ -253,7 +261,84 @@ export function activityFactorClientError(value: FormNumber): string | undefined
 
 /** Mensagem do 422 do servidor para `activity_factor` (validação do Pydantic, sem o prefixo "Value error, "). */
 export function activityFactorServerError(error: unknown): string | undefined {
+  return fieldServerError(error, 'activity_factor');
+}
+
+/** kcal por passo do modo NEAT (#591): faixa, passo, casas e mensagem do dono (`neat.kcal_per_step_input`, espelho gerado). */
+const KCAL_PER_STEP_INPUT = motorConstants.nutrition.kcal_per_step_input;
+export const KCAL_PER_STEP_MIN: number = KCAL_PER_STEP_INPUT.min;
+export const KCAL_PER_STEP_MAX: number = KCAL_PER_STEP_INPUT.max;
+export const KCAL_PER_STEP_STEP: number = KCAL_PER_STEP_INPUT.step;
+export const KCAL_PER_STEP_DECIMALS: number = KCAL_PER_STEP_INPUT.decimals;
+export const KCAL_PER_STEP_RANGE_MESSAGE: string = KCAL_PER_STEP_INPUT.error_message;
+
+/** `kcal_per_step` do corpo: o número digitado no NEAT; vazio (padrão do motor) e fora do NEAT, `null`. A chave vai sempre. */
+export function kcalPerStepPayload(applies: boolean, value: FormNumber): number | null {
+  return applies ? numberOrNull(value) : null;
+}
+
+/** Erro do campo no cliente: vazio é válido (padrão do motor); só a faixa do espelho. */
+export function kcalPerStepClientError(value: FormNumber): string | undefined {
+  if (value === '' || value == null) return undefined;
+  const n = numberOrNull(value);
+  return n == null || n < KCAL_PER_STEP_MIN || n > KCAL_PER_STEP_MAX ? KCAL_PER_STEP_RANGE_MESSAGE : undefined;
+}
+
+/** Mensagem do 422 do servidor para um campo (validação do Pydantic, sem o prefixo "Value error, "). */
+export function fieldServerError(error: unknown, field: string): string | undefined {
   if (!(error instanceof ApiError) || !Array.isArray(error.detail)) return undefined;
-  const item = (error.detail as { loc?: unknown[]; msg?: unknown }[]).find((d) => d?.loc?.includes('activity_factor'));
+  const item = (error.detail as { loc?: unknown[]; msg?: unknown }[]).find((d) => d?.loc?.includes(field));
   return typeof item?.msg === 'string' ? item.msg.replace(/^Value error,\s*/, '') : undefined;
 }
+
+
+/** Código do motor (#591): modo NEAT sem nenhum registro de passos; a meta não publica. */
+export const NEAT_STEPS_MISSING_CODE = 'neat_steps_missing';
+/** De onde os passos virão (fase 1 da #591: ainda sem leitura de passos). */
+export const NEAT_STEPS_SOURCE_HINT = 'Os passos virão da integração de passos em Indicadores físicos.';
+
+type LimitationItem = { code: string; label: string };
+
+/** A limitação "NEAT sem passos" da prévia (geral ou da meta de hoje), com o rótulo da API; sem ela, `null`. */
+export function neatStepsMissing(
+  preview: { limitations: LimitationItem[]; target: { limitations: LimitationItem[] } } | null | undefined,
+): LimitationItem | null {
+  return [...(preview?.limitations ?? []), ...(preview?.target.limitations ?? [])].find((l) => l.code === NEAT_STEPS_MISSING_CODE) ?? null;
+}
+
+/** Aviso dos passos pela média (`steps_source='avg7'`): janela do espelho e data do último registro, da API. */
+export function neatAvg7Text(neat: { steps_source: string | null; steps_last_date: string | null } | null | undefined): string | null {
+  if (neat?.steps_source !== 'avg7') return null;
+  const dias = motorConstants.nutrition.neat_steps_avg_window_days;
+  return `NEAT pela média dos últimos ${dias} dias registrados (último registro em ${formatDateBR(neat.steps_last_date)})`;
+}
+
+/** Equilíbrio semanal (#598): a chave só aparece nos modos de gasto variável do espelho. */
+export function weeklyBalanceApplies(tdeeMode: NutritionCode): boolean {
+  return WEEKLY_BALANCE_TDEE_MODES.includes(tdeeMode);
+}
+
+/** Campos do equilíbrio no formulário: plano gravado, ou o padrão do dono num rascunho novo (`plan` nulo). */
+export function weeklyBalanceFormFields(
+  plan: { weekly_balance?: boolean; weekly_balance_floor_kcal?: number | null; weekly_balance_cap_kcal?: number | null } | null,
+): { weeklyBalance: boolean; weeklyFloor: FormNumber; weeklyCap: FormNumber } {
+  return {
+    weeklyBalance: plan ? (plan.weekly_balance ?? false) : WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT,
+    weeklyFloor: plan?.weekly_balance_floor_kcal ?? '',
+    weeklyCap: plan?.weekly_balance_cap_kcal ?? '',
+  };
+}
+
+/** Chaves do equilíbrio no corpo: só nos modos que o aceitam (os demais corpos não mudam); vazio = TMB / sem teto (`null`). */
+export function weeklyBalancePayload(
+  tdeeMode: NutritionCode,
+  on: boolean,
+  floor: FormNumber,
+  cap: FormNumber,
+): { weekly_balance?: boolean; weekly_balance_floor_kcal?: number | null; weekly_balance_cap_kcal?: number | null } {
+  if (!weeklyBalanceApplies(tdeeMode)) return {};
+  return { weekly_balance: on, weekly_balance_floor_kcal: numberOrNull(floor), weekly_balance_cap_kcal: numberOrNull(cap) };
+}
+
+/** Erro 422 do teto abaixo do piso (código sem campo, `weekly_balance_cap_below_floor`): rótulo da API. */
+export const WEEKLY_BALANCE_CAP_BELOW_FLOOR_CODE = 'weekly_balance_cap_below_floor';

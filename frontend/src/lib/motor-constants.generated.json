@@ -967,6 +967,10 @@
       ],
       "adaptive_balance": [
         "fixed"
+      ],
+      "neat_steps": [
+        "fixed",
+        "add_training"
       ]
     },
     "range_statuses": [
@@ -1078,19 +1082,22 @@
       "explicit_training",
       "included_in_factor",
       "auto_intervals",
-      "adaptive_balance"
+      "adaptive_balance",
+      "neat_steps"
     ],
     "tdee_mode_labels": {
       "explicit_training": "Treino somado à parte (fator SEM exercício)",
       "included_in_factor": "Treino embutido no fator (fator COM exercício)",
       "auto_intervals": "Automático pelo Intervals (rotina + treino e cardio medidos)",
-      "adaptive_balance": "Adaptativo (alimentação + peso de tendência + Intervals)"
+      "adaptive_balance": "Adaptativo (alimentação + peso de tendência + Intervals)",
+      "neat_steps": "NEAT por passos (TMB + passos + treino + cardio sem passos)"
     },
     "tdee_mode_hints": {
       "explicit_training": "O fator de atividade cobre só a sua rotina, sem exercício; o gasto do treino do dia é somado à parte.",
       "included_in_factor": "O fator de atividade já inclui o seu exercício; o treino do dia não é somado de novo.",
       "auto_intervals": "Com o Intervals conectado e sincronizado: rotina fora do exercício + treino de força + cardio e caminhadas medidos. Sem conexão ou com a sincronização parada, usa o fator que inclui exercício, do seu nível de atividade do perfil.",
-      "adaptive_balance": "O gasto vem do que você come e de como o peso de tendência varia; o Intervals só ajusta o dia pela diferença em relação à sua rotina média. Começa por uma estimativa inicial e ganha confiança com os dias registrados (a partir de 14 dias completos de refeições e pesagens regulares)."
+      "adaptive_balance": "O gasto vem do que você come e de como o peso de tendência varia; o Intervals só ajusta o dia pela diferença em relação à sua rotina média. Começa por uma estimativa inicial e ganha confiança com os dias registrados (a partir de 14 dias completos de refeições e pesagens regulares).",
+      "neat_steps": "Sem fator de atividade: TMB + passos do dia × kcal por passo + treino de força + cardio que não gera passos. Caminhada, corrida e trilha do Intervals já entram pelos passos. Sem passos no dia, usa a média dos últimos 7 dias registrados."
     },
     "routine_levels": [
       "sedentary",
@@ -1120,6 +1127,37 @@
       "step": 0.01,
       "decimals": 2,
       "error_message": "Fator de atividade deve ser um número entre 1,00 e 2,50, com no máximo duas casas decimais."
+    },
+    "neat_tdee_mode": "neat_steps",
+    "kcal_per_step_input": {
+      "min": 0.005,
+      "max": 0.1,
+      "step": 0.0001,
+      "decimals": 4,
+      "error_message": "kcal por passo deve ser um número entre 0,0050 e 0,1000, com no máximo quatro casas decimais."
+    },
+    "neat_default_coefficient": {
+      "kcal_per_kg_per_km": 0.5,
+      "stride_height_ratio": 0.415
+    },
+    "neat_steps_avg_window_days": 7,
+    "weekly_balance": {
+      "spread_share": 0.5,
+      "default_for_new_draft": true,
+      "floor_kcal_range": [
+        1000,
+        4000
+      ],
+      "cap_kcal_range": [
+        1200,
+        8000
+      ],
+      "tdee_modes": [
+        "adaptive_balance",
+        "auto_intervals",
+        "explicit_training",
+        "neat_steps"
+      ]
     },
     "auto_tdee_mode": "auto_intervals",
     "adaptive_tdee_mode": "adaptive_balance",

@@ -71,6 +71,12 @@ export const TDEE_MODE_HINTS: Readonly<Record<NutritionCode, string>> = NUTRITIO
 export const ROUTINE_LEVEL_OPTIONS = optionsOf(NUTRITION.routine_levels, NUTRITION.routine_level_labels);
 export const DEFAULT_ROUTINE_LEVEL: NutritionCode = NUTRITION.default_routine_level;
 export const AUTO_TDEE_MODE: NutritionCode = NUTRITION.auto_tdee_mode;
+/** Modo NEAT por passos (#591) e a janela da média de passos, do dono `neat` (espelho). */
+export const NEAT_TDEE_MODE: NutritionCode = NUTRITION.neat_tdee_mode;
+export const NEAT_STEPS_AVG_WINDOW_DAYS: number = NUTRITION.neat_steps_avg_window_days;
+/** Constantes do coeficiente padrão (só para o texto da fórmula; a conta é do motor). */
+export const NEAT_DEFAULT_COEFFICIENT: Readonly<{ kcal_per_kg_per_km: number; stride_height_ratio: number }> =
+  NUTRITION.neat_default_coefficient;
 /** Como o relógio informa as calorias dos exercícios no modo adaptativo (dono: `energy_params.watch_calorie_mode`). */
 export const WATCH_CALORIE_MODE_OPTIONS = optionsOf(NUTRITION.watch_calorie_modes, NUTRITION.watch_calorie_mode_labels);
 export const SESSION_KIND_OPTIONS = optionsOf(NUTRITION.session_kinds, NUTRITION.session_kind_labels);
@@ -305,3 +311,10 @@ export const MEAL_PHOTO_EVIDENCE_OPTIONS = optionsOf(MEAL_PHOTO.evidences, MEAL_
 export const MEAL_PHOTO_UNCERTAINTY_OPTIONS = optionsOf(MEAL_PHOTO.uncertainties, MEAL_PHOTO.uncertainty_labels);
 /** Legibilidade que a leitura devolve (tabela legível, parcial, ilegível). */
 export const LABEL_LEGIBILITY_OPTIONS = optionsOf(NUTRITION.label_legibilities, NUTRITION.label_legibility_labels);
+
+/** Equilíbrio semanal (#598): faixas, padrão do rascunho novo e modos de gasto variável, do dono (`weekly_balance`, espelho gerado). */
+const WEEKLY_BALANCE = motorConstants.nutrition.weekly_balance;
+export const WEEKLY_BALANCE_DEFAULT_FOR_NEW_DRAFT: boolean = WEEKLY_BALANCE.default_for_new_draft;
+export const WEEKLY_BALANCE_FLOOR_RANGE: ReadonlyArray<number> = WEEKLY_BALANCE.floor_kcal_range;
+export const WEEKLY_BALANCE_CAP_RANGE: ReadonlyArray<number> = WEEKLY_BALANCE.cap_kcal_range;
+export const WEEKLY_BALANCE_TDEE_MODES: ReadonlyArray<NutritionCode> = WEEKLY_BALANCE.tdee_modes;
