@@ -25,6 +25,7 @@ from .domain.equipment_context import MANUFACTURER_MAX_LENGTH
 from .domain.resistance_profile import SUGGEST_MAX_PAIRS_PER_REQUEST
 from .domain.nutrition import activity_energy as _activity_energy
 from .domain.nutrition import energy_expenditure as _energy_expenditure
+from .domain.nutrition import neat as _neat
 from .domain.nutrition.phases import DAYS_PER_WEEK as _DAYS_PER_WEEK
 from .domain.nutrition.plan_suggestion import CURRENT_NUMBER_MAX
 from .domain.nutrition.catalog import PER_100_FIELDS as _PER_100_FIELDS
@@ -241,6 +242,20 @@ class NutritionPlanSettingsIn(_StrictIn):
             raise ValueError(_energy_expenditure.ACTIVITY_FACTOR_INPUT_ERROR_MESSAGE)
         return fator
 
+    # #591: kcal por passo do modo NEAT (None = padrão derivado de peso e altura). Faixa e passo do dono
+    # `neat.kcal_per_step_input`; fora dela, 422 em português. Na edição, ausente herda enquanto o plano segue no NEAT.
+    kcal_per_step: Optional[Number] = None
+
+    @field_validator("kcal_per_step", mode="before")
+    @classmethod
+    def _kcal_per_step_in_range(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        coef = _neat.kcal_per_step_input(value)
+        if coef is None:
+            raise ValueError(_neat.KCAL_PER_STEP_ERROR_MESSAGE)
+        return coef
+
     # Lote C: parâmetros do modelo de gasto (hoje `{"watch_calorie_mode": "active" | "gross" | "unknown"}`, padrão `active` pela ADR 0016), só no modo
     # `adaptive_balance`. Chaves e valores são validados pelo motor (`plan.build_plan_settings`, 400 com o código).
     energy_params: Optional[dict[str, Any]] = None
@@ -280,6 +295,8 @@ class PlanSuggestionCurrentIn(_StrictIn):
     bmr_formula: Optional[str] = Field(default=None, max_length=24)
     # #587: fator informado do formulário (normalizado pelo dono em `normalize_current`; inválido vira None).
     activity_factor: Optional[Number] = None
+    # #591: kcal/passo do formulário (normalizado pelo dono; só vale no modo NEAT).
+    kcal_per_step: Optional[Number] = None
     # As gramas manuais estão ligadas? Só o sinal: as gramas não vão para a IA.
     manual_targets: bool = False
     # Ajuste de kcal da manutenção do formulário (N7): a sugestão o preserva ou mostra que deixa de valer. Não vai para a IA.

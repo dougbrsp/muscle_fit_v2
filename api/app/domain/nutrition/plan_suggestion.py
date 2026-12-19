@@ -41,7 +41,8 @@ from .body_composition import body_fat_is_valid, resolved_fat_mass_kg
 from .energy_expenditure import TdeeMode, activity_factor_applies, activity_factor_input
 from .macros import MEALS_PER_DAY_RANGE
 from .phases import resolve_stop_body_fat, should_stop
-from .plan import ERR_PARAM_NOT_APPLICABLE, FIELD_ACTIVITY_FACTOR, PlanSettings, build_plan_settings
+from .neat import kcal_per_step_input
+from .plan import ERR_PARAM_NOT_APPLICABLE, FIELD_ACTIVITY_FACTOR, FIELD_KCAL_PER_STEP, PlanSettings, build_plan_settings
 from .strategy import (
     BULK_CARB_MIN_G_PER_KG_RANGE,
     CUT_WEEKLY_RATE_SHARE_RANGE,
@@ -188,6 +189,7 @@ def meals_range() -> tuple[int, int]:
 def _engine_fields(current: Optional[Mapping[str, Any]]) -> dict[str, Any]:
     campos = {campo: (current or {}).get(campo) for campo in CURRENT_ENGINE_FIELDS}
     campos[FIELD_ACTIVITY_FACTOR] = (current or {}).get(FIELD_ACTIVITY_FACTOR)  # #587: a referência bate com a prévia
+    campos[FIELD_KCAL_PER_STEP] = (current or {}).get(FIELD_KCAL_PER_STEP)  # #591: só no NEAT (normalize_current)
     return campos
 
 
@@ -329,6 +331,9 @@ def normalize_current(raw: Optional[Mapping[str, Any]]) -> dict[str, Any]:
     # inválido vira None; no adaptativo o fator não se aplica (build_plan_settings recusaria, #587)
     atual[FIELD_ACTIVITY_FACTOR] = (
         activity_factor_input(dados.get(FIELD_ACTIVITY_FACTOR)) if activity_factor_applies(atual.get("tdee_mode")) else None
+    )
+    atual[FIELD_KCAL_PER_STEP] = (  # #591: normalizado pelo dono; fora do NEAT não se aplica
+        kcal_per_step_input(dados.get(FIELD_KCAL_PER_STEP)) if atual.get("tdee_mode") == TdeeMode.NEAT_STEPS.value else None
     )
     for campo in (*ALWAYS_NUMBER_FIELDS, *OPTIONAL_NUMBER_FIELDS, FIELD_MEALS, *CURRENT_GOAL_FIELDS):
         valor = dados.get(campo)

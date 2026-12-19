@@ -6,6 +6,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { formatNumberOrDash } from '@/lib/format';
 import { useState } from 'react';
 import { NutritionLimitations } from './NutritionLimitations';
+import { TdeeBreakdownLines } from './TdeeBreakdown';
 import motorConstants from '@/lib/motor-constants.generated.json';
 import { PlanCycleDays, flatCycleDays, withoutDayWarnings, type CycleDaysValue } from './PlanCycleDays';
 import { PlanSuggestionPanel } from './PlanSuggestionPanel';
@@ -31,6 +32,8 @@ import {
   DEFAULT_MACRO_PRIORITY,
   DEFAULT_MANUAL_TRAINING_MODE,
   MANUAL_TRAINING_MODES_BY_TDEE_MODE,
+  NEAT_DEFAULT_COEFFICIENT,
+  NEAT_TDEE_MODE,
   MANUAL_TRAINING_MODE_HINTS,
   MANUAL_TRAINING_MODE_OPTIONS,
   DEFAULT_TDEE_MODE,
@@ -67,6 +70,16 @@ import {
   activityFactorFormFields,
   activityFactorPayload,
   activityFactorServerError,
+  fieldServerError,
+  KCAL_PER_STEP_DECIMALS,
+  KCAL_PER_STEP_MAX,
+  KCAL_PER_STEP_MIN,
+  KCAL_PER_STEP_STEP,
+  kcalPerStepClientError,
+  kcalPerStepPayload,
+  neatAvg7Text,
+  neatStepsMissing,
+  NEAT_STEPS_SOURCE_HINT,
   type ActivityFactorUnit,
   withCalorieBalance,
   withFatGPerKg,
@@ -116,6 +129,8 @@ type FormState = {
   /** Fator de atividade (#587): pela escala de nível ou pelo número; o valor digitado fica guardado ao alternar. */
   activityFactorUnit: ActivityFactorUnit;
   activityFactor: NumberField;
+  /** kcal por passo do NEAT (#591); vazio = padrão do motor. Fica guardado ao trocar de modo. */
+  kcalPerStep: NumberField;
   meals: NumberField;
   goalBodyFat: NumberField;
   goalWeight: NumberField;
@@ -219,6 +234,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
       watchCalorieMode: plan.energy_params?.watch_calorie_mode ?? DEFAULT_WATCH_CALORIE_MODE,
       activityLevel: plan.activity_level,
       ...activityFactorFormFields(plan.activity_factor),
+      kcalPerStep: asField(plan.kcal_per_step),
       meals: asField(plan.meals_per_day),
       goalBodyFat: asField(plan.goal_body_fat_percent),
       goalWeight: asField(plan.goal_weight_kg),
@@ -252,6 +268,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
     watchCalorieMode: DEFAULT_WATCH_CALORIE_MODE,
     activityLevel: null,
     ...activityFactorFormFields(null),
+    kcalPerStep: '',
     meals: '',
     goalBodyFat: '',
     goalWeight: '',
@@ -338,6 +355,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   // Modos das gramas manuais que valem para o gasto do treino escolhido (`add_training` só com o treino à parte).
   const automatico = form.tdeeMode === AUTO_TDEE_MODE;
   const adaptativo = form.tdeeMode === ADAPTIVE_TDEE_MODE;
+  const neat = form.tdeeMode === NEAT_TDEE_MODE; // #591: TMB + passos × kcal/passo + treino, sem fator de atividade
   const modosManuais = MANUAL_TRAINING_MODES_BY_TDEE_MODE[form.tdeeMode] ?? [DEFAULT_MANUAL_TRAINING_MODE];
 
   // Ajuste percentual: só vale nas estratégias com teto no motor (`share_max`); na manutenção fica indisponível.
@@ -352,8 +370,10 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   // g/kg sem valor: o backend recusa null; bloqueia o Salvar e mostra o erro no campo.
   const gkgVazio = fatGkgOn && form.fatGPerKg === '';
   // Fator de atividade como número (#587): fora do adaptativo (que não usa fator × TMB). Inválido bloqueia o Salvar.
-  const fatorNumero = !adaptativo && form.activityFactorUnit === 'number';
+  const fatorNumero = !adaptativo && !neat && form.activityFactorUnit === 'number';
   const erroFatorCliente = fatorNumero ? activityFactorClientError(form.activityFactor) : undefined;
+  // kcal por passo (#591): vazio vale (padrão do motor); fora da faixa do espelho bloqueia o Salvar.
+  const erroCoefCliente = neat ? kcalPerStepClientError(form.kcalPerStep) : undefined;
 
   // Prévia do rascunho salvo (mesma chave da prévia da tela): kcal e % por macro vêm da API, sem conta aqui.
   const previewQuery = useQuery({ ...planPreviewQuery(plan ?? { id: 0, updated_at: null, state: '' }), enabled: plan != null && (form.manualOn || form.cycleOn || balanceOn || fatGkgOn) });
@@ -368,7 +388,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   };
 
   function update(patch: Partial<FormState>) {
-    if ('activityFactor' in patch || 'activityFactorUnit' in patch) saveMutation.reset(); // limpa o 422 antigo do fator
+    if ('activityFactor' in patch || 'activityFactorUnit' in patch || 'kcalPerStep' in patch) saveMutation.reset(); // limpa o 422 antigo
     setForm((atual) => ({ ...atual, ...patch }));
   }
 
@@ -395,7 +415,10 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     bmr_formula: form.bmrFormula,
     tdee_mode: form.tdeeMode,
     activity_level: automatico ? (form.activityLevel ?? DEFAULT_ROUTINE_LEVEL) : form.activityLevel,
-    activity_factor: activityFactorPayload(!adaptativo, form.activityFactorUnit, form.activityFactor),
+    // O NEAT recusa o fator (`param_not_applicable:activity_factor`): vai null.
+    activity_factor: activityFactorPayload(!adaptativo && !neat, form.activityFactorUnit, form.activityFactor),
+    // Só o NEAT envia `kcal_per_step` (null = padrão): o payload dos outros modos não muda e a API zera ao sair do NEAT.
+    ...(neat ? { kcal_per_step: kcalPerStepPayload(true, form.kcalPerStep) } : {}),
     meals_per_day: inputNumberOrNull(form.meals),
     goal_body_fat_percent: inputNumberOrNull(form.goalBodyFat),
     goal_weight_kg: inputNumberOrNull(form.goalWeight),
@@ -433,10 +456,11 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   const itensDeCampo = [...(erro?.items ?? []), ...((balanceOn || fatGkgOn) && preview && !semSalvar ? (preview.blocking ?? []) : [])];
   const erroDoCampo = (campo: string) => fieldErrorText(itensDeCampo, campo);
   const erroFator = erroFatorCliente ?? (saveMutation.isError ? activityFactorServerError(saveMutation.error) : undefined) ?? erroDoCampo('activity_factor');
+  const erroCoef = erroCoefCliente ?? (saveMutation.isError ? fieldServerError(saveMutation.error, 'kcal_per_step') : undefined) ?? erroDoCampo('kcal_per_step');
 
   // Base TMB × fator e rótulo do formulário COMO ESTÁ: prévia do motor sem gravar (`POST /nutrition/plan-preview`).
   const [corpoDoFator] = useDebouncedValue(
-    fatorNumero && !erroFatorCliente && form.strategy && !precisaEscolher && !gkgVazio
+    ((fatorNumero && !erroFatorCliente) || (neat && !erroCoefCliente)) && form.strategy && !precisaEscolher && !gkgVazio
       ? JSON.stringify(userId == null ? payload : { ...payload, user_id: userId })
       : null,
     ATRASO_DA_PREVIA_FATOR_MS,
@@ -448,6 +472,9 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     retry: false,
   });
   const tdeeFator = previaFator.data?.target.tdee;
+  const neatSemPassos = neat ? neatStepsMissing(previaFator.data) : null;
+  const neatMedia = neat ? neatAvg7Text(tdeeFator?.neat) : null;
+  const alvoPrevia = previaFator.data?.target;
   const proteinBasis = nutritionLabel(PROTEIN_BASIS_OPTIONS, ranges?.protein_basis);
 
   return (
@@ -659,7 +686,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 onChange={(activityLevel) => update({ activityLevel: activityLevel ?? DEFAULT_ROUTINE_LEVEL })}
                 allowDeselect={false}
               />
-            ) : (
+            ) : neat ? null : ( // #591: o NEAT não usa a escala do fator; o valor fica no estado e no corpo
               <Select
                 label="Nível de atividade"
                 description={
@@ -677,7 +704,75 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             )}
           </SimpleGrid>
 
-          {!adaptativo && (
+          {neat && (
+            <Stack gap={4} data-testid="neat-passos">
+              <NumberInput
+                label="kcal por passo"
+                description={`Vazio usa o padrão do motor: ${NEAT_DEFAULT_COEFFICIENT.kcal_per_kg_per_km.toLocaleString('pt-BR')} kcal/kg/km × peso × passada (${NEAT_DEFAULT_COEFFICIENT.stride_height_ratio.toLocaleString('pt-BR')} × altura). Líquido, acima do repouso.`}
+                placeholder="Padrão (peso e altura)"
+                value={form.kcalPerStep}
+                onChange={(kcalPerStep) => update({ kcalPerStep })}
+                min={KCAL_PER_STEP_MIN}
+                max={KCAL_PER_STEP_MAX}
+                step={KCAL_PER_STEP_STEP}
+                decimalScale={KCAL_PER_STEP_DECIMALS}
+                decimalSeparator=","
+                allowNegative={false}
+                clampBehavior="none"
+                error={erroCoef}
+                data-testid="neat-coeficiente"
+              />
+              <Button
+                variant="subtle"
+                size="compact-sm"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => update({ kcalPerStep: '' })}
+                disabled={form.kcalPerStep === ''}
+                data-testid="neat-coeficiente-padrao"
+              >
+                Voltar ao padrão
+              </Button>
+              {corpoDoFator !== null && (
+                <Stack gap={4} aria-live="polite" data-testid="neat-composicao">
+                  {previaFator.isError ? (
+                    <Text size="xs" c="var(--mf-ink-2)">
+                      {nutritionErrorInfo(previaFator.error, 'Não foi possível calcular o NEAT agora.').message}
+                    </Text>
+                  ) : tdeeFator?.neat_label || neatSemPassos ? (
+                    <>
+                      {neatSemPassos && (
+                        <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-sem-passos">
+                          {neatSemPassos.label} {NEAT_STEPS_SOURCE_HINT}
+                        </Text>
+                      )}
+                      {tdeeFator?.neat_label && (
+                        <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-rotulo">
+                          {tdeeFator.neat_label}
+                        </Text>
+                      )}
+                      {neatMedia && (
+                        <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-media">
+                          {neatMedia}
+                        </Text>
+                      )}
+                      {!neatSemPassos && alvoPrevia?.tdee_breakdown && <TdeeBreakdownLines breakdown={alvoPrevia.tdee_breakdown} />}
+                      {!neatSemPassos && (
+                        <Text size="xs" c="var(--mf-ink-2)" data-testid="neat-alvo">
+                          {`Alvo: ${formatKcal(alvoPrevia?.kcal)}${alvoPrevia?.kcal_delta == null ? '' : ` (ajuste ${alvoPrevia.kcal_delta > 0 ? '+' : ''}${formatNumberOrDash(alvoPrevia.kcal_delta, 0)} kcal)`}`}
+                        </Text>
+                      )}
+                    </>
+                  ) : previaFator.isFetching ? (
+                    <Text size="xs" c="var(--mf-ink-2)">Calculando o NEAT…</Text>
+                  ) : (
+                    <Text size="xs" c="var(--mf-ink-2)">NEAT indisponível: faltam dados do perfil (TMB, peso ou altura).</Text>
+                  )}
+                </Stack>
+              )}
+            </Stack>
+          )}
+
+          {!adaptativo && !neat && (
             <Stack gap={4} data-testid="fator-atividade">
               <Select
                 label="Fator de atividade"
@@ -961,7 +1056,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
           color="mf"
           onClick={() => saveMutation.mutate()}
           loading={saveMutation.isPending}
-          disabled={!form.strategy || precisaEscolher || sugestaoPendente || gkgVazio || erroFatorCliente != null}
+          disabled={!form.strategy || precisaEscolher || sugestaoPendente || gkgVazio || erroFatorCliente != null || erroCoefCliente != null}
         >
           Salvar rascunho
         </Button>

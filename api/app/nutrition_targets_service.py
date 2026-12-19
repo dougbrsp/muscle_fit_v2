@@ -45,6 +45,7 @@ from typing import Any, Iterable, Optional, Sequence
 
 from .body_measurements_schema import has_body_measurements_table
 from .domain.nutrition import ENGINE_VERSION, compute_daily_target
+from .domain.nutrition import neat as neat_mod
 from .domain.nutrition import phases as phases_mod
 from .domain.session_status import SESSION_STATUS_DONE
 from .domain.nutrition import labels as nutrition_labels
@@ -114,10 +115,13 @@ PLAN_SETTINGS_COLUMNS = (
     "strategy, advanced, bmr_formula, activity_level, training_kcal_mode, goal_body_fat_percent, goal_weight_kg, "
     "weekly_rate_share, surplus_share, protein_g_per_kg, fat_kcal_share, carb_min_g_per_kg, meals_per_day, "
     "macro_priority, manual_targets_json, carb_cycling_json, maintenance_kcal_adjust, diet_break_pattern, "
-    "energy_params_json, carb_cycle_policy, refeed_weekdays, activity_factor"
+    "energy_params_json, carb_cycle_policy, refeed_weekdays, activity_factor, kcal_per_step"
 )
 # Sem a migração 143 a coluna do fator informado não existe: a leitura usa a lista SEM ela (fator pela escala, como antes).
-PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR = PLAN_SETTINGS_COLUMNS.replace(", activity_factor", "")
+# Sem a migração 145 (#591) a coluna do kcal/passo não existe: leitura SEM ela (coeficiente padrão).
+PLAN_SETTINGS_COLUMNS_WITHOUT_STEP = PLAN_SETTINGS_COLUMNS.replace(", kcal_per_step", "")
+PLAN_KCAL_PER_STEP_COLUMN = "kcal_per_step"
+PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR = PLAN_SETTINGS_COLUMNS_WITHOUT_STEP.replace(", activity_factor", "")
 PLAN_ACTIVITY_FACTOR_COLUMN = "activity_factor"
 # Sem a migração 128 a coluna dos dias de refeed não existe: a leitura usa a lista SEM ela (sem refeed por padrão).
 PLAN_SETTINGS_COLUMNS_WITHOUT_REFEED = PLAN_SETTINGS_COLUMNS_WITHOUT_FACTOR.replace(", refeed_weekdays", "")
@@ -132,6 +136,11 @@ PLAN_SETTINGS_COLUMNS_WITHOUT_ENERGY = PLAN_SETTINGS_COLUMNS_WITHOUT_POLICY.repl
 # seguinte até este cálculo terminar.
 _PUBLISHED_PLANS_SQL = (
     f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS} FROM {PLANS_TABLE} "
+    "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
+)
+
+_PUBLISHED_PLANS_WITHOUT_STEP_SQL = (
+    f"SELECT id, effective_from, published_at, {PLAN_SETTINGS_COLUMNS_WITHOUT_STEP} FROM {PLANS_TABLE} "
     "WHERE user_id = %s AND status = %s AND effective_from IS NOT NULL FOR SHARE"
 )
 
@@ -299,6 +308,26 @@ def has_plan_activity_factor_column(cursor: Any) -> bool:
     return _has_column(cursor, PLANS_TABLE, PLAN_ACTIVITY_FACTOR_COLUMN)
 
 
+def has_plan_kcal_per_step_column(cursor: Any) -> bool:
+    """A coluna do kcal/passo (145, #591) existe NESTE schema? Mesmo probe com cache só do positivo."""
+    return _has_column(cursor, PLANS_TABLE, PLAN_KCAL_PER_STEP_COLUMN)
+
+
+def load_steps_by_day(cur: Any, user_id: int, date_from: date, date_to: date) -> dict[date, float]:
+    """Passos registrados por dia (#591), entrada do modo NEAT.
+    shortcut: devolve "sem dados" até o merge da #590 (dona do dado de passos); a fase 2 liga aqui
+    `domain/steps.steps_for_day` e o modo NEAT passa a publicar."""
+    return {}
+
+
+def steps_input_for_day(steps_by_day: dict[date, float], day: date, today: date) -> neat_mod.StepsInput:
+    """Passos do dia ou a média dos registros dos 7 dias antes (dia futuro: os 7 antes de amanhã). Regra no dono `neat`."""
+    referencia = min(day, today + timedelta(days=1))
+    janela = referencia - timedelta(days=neat_mod.STEPS_AVG_WINDOW_DAYS)
+    recentes = [(d, p) for d, p in steps_by_day.items() if janela <= d < referencia]
+    return neat_mod.resolve_steps(steps_by_day.get(day) if day <= today else None, recentes)
+
+
 def settings_from_row(row: dict[str, Any]) -> PlanSettings:
     """`PlanSettings` de uma linha de `nutrition_plans`. Linha gravada já passou
     pela validação; se a faixa do motor mudar depois, o orquestrador avisa
@@ -337,6 +366,8 @@ def settings_from_row(row: dict[str, Any]) -> PlanSettings:
         refeed_weekdays=row.get("refeed_weekdays"),
         # #587: coluna 143 (Decimal/str pela Data API); ausente ou NULL = fator pela escala, como antes.
         activity_factor=_float(row.get("activity_factor")),
+        # #591: coluna 145; ausente ou NULL = coeficiente padrão derivado de peso e altura.
+        kcal_per_step=_float(row.get("kcal_per_step")),
     )
     if validacao.settings is None:  # pragma: no cover - estratégia gravada sempre veio do motor
         raise ValueError(f"plano {row.get('id')} com estratégia desconhecida: {row.get('strategy')!r}")
@@ -376,7 +407,10 @@ def load_published_plans(cur: Any, user_id: int) -> PublishedPlans:
         sql = _PUBLISHED_PLANS_WITHOUT_ENERGY_SQL
     else:  # sem a 123 a política é a padrão; mesma regra de cache só do positivo
         if has_plan_refeed_column(cur):
-            sql = _PUBLISHED_PLANS_SQL if has_plan_activity_factor_column(cur) else _PUBLISHED_PLANS_WITHOUT_FACTOR_SQL
+            if has_plan_activity_factor_column(cur):
+                sql = _PUBLISHED_PLANS_SQL if has_plan_kcal_per_step_column(cur) else _PUBLISHED_PLANS_WITHOUT_STEP_SQL
+            else:
+                sql = _PUBLISHED_PLANS_WITHOUT_FACTOR_SQL
         else:
             sql = _PUBLISHED_PLANS_WITHOUT_REFEED_SQL if has_plan_policy_column(cur) else _PUBLISHED_PLANS_WITHOUT_POLICY_SQL
     cur.execute(sql, (int(user_id), PUBLISHED))
@@ -423,6 +457,8 @@ class UserInputs:
     phase_inputs: Optional[phases_mod.PhaseInputs] = None
     # Retrato do treino previsto de HOJE (#385 L95a, migração 129); None = sem retrato (meta e hash como antes).
     planned_training: Optional[PlannedTraining] = None
+    # #591: passos por dia (só com plano NEAT em jogo; vazio = sem registro).
+    steps: dict[date, float] = field(default_factory=dict)
 
     def covers(self, plans: Iterable[PlanSettings]) -> bool:
         """As entradas têm o histórico (ou a falha registrada) de TODO modo adaptativo dos `plans`?"""
@@ -536,6 +572,7 @@ def load_user_inputs(
                         external_id=None if row.get("external_id") is None else str(row.get("external_id")),
                         activity_id=None if row.get("id") is None else str(row.get("id")),
                         correction=_correcao(row.get("id")),
+                        sport_type=row.get("sport_type"),
                     )
                 )
     em_dia = False
@@ -563,6 +600,10 @@ def load_user_inputs(
         intervals_loaded=com_intervals,
         extras_loaded=com_extras,
         phase_inputs=fases,
+        steps=(
+            load_steps_by_day(cur, uid, date_from - timedelta(days=neat_mod.STEPS_AVG_WINDOW_DAYS), fim_sessoes)
+            if any(plano.is_neat for plano in planos) else {}
+        ),
         **_load_energy(cur, uid, today, series, planos, fases, previsto),
     )
 
@@ -654,6 +695,7 @@ def compute_day(
         phase_kind=phases_mod.phase_kind_for(day, inputs.phase_inputs),
         planned_training=inputs.planned_training,
         imported_activities_today=importadas,
+        steps=steps_input_for_day(inputs.steps, day, today) if settings.is_neat else None,
     )
     meta = compute_daily_target(
         sujeito.subject, settings.plan_params(sujeito.ffm_age_days), contexto, scale_bmr=sujeito.scale_bmr_kcal

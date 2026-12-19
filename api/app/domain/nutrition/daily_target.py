@@ -71,6 +71,7 @@ from . import energy_expenditure as ee
 from . import adaptive_energy
 from . import macros as macros_mod
 from . import manual_targets
+from . import neat as neat_mod
 from . import strategy as strategy_mod
 from .activity_energy import ActivityCorrection
 from .anthropometrics import ActivityLevel, Subject, positive_number
@@ -151,6 +152,8 @@ class PlanParams:
     carb_cycle_policy: carb_cycling.CarbCyclePolicy = carb_cycling.DEFAULT_CARB_CYCLE_POLICY
     # #587: fator de atividade informado como número (None = escala do nível; dono: `energy_expenditure`).
     activity_factor: Optional[float] = None
+    # #591: kcal/passo informado no plano NEAT (None = padrão derivado de peso e altura; dono: `neat`).
+    kcal_per_step: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
         dados: dict[str, Any] = {
@@ -165,6 +168,8 @@ class PlanParams:
             dados["routine_level"] = self.routine_level.value
         if self.activity_factor is not None:  # só presente quando informado: o `inputs_json` legado não muda
             dados["activity_factor"] = self.activity_factor
+        if self.kcal_per_step is not None:  # #591: idem
+            dados["kcal_per_step"] = self.kcal_per_step
         if self.macro_priority != strategy_mod.DEFAULT_MACRO_PRIORITY:
             dados["macro_priority"] = self.macro_priority.value
         if self.manual_macros is not None:
@@ -239,6 +244,8 @@ class DayContext:
     # Treino previsto (#385 L95a): só hoje e sem sessão concluída (`adaptive_energy.planned_training_applies`). Só entra
     # no `to_dict`/hash quando existe.
     planned_training: Optional[PlannedTraining] = None
+    # #591: só no plano NEAT: passos do dia (ou média de 7 dias) para o motor; None = não se aplica (fora do hash).
+    steps: Optional[neat_mod.StepsInput] = None
 
     def to_dict(self) -> dict[str, Any]:
         extras = {"extra_activities": [item.to_dict() for item in self.extra_activities]} if self.extra_activities else {}
@@ -254,6 +261,8 @@ class DayContext:
             extras["energy_history_unavailable"] = True
         if self.planned_training is not None:
             extras["planned_training"] = self.planned_training.to_dict()
+        if self.steps is not None:
+            extras["steps"] = self.steps.to_dict()
         return {
             **extras,
             "day": self.day.isoformat(),
@@ -359,7 +368,7 @@ def manual_adds_training(plan_params: "PlanParams") -> bool:
     return (
         plan_params.manual_macros is not None
         and plan_params.manual_training_mode == manual_targets.ManualTrainingMode.ADD_TRAINING
-        and plan_params.tdee_mode in (ee.TdeeMode.EXPLICIT_TRAINING, ee.TdeeMode.AUTO_INTERVALS)
+        and plan_params.tdee_mode in ee.TDEE_MODES_WITH_EXTRA_ACTIVITIES
     )
 
 
@@ -407,12 +416,13 @@ def _cycle_base(
     mode: ee.TdeeMode,
     level: Optional[ActivityLevel],
     informed_factor: Optional[float] = None,
+    neat_input: Optional[ee.NeatInput] = None,
 ) -> macros_mod.MacroTargets:
     """Meta de base do plano para o ciclo: a do dia sem o treino explícito. Com gramas
     manuais ou gasto embutido no fator, a base é a própria meta do dia. `mode` e `level` são os EFETIVOS do dia."""
-    if plan_params.manual_macros is not None or mode != ee.TdeeMode.EXPLICIT_TRAINING:
+    if plan_params.manual_macros is not None or mode not in ee.TDEE_MODES_TRAINING_APART:
         return day_macros
-    gasto_base = ee.tdee(bmr_kcal, level, mode, 0.0, informed_factor=informed_factor)
+    gasto_base = ee.tdee(bmr_kcal, level, mode, 0.0, informed_factor=informed_factor, neat_input=neat_input)
     alvo_base = strategy_mod.kcal_target(params, gasto_base.kcal, bmr_kcal, subject.weight_kg, resolved_fat_mass_kg(subject))
     return macros_mod.macro_split_for_priority(
         alvo_base.kcal, params, plan_params.macro_priority, subject.weight_kg, ffm_kg
@@ -436,10 +446,15 @@ def compute_daily_target(
         plan_params.tdee_mode, subject.activity_level, plan_params.routine_level, day_context.intervals_in_sync
     )
     fator_informado = ee.informed_factor_for_day(plan_params.tdee_mode, plan_params.activity_factor, modo_efetivo)
+    eh_neat = plan_params.tdee_mode == ee.TdeeMode.NEAT_STEPS
+    entrada_neat = (
+        ee.neat_input_for(subject.weight_kg, subject.height_cm, plan_params.kcal_per_step, day_context.steps) if eh_neat else None
+    )
+    treino_a_parte = modo_efetivo in ee.TDEE_MODES_TRAINING_APART
     # O desconto do repouso da sessão só vale onde a kcal do treino entra no gasto: explícito e automático sincronizado.
     # No embutido (treino no fator), no fallback do automático e no adaptativo a kcal do treino fica BRUTA, como antes.
     tmb_do_desconto = tmb.kcal if (
-        modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING and plan_params.tdee_mode != ee.TdeeMode.ADAPTIVE_BALANCE
+        treino_a_parte and plan_params.tdee_mode != ee.TdeeMode.ADAPTIVE_BALANCE
     ) else None
     dia_de_treino = day_context.is_training_day or day_context.training_kcal_reported is not None
     # Fato único com o estimador (`adaptive_energy.planned_training_applies`): sessão do app concluída OU atividade importada
@@ -473,9 +488,9 @@ def compute_daily_target(
     # precisa aparecer (no modo embutido o treino já está no fator; em dia de
     # descanso não há o que avisar).
     com_treino = dia_de_treino or planejado is not None
-    limitacoes_treino = treino.limitations if com_treino and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING else ()
+    limitacoes_treino = treino.limitations if com_treino and treino_a_parte else ()
     parcela_prevista: Optional[float] = None  # o que a meta soma pelo previsto (só onde a kcal do treino entra no gasto)
-    if planejado is not None and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING:
+    if planejado is not None and treino_a_parte:
         limitacoes_treino = (*limitacoes_treino, LIMIT_TRAINING_PLANNED)
         parcela_prevista = treino.kcal
     if not day_context.training_known:
@@ -486,11 +501,13 @@ def compute_daily_target(
     # `is_training_day` e o tipo de dia do ciclo não mudam.
     soma_extras = (
         plan_params.tdee_mode in ee.TDEE_MODES_WITH_EXTRA_ACTIVITIES
-        and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING
+        and treino_a_parte
         and day_context.training_known
     )
     extra = (
-        ee.extra_activity_kcal(day_context.extra_activities, tmb.kcal, sessions=day_context.training_sessions)
+        ee.extra_activity_kcal(
+            day_context.extra_activities, tmb.kcal, sessions=day_context.training_sessions, exclude_step_activities=eh_neat
+        )
         if soma_extras else ee.NO_EXTRA_ACTIVITY_KCAL
     )
     limitacoes_treino = (*limitacoes_treino, *extra.limitations)
@@ -515,7 +532,13 @@ def compute_daily_target(
             )
         gasto = ee.adaptive_tdee_result(estimativa, tmb.kcal)
     else:
-        gasto = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, atividade_kcal, informed_factor=fator_informado)
+        gasto = ee.tdee(
+            tmb.kcal, nivel_efetivo, modo_efetivo, atividade_kcal, informed_factor=fator_informado, neat_input=entrada_neat
+        )
+        if gasto.neat is not None:  # #591: natureza (líquida/bruta) e repouso descontado de cada parcela somada
+            gasto = replace(gasto, neat=replace(
+                gasto.neat, activity_parcels=ee.neat_activity_parcels(treino if com_treino else None, extra)
+            ))
 
     params = plan_params.strategy_params
     limitacoes_fase: tuple[str, ...] = ()
@@ -533,10 +556,12 @@ def compute_daily_target(
         # Gramas manuais (D6): o usuário fixou proteína, carboidrato e gordura; a kcal é a de Atwater das gramas. No
         # modo `FIXED` não acompanha o treino do dia; no `ADD_TRAINING` as gramas valem para o dia sem treino e o gasto do
         # treino do dia soma em carboidrato (4 kcal/g). Os avisos do motor viram limitações.
-        soma_treino = manual_adds_training(plan_params) and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING
+        soma_treino = manual_adds_training(plan_params) and treino_a_parte
         alvo_ref = alvo.kcal
         if soma_treino:  # a referência dos avisos de energia é a meta do dia SEM o treino
-            gasto_repouso = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, 0.0, informed_factor=fator_informado)
+            gasto_repouso = ee.tdee(
+                tmb.kcal, nivel_efetivo, modo_efetivo, 0.0, informed_factor=fator_informado, neat_input=entrada_neat
+            )
             alvo_ref = strategy_mod.kcal_target(params, gasto_repouso.kcal, tmb.kcal, subject.weight_kg, massa_gorda).kcal
         metas, limitacoes_manual = _manual_targets(plan_params, params, subject, mlg, alvo_ref, tmb.kcal)
         metas_repouso = metas
@@ -555,7 +580,9 @@ def compute_daily_target(
     # Tetos diários (#385 §8, `strategy.daily_kcal_limits`): os do dia valem na meta final; os da base (gasto SEM o treino
     # explícito, a mesma base de `_cycle_base`) decidem a amplitude do ciclo da semana.
     limites_dia = strategy_mod.daily_kcal_limits(params.strategy, gasto.kcal)
-    gasto_base = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, 0.0, informed_factor=fator_informado).kcal if modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING else gasto.kcal
+    gasto_base = ee.tdee(
+        tmb.kcal, nivel_efetivo, modo_efetivo, 0.0, informed_factor=fator_informado, neat_input=entrada_neat
+    ).kcal if treino_a_parte else gasto.kcal
     limites_base = strategy_mod.daily_kcal_limits(params.strategy, gasto_base)
     tipo_dia = carb_cycling.DayKind.NORMAL
     politica_aplicada = carb_cycling.DEFAULT_CARB_CYCLE_POLICY
@@ -564,7 +591,7 @@ def compute_daily_target(
         # Dias escolhidos (D5): o ciclo se aplica dia a dia sobre a BASE do plano (a meta do dia
         # sem o treino dele), então a média semanal se preserva sem conhecer os outros dias.
         tipo_dia = plan_params.cycle_kinds[day_context.day.weekday()]
-        base = metas_repouso if metas_repouso is not None else _cycle_base(plan_params, params, subject, mlg, metas, tmb.kcal, modo_efetivo, nivel_efetivo, fator_informado)
+        base = metas_repouso if metas_repouso is not None else _cycle_base(plan_params, params, subject, mlg, metas, tmb.kcal, modo_efetivo, nivel_efetivo, fator_informado, entrada_neat)
         # Sem gramas manuais a gordura segue a fração efetiva da meta do dia sobre a kcal FINAL (com o ciclo);
         # com gramas manuais (D6) ela fica em gramas, como o usuário fixou.
         # Gramas manuais: a gordura fica fixa, então a compensação pela gordura não se aplica (vary_kcal + aviso).
@@ -607,7 +634,8 @@ def compute_daily_target(
     # O fator do ciclo só preserva a média da semana com a mesma base em todos os dias; no adaptativo (e no ciclo antigo
     # por semana com treino somado, que usa a meta do próprio dia) a base muda por dia, então a redução muda o total da
     # semana: avisa.
-    base_varia = modo_efetivo == ee.TdeeMode.ADAPTIVE_BALANCE or (
+    # NEAT: os passos mudam a base de um dia para o outro, como no adaptativo.
+    base_varia = modo_efetivo in ee.TDEE_MODES_BASE_VARIES_DAILY or (
         plan_params.cycle_kinds is None and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING
     )
     if base_varia and carb_cycling.LIMIT_CYCLE_AMPLITUDE_REDUCED in limitacoes_ciclo:
@@ -678,15 +706,17 @@ LATE_ACTIVITY_MIN_KCAL: Final[float] = 20.0
 
 def late_activity_kcal(
     day: date, today: date, stored_extra_kcal: Any, activities: Sequence[ee.ExtraActivity], bmr_kcal: Any,
-    sessions: Sequence[SessionFacts] = (),
+    sessions: Sequence[SessionFacts] = (), exclude_step_activities: bool = False,
 ) -> Optional[float]:
     """kcal de atividade que chegou DEPOIS do congelamento e NÃO entrou na meta (a meta não reabre). Recalcula o extra
     pelo MESMO cálculo e base da meta (`ee.extra_activity_kcal` com a TMB gravada do dia e as sessões dele: líquido do
     repouso, duplicatas e correções) e devolve (atual − gravado) quando ≥ `LATE_ACTIVITY_MIN_KCAL`; None se o dia não
-    congelou ou a diferença é ruído/negativa. Só para meta que somou extras (quem chama confere o modo gravado)."""
+    congelou ou a diferença é ruído/negativa. Só para meta que somou extras (quem chama confere o modo gravado).
+    `exclude_step_activities` (plano NEAT, #591): como na meta, a caminhada/corrida já está nos passos."""
     if not is_target_frozen(day, today):
         return None
-    return _late_difference(stored_extra_kcal, ee.extra_activity_kcal(activities, bmr_kcal, sessions=sessions).kcal)
+    return _late_difference(stored_extra_kcal, ee.extra_activity_kcal(
+        activities, bmr_kcal, sessions=sessions, exclude_step_activities=exclude_step_activities).kcal)
 
 
 def late_adaptive_activity_kcal(
@@ -847,6 +877,7 @@ def day_context_for(
     phase_kind: Optional[PhaseKind] = None,
     planned_training: Optional[PlannedTraining] = None,
     imported_activities_today: int = 0,
+    steps: Optional[neat_mod.StepsInput] = None,
 ) -> DayContext:
     """Contexto do dia para a materialização. `planned_training` (#385 L95a): o retrato de hoje; só entra no contexto
     quando `adaptive_energy.planned_training_applies` (hoje e sem treino realizado: sessão concluída ou atividade importada
@@ -870,7 +901,7 @@ def day_context_for(
         return DayContext(
             day=day, is_training_day=False, training_known=False, intervals_in_sync=intervals_in_sync,
             energy_estimate=energy_estimate, energy_history_unavailable=energy_history_unavailable,
-            phase_kind=phase_kind,
+            phase_kind=phase_kind, steps=steps,
         )
     extras = tuple(extra_activities)
     if not sessions:
@@ -881,6 +912,7 @@ def day_context_for(
         return DayContext(
             day=day, extra_activities=extras, intervals_in_sync=intervals_in_sync, energy_estimate=energy_estimate,
             energy_history_unavailable=energy_history_unavailable, phase_kind=phase_kind, planned_training=previsto,
+            steps=steps,
         )
     kcal = _sum_if_all([positive_number(sessao.calories_kcal) for sessao in sessions])
     segundos = _sum_if_all([positive_number(sessao.duration_seconds) for sessao in sessions])
@@ -904,6 +936,7 @@ def day_context_for(
         energy_estimate=energy_estimate,
         energy_history_unavailable=energy_history_unavailable,
         phase_kind=phase_kind,
+        steps=steps,
     )
 
 

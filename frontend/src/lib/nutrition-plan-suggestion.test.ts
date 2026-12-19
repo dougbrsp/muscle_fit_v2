@@ -62,6 +62,8 @@ describe('pedido da sugestão', () => {
   it('repassa o fator de atividade digitado; sem ele vai null', () => {
     expect(suggestionCurrentPayload({ ...FORM, activity_factor: 1.55 }, false).activity_factor).toBe(1.55);
     expect(suggestionCurrentPayload(FORM, false).activity_factor).toBeNull();
+    expect(suggestionCurrentPayload({ ...FORM, kcal_per_step: 0.04 }, false).kcal_per_step).toBe(0.04);
+    expect(suggestionCurrentPayload(FORM, false).kcal_per_step).toBeNull();
   });
 
   it('estratégia vazia vai como null', () => {

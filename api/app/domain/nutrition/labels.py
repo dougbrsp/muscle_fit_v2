@@ -37,6 +37,7 @@ from . import manual_targets as manual_mod
 from . import meal_math as meal_math_mod
 from . import meal_parse as meal_parse_mod
 from . import meal_photo as mp_mod
+from . import neat as neat_mod
 from . import phases as phases_mod
 from . import plan as plan_mod
 from . import plan_suggestion as ps_mod
@@ -210,6 +211,7 @@ TDEE_MODE_LABELS: Final[Mapping[TdeeMode, str]] = {
     TdeeMode.INCLUDED_IN_FACTOR: "Treino embutido no fator (fator COM exercício)",
     TdeeMode.AUTO_INTERVALS: "Automático pelo Intervals (rotina + treino e cardio medidos)",
     TdeeMode.ADAPTIVE_BALANCE: "Adaptativo (alimentação + peso de tendência + Intervals)",
+    TdeeMode.NEAT_STEPS: "NEAT por passos (TMB + passos + treino + cardio sem passos)",
 }
 
 # Frase curta sob o seletor, por modo: deixa claro se o fator da conta inclui ou não o exercício.
@@ -229,6 +231,11 @@ TDEE_MODE_HINTS: Final[Mapping[TdeeMode, str]] = {
         "O gasto vem do que você come e de como o peso de tendência varia; o Intervals só ajusta o dia pela diferença "
         "em relação à sua rotina média. Começa por uma estimativa inicial e ganha confiança com os dias registrados "
         f"(a partir de {adaptive_energy_mod.MIN_COMPLETE_DAYS_IN_WINDOW} dias completos de refeições e pesagens regulares)."
+    ),
+    TdeeMode.NEAT_STEPS: (
+        "Sem fator de atividade: TMB + passos do dia × kcal por passo + treino de força + cardio que não gera passos. "
+        "Caminhada, corrida e trilha do Intervals já entram pelos passos. Sem passos no dia, usa a média dos últimos "
+        f"{neat_mod.STEPS_AVG_WINDOW_DAYS} dias registrados."
     ),
 }
 
@@ -263,6 +270,7 @@ TDEE_BASIS_LABELS: Final[Mapping[str, str]] = {
     "auto_fallback": "Automático sem sincronizar (estimado pelo fator; treino e cardio não somados)",
     "adaptive_bootstrap": "Adaptativo, estimativa inicial (TMB × fator de rotina)",
     "adaptive": "Adaptativo (alimentação + peso de tendência + Intervals)",
+    "neat_steps": "NEAT por passos (TMB + passos + treino + cardio sem passos)",
 }
 
 # --- Composição do gasto da prévia (`energy_expenditure.tdee_breakdown`): rótulos das parcelas e notas ---------------
@@ -272,11 +280,13 @@ TDEE_BREAKDOWN_BASE_LABELS: Final[Mapping[ee_mod.BreakdownBase, str]] = {
     ee_mod.BreakdownBase.AUTO_FALLBACK: "Estimado pelo fator com exercício (Intervals sem sincronizar)",
     ee_mod.BreakdownBase.ADAPTIVE: "Gasto adaptativo médio",
     ee_mod.BreakdownBase.ADAPTIVE_BOOTSTRAP: "Estimativa inicial (TMB × fator de rotina)",
+    ee_mod.BreakdownBase.BMR: "Taxa metabólica basal (TMB)",
 }
 TDEE_BREAKDOWN_PART_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_STRENGTH: "Treino de força (sem o repouso da sessão)",
     ee_mod.BREAKDOWN_EXTRAS: "Atividades do Intervals (sem o repouso)",
     ee_mod.BREAKDOWN_ACTIVITY_ADJUSTMENT: "Ajuste pela atividade",
+    ee_mod.BREAKDOWN_NEAT: "Passos (NEAT)",
 }
 TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_NOTE_INCLUDED: "O fator de atividade já inclui o seu exercício; o treino do dia não é somado de novo.",
@@ -292,6 +302,9 @@ TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ),
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_NO_DATA: "Sem ajuste pela atividade: falta atividade do dia ou histórico para comparar.",
     ee_mod.BREAKDOWN_NOTE_ADAPTIVE_ADJUSTMENT_PLANNED: "Ajuste pelo treino previsto de hoje, a partir do histórico.",
+    ee_mod.BREAKDOWN_NOTE_NEAT_STEPS_AVG7: (
+        f"Sem passos registrados no dia: usada a média dos últimos {neat_mod.STEPS_AVG_WINDOW_DAYS} dias registrados."
+    ),
 }
 
 
@@ -303,6 +316,7 @@ EXCLUDED_ACTIVITY_REASON_LABELS: Final[Mapping[str, str]] = {
     ee_mod.EXCLUDED_ABOVE_CEILING: "Acima do teto plausível de kcal: não somou",
     ee_mod.EXCLUDED_NO_KCAL: "Sem kcal: não somou",
     ee_mod.EXCLUDED_BY_USER: "Excluída por você: não somou",
+    ee_mod.EXCLUDED_STEPS_COUNTED: "Já contada nos passos (NEAT): não somou",
 }
 
 
@@ -338,7 +352,12 @@ def tdee_breakdown_public(breakdown: Any) -> Any:
             rotulo = TDEE_BREAKDOWN_BASE_LABELS[breakdown.base]
         else:
             rotulo = TDEE_BREAKDOWN_PART_LABELS[parte.code]
-        partes.append({"code": parte.code, "label": rotulo, "kcal": parte.kcal})
+        publica = {"code": parte.code, "label": rotulo, "kcal": parte.kcal}
+        if parte.energy_nature is not None:  # #591: só no modo NEAT
+            publica["energy_nature"] = parte.energy_nature
+            publica["energy_nature_label"] = ENERGY_NATURE_LABELS[parte.energy_nature]
+            publica["resting_discount_kcal"] = parte.resting_discount_kcal
+        partes.append(publica)
     notas = [{"code": codigo, "label": TDEE_BREAKDOWN_NOTE_LABELS[codigo]} for codigo in breakdown.notes]
     return {"parts": partes, "notes": notas, "total_kcal": breakdown.total_kcal}
 
@@ -602,6 +621,47 @@ def activity_factor_label(factor: Any, source: Optional[str]) -> Optional[str]:
     return f"fator {float(factor):.2f}".replace(".", ",") + f" ({ACTIVITY_FACTOR_SOURCE_LABELS.get(source, source)})"
 
 
+# #591: natureza da energia de cada parcela do modo NEAT (dono: `neat`).
+ENERGY_NATURE_LABELS: Final[Mapping[str, str]] = {
+    neat_mod.ENERGY_NATURE_NET: "líquido, acima do repouso",
+    neat_mod.ENERGY_NATURE_GROSS: "bruto, com o repouso dentro",
+}
+# #591: origem dos passos e do kcal/passo do modo NEAT (dono: `neat`).
+NEAT_STEPS_SOURCE_LABELS: Final[Mapping[str, str]] = {
+    neat_mod.STEPS_SOURCE_DAY: "do dia",
+    neat_mod.STEPS_SOURCE_AVG7: f"média de {neat_mod.STEPS_AVG_WINDOW_DAYS} dias",
+}
+KCAL_PER_STEP_SOURCE_LABELS: Final[Mapping[str, str]] = {
+    neat_mod.KCAL_PER_STEP_SOURCE_INFORMED: "informado",
+    neat_mod.KCAL_PER_STEP_SOURCE_DEFAULT: "padrão por peso e altura",
+}
+
+
+def neat_label(parts: Any) -> Optional[str]:
+    """"8.000 passos (do dia) × 0,0295 kcal/passo (padrão por peso e altura) = 236 kcal"; `None` fora do NEAT. Só
+    formatação: os números vêm de `energy_expenditure.NeatParts`."""
+    if parts is None:
+        return None
+    coef = f"{parts.kcal_per_step:.4f}".replace(".", ",")
+    coef_origem = KCAL_PER_STEP_SOURCE_LABELS.get(parts.kcal_per_step_source, parts.kcal_per_step_source)
+    if parts.neat_kcal is None:  # sem passos: só o coeficiente efetivo
+        return f"{coef} kcal/passo ({coef_origem}, {ENERGY_NATURE_LABELS[neat_mod.NEAT_COEFFICIENT_NATURE]})"
+    passos = f"{parts.steps:,.0f}".replace(",", ".")
+    origem = NEAT_STEPS_SOURCE_LABELS.get(parts.steps_source, parts.steps_source)
+    texto = f"{passos} passos ({origem}) × {coef} kcal/passo ({coef_origem}, {ENERGY_NATURE_LABELS[neat_mod.NEAT_COEFFICIENT_NATURE]}) = {parts.neat_kcal:.0f} kcal"
+    for parcela in getattr(parts, "activity_parcels", ()) or ():
+        rotulo = TDEE_BREAKDOWN_PART_LABELS.get(parcela.get("code"), parcela.get("code"))
+        natureza = ENERGY_NATURE_LABELS.get(parcela.get("energy_nature"), parcela.get("energy_nature"))
+        if parcela.get("rest_not_discounted"):
+            detalhe = "repouso não descontado: sem duração"
+        elif parcela.get("energy_nature") == neat_mod.ENERGY_NATURE_GROSS:
+            detalhe = f"{parcela.get('gross_kcal') or 0:.0f} kcal − {parcela.get('resting_discount_kcal') or 0:.0f} kcal de repouso"
+        else:
+            detalhe = "sem desconto"
+        texto += f"; {rotulo}: {parcela.get('kcal') or 0:.0f} kcal ({natureza}, {detalhe})"
+    return texto
+
+
 SESSION_KIND_LABELS: Final[Mapping[SessionKind, str]] = {
     SessionKind.VIGOROUS: "Musculação vigorosa",
     SessionKind.SQUAT_DEADLIFT: "Agachamento / levantamento terra",
@@ -847,6 +907,7 @@ PLAN_FIELD_LABELS: Final[Mapping[str, str]] = {
     "tdee_mode": "Gasto do treino",
     "activity_level": "Nível de atividade",
     plan_mod.FIELD_ACTIVITY_FACTOR: "Fator de atividade informado",
+    plan_mod.FIELD_KCAL_PER_STEP: "kcal por passo",
     manual_mod.FIELD_PROTEIN: "Proteína (g)",
     manual_mod.FIELD_CARB: "Carboidrato (g)",
     manual_mod.FIELD_FAT: "Gordura (g)",
@@ -916,6 +977,14 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     macros_mod.LIMIT_MISSING_PROTEIN_BASIS: "Sem a base da proteína (peso ou massa livre de gordura).",
     # Derivadas.
     ee_mod.LIMIT_MISSING_BMR: "TMB não calculável.",
+    ee_mod.LIMIT_NEAT_STEPS_MISSING: (
+        f"Modo NEAT sem nenhum registro de passos no dia nem nos {neat_mod.STEPS_AVG_WINDOW_DAYS} dias anteriores: "
+        "a meta não é publicada."
+    ),
+    ee_mod.LIMIT_NEAT_STEPS_AVG7: (
+        f"Sem passos no dia: o gasto usa a média dos últimos {neat_mod.STEPS_AVG_WINDOW_DAYS} dias registrados."
+    ),
+    ee_mod.LIMIT_NEAT_KCAL_PER_STEP_MISSING: "Sem kcal por passo: informe o número ou registre peso e altura.",
     strategy_mod.LIMIT_MISSING_TDEE: "Gasto total (TDEE) não calculável.",
     strategy_mod.LIMIT_MISSING_BMR_FOR_FLOOR: "Sem TMB para aplicar o piso de ingestão do cutting.",
     macros_mod.LIMIT_MISSING_KCAL: "Alvo calórico não calculável.",
