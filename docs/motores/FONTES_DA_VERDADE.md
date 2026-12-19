@@ -510,6 +510,23 @@ Dono: `api/app/domain/strength/` (Python puro). ADR: [0071](../adr/0071-motor-de
 
 **Impacto em produção da entrega 2** (por leitura do código e do briefing; não medido nesta entrega): nenhum consumidor de `prescription.py` ainda, e nenhuma mudança de comportamento para Modelo `standard`. Duas mudanças visíveis: um `set_plan` com descanso 0 é recusado (piso 0 → 1), e o `/draft` de Modelo `standard` com `set_plan` dá 422. Em produção não há Modelo `strength_v1`, pelo motivo da migração 138 acima.
 
+### Passos diários (#590, 2026-12-19)
+
+Dono: `api/app/domain/steps.py` (Python puro, sem relógio). Decisões na [ADR 0083](../adr/0083-ingestao-de-passos.md).
+
+| Regra | Dono | Consumidores permitidos | Proibido fora do dono | Guarda |
+|---|---|---|---|---|
+| Teto e validação de passos por dia (`STEPS_MIN`, `STEPS_MAX_PER_DAY`, `validate_steps`) e da fonte (`STEPS_SOURCE_MAX_LENGTH`, `normalize_source`) | `domain/steps.py` | `app/steps.py` (`StepsIn`), descrição das ferramentas MCP (interpolada) | teto escrito à mão em rota, tela ou prompt | `passos_media_teto` (allowlist vazia) |
+| Maior valor do dia: várias fontes no mesmo dia valem a maior, nunca a soma (`daily_max`); reenvio do mesmo dia e fonte guarda o maior (`GREATEST` no upsert de `app/steps.upsert_steps`) | `domain/steps.py` (leitura) e `app/steps.upsert_steps` (gravação) | `GET /steps`, MCP `passos` | `SUM(steps)` em SQL/Python | `passos_media_teto` |
+| Ausência não é zero: dia sem registro fica `null` e não entra na média | `domain/steps.py` (`summarize_period`, `steps_for_day`) | `GET /steps`, MCP, tela de Indicadores físicos, #591 (NEAT) | tratar dia ausente como 0 | testes `test_passos_590.py` |
+| Média de 7 dias dos dias registrados (`STEPS_AVG_WINDOW_DAYS`, `avg7`, arredondada meio para cima) e passos do dia com fallback para a média dos 7 dias anteriores (`steps_for_day` → `StepsForDay(steps, source 'day'/'avg7', last_date)`) | `domain/steps.py` | `GET /steps` (`avg_7d`, `latest`), #591 via `steps_for_day` + `app/steps.load_daily_steps` | `AVG(steps)` em SQL, média na tela ou no prompt | `passos_media_teto` |
+
+Leitor SQL único das linhas cruas: `app/steps.load_daily_steps(conn_or_cur, user_id, start, end)`. A #591 consome `STEPS_AVG_WINDOW_DAYS`/`steps_for_day` do dono; não pode redefini-los (a guarda barra).
+
+"Hoje" de `GET /steps` é o do fuso do usuário (`user_today_for`), devolvido em `today` para a tela usar como data padrão do registro manual.
+
+Impacto em produção: só tabelas novas (migração 144); nenhum dado existente muda; nenhum consumidor mudou de número; `users.id` bigint e collation `utf8mb4_0900_ai_ci` InnoDB medidos em produção em 19/12; `infra/` não muda, porque `/ingest/steps` é atendida pelo `{proxy+}` ANY do API Gateway; a promoção exige `RUN_DB_MIGRATIONS=true`; smoke pós-promoção: `POST /ingest/steps` sem token responde 401 e, com um token criado, grava.
+
 ## 4. Inventário (referência)
 
 Consolidado em 2026-10-06 (3 varreduras + conferência manual + medição em produção, só

@@ -7,6 +7,7 @@ import { EffortMetricsSection } from '@/app/(app)/indicadores-fisicos/EffortMetr
 import { MedidasFitaSection } from '@/app/(app)/indicadores-fisicos/MedidasFitaSection';
 import { RecoveryMetricsSection } from '@/app/(app)/indicadores-fisicos/RecoveryMetricsSection';
 import { SleepMetricsSection } from '@/app/(app)/indicadores-fisicos/SleepMetricsSection';
+import { StepsSection } from '@/app/(app)/indicadores-fisicos/StepsSection';
 import { ScreenHeader } from '../../ui';
 import { MobileRecordsPresentation } from './MobileRecordsPresentation';
 
@@ -15,6 +16,7 @@ const SECTIONS = [
   { value: 'fita', label: 'Medidas por fita' },
   { value: 'recovery', label: 'Recuperação (Intervals.icu)' },
   { value: 'sleep', label: 'Sono' },
+  { value: 'steps', label: 'Passos' },
   { value: 'effort', label: 'Esforço (EPOC / PAI)' },
 ] as const;
 
@@ -36,7 +38,7 @@ export function IndicadoresScreen() {
     ) : null;
   return (
     <MobileRecordsPresentation>
-      <ScreenHeader title="Indicadores físicos" subtitle="Bioimpedância, medidas, recuperação, sono e esforço estimado" />
+      <ScreenHeader title="Indicadores físicos" subtitle="Bioimpedância, medidas, recuperação, sono, passos e esforço estimado" />
       <Stack gap="md">
         <Select
           size="md"
@@ -54,6 +56,7 @@ export function IndicadoresScreen() {
         {pane('fita', <MedidasFitaSection />)}
         {pane('recovery', <RecoveryMetricsSection />)}
         {pane('sleep', <SleepMetricsSection />)}
+        {pane('steps', <StepsSection />)}
         {pane('effort', <EffortMetricsSection />)}
       </Stack>
     </MobileRecordsPresentation>

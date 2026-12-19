@@ -370,6 +370,8 @@ _PAGE_NOTE = "Paginado: next_offset é o offset da próxima página; null signif
 
 
 def _build_tools() -> tuple[Tool, ...]:
+    from .domain.steps import STEPS_AVG_WINDOW_DAYS, STEPS_PERIOD_DEFAULT_DAYS
+
     window = Param(
         "window",
         "enum",
@@ -545,6 +547,18 @@ def _build_tools() -> tuple[Tool, ...]:
             "core",
             (Param("days", "int", "Opcional. Só os registros dos últimos N dias (a rota valida a faixa)."), Param("limit", "int", _LIMIT)),
         ),
+        Tool(
+            "passos",
+            "Passos diários registrados no período: um item por dia (dia sem registro vem com steps null, nunca zero), "
+            f"o último dia registrado com a data e a média de {STEPS_AVG_WINDOW_DAYS} dias (só dos dias registrados), "
+            "prontos da API. Várias fontes no mesmo dia: vale a maior, nunca a soma. Sem datas, os últimos "
+            f"{STEPS_PERIOD_DEFAULT_DAYS} dias até hoje. "
+            f"{DATES_NOTE} Somente do dono do token.",
+            "evolucao",
+            "/steps",
+            "core",
+            (date_from, date_to),
+        ),
         *(
             Tool(
                 nome, f"{texto} pelo id (veja {lista}). Somente do dono do token.", "evolucao", f"{base}/{{entry_id}}", "core",
@@ -575,6 +589,7 @@ def _build_write_tools() -> tuple[Tool, ...]:
     from .body_composition import WEIGH_CONTEXTS
     from .body_measurements import MEASUREMENT_SITES
     from .daily_checkins_schema import INFO_SCORE_FIELDS, SCORE_FIELDS, SCORE_MAX, SCORE_MIN
+    from .domain.steps import STEPS_MAX_PER_DAY, STEPS_MIN, STEPS_SOURCE_MAX_LENGTH
 
     def body(name: str, kind: str, description: str, required: bool = False, **kw: Any) -> Param:
         return Param(name, kind, description, required=required, in_body=True, **kw)
@@ -797,6 +812,24 @@ def _build_write_tools() -> tuple[Tool, ...]:
             "/sleep-metrics",
             "core",
             (body("local_date", "date", f"Dia do sono. {DATES_NOTE}", True), *sleep_body),
+            method="POST",
+        ),
+        Tool(
+            "registrar_passos",
+            "Registra o total de passos de um dia por fonte. Reenviar o mesmo dia e fonte guarda o MAIOR valor (o "
+            "total só cresce ao longo do dia): um valor menor não reduz. Dia sem registro fica sem registro, nunca zero. "
+            f"{_WRITE_NOTE} {DATES_NOTE} Somente do dono do token.",
+            "evolucao",
+            "/steps",
+            "core",
+            (
+                body("date", "date", f"Dia dos passos. {DATES_NOTE}", True),
+                body("steps", "int", f"Total de passos do dia, inteiro de {STEPS_MIN} a {STEPS_MAX_PER_DAY}.", True),
+                body(
+                    "source", "str", "Fonte curta (ex.: 'health_connect', 'apple_health', 'manual'); minúsculas, "
+                    "a-z, 0-9, '_', '.' ou '-'.", True, max_length=STEPS_SOURCE_MAX_LENGTH,
+                ),
+            ),
             method="POST",
         ),
         Tool(
@@ -1405,6 +1438,7 @@ _TOOL_SECTIONS: dict[str, tuple[str, ...]] = {
         "registrar_medida", "corrigir_medida", "registrar_composicao", "corrigir_composicao",
         "registrar_checkin_diario", "corrigir_checkin_diario",
         "registrar_sono", "corrigir_sono",
+        "registrar_passos",
     ),
 }
 _SECTION_OF_TOOL = {name: section for section, names in _TOOL_SECTIONS.items() for name in names}
