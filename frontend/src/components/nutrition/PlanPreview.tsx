@@ -337,7 +337,7 @@ export function PlanPreview({ plan, currentPlan, onPublished, onConflict }: Prop
   return (
     <Stack gap="md">
       <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
-        <SubjectCard subject={preview.subject} />
+        <SubjectCard subject={preview.subject} activityFactorLabel={preview.target.tdee.activity_factor_source === 'informed' ? (preview.target.tdee.activity_factor_label ?? null) : null} />
         <TodayTargetCard
           target={preview.target}
           usageLabel={preview.adjustment_usage_label}

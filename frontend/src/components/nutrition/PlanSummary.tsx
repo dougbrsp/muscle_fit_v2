@@ -53,13 +53,22 @@ export function PlanSummary({
   goal,
   title = 'Plano',
   energy = null,
+  activityFactorLabel = null,
+  activityFactorSource = null,
 }: {
   plan: NutritionPlan;
   goal?: NutritionGoal | null;
   title?: string;
   /** Retrato do gasto adaptativo (`target.energy`), quando a tela o tem; só exibe a confiança no adaptativo. */
   energy?: AdaptiveEnergyState | null;
+  /** Rótulo pronto do fator (`target.tdee.activity_factor_label` da prévia, #587), quando a tela o tem. */
+  activityFactorLabel?: string | null;
+  /** Origem do fator na prévia: o rótulo da API só vale quando é 'informed'. */
+  activityFactorSource?: string | null;
 }) {
+  // #587: com o rótulo da API, ele; com fator informado sem prévia, o número gravado; senão o nível, como antes.
+  const rotuloFator = activityFactorSource === 'informed' ? activityFactorLabel : null;
+  const fatorInformado = plan.activity_factor != null ? formatNumberOrDash(plan.activity_factor, 2) : null; // só o número: o texto do rótulo é do backend
   const proteinBasis = nutritionLabel(PROTEIN_BASIS_OPTIONS, plan.protein_basis);
   const balanco = plan.calorie_balance ?? null;
   const linhas: { label: string; value: string }[] = [
@@ -121,11 +130,11 @@ export function PlanSummary({
     plan.tdee_mode === AUTO_TDEE_MODE
       ? {
           label: 'Rotina fora do exercício',
-          value: nutritionLabel(ROUTINE_LEVEL_OPTIONS, plan.activity_level ?? DEFAULT_ROUTINE_LEVEL) ?? '-',
+          value: rotuloFator ?? fatorInformado ?? nutritionLabel(ROUTINE_LEVEL_OPTIONS, plan.activity_level ?? DEFAULT_ROUTINE_LEVEL) ?? '-',
         }
       : {
           label: 'Nível de atividade',
-          value: nutritionLabel(ACTIVITY_LEVEL_OPTIONS, plan.activity_level) ?? 'O do perfil',
+          value: (plan.tdee_mode === ADAPTIVE_TDEE_MODE ? null : (rotuloFator ?? fatorInformado)) ?? nutritionLabel(ACTIVITY_LEVEL_OPTIONS, plan.activity_level) ?? 'O do perfil',
         },
     // Modo adaptativo: como o relógio informa as calorias e a versão do modelo gravada na publicação.
     ...(plan.tdee_mode === ADAPTIVE_TDEE_MODE

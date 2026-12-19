@@ -361,7 +361,8 @@ def test_previa_traz_tdee_breakdown_extra_activity_e_tdee_basis_no_modo_automati
     alvo = corpo.json()["target"]
     assert alvo["tdee_basis"] in {"auto_synced", "auto_fallback"}
     assert set(alvo["extra_activity"]) == {"kcal", "kcal_nature", "items", "gross_kcal", "resting_discount_kcal"}
-    assert "base_kcal" not in alvo["tdee"]  # nada novo no dict que vai para `inputs_json`
+    # #587: a resposta pública traz a base pronta; o `to_dict` (o que vai para `inputs_json`) segue sem ela.
+    assert alvo["tdee"]["base_kcal"] == pytest.approx(alvo["tdee"]["bmr_kcal"] * alvo["tdee"]["activity_factor"])
     quebra = alvo["tdee_breakdown"]
     assert quebra["parts"][0]["code"] == "base"
     assert sum(parte["kcal"] for parte in quebra["parts"]) == quebra["total_kcal"]

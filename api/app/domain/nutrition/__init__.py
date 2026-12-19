@@ -187,6 +187,14 @@ def export_for_frontend() -> dict[str, Any]:
             nivel.value: fator for nivel, fator in anthropometrics.NON_EXERCISE_ACTIVITY_FACTORS.items()
         },
         "default_routine_level": energy_expenditure.ROUTINE_ACTIVITY_LEVEL_DEFAULT.value,
+        # #587: faixa e passo do fator de atividade informado como número (dono: `energy_expenditure`).
+        "activity_factor_input": {
+            "min": energy_expenditure.ACTIVITY_FACTOR_INPUT_MIN,
+            "max": energy_expenditure.ACTIVITY_FACTOR_INPUT_MAX,
+            "step": energy_expenditure.ACTIVITY_FACTOR_INPUT_STEP,
+            "decimals": energy_expenditure.ACTIVITY_FACTOR_INPUT_DECIMALS,
+            "error_message": energy_expenditure.ACTIVITY_FACTOR_INPUT_ERROR_MESSAGE,
+        },
         "auto_tdee_mode": energy_expenditure.TdeeMode.AUTO_INTERVALS.value,
         # Modo adaptativo (Lote C): o frontend usa o código para mostrar os campos e as dicas; sem regra numérica.
         "adaptive_tdee_mode": energy_expenditure.TdeeMode.ADAPTIVE_BALANCE.value,

@@ -55,7 +55,7 @@ from .db import get_conn, is_duplicate_key_error
 from .db_helpers import connect_or_503
 from .domain.nutrition import ENGINE_VERSION
 from .domain.nutrition import labels as nutrition_labels
-from .domain.nutrition.energy_expenditure import tdee_breakdown
+from .domain.nutrition.energy_expenditure import activity_factor_applies, tdee_breakdown
 from .domain.nutrition.daily_target import (
     SECONDS_PER_MINUTE,
     TARGET_RECOMPUTE_MAX_DAYS,
@@ -103,6 +103,7 @@ from .access import require_permission
 from .access.deps import permissions_for_request
 from .nutrition_access import fetch_target_user, resolve_plan_owner, resolve_target_user
 from .nutrition_energy_service import adjustment_usage_public
+from .nutrition_targets_service import has_plan_activity_factor_column
 from .nutrition_schema import has_plan_policy_column, has_plan_refeed_column, require_nutrition_tables, require_plan_energy_columns
 from .nutrition_targets_service import (
     DayComputation,
@@ -140,13 +141,15 @@ _PLAN_COLUMNS = (
     "training_kcal_mode, goal_body_fat_percent, goal_weight_kg, weekly_rate_share, surplus_share, "
     "protein_g_per_kg, fat_kcal_share, carb_min_g_per_kg, meals_per_day, notes, engine_version, "
     "macro_priority, manual_targets_json, carb_cycling_json, maintenance_kcal_adjust, "
-    "energy_params_json, energy_model_version, diet_break_pattern, carb_cycle_policy, refeed_weekdays, "
+    "energy_params_json, energy_model_version, diet_break_pattern, carb_cycle_policy, refeed_weekdays, activity_factor, "
     "effective_from, superseded_at, archived_at, published_at, created_at, updated_at"
 )
 # Sem a migração 123 a coluna `carb_cycle_policy` não existe: leitura e escrita usam as variantes SEM ela (a política não
 # é gravada nem lida: vale a padrão). Nenhuma rota responde 503 por isso.
 # Sem a 128 (`refeed_weekdays`) idem: sem dias de refeed. A 128 vem depois da 123: sem a 123 também não há a 128.
-_PLAN_COLUMNS_NO_REFEED = _PLAN_COLUMNS.replace("refeed_weekdays, ", "")
+# Sem a 143 (`activity_factor`, #587) idem: fator pela escala. A 143 vem depois da 128: sem a 128 também não há a 143.
+_PLAN_COLUMNS_NO_FACTOR = _PLAN_COLUMNS.replace("activity_factor, ", "")
+_PLAN_COLUMNS_NO_REFEED = _PLAN_COLUMNS_NO_FACTOR.replace("refeed_weekdays, ", "")
 _PLAN_COLUMNS_NO_POLICY = _PLAN_COLUMNS_NO_REFEED.replace("carb_cycle_policy, ", "")
 # `published_preview_json` (106) fica FORA de `_PLAN_COLUMNS` de propósito: é a prévia gravada na publicação (dezenas de KB
 # por plano) e nenhuma leitura de plano a usa; as listas de planos não pagam o peso (teto de 1 MiB da Data API).
@@ -157,11 +160,13 @@ _SETTINGS_WRITE_COLUMNS = (
     "goal_weight_kg", "weekly_rate_share", "surplus_share", "protein_g_per_kg", "fat_kcal_share",
     "carb_min_g_per_kg", "meals_per_day", "macro_priority", "manual_targets_json", "carb_cycling_json", "notes",
     "engine_version", "maintenance_kcal_adjust", "energy_params_json", "diet_break_pattern", "carb_cycle_policy",
-    "refeed_weekdays",
+    "refeed_weekdays", "activity_factor",
 )
-# As colunas opcionais ficam no FIM, na ordem das migrações: sem a 128 corta 1 (`refeed_weekdays`); sem a 123 corta 2.
-_WRITE_COLUMNS_NO_REFEED = _SETTINGS_WRITE_COLUMNS[:-1]
-_WRITE_COLUMNS_NO_POLICY = _SETTINGS_WRITE_COLUMNS[:-2]
+# As colunas opcionais ficam no FIM, na ordem das migrações: sem a 143 corta 1 (`activity_factor`); sem a 128 corta 2;
+# sem a 123 corta 3.
+_WRITE_COLUMNS_NO_FACTOR = _SETTINGS_WRITE_COLUMNS[:-1]
+_WRITE_COLUMNS_NO_REFEED = _SETTINGS_WRITE_COLUMNS[:-2]
+_WRITE_COLUMNS_NO_POLICY = _SETTINGS_WRITE_COLUMNS[:-3]
 
 
 def _insert_sql(colunas: tuple[str, ...]) -> str:
@@ -176,9 +181,11 @@ def _update_draft_sql(colunas: tuple[str, ...]) -> str:
 
 
 _INSERT_SQL = _insert_sql(_SETTINGS_WRITE_COLUMNS)
+_INSERT_NO_FACTOR_SQL = _insert_sql(_WRITE_COLUMNS_NO_FACTOR)
 _INSERT_NO_REFEED_SQL = _insert_sql(_WRITE_COLUMNS_NO_REFEED)
 _INSERT_NO_POLICY_SQL = _insert_sql(_WRITE_COLUMNS_NO_POLICY)
 _UPDATE_DRAFT_SQL = _update_draft_sql(_SETTINGS_WRITE_COLUMNS)
+_UPDATE_DRAFT_NO_FACTOR_SQL = _update_draft_sql(_WRITE_COLUMNS_NO_FACTOR)
 _UPDATE_DRAFT_NO_REFEED_SQL = _update_draft_sql(_WRITE_COLUMNS_NO_REFEED)
 _UPDATE_DRAFT_NO_POLICY_SQL = _update_draft_sql(_WRITE_COLUMNS_NO_POLICY)
 _DELETE_DRAFT_SQL = f"DELETE FROM {TABLE} WHERE id = %s AND status = %s"
@@ -218,6 +225,9 @@ _BY_USER_VISIBLE_SQL = (
     f"SELECT {_PLAN_COLUMNS} FROM {TABLE} WHERE user_id = %s AND archived_at IS NULL "
     "ORDER BY created_at DESC, id DESC LIMIT %s"
 )
+_BY_ID_NO_FACTOR_SQL = _BY_ID_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_FACTOR)
+_BY_USER_NO_FACTOR_SQL = _BY_USER_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_FACTOR)
+_BY_USER_VISIBLE_NO_FACTOR_SQL = _BY_USER_VISIBLE_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_FACTOR)
 _BY_ID_NO_REFEED_SQL = _BY_ID_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_REFEED)
 _BY_USER_NO_REFEED_SQL = _BY_USER_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_REFEED)
 _BY_USER_VISIBLE_NO_REFEED_SQL = _BY_USER_VISIBLE_SQL.replace(_PLAN_COLUMNS, _PLAN_COLUMNS_NO_REFEED)
@@ -276,6 +286,7 @@ def _validate_payload(payload: NutritionPlanSettingsIn, stored: Optional[PlanSet
     politica: Any = payload.carb_cycle_policy
     protocolo: Any = payload.break_protocol
     dias_refeed: Any = payload.refeed_weekdays
+    fator: Any = payload.activity_factor
     if stored is not None:
         if "carb_cycle_policy" not in enviados:
             politica = stored.carb_cycle_policy.value
@@ -283,6 +294,9 @@ def _validate_payload(payload: NutritionPlanSettingsIn, stored: Optional[PlanSet
             protocolo = stored.break_protocol.value
         if "refeed_weekdays" not in enviados:
             dias_refeed = list(stored.refeed_weekdays)
+        # #587: omitido herda; `null` volta à escala. Ao trocar para o adaptativo (que recusa o fator) não herda.
+        if "activity_factor" not in enviados and activity_factor_applies(payload.tdee_mode):
+            fator = stored.activity_factor
     validacao = build_plan_settings(
         strategy=payload.strategy,
         advanced=payload.advanced,
@@ -306,6 +320,7 @@ def _validate_payload(payload: NutritionPlanSettingsIn, stored: Optional[PlanSet
         cycle_policy=politica,
         break_protocol=protocolo,
         refeed_weekdays=dias_refeed,
+        activity_factor=fator,
     )
     if not validacao.ok:
         raise _invalid_plan(validacao.errors)
@@ -339,28 +354,30 @@ def _settings_write_values(settings: PlanSettings, notes: Optional[str]) -> tupl
         # Sempre o código explícito (inclusive o padrão): única fonte da política.
         settings.carb_cycle_policy.value,
         settings.refeed_weekdays_stored,  # "5,6" ou NULL
+        settings.activity_factor,  # #587: NULL = fator pela escala (todo plano antigo)
     )
 
 
 def _missing_optional_columns(cur: Any) -> int:
-    """Quantas colunas opcionais do FIM da escrita faltam: 0 (tudo), 1 (sem a 128), 2 (sem a 123, logo sem a 128)."""
+    """Quantas colunas opcionais do FIM da escrita faltam: 0 (tudo), 1 (sem a 143), 2 (sem a 128, logo sem a 143), 3 (sem
+    a 123, logo sem a 128 e a 143)."""
     if has_plan_refeed_column(cur):
-        return 0
-    return 1 if has_plan_policy_column(cur) else 2
+        return 0 if has_plan_activity_factor_column(cur) else 1
+    return 2 if has_plan_policy_column(cur) else 3
 
 
 def _insert_draft_row(cur: Any, aluno: int, actor_id: int, settings: PlanSettings, notes: Optional[str]) -> Any:
     """INSERT do rascunho; sem as colunas da 123/128 grava sem elas (política e dias de refeed não são gravados)."""
     valores = _settings_write_values(settings, notes)
     faltam = _missing_optional_columns(cur)
-    sql = (_INSERT_SQL, _INSERT_NO_REFEED_SQL, _INSERT_NO_POLICY_SQL)[faltam]
+    sql = (_INSERT_SQL, _INSERT_NO_FACTOR_SQL, _INSERT_NO_REFEED_SQL, _INSERT_NO_POLICY_SQL)[faltam]
     return cur.execute(sql, (int(aluno), int(actor_id), DRAFT, *valores[: len(valores) - faltam]))
 
 
 def _update_draft_row(cur: Any, plan_id: int, settings: PlanSettings, notes: Optional[str]) -> Any:
     valores = _settings_write_values(settings, notes)
     faltam = _missing_optional_columns(cur)
-    sql = (_UPDATE_DRAFT_SQL, _UPDATE_DRAFT_NO_REFEED_SQL, _UPDATE_DRAFT_NO_POLICY_SQL)[faltam]
+    sql = (_UPDATE_DRAFT_SQL, _UPDATE_DRAFT_NO_FACTOR_SQL, _UPDATE_DRAFT_NO_REFEED_SQL, _UPDATE_DRAFT_NO_POLICY_SQL)[faltam]
     return cur.execute(sql, (*valores[: len(valores) - faltam], int(plan_id), DRAFT))
 
 
@@ -380,6 +397,7 @@ def plan_public(row: dict[str, Any]) -> dict[str, Any]:
         "refeed_weekdays": list(settings.refeed_weekdays),
         "notes": row.get("notes"),
         "engine_version": row.get("engine_version"),
+        "activity_factor": settings.activity_factor,  # #587: sempre presente (None = fator pela escala do nível)
         "fat_g_per_kg": settings.fat_g_per_kg,  # #450: sempre presente (None = gordura em % das kcal)
         # Lote C: parâmetros do modelo de gasto (`None` = o padrão do dono, ativa pela ADR 0016) e a versão do algoritmo gravada
         # na publicação do plano adaptativo (`None` nos legados e nos rascunhos).
@@ -399,7 +417,7 @@ def plan_public(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fetch_plan(cur: Any, plan_id: int) -> dict[str, Any]:
-    cur.execute((_BY_ID_SQL, _BY_ID_NO_REFEED_SQL, _BY_ID_NO_POLICY_SQL)[_missing_optional_columns(cur)], (int(plan_id),))
+    cur.execute((_BY_ID_SQL, _BY_ID_NO_FACTOR_SQL, _BY_ID_NO_REFEED_SQL, _BY_ID_NO_POLICY_SQL)[_missing_optional_columns(cur)], (int(plan_id),))
     row = cur.fetchone()
     if not row:
         raise _error(404, "plan_not_found", "Plano não encontrado.")
@@ -488,7 +506,15 @@ def _target_detail(comp: DayComputation, today: date) -> dict[str, Any]:
         "kcal_delta": meta.kcal_delta,
         "bmr": meta.bmr.to_dict(),
         "scale_comparison": meta.scale_comparison.to_dict() if meta.scale_comparison else None,
-        "tdee": meta.tdee.to_dict(),
+        # #587: origem do fator, base TMB × fator (kcal) e rótulo prontos para a tela (dono: `energy_expenditure`).
+        "tdee": {
+            **meta.tdee.to_dict(),
+            "activity_factor_source": meta.tdee.activity_factor_source,
+            "base_kcal": meta.tdee.base_kcal,
+            "activity_factor_label": nutrition_labels.activity_factor_label(
+                meta.tdee.activity_factor, meta.tdee.activity_factor_source
+            ),
+        },
         # Composição do gasto pronta para a tela (dono: `energy_expenditure.tdee_breakdown`; só saída pública).
         "tdee_breakdown": nutrition_labels.tdee_breakdown_public(
             tdee_breakdown(meta.tdee, meta.extra_activity.kcal, meta.tdee_basis, meta.extra_activity.to_dict()["items"])
@@ -708,9 +734,9 @@ def list_plans(
             usuario = fetch_target_user(cur, alvo)
             faltam = _missing_optional_columns(cur)
             if include_archived:
-                sql = (_BY_USER_SQL, _BY_USER_NO_REFEED_SQL, _BY_USER_NO_POLICY_SQL)[faltam]
+                sql = (_BY_USER_SQL, _BY_USER_NO_FACTOR_SQL, _BY_USER_NO_REFEED_SQL, _BY_USER_NO_POLICY_SQL)[faltam]
             else:
-                sql = (_BY_USER_VISIBLE_SQL, _BY_USER_VISIBLE_NO_REFEED_SQL, _BY_USER_VISIBLE_NO_POLICY_SQL)[faltam]
+                sql = (_BY_USER_VISIBLE_SQL, _BY_USER_VISIBLE_NO_FACTOR_SQL, _BY_USER_VISIBLE_NO_REFEED_SQL, _BY_USER_VISIBLE_NO_POLICY_SQL)[faltam]
             cur.execute(sql, (alvo, PLAN_LIST_MAX))
             linhas = cur.fetchall() or []
     return {"user": usuario, "items": [plan_public(linha) for linha in linhas]}

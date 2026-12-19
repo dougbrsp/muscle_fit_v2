@@ -31,6 +31,8 @@ export type NutritionPlanSettings = {
   bmr_formula: NutritionCode;
   tdee_mode: NutritionCode;
   activity_level: NutritionCode | null;
+  /** Fator de atividade informado (#587); `null` = pela escala do nível. */
+  activity_factor?: number | null;
   meals_per_day: number | null;
   goal_body_fat_percent: number | null;
   goal_weight_kg: number | null;
@@ -136,6 +138,8 @@ export type NutritionPlanSettingsPayload = {
   bmr_formula: NutritionCode;
   tdee_mode: NutritionCode;
   activity_level: NutritionCode | null;
+  /** Fator de atividade informado (#587); `null` = pela escala do nível. */
+  activity_factor?: number | null;
   meals_per_day: number | null;
   goal_body_fat_percent: number | null;
   goal_weight_kg: number | null;
@@ -243,6 +247,12 @@ export type NutritionTargetDetail = NutritionDayTarget & {
     kcal: number | null;
     mode: NutritionCode;
     activity_factor: number | null;
+    /** Origem do fator (#587): digitado no plano ou pela escala; `null` sem fator. Ausente em backend antigo. */
+    activity_factor_source?: 'informed' | 'level' | null;
+    /** Base TMB × fator em kcal, pronta do motor (#587). */
+    base_kcal?: number | null;
+    /** Rótulo pronto, ex.: "fator 1,11 (informado)" (#587). */
+    activity_factor_label?: string | null;
     bmr_kcal: number | null;
     training_kcal: number | null;
   };

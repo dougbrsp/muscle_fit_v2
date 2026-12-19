@@ -59,7 +59,9 @@ def test_natureza_nao_e_proveniencia():
     nomes = [nome.lower() for nome in dir(ee)]
     # Exceção documentada (2026-11-05): o modo automático e o frescor da sincronização do Intervals são do motor
     # (`effective_tdee_basis`, `intervals_in_sync`); não são proveniência da kcal do treino.
-    permitidos = {"intervals_in_sync", "intervals_sync_max_age_minutes"}
+    permitidos = {"intervals_in_sync", "intervals_sync_max_age_minutes",
+                  # #587: origem do FATOR (informado × escala), não da kcal do treino.
+                  "activity_factor_source_informed", "activity_factor_source_level"}
     assert not [nome for nome in nomes if ("source" in nome or "intervals" in nome or "manual" in nome) and nome not in permitidos]
     assert ee.NATURE_BY_TRAINING_KCAL_NATURE == {
         ee.TrainingKcalNature.REPORTED: DataNature.OBSERVED,

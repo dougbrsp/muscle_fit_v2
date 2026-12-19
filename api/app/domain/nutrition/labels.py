@@ -15,7 +15,7 @@ Módulo PURO: sem banco, sem FastAPI, sem I/O.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Final, Mapping
+from typing import Any, Final, Mapping, Optional
 
 from . import activity_energy as activity_mod
 from . import adaptive_energy as adaptive_energy_mod
@@ -588,6 +588,20 @@ ROUTINE_LEVEL_LABELS: Final[Mapping[ActivityLevel, str]] = {
     ActivityLevel.VERY_ACTIVE: "Muito intensa: trabalho físico pesado",
 }
 
+# #587: origem do fator × TMB (dono: `energy_expenditure.TdeeResult.activity_factor_source`).
+ACTIVITY_FACTOR_SOURCE_LABELS: Final[Mapping[str, str]] = {
+    ee_mod.ACTIVITY_FACTOR_SOURCE_INFORMED: "informado",
+    ee_mod.ACTIVITY_FACTOR_SOURCE_LEVEL: "pela escala",
+}
+
+
+def activity_factor_label(factor: Any, source: Optional[str]) -> Optional[str]:
+    """"fator 1,11 (informado)" / "fator 1,20 (pela escala)"; `None` sem fator. Só formatação: o número vem do motor."""
+    if factor is None or source is None:
+        return None
+    return f"fator {float(factor):.2f}".replace(".", ",") + f" ({ACTIVITY_FACTOR_SOURCE_LABELS.get(source, source)})"
+
+
 SESSION_KIND_LABELS: Final[Mapping[SessionKind, str]] = {
     SessionKind.VIGOROUS: "Musculação vigorosa",
     SessionKind.SQUAT_DEADLIFT: "Agachamento / levantamento terra",
@@ -832,6 +846,7 @@ PLAN_FIELD_LABELS: Final[Mapping[str, str]] = {
     "bmr_formula": "Fórmula da TMB",
     "tdee_mode": "Gasto do treino",
     "activity_level": "Nível de atividade",
+    plan_mod.FIELD_ACTIVITY_FACTOR: "Fator de atividade informado",
     manual_mod.FIELD_PROTEIN: "Proteína (g)",
     manual_mod.FIELD_CARB: "Carboidrato (g)",
     manual_mod.FIELD_FAT: "Gordura (g)",

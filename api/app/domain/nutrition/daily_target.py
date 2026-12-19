@@ -149,6 +149,8 @@ class PlanParams:
     cycle_kinds: Optional[tuple[carb_cycling.DayKind, ...]] = None
     # #242: política do ciclo (só vale com `cycle_kinds`); fora do padrão é a compensação carbo ↔ gordura.
     carb_cycle_policy: carb_cycling.CarbCyclePolicy = carb_cycling.DEFAULT_CARB_CYCLE_POLICY
+    # #587: fator de atividade informado como número (None = escala do nível; dono: `energy_expenditure`).
+    activity_factor: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
         dados: dict[str, Any] = {
@@ -161,6 +163,8 @@ class PlanParams:
         }
         if self.routine_level is not None:
             dados["routine_level"] = self.routine_level.value
+        if self.activity_factor is not None:  # só presente quando informado: o `inputs_json` legado não muda
+            dados["activity_factor"] = self.activity_factor
         if self.macro_priority != strategy_mod.DEFAULT_MACRO_PRIORITY:
             dados["macro_priority"] = self.macro_priority.value
         if self.manual_macros is not None:
@@ -402,12 +406,13 @@ def _cycle_base(
     bmr_kcal: Optional[float],
     mode: ee.TdeeMode,
     level: Optional[ActivityLevel],
+    informed_factor: Optional[float] = None,
 ) -> macros_mod.MacroTargets:
     """Meta de base do plano para o ciclo: a do dia sem o treino explícito. Com gramas
     manuais ou gasto embutido no fator, a base é a própria meta do dia. `mode` e `level` são os EFETIVOS do dia."""
     if plan_params.manual_macros is not None or mode != ee.TdeeMode.EXPLICIT_TRAINING:
         return day_macros
-    gasto_base = ee.tdee(bmr_kcal, level, mode, 0.0)
+    gasto_base = ee.tdee(bmr_kcal, level, mode, 0.0, informed_factor=informed_factor)
     alvo_base = strategy_mod.kcal_target(params, gasto_base.kcal, bmr_kcal, subject.weight_kg, resolved_fat_mass_kg(subject))
     return macros_mod.macro_split_for_priority(
         alvo_base.kcal, params, plan_params.macro_priority, subject.weight_kg, ffm_kg
@@ -430,6 +435,7 @@ def compute_daily_target(
     modo_efetivo, nivel_efetivo = ee.effective_tdee_basis(
         plan_params.tdee_mode, subject.activity_level, plan_params.routine_level, day_context.intervals_in_sync
     )
+    fator_informado = ee.informed_factor_for_day(plan_params.tdee_mode, plan_params.activity_factor, modo_efetivo)
     # O desconto do repouso da sessão só vale onde a kcal do treino entra no gasto: explícito e automático sincronizado.
     # No embutido (treino no fator), no fallback do automático e no adaptativo a kcal do treino fica BRUTA, como antes.
     tmb_do_desconto = tmb.kcal if (
@@ -509,7 +515,7 @@ def compute_daily_target(
             )
         gasto = ee.adaptive_tdee_result(estimativa, tmb.kcal)
     else:
-        gasto = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, atividade_kcal)
+        gasto = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, atividade_kcal, informed_factor=fator_informado)
 
     params = plan_params.strategy_params
     limitacoes_fase: tuple[str, ...] = ()
@@ -530,7 +536,7 @@ def compute_daily_target(
         soma_treino = manual_adds_training(plan_params) and modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING
         alvo_ref = alvo.kcal
         if soma_treino:  # a referência dos avisos de energia é a meta do dia SEM o treino
-            gasto_repouso = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, 0.0)
+            gasto_repouso = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, 0.0, informed_factor=fator_informado)
             alvo_ref = strategy_mod.kcal_target(params, gasto_repouso.kcal, tmb.kcal, subject.weight_kg, massa_gorda).kcal
         metas, limitacoes_manual = _manual_targets(plan_params, params, subject, mlg, alvo_ref, tmb.kcal)
         metas_repouso = metas
@@ -549,7 +555,7 @@ def compute_daily_target(
     # Tetos diários (#385 §8, `strategy.daily_kcal_limits`): os do dia valem na meta final; os da base (gasto SEM o treino
     # explícito, a mesma base de `_cycle_base`) decidem a amplitude do ciclo da semana.
     limites_dia = strategy_mod.daily_kcal_limits(params.strategy, gasto.kcal)
-    gasto_base = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, 0.0).kcal if modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING else gasto.kcal
+    gasto_base = ee.tdee(tmb.kcal, nivel_efetivo, modo_efetivo, 0.0, informed_factor=fator_informado).kcal if modo_efetivo == ee.TdeeMode.EXPLICIT_TRAINING else gasto.kcal
     limites_base = strategy_mod.daily_kcal_limits(params.strategy, gasto_base)
     tipo_dia = carb_cycling.DayKind.NORMAL
     politica_aplicada = carb_cycling.DEFAULT_CARB_CYCLE_POLICY
@@ -558,7 +564,7 @@ def compute_daily_target(
         # Dias escolhidos (D5): o ciclo se aplica dia a dia sobre a BASE do plano (a meta do dia
         # sem o treino dele), então a média semanal se preserva sem conhecer os outros dias.
         tipo_dia = plan_params.cycle_kinds[day_context.day.weekday()]
-        base = metas_repouso if metas_repouso is not None else _cycle_base(plan_params, params, subject, mlg, metas, tmb.kcal, modo_efetivo, nivel_efetivo)
+        base = metas_repouso if metas_repouso is not None else _cycle_base(plan_params, params, subject, mlg, metas, tmb.kcal, modo_efetivo, nivel_efetivo, fator_informado)
         # Sem gramas manuais a gordura segue a fração efetiva da meta do dia sobre a kcal FINAL (com o ciclo);
         # com gramas manuais (D6) ela fica em gramas, como o usuário fixou.
         # Gramas manuais: a gordura fica fixa, então a compensação pela gordura não se aplica (vary_kcal + aviso).

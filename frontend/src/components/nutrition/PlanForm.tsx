@@ -1,6 +1,7 @@
 'use client';
 
 import { Button, Checkbox, Fieldset, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { useDebouncedValue } from '@mantine/hooks';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { formatNumberOrDash } from '@/lib/format';
 import { useState } from 'react';
@@ -8,6 +9,7 @@ import { NutritionLimitations } from './NutritionLimitations';
 import motorConstants from '@/lib/motor-constants.generated.json';
 import { PlanCycleDays, flatCycleDays, withoutDayWarnings, type CycleDaysValue } from './PlanCycleDays';
 import { PlanSuggestionPanel } from './PlanSuggestionPanel';
+import { previewPlanDraft } from '@/lib/nutrition-plan-suggestion';
 import { createNutritionPlan, nutritionErrorInfo, planPreviewQuery, updateNutritionPlan } from '@/lib/nutrition-api';
 import {
   ACTIVITY_LEVEL_OPTIONS,
@@ -57,6 +59,15 @@ import {
   MAX_REFEED_WEEKDAYS,
   toggleRefeedDay,
   fieldErrorText,
+  ACTIVITY_FACTOR_DECIMALS,
+  ACTIVITY_FACTOR_MAX,
+  ACTIVITY_FACTOR_MIN,
+  ACTIVITY_FACTOR_STEP,
+  activityFactorClientError,
+  activityFactorFormFields,
+  activityFactorPayload,
+  activityFactorServerError,
+  type ActivityFactorUnit,
   withCalorieBalance,
   withFatGPerKg,
   fatFormFields,
@@ -102,6 +113,9 @@ type FormState = {
   tdeeMode: NutritionCode;
   watchCalorieMode: NutritionWatchCalorieMode;
   activityLevel: NutritionCode | null;
+  /** Fator de atividade (#587): pela escala de nível ou pelo número; o valor digitado fica guardado ao alternar. */
+  activityFactorUnit: ActivityFactorUnit;
+  activityFactor: NumberField;
   meals: NumberField;
   goalBodyFat: NumberField;
   goalWeight: NumberField;
@@ -170,6 +184,8 @@ function PlanBreakRefeed({ protocol, onProtocolChange, days, onDaysChange }: {
 }
 
 const SALVE_PARA_VER = 'Salve para ver as % atualizadas';
+/** Espera da digitação antes de pedir a prévia do fator (interface, não regra). */
+const ATRASO_DA_PREVIA_FATOR_MS = 500;
 
 /** Tipo "normal" do dia (código do motor em `DAY_KIND_OPTIONS`). */
 const NORMAL_DAY_KIND: NutritionCode = DEFAULT_DAY_KIND;
@@ -202,6 +218,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
       tdeeMode: plan.tdee_mode,
       watchCalorieMode: plan.energy_params?.watch_calorie_mode ?? DEFAULT_WATCH_CALORIE_MODE,
       activityLevel: plan.activity_level,
+      ...activityFactorFormFields(plan.activity_factor),
       meals: asField(plan.meals_per_day),
       goalBodyFat: asField(plan.goal_body_fat_percent),
       goalWeight: asField(plan.goal_weight_kg),
@@ -234,6 +251,7 @@ export function initialState(plan: NutritionPlan | null): FormState {
     tdeeMode: DEFAULT_TDEE_MODE,
     watchCalorieMode: DEFAULT_WATCH_CALORIE_MODE,
     activityLevel: null,
+    ...activityFactorFormFields(null),
     meals: '',
     goalBodyFat: '',
     goalWeight: '',
@@ -333,6 +351,9 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   const fatGkgOn = form.fatUnit === 'gkg' && !form.manualOn && !balanceOn && !precisaEscolher;
   // g/kg sem valor: o backend recusa null; bloqueia o Salvar e mostra o erro no campo.
   const gkgVazio = fatGkgOn && form.fatGPerKg === '';
+  // Fator de atividade como número (#587): fora do adaptativo (que não usa fator × TMB). Inválido bloqueia o Salvar.
+  const fatorNumero = !adaptativo && form.activityFactorUnit === 'number';
+  const erroFatorCliente = fatorNumero ? activityFactorClientError(form.activityFactor) : undefined;
 
   // Prévia do rascunho salvo (mesma chave da prévia da tela): kcal e % por macro vêm da API, sem conta aqui.
   const previewQuery = useQuery({ ...planPreviewQuery(plan ?? { id: 0, updated_at: null, state: '' }), enabled: plan != null && (form.manualOn || form.cycleOn || balanceOn || fatGkgOn) });
@@ -347,6 +368,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   };
 
   function update(patch: Partial<FormState>) {
+    if ('activityFactor' in patch || 'activityFactorUnit' in patch) saveMutation.reset(); // limpa o 422 antigo do fator
     setForm((atual) => ({ ...atual, ...patch }));
   }
 
@@ -373,6 +395,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     bmr_formula: form.bmrFormula,
     tdee_mode: form.tdeeMode,
     activity_level: automatico ? (form.activityLevel ?? DEFAULT_ROUTINE_LEVEL) : form.activityLevel,
+    activity_factor: activityFactorPayload(!adaptativo, form.activityFactorUnit, form.activityFactor),
     meals_per_day: inputNumberOrNull(form.meals),
     goal_body_fat_percent: inputNumberOrNull(form.goalBodyFat),
     goal_weight_kg: inputNumberOrNull(form.goalWeight),
@@ -409,6 +432,22 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
   // Erros do salvar e bloqueios da prévia do rascunho salvo que apontam um campo (`<código>:<campo>`).
   const itensDeCampo = [...(erro?.items ?? []), ...((balanceOn || fatGkgOn) && preview && !semSalvar ? (preview.blocking ?? []) : [])];
   const erroDoCampo = (campo: string) => fieldErrorText(itensDeCampo, campo);
+  const erroFator = erroFatorCliente ?? (saveMutation.isError ? activityFactorServerError(saveMutation.error) : undefined) ?? erroDoCampo('activity_factor');
+
+  // Base TMB × fator e rótulo do formulário COMO ESTÁ: prévia do motor sem gravar (`POST /nutrition/plan-preview`).
+  const [corpoDoFator] = useDebouncedValue(
+    fatorNumero && !erroFatorCliente && form.strategy && !precisaEscolher && !gkgVazio
+      ? JSON.stringify(userId == null ? payload : { ...payload, user_id: userId })
+      : null,
+    ATRASO_DA_PREVIA_FATOR_MS,
+  );
+  const previaFator = useQuery({
+    queryKey: ['nutrition-plan-draft-preview', 'activity-factor', corpoDoFator] as const,
+    queryFn: () => previewPlanDraft(JSON.parse(corpoDoFator as string)),
+    enabled: corpoDoFator !== null,
+    retry: false,
+  });
+  const tdeeFator = previaFator.data?.target.tdee;
   const proteinBasis = nutritionLabel(PROTEIN_BASIS_OPTIONS, ranges?.protein_basis);
 
   return (
@@ -632,10 +671,59 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 data={[...ACTIVITY_LEVEL_OPTIONS]}
                 value={form.activityLevel}
                 onChange={(activityLevel) => update({ activityLevel })}
+                disabled={fatorNumero}
                 clearable
               />
             )}
           </SimpleGrid>
+
+          {!adaptativo && (
+            <Stack gap={4} data-testid="fator-atividade">
+              <Select
+                label="Fator de atividade"
+                data={[
+                  { value: 'level', label: 'Escala de nível' },
+                  { value: 'number', label: 'Número' },
+                ]}
+                value={form.activityFactorUnit}
+                onChange={(unit) => update({ activityFactorUnit: unit === 'number' ? 'number' : 'level' })}
+                allowDeselect={false}
+                data-testid="fator-modo"
+              />
+              {fatorNumero && (
+                <NumberInput
+                  label="Fator (número)"
+                  description={
+                    automatico
+                      ? 'Vale para a rotina fora do exercício nos dias sincronizados; sem sincronização vale o fator da escala.'
+                      : 'Substitui o fator da escala de nível na conta do gasto.'
+                  }
+                  value={form.activityFactor}
+                  onChange={(activityFactor) => update({ activityFactor })}
+                  min={ACTIVITY_FACTOR_MIN}
+                  max={ACTIVITY_FACTOR_MAX}
+                  step={ACTIVITY_FACTOR_STEP}
+                  decimalScale={ACTIVITY_FACTOR_DECIMALS}
+                  decimalSeparator=","
+                  allowNegative={false}
+                  clampBehavior="none"
+                  error={erroFator}
+                  data-testid="fator-numero"
+                />
+              )}
+              {fatorNumero && corpoDoFator !== null && (
+                <Text size="xs" c="var(--mf-ink-2)" aria-live="polite" data-testid="fator-base">
+                  {previaFator.isError
+                    ? nutritionErrorInfo(previaFator.error, 'Não foi possível calcular a base agora.').message
+                    : tdeeFator?.base_kcal != null
+                      ? `Base (TMB × fator): ${formatKcal(tdeeFator.base_kcal)}${tdeeFator.activity_factor_label ? ` · ${tdeeFator.activity_factor_label}` : ''}`
+                      : previaFator.isFetching
+                        ? 'Calculando a base…'
+                        : 'Base indisponível: faltam dados do perfil (TMB).'}
+                </Text>
+              )}
+            </Stack>
+          )}
 
           {adaptativo && (
             <Select
@@ -873,7 +961,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
           color="mf"
           onClick={() => saveMutation.mutate()}
           loading={saveMutation.isPending}
-          disabled={!form.strategy || precisaEscolher || sugestaoPendente || gkgVazio}
+          disabled={!form.strategy || precisaEscolher || sugestaoPendente || gkgVazio || erroFatorCliente != null}
         >
           Salvar rascunho
         </Button>
