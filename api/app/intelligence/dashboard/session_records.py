@@ -38,7 +38,7 @@ from ...domain.form_practice import sql_counts_for_progression
 from ...domain.set_measures import sql_is_rep_based
 from ...domain.training_history import parse_int
 from ...load_conventions import compares_reps_only, inverts_load_direction
-from ...set_types import sql_is_working, sql_set_confirmed
+from ...set_types import sql_counts_for_e1rm, sql_is_working, sql_set_confirmed
 from .coercion import to_float
 from .comparability import (
     ComparabilityKey,
@@ -75,7 +75,7 @@ SELECT
   MIN(es.weight_kg)                     AS min_weight_kg
 FROM activities a
 JOIN exercises e ON e.activity_id = a.id
-JOIN exercise_sets es ON es.exercise_id = e.id AND {sql_set_confirmed('es.reps_pending')}
+JOIN exercise_sets es ON es.exercise_id = e.id AND {sql_set_confirmed('es.reps_pending')} AND {sql_counts_for_e1rm('es')}
 LEFT JOIN exercise_legacy_id_map elm ON elm.old_exercise_id = e.mapping_id
 LEFT JOIN gym_equipment ge ON ge.id = e.equipment_id
 LEFT JOIN equipment_exercises eqex
@@ -110,6 +110,7 @@ WHERE a.user_id = %s
   AND {_WORKING}
   AND {_REP_BASED}
   AND {sql_set_confirmed('es.reps_pending')}
+  AND {sql_counts_for_e1rm('es')}
   AND es.exercise_id IN ({{placeholders}})
 ORDER BY es.exercise_id ASC, es.set_number ASC, es.id ASC
 """

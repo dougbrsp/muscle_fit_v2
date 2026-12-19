@@ -100,5 +100,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0078](0078-ciclo-pelo-tempo-planejado.md) | Proposta de ciclo de carbo pelo botão "puxar do Modelo" com o tempo planejado por dia: desvio de 10% da média dos 7 dias, sem gravação e sem mudar meta (issue #552) | Aceita | 2026-12-17 |
 | [0079](0079-progressao-do-motor-de-forca.md) | Progressão do motor de força: carga da âncora pelo e1RM da top set (RPE × reps), recalculada no início da sessão; sessões de força fora da progressão de hipertrofia; `strength_v1.2` (issue #508, E5a) | Aceita | 2026-12-17 |
 | [0080](0080-tema-claro-padrao.md) | Tema claro (fundo cinza neutro) como padrão do app, sem chave de prévia; o escuro é opção do usuário no Perfil, salva no aparelho (issue #559, fase 2.8) | Aceita | 2026-12-18 |
+| [0081](0081-cluster-e-ondas-motor-de-forca.md) | Cluster por série (`cluster` no `set_plan`, uma linha com as reps totais, 1 série de trabalho) e onda 3/2/1 como estrutura pronta `wave_321` no motor de força; corrige a premissa da ADR 0071 sobre "técnica por série" (issue #508, E6) | Aceita | 2026-12-18 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

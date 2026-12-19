@@ -4,9 +4,14 @@
 // edição de linhas: nenhum número, tipo ou código de motor é escrito à mão.
 
 import motorConstants from './motor-constants.generated.json';
-import type { WorkoutPlanTemplateSetPlanEntry as SetRow } from './workout-plan-templates-types';
+import type { WorkoutPlanTemplateSetPlanEntry } from './workout-plan-templates-types';
 
 const BLOCK = motorConstants.strength_editor;
+
+/** Cluster da série (#508 E6): blocos com descanso curto entre eles. O total de reps é do dono. */
+export type StrengthCluster = { blocks: number; reps_per_block: number; intra_rest_seconds: number };
+/** Série do plano com o cluster opcional; `reps_min`/`reps_max` chegam do backend com o total. */
+export type SetRow = WorkoutPlanTemplateSetPlanEntry & { cluster?: StrengthCluster | null };
 
 export type Option = { code: string; label: string };
 export const ENGINE_OPTIONS: readonly Option[] = BLOCK.engines;
@@ -79,7 +84,24 @@ export function cleanRow(row: SetRow): SetRow {
   if (row.rest_seconds != null) out.rest_seconds = row.rest_seconds;
   if (row.tempo?.trim()) out.tempo = row.tempo.trim();
   if (row.note?.trim()) out.note = row.note.trim();
+  if (row.cluster) {
+    // Com cluster as reps são o total que o dono calcula: o cliente omite as reps.
+    const { blocks, reps_per_block, intra_rest_seconds } = row.cluster;
+    const { reps_min: _min, reps_max: _max, ...rest } = out;
+    return { ...rest, cluster: { blocks, reps_per_block, intra_rest_seconds } } as SetRow;
+  }
   return out;
+}
+
+/** Liga o cluster com o modelo do dono, ou desliga (a chave sai). */
+export function toggleCluster(row: SetRow): SetRow {
+  const { cluster, ...rest } = row;
+  return cluster ? rest : { ...rest, cluster: { ...BLOCK.cluster_template } };
+}
+
+/** Texto "blocos × reps" do cluster, sem calcular o total (o total vem do backend). */
+export function clusterShape(cluster: StrengthCluster): string {
+  return `${cluster.blocks ?? '—'} × ${cluster.reps_per_block ?? '—'}`;
 }
 
 /** Plano para o payload: null quando vazio (a chave não vai). */

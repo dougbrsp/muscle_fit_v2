@@ -60,6 +60,8 @@ from .set_measure_input import SetMeasureInputError, set_measure_columns
 from .domain import laboral as laboral_domain
 from .set_types import (
     confirmed_sets,
+    is_cluster_set,
+    sql_counts_for_e1rm,
     is_preparatory_set,
     is_technique_application,
     normalize_set_type,
@@ -1523,9 +1525,9 @@ def _update_exercise_log_tx(conn: Any, cur: Any, exercise_id: int, payload: dict
             rpe_target_effective, rpe_target_planned, safety_event, technique_code, anchor_set_number,
             measure, duration_seconds,
             reps_pending, completed_at, planned_weight_kg, load_adjust_source, rpe_target_source,
-            reps_left, reps_right, rpe_left, rpe_right
+            reps_left, reps_right, rpe_left, rpe_right, is_cluster
         )
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         """,
         [
             (
@@ -1563,6 +1565,7 @@ def _update_exercise_log_tx(conn: Any, cur: Any, exercise_id: int, payload: dict
                 st.get("rpe_target_source"),
                 # M102: lados preservados pela mescla (canônico já recalculado).
                 *(st.get(field) for field in SIDE_FIELDS),
+                1 if is_cluster_set(st) else 0,  # #508 E6: preservado pela mescla; serie nova = 0
             )
             for st in sets
         ],
@@ -2034,6 +2037,7 @@ def get_last_session_sets(
                 {e1rm_where}
                   AND {sql_is_working("es.set_type")}
                   AND {sql_is_rep_based("es.measure")}
+                  AND {sql_counts_for_e1rm("es")}
                   AND es.reps > 0
                   AND COALESCE({convention_expr}, %s) = %s
                 GROUP BY es.weight_kg, es.reps, es.rpe

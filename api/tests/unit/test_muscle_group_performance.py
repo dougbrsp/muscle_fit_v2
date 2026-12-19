@@ -337,7 +337,7 @@ CREATE TABLE exercise_progression_resets (id INTEGER PRIMARY KEY, user_id INTEGE
 CREATE TABLE exercises (id INTEGER PRIMARY KEY, activity_id INTEGER, mapping_id INTEGER,
                         original_name TEXT, equipment_id INTEGER, workout_plan_exercise_id INTEGER,
                         form_practice INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE exercise_sets (id INTEGER PRIMARY KEY, exercise_id INTEGER, set_number INTEGER,
+CREATE TABLE exercise_sets (id INTEGER PRIMARY KEY, is_cluster INTEGER NOT NULL DEFAULT 0, exercise_id INTEGER, set_number INTEGER,
                             set_type TEXT, reps INTEGER, weight_kg REAL, rpe REAL,
                             measure TEXT NOT NULL DEFAULT 'reps', duration_seconds INTEGER,
                             reps_pending INTEGER NOT NULL DEFAULT 0);

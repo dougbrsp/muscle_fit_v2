@@ -13,7 +13,7 @@ que foi feito na ancora) e da entrega da sessao: aqui o congelado e a carga PREV
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from ... import set_types
 from ..progression_engine import LoadIncrement, cap_load_to_ceiling, load_increment, set_effort_target
@@ -32,6 +32,7 @@ from .set_plan import (
 
 # Versao gravada em `workout_plan_exercises.engine_version` do snapshot de forca.
 # .2 (entrega 5a): a ancora em % de si mesma passa a ter carga (RPE x reps sobre o e1RM).
+# E6 (cluster) nao sobe a versao: plano sem cluster gera a mesma saida; o cluster e entrada nova.
 ENGINE_VERSION = f"{ENGINE_STRENGTH_V1}.2"
 
 # Tipo da serie do plano -> `exercise_sets.set_type` da serie registrada.
@@ -128,9 +129,15 @@ def _series(plan: Sequence[dict[str, Any]], loads: Sequence[Optional[Decimal]]) 
             "load_kg": None if load is None else float(load),
             "load_basis": s.get("load_basis"),
             "load_pct": s.get("load_pct"),
+            **cluster_field(s),
         }
         for s, load in zip(plan, loads)
     ]
+
+
+def cluster_field(s: Mapping[str, Any]) -> dict[str, Any]:
+    """`{"cluster": ...}` so quando a serie tem cluster (#508 E6): sem cluster, a saida fica identica."""
+    return {"cluster": dict(s["cluster"])} if s.get("cluster") else {}
 
 
 def anchor_load(plan: Sequence[dict[str, Any]], loads: Sequence[Optional[Decimal]]) -> Optional[Decimal]:
