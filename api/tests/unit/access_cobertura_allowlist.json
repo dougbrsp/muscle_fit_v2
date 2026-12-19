@@ -18,6 +18,10 @@
       "motivo": "ainda nao ha identidade: e a rota que a cria"
     },
     {
+      "rota": "POST /ingest/steps",
+      "motivo": "Autenticacao por token de ingestao (Bearer mfs_) dentro do handler; reavalia corpo.indicadores:editar do dono a cada chamada."
+    },
+    {
       "rota": "POST /mcp",
       "motivo": "Autenticacao por token MCP (Bearer mfp_) dentro do handler; o RBAC e aplicado nas rotas despachadas."
     },

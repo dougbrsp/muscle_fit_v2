@@ -148,6 +148,7 @@ USER_TABLES: tuple[str, ...] = (
     "progression_group_states",
     "progression_tracks",
     "reports",
+    "daily_steps",
     "sleep_metrics",
     "template_generation_logs",
     "user_access_groups",  # 111 (PR #120): grupos do usuário; ao menos 1 é garantido em verify_snapshot
@@ -230,6 +231,7 @@ REFERENCED_ONLY_TABLES: tuple[ChildSpec, ...] = (
 EXCLUDED_TABLES: dict[str, str] = {
     "user_sessions": "sessões de login (tokens) - fica vazia",
     "mcp_tokens": "tokens MCP pessoais (credenciais) - fica vazia",
+    "steps_ingest_tokens": "tokens de ingestão de passos (credenciais) - fica vazia",
     "mcp_write_log": "log de escritas MCP (referencia tokens MCP, que ficam vazios) - fica vazia",
     "mcp_oauth_clients": "clientes OAuth do MCP (cadastro por conexao) - fica vazia",
     "mcp_oauth_requests": "pedidos/codigos de autorizacao OAuth do MCP (credenciais) - fica vazia",
@@ -308,6 +310,7 @@ SENSITIVE_COLUMNS: dict[str, str] = {
     "devices.token_hash": "trocado por hash aleatório (o token real do relógio não autentica no DEV)",
     "user_sessions.token_hash": "tabela não copiada e esvaziada",
     "mcp_tokens.token_hash": "tabela não copiada e esvaziada",
+    "steps_ingest_tokens.token_hash": "tabela não copiada e esvaziada",
     "mcp_oauth_requests.code_hash": "tabela não copiada e esvaziada",
     "mcp_oauth_tokens.token_hash": "tabela não copiada e esvaziada",
     "password_reset_tokens.token_hash": "tabela não copiada e esvaziada",

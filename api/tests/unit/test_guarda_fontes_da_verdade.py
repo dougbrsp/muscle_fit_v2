@@ -2764,6 +2764,15 @@ PADROES: tuple[Padrao, ...] = (
         donos=("api/app/domain/strength/set_plan.py", "api/app/domain/strength/prescription.py"),
         inventario="#508 (motor de força)",
     ),
+    Padrao(
+        chave="passos_media_teto",
+        regra="média/soma de passos diários ou teto de passos por dia escritos fora do dono",
+        # #590 (2026-12-19): maior valor do dia, média de 7 dias dos dias registrados (ausência não é 0) e teto
+        # (`STEPS_MAX_PER_DAY`) só em `domain/steps.py`. SQL, rota, MCP e tela leem `avg_7d`/`latest` prontos.
+        regex=re.compile(r"(?i)\b(?:AVG|SUM)\s*\(\s*(?:\w+\.)?steps\s*\)|\bSTEPS_MAX_PER_DAY\s*=(?!=)|\bSTEPS_AVG_WINDOW_DAYS\s*=(?!=)"),
+        donos=("api/app/domain/steps.py",),
+        inventario="#590 (passos diários)",
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2802,6 +2811,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "motor_forca_vocabulario": {},  # #508 (2026-12-13): nasce vazia
     "motor_forca_historico_sql": {},  # #508 E5 (2026-12-17): nasce vazia
     "motor_forca_cluster_conta": {},  # #508 E6 (2026-12-18): nasce vazia
+    "passos_media_teto": {},  # #590 (2026-12-19): nasce vazia
     "objetivo_treino_literal": {
         # Outra semântica, permanente: TIPO de atividade do Intervals.icu (`STRENGTH = "strength"` e o
         # padrão de nome de atividade "strength"), não o objetivo de treino. Nunca cresce.
@@ -3415,6 +3425,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("methodology_intent = 'standard'", "intent: str = 'standard'", "if training_engine == ENGINE_STRENGTH_V1:",
          "training_engine_of(header)", "engine_value(row.get('training_engine'))", "strength_v1_notes",
          "tipo = 'standard_set'"),
+    ),
+    "passos_media_teto": (
+        ("SELECT AVG(steps) FROM daily_steps", "SUM(ds.steps)", "media = sum(steps) / len(steps)",
+         "STEPS_MAX_PER_DAY = 100_000", "STEPS_AVG_WINDOW_DAYS = 7"),
+        ("GREATEST(steps, VALUES(steps))", "dono.STEPS_MAX_PER_DAY", "if steps == STEPS_MAX_PER_DAY:",
+         "sum(steps_list)", "avg_7d"),
     ),
     "motor_forca_cluster_conta": (
         ('blocks * cluster["reps_per_block"]', "c.blocks * c.repsPerBlock", "(blocks - 1) * intra_rest_seconds",

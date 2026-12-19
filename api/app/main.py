@@ -924,6 +924,21 @@ except Exception as exc:
     )
 # END sleep metrics CRUD router
 
+# BEGIN daily steps router (#590)
+# POST /ingest/steps (token proprio `mfs_`, so esta rota), GET/POST /steps e gestao dos tokens de
+# ingestao em /steps/ingest-tokens. Regras no dono `domain/steps.py`.
+try:
+    from app.steps import ingest_router as steps_ingest_router
+    from app.steps import router as steps_router
+    app.include_router(steps_ingest_router)
+    app.include_router(steps_router)
+except Exception as exc:
+    import logging
+    logging.getLogger("fitness.steps").exception(
+        "Steps router não foi carregado. Erro: %s", exc
+    )
+# END daily steps router
+
 # BEGIN effort metrics router (M99)
 # GET /effort-metrics: EPOC/PAI de 7 dias ESTIMADOS do tempo em zona do Intervals
 # (motor `domain/cardio_load.py`). O CRUD manual saiu; a tabela fica como histórico.

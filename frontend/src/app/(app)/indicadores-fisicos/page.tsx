@@ -6,6 +6,7 @@ import { EffortMetricsSection } from './EffortMetricsSection';
 import { MedidasFitaSection } from './MedidasFitaSection';
 import { RecoveryMetricsSection } from './RecoveryMetricsSection';
 import { SleepMetricsSection } from './SleepMetricsSection';
+import { StepsSection } from './StepsSection';
 
 export default function IndicadoresFisicosPage() {
   return (
@@ -15,7 +16,7 @@ export default function IndicadoresFisicosPage() {
           Indicadores Físicos
         </Title>
         <Text c="var(--mf-ink-2)" size="md">
-          Bioimpedância, medidas por fita, recuperação (Intervals.icu), sono e esforço estimado (EPOC/PAI de 7 dias).
+          Bioimpedância, medidas por fita, recuperação (Intervals.icu), sono, passos e esforço estimado (EPOC/PAI de 7 dias).
         </Text>
       </div>
 
@@ -32,6 +33,10 @@ export default function IndicadoresFisicosPage() {
       <Divider color="var(--mf-hairline)" />
 
       <SleepMetricsSection />
+
+      <Divider color="var(--mf-hairline)" />
+
+      <StepsSection />
 
       <Divider color="var(--mf-hairline)" />
 

@@ -55,6 +55,7 @@ PUBLICAS_APROVADAS = frozenset(
         "POST /auth/password-reset/request",
         "POST /auth/password-reset/confirm",
         "POST /auth/logout",
+        "POST /ingest/steps",  # autenticacao por token mfs_ dentro do handler; reavalia corpo.indicadores:editar do dono (#590)
         "POST /mcp",  # autenticacao por token MCP dentro do handler; o RBAC e aplicado nas rotas despachadas
         # OAuth 2.1 do MCP (#417 lote 4): descoberta, registro e troca de codigo ainda nao tem identidade;
         # o consentimento (so sessao) fica em SO_AUTENTICACAO_APROVADAS.
@@ -106,6 +107,12 @@ ROTA_NOVA_ALIMENTOS_BARCODE = "POST /nutrition/foods/barcode/{ean}"  # #444: con
 ROTA_NOVA_DUPLICAR_EXERCICIO = "POST /exercises/{exercise_id}/duplicate"  # #467: duplicar exercicio do catalogo
 ROTA_NOVA_IMPORTAR_EXERCICIO = "POST /exercises/import"  # #453: cadastro de exercicio por contrato unico
 # #483: semanas da rotacao para o Criar nova ficha (me_router; posse = Modelo atribuido, como a geracao).
+ROTA_NOVA_PUBLICA_INGESTAO = "POST /ingest/steps"  # #590: publica (token no handler), fora do retrato
+ROTAS_NOVAS_PASSOS = {  # #590: passos (corpo.indicadores)
+    "GET /steps": ("corpo.indicadores", "ver"), "POST /steps": ("corpo.indicadores", "editar"),
+    "GET /steps/ingest-tokens": ("corpo.indicadores", "ver"), "POST /steps/ingest-tokens": ("corpo.indicadores", "editar"),
+    "DELETE /steps/ingest-tokens/{token_id}": ("corpo.indicadores", "excluir"),
+}
 ROTA_NOVA_SEMANAS_ROTACAO = "GET /workout-plan-templates/{template_id}/rotation-weeks"
 ROTA_NOVA_ALIMENTOS_EXCLUIR = "DELETE /nutrition/foods/{food_id}"  # #140: exclusao logica; fora do retrato congelado
 # #286: receitas (`app.nutrition_recipes`), mesma permissao do catalogo de alimentos: `editar` na previa e nas
@@ -214,6 +221,7 @@ ROTAS_NOVAS_POS_RETRATO: dict[str, tuple[str, str]] = {
     ROTA_NOVA_DUPLICAR_EXERCICIO: ("admin.catalogos", "editar"),
     ROTA_NOVA_IMPORTAR_EXERCICIO: ("admin.catalogos", "editar"),  # #453
     ROTA_NOVA_SEMANAS_ROTACAO: ("modelos.treino", "ver"),  # #483
+    **ROTAS_NOVAS_PASSOS,  # #590
 }
 
 
@@ -559,7 +567,7 @@ def test_json_tem_a_estrutura_esperada(campo):
 
 
 def test_publicas_sao_exatamente_as_sete_aprovadas():
-    assert len(PUBLICAS_APROVADAS) == 13
+    assert len(PUBLICAS_APROVADAS) == 14
     problemas = check_publicas_pinadas(_load_allowlist())
     assert not problemas, "\n".join(problemas)
 
@@ -663,10 +671,11 @@ def test_divida_real_tem_teto_0_e_nao_contem_as_rotas_convertidas():
     # #453: + POST /exercises/import: 401 e 429.
     # #483: + GET /workout-plan-templates/{template_id}/rotation-weeks: 402 e 430.
     # #519: + POST /workout-plan-templates/redundancy-cycles: 403 e 431.
-    assert len(com_permissao) == 403
+    # #590: + 5 rotas de /steps (corpo.indicadores): 408; + POST /ingest/steps publica.
+    assert len(com_permissao) == 408
     assert set(ROTAS_NOVAS_POS_RETRATO) <= com_permissao
     assert not com_permissao & set(divida["rotas"])
-    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 431
+    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 437
     assert not com_permissao & {item["rota"] for item in allowlist["publicas"] + allowlist["so_autenticacao"]}
 
 
@@ -681,13 +690,13 @@ def test_com_divida_zerada_toda_rota_viva_esta_em_exatamente_uma_das_tres_catego
     publicas = {item["rota"] for item in allowlist["publicas"]}
     so_autenticacao = {item["rota"] for item in allowlist["so_autenticacao"]}
     assert so_autenticacao == SO_AUTENTICACAO_APROVADAS
-    assert len(publicas) == 13 and len(so_autenticacao) == 15 and len(com_permissao) == 403
+    assert len(publicas) == 14 and len(so_autenticacao) == 15 and len(com_permissao) == 408
     assert not (com_permissao & publicas) and not (com_permissao & so_autenticacao) and not (publicas & so_autenticacao)
     sem_categoria = set(vivas) - com_permissao - publicas - so_autenticacao
     assert sem_categoria == set(), sorted(sem_categoria)
     # e nenhuma categoria lista rota que nao existe mais
     assert (publicas | so_autenticacao) <= set(vivas)
-    assert len(vivas) == 431  # #519: + ciclos da redundancia; #421: + reinicio da progressao; #444: + barcode; #467: + duplicar; #453: + import; #483: + semanas da rotacao
+    assert len(vivas) == 437  # #519: + ciclos da redundancia; #421: + reinicio da progressao; #444: + barcode; #467: + duplicar; #453: + import; #483: + semanas da rotacao
 
 
 def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_admin_grupos():
@@ -707,7 +716,7 @@ def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_adm
                 vivas[chave] = declared_permissions(route)
     # 14 de access_admin + 2 de treino (#164, #179) + 1 de academia (#188) + 1 de alimentos (#195)  + 1 de registro (#216) + 1 de exclusao de alimento (#140) + 7 de receitas (#286) + 6 de perfis de resistencia (#288)
     # + 3 de periodos de refeed/diet break (#385 L93c2)
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1  # +1 do #519, +1 do #396, +2 do #417, +1 do #421, +1 do #444, +1 do #467, +1 do #453, +1 do #483
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 5  # +5 do #590, +1 do #519, +1 do #396, +2 do #417, +1 do #421, +1 do #444, +1 do #467, +1 do #453, +1 do #483
     esperadas = set(ROTAS_NOVAS_POS_RETRATO) - {
         ROTA_NOVA_TREINO, ROTA_NOVA_TREINO_EQUIP, ROTA_NOVA_ACADEMIA_FABRICANTE, ROTA_NOVA_ALIMENTOS_LISTA,
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
@@ -715,7 +724,7 @@ def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_adm
         ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES, *ROTAS_NOVAS_TREINO_PREVISTO,
         *ROTAS_NOVAS_TREINO_AO_VIVO, ROTA_NOVA_PAINEL_SEM_PROGRESSAO, ROTA_NOVA_REINICIO_PROGRESSAO,
         ROTA_NOVA_ALIMENTOS_BARCODE, ROTA_NOVA_DUPLICAR_EXERCICIO, ROTA_NOVA_IMPORTAR_EXERCICIO,
-        ROTA_NOVA_SEMANAS_ROTACAO, ROTA_NOVA_CICLOS_REDUNDANCIA,
+        ROTA_NOVA_SEMANAS_ROTACAO, ROTA_NOVA_CICLOS_REDUNDANCIA, *ROTAS_NOVAS_PASSOS,
     }
     assert set(vivas) == esperadas, sorted(set(vivas) ^ esperadas)
     acao_por_metodo = {"GET": "ver", "POST": "editar", "PUT": "editar", "PATCH": "editar", "DELETE": "excluir"}
