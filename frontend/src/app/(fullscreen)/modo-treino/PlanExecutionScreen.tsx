@@ -1977,7 +1977,14 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
               token: ++restSetTokenRef.current,
               exerciseId,
               setNumber: physicalSetNumber,
-              values: { reps: values.reps, weight_kg: values.weight_kg, rpe: values.rpe },
+              // #612: com lados, o editor corrige reps/RPE por lado (bilateral: `{}`).
+              values: {
+                reps: values.reps,
+                weight_kg: values.weight_kg,
+                rpe: values.rpe,
+                ...setSidesPayload(values),
+                sides_text: saved?.sides_text ?? null,
+              },
               evalKey,
               rerun: (corrected) => {
                 const correctedValues = {
@@ -1985,6 +1992,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
                   reps: corrected.reps,
                   weight_kg: corrected.weight_kg,
                   rpe: corrected.rpe,
+                  ...setSidesPayload(corrected),
                 };
                 if (perSetAiEnabled) runEvaluation(exerciseId, setNumber, correctedValues, previousSets, evalKey);
                 if (isLastSetOfExercise) runExerciseSummary(exerciseId);
@@ -2059,7 +2067,9 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     // se o descanso que abriu a edição ainda é o vigente (P2-1).
     void queryClient.invalidateQueries({ queryKey: activityQueryKey });
     if (!restSetResponseApplies(restSetEditRef.current, target)) return;
-    const values = applyRestSetPatch(target.values, body);
+    // M102: com lados, reps/RPE oficiais e o texto dos lados vêm da resposta do servidor.
+    const patched = withSavedCanonical(applyRestSetPatch(target.values, body), response);
+    const values = response?.sides_text != null ? { ...patched, sides_text: response.sides_text } : patched;
     setRestSetEdit({ ...target, values });
     if (!response) return;
     setLastSavedSet({ forKey: target.evalKey, saved: response });
