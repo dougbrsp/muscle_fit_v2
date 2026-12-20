@@ -187,10 +187,10 @@ describe('PlanForm: fator de atividade informado (#587)', { timeout: 20_000 }, (
     await montar(plano({}));
     await modo('Número');
     expect(host.textContent).toContain('Informe o fator de atividade.');
-    expect(botaoSalvar().disabled).toBe(true);
+    expect(botaoSalvar().getAttribute('aria-disabled')).toBe('true');
     await digitar(campo('Fator (número)')!, String(F.max + 1).replace('.', ','));
     expect(host.textContent).toContain(ACTIVITY_FACTOR_RANGE_MESSAGE);
-    expect(botaoSalvar().disabled).toBe(true);
+    expect(botaoSalvar().getAttribute('aria-disabled')).toBe('true');
     expect(updatePlan).not.toHaveBeenCalled();
   });
 

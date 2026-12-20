@@ -24,9 +24,9 @@ export function trainingText(target: NutritionDayTarget): string {
 }
 
 /** Metas dos 7 dias (segunda primeiro), como o motor calculou ou materializou. */
-export function WeekTargetsTable({ rows, today }: { rows: WeekRow[]; today: string }) {
+export function WeekTargetsTable({ rows, today, stageLabel }: { rows: WeekRow[]; today: string; stageLabel?: string }) {
   const Alternative = usePresentationSlot('weekTargets');
-  if (Alternative) return <Alternative rows={rows} today={today} />;
+  if (Alternative) return <Alternative rows={rows} today={today} stageLabel={stageLabel} />;
   return (
     <Table.ScrollContainer minWidth={640}>
       <Table verticalSpacing="xs" striped highlightOnHover>
@@ -34,7 +34,7 @@ export function WeekTargetsTable({ rows, today }: { rows: WeekRow[]; today: stri
           <Table.Tr>
             <Table.Th>Dia</Table.Th>
             <Table.Th>Treino</Table.Th>
-            <Table.Th ta="right">Meta</Table.Th>
+            <Table.Th ta="right">{stageLabel ?? 'Meta'}</Table.Th>
             <Table.Th ta="right">Proteína</Table.Th>
             <Table.Th ta="right">Carboidrato</Table.Th>
             <Table.Th ta="right">Gordura</Table.Th>

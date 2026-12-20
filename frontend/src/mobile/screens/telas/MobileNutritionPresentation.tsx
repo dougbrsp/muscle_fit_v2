@@ -144,8 +144,8 @@ const SLOTS: Partial<PresentationSlots> = {
     <ScreenHeader title={title} subtitle={typeof description === 'string' ? description.split('. ')[0].replace(/\.$/, '') : undefined} />
   ),
 
-  weekTargets: ({ rows, today }) => (
-    <ListGroup title="Metas dos 7 dias">
+  weekTargets: ({ rows, today, stageLabel }) => (
+    <ListGroup title={stageLabel ? `Metas dos 7 dias · ${stageLabel}` : 'Metas dos 7 dias'}>
       {rows.map(({ local_date, target }) => {
         const hoje = local_date === today;
         const dia = `${weekdayShort(local_date)} ${formatDateBR(local_date).slice(0, 5)}${hoje ? ' (hoje)' : ''}`;

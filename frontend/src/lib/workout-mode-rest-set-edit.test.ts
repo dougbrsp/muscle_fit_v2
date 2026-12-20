@@ -30,7 +30,8 @@ describe('canEditRestSet', () => {
   });
 
   it.each([
-    ['por lado', { reps: null, reps_left: 8, reps_right: 9 }],
+    ['lado sem reps', { reps: null, rpe_left: 8 }],
+    ['técnica com lados', { reps: null, reps_left: 8, reps_right: 9, technique_code: 'drop_set' }],
     ['por tempo', { reps: null, measure: MEASURE_VALUES.duration }],
     ['reps extras', { reps: 10, extra_reps: 3 }],
     ['técnica', { reps: 10, technique_code: 'drop_set' }],
@@ -118,5 +119,61 @@ describe('createSequenceGuard', () => {
     guard.invalidate();
     expect(guard.isCurrent(seq)).toBe(false);
     expect(guard.isCurrent(guard.begin())).toBe(true);
+  });
+});
+
+describe('série unilateral (#612)', () => {
+  const SIDES = {
+    reps: 8,
+    weight_kg: 30,
+    rpe: 9,
+    reps_left: 8,
+    reps_right: 10,
+    rpe_left: 9,
+    rpe_right: 8.5,
+    sides_text: 'reps E 8 · D 10; RPE E 9 · D 8,5',
+  };
+
+  it('canEditRestSet aceita lados, mesmo com reps oficial nulo', () => {
+    expect(canEditRestSet({ reps: null, reps_left: 8, reps_right: 9 }, 7)).toBe(true);
+    expect(canEditRestSet({ reps: null, reps_right: 9, set_type: 'working' }, 7)).toBe(true);
+  });
+
+  it('restSetPatchBody manda só os lados alterados, nunca reps/rpe oficiais', () => {
+    const draft = { ...restSetDraftFrom(SIDES, 'kg'), reps_left: 9, rpe_right: 8, reps: 99, rpe: 1 };
+    expect(restSetPatchBody(SIDES, draft, 'kg')).toEqual({ reps_left: 9, rpe_right: 8 });
+    expect(restSetPatchBody(SIDES, restSetDraftFrom(SIDES, 'kg'), 'kg')).toEqual({});
+    expect(restSetPatchBody(SIDES, { ...restSetDraftFrom(SIDES, 'kg'), weight: 32.5 }, 'kg')).toEqual({ weight_kg: 32.5 });
+  });
+
+  it('applyRestSetPatch com lado alterado zera oficiais e texto (o servidor refaz)', () => {
+    expect(applyRestSetPatch(SIDES, { reps_left: 9 })).toEqual({
+      reps: null,
+      weight_kg: 30,
+      rpe: null,
+      reps_left: 9,
+      reps_right: 10,
+      rpe_left: 9,
+      rpe_right: 8.5,
+      sides_text: null,
+    });
+    expect(applyRestSetPatch(SIDES, { weight_kg: 32 })).toMatchObject({
+      reps: 8,
+      rpe: 9,
+      weight_kg: 32,
+      reps_left: 8,
+      sides_text: SIDES.sides_text,
+    });
+  });
+
+  it('restSetSummary mostra o oficial e o sides_text do servidor, como o histórico', () => {
+    expect(restSetSummary(SIDES, 'kg').text).toBe('8 reps · 30 kg · RPE 9 (reps E 8 · D 10; RPE E 9 · D 8,5)');
+    expect(restSetSummary({ reps: null, weight_kg: 30, rpe: null, reps_left: 8 }, 'kg').text).toBe('30 kg');
+  });
+
+  it('série bilateral não muda: draft e corpo sem chaves de lado', () => {
+    expect(restSetDraftFrom(ORIGINAL, 'kg')).toEqual({ reps: 10, weight: 32.5, rpe: 8 });
+    expect(restSetPatchBody(ORIGINAL, { reps: 12, weight: 32.5, rpe: 9 }, 'kg')).toEqual({ reps: 12, rpe: 9 });
+    expect(applyRestSetPatch(ORIGINAL, { reps: 12 })).toEqual({ reps: 12, weight_kg: 32.5, rpe: 8 });
   });
 });

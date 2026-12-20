@@ -29,7 +29,7 @@ export function WeeklyBalanceTable({ balance }: { balance: NutritionWeeklyBalanc
             <Table.Tr>
               <Table.Th>Dia</Table.Th>
               <Table.Th ta="right">Gasto</Table.Th>
-              <Table.Th ta="right">Alvo</Table.Th>
+              <Table.Th ta="right">Alvo após o equilíbrio, antes do ciclo de carboidratos</Table.Th>
               <Table.Th>Obs.</Table.Th>
             </Table.Tr>
           </Table.Thead>

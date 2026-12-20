@@ -93,4 +93,9 @@ describe('WeeklyBalanceTable (#598)', () => {
     expect(norm(host.querySelector('[data-testid="weekly-balance-summary"]')?.textContent)).toContain('Teto: 3.000 kcal');
     expect(dia('2026-12-14')).not.toMatch(/aplicado|fechado/);
   });
+
+  it('rotula a coluna com o estágio do número (#610)', async () => {
+    await montar(balance());
+    expect(host.textContent).toContain('Alvo após o equilíbrio, antes do ciclo de carboidratos');
+  });
 });
