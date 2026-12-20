@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Final, Optional
@@ -185,7 +186,72 @@ def step_session(
         corrida = _matches_terms(_RUN_TERMS, sport_type, label)
         passos, estimado = (DEFAULT_RUN_STEPS_PER_MIN if corrida else DEFAULT_WALK_STEPS_PER_MIN) * duracao, True
     credito = neat_kcal(passos, kcal_per_step) or 0.0
-    return StepSession(passos, estimado, liquido, credito, min(liquido, max(0.0, liquido - credito)))
+    return StepSession(passos, estimado, liquido, credito, step_extra_kcal(liquido, passos, kcal_per_step))
+
+
+def step_extra_kcal(net_kcal: Any, steps: Any, kcal_per_step: Any) -> float:
+    """Extra de uma sessão que gera passos (#603) = `min(líquido, max(0, líquido − passos × kcal/passo))`."""
+    liquido = positive_number(net_kcal) or 0.0
+    return min(liquido, max(0.0, liquido - (neat_kcal(steps, kcal_per_step) or 0.0)))
+
+
+# Previsão do extra de cardio com passos de HOJE (#606, ADR 0084): mesmos dias da semana das 4 semanas anteriores; padrão
+# regular = extra acima de 50 kcal em pelo menos 3 dos 4 dias; previsão = a mediana dos extras dos 4 dias (dia sem sessão
+# vale 0), nunca acima dela. Só o modo NEAT e só hoje; os dias futuros são do equilíbrio semanal (#598).
+CARDIO_FORECAST_HISTORY_WEEKS: Final[int] = 4
+CARDIO_FORECAST_MIN_REGULAR_DAYS: Final[int] = 3
+CARDIO_FORECAST_REGULAR_EXTRA_KCAL: Final[float] = 50.0
+
+
+def cardio_forecast_history_dates(day: date) -> tuple[date, ...]:
+    """Os mesmos dias da semana das `CARDIO_FORECAST_HISTORY_WEEKS` semanas anteriores a `day`."""
+    return tuple(day - timedelta(weeks=i) for i in range(1, CARDIO_FORECAST_HISTORY_WEEKS + 1))
+
+
+def cardio_forecast_kcal(history_extras: Any) -> Optional[float]:
+    """Extra previsto a partir dos extras de cada dia do histórico (soma das sessões que geram passos do dia; ausente =
+    0). `None` sem padrão regular. Teto = a mediana: a previsão nunca passa dela."""
+    extras = [positive_number(x) or 0.0 for x in history_extras or ()]
+    extras = (extras + [0.0] * CARDIO_FORECAST_HISTORY_WEEKS)[:CARDIO_FORECAST_HISTORY_WEEKS]
+    regulares = sum(1 for x in extras if x > CARDIO_FORECAST_REGULAR_EXTRA_KCAL)
+    if regulares < CARDIO_FORECAST_MIN_REGULAR_DAYS:
+        return None
+    mediana = statistics.median(extras)
+    return mediana if mediana > 0 else None
+
+
+def cardio_forecast_applies(day: date, today: date, dismissed: bool) -> bool:
+    """A previsão só vale HOJE e sem dispensa do usuário naquele dia (passado e futuro ficam sem ela)."""
+    return day == today and not dismissed
+
+
+def cardio_forecast_day_extra(extra_lines: Any, kcal_per_step: Any) -> float:
+    """Extra de cardio com passos de UM dia do histórico: soma das sessões que geram passos e contam no dia (linhas de
+    `extra_activity_kcal`, com `step_session`), refeito com o kcal/passo VIGENTE (decisão 3 do #606)."""
+    return sum(
+        step_extra_kcal(linha.step_session.net_kcal, linha.step_session.steps, kcal_per_step)
+        for linha in extra_lines or () if linha.step_session is not None and linha.excluded_reason is None
+    )
+
+
+def reconciled_cardio_forecast(forecast: Any, extra_lines: Any) -> Optional[float]:
+    """Sessão de cardio com passos importada no dia (linha que conta em `extra_activity_kcal`): o extra real SUBSTITUI a
+    previsão (nunca somam)."""
+    real = any(
+        linha.excluded_reason is None and generates_steps(linha.item.sport_type, linha.item.label)
+        for linha in extra_lines or ()
+    )
+    return None if real else positive_number(forecast)
+
+
+def cardio_forecast_dismissal_state(day: date, today: date, forecast_kcal: Any, dismissed: Optional[bool]) -> Optional[bool]:
+    """Estado da dispensa exposto no dia (#606): só HOJE e só quando há o que dispensar (previsão aplicada no gasto do dia)
+    ou o que desfazer (dispensa gravada). `dismissed=None` = sem a tabela da dispensa: nada a oferecer."""
+    if dismissed is None or not cardio_forecast_applies(day, today, False):
+        return None
+    if dismissed:
+        return True
+    return False if positive_number(forecast_kcal) else None
 
 
 def neat_kcal(steps: Any, kcal_per_step: Any) -> Optional[float]:

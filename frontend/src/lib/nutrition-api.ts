@@ -484,6 +484,20 @@ export function clearPlannedTraining(date: string, userId?: number): Promise<Nut
   return apiFetch<NutritionDay>(plannedTrainingPath(date, userId), { method: 'DELETE' });
 }
 
+function cardioForecastDismissalPath(date: string, userId?: number): string {
+  const query = userId != null ? `?user_id=${encodeURIComponent(String(userId))}` : '';
+  return `/nutrition/days/${encodeURIComponent(date)}/cardio-forecast-dismissal${query}`;
+}
+
+/** Dispensa a previsão de cardio de hoje (#606); devolve o dia recalculado (422 fora de hoje, 503 sem a migração). */
+export function dismissCardioForecast(date: string, userId?: number): Promise<NutritionDay> {
+  return apiFetch<NutritionDay>(cardioForecastDismissalPath(date, userId), { method: 'PUT' });
+}
+
+export function restoreCardioForecast(date: string, userId?: number): Promise<NutritionDay> {
+  return apiFetch<NutritionDay>(cardioForecastDismissalPath(date, userId), { method: 'DELETE' });
+}
+
 export type ActivityCorrectionPayload = { action: string; energy_kind?: string };
 
 /** Corrige uma atividade importada (excluir/reclassificar); devolve o dia da atividade atualizado. */

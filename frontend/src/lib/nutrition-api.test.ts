@@ -6,6 +6,8 @@ import { ApiError } from './api';
 import type { QueryClient } from '@tanstack/react-query';
 import {
   clearPlannedTraining,
+  dismissCardioForecast,
+  restoreCardioForecast,
   invalidateNutritionAfterActivityChange,
   isNoPublishedPlan,
   nutritionErrorCode,
@@ -22,6 +24,19 @@ describe('nutrition-api: treino previsto de hoje (#385 L95a)', () => {
     expect(api.apiFetch).toHaveBeenLastCalledWith('/nutrition/days/2026-11-30/planned-training', { method: 'POST' });
     clearPlannedTraining('2026-11-30', 42);
     expect(api.apiFetch).toHaveBeenLastCalledWith('/nutrition/days/2026-11-30/planned-training?user_id=42', { method: 'DELETE' });
+  });
+});
+
+describe('nutrition-api: previsão de cardio (#606)', () => {
+  it('PUT dispensa e DELETE restaura na rota do dia', () => {
+    dismissCardioForecast('2026-12-20');
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/nutrition/days/2026-12-20/cardio-forecast-dismissal', { method: 'PUT' });
+    restoreCardioForecast('2026-12-20');
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/nutrition/days/2026-12-20/cardio-forecast-dismissal', { method: 'DELETE' });
+    dismissCardioForecast('2026-12-20', 42);
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/nutrition/days/2026-12-20/cardio-forecast-dismissal?user_id=42', { method: 'PUT' });
+    restoreCardioForecast('2026-12-20', 42);
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/nutrition/days/2026-12-20/cardio-forecast-dismissal?user_id=42', { method: 'DELETE' });
   });
 });
 

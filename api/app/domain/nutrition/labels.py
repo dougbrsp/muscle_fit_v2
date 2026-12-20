@@ -288,6 +288,7 @@ TDEE_BREAKDOWN_PART_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_EXTRAS: "Atividades do Intervals (sem o repouso)",
     ee_mod.BREAKDOWN_ACTIVITY_ADJUSTMENT: "Ajuste pela atividade",
     ee_mod.BREAKDOWN_NEAT: "Passos (NEAT)",
+    ee_mod.BREAKDOWN_CARDIO_FORECAST: "Extra de cardio previsto (estimado)",  # #606: só hoje, pelo padrão das 4 semanas
 }
 TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_NOTE_INCLUDED: "O fator de atividade já inclui o seu exercício; o treino do dia não é somado de novo.",

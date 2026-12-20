@@ -38,6 +38,7 @@ from .db_helpers import connect_or_503
 from .domain.calories_source import calories_source_label, resolve_calories_source
 from .domain.nutrition import adaptive_energy
 from .domain.nutrition import labels as nutrition_labels
+from .domain.nutrition import neat as neat_mod
 from .domain.nutrition.daily_target import (
     day_context_for,
     diary_target_notice,
@@ -71,7 +72,10 @@ from .nutrition_energy_service import (
     load_day_energy,
 )
 from .nutrition_meals import day_totals, meals_public, read_meal_rows, totals_public
-from .nutrition_schema import require_adjustment_tables, require_diary_tables, require_nutrition_tables
+from .nutrition_schema import (
+    CARDIO_FORECAST_DISMISSALS_TABLE, has_cardio_forecast_dismissals_table, require_adjustment_tables, require_diary_tables,
+    require_nutrition_tables,
+)
 from .nutrition_targets_service import (
     DONE_SESSION_STATUS,
     history_key_for_day,
@@ -387,6 +391,13 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
         )
         tardia = _late_activity(cur, aluno, local_date, hoje, meta) if desconta else None
         fechamento = adjustments.read_closure(cur, aluno, local_date)
+        # #606: só com meta NEAT; quando o campo vem (previsão aplicada no gasto gravado ou dispensa gravada) é do dono `neat`.
+        dispensada = None
+        if neat_mod.cardio_forecast_applies(local_date, hoje, False) and (meta or {}).get("tdee_basis") == TdeeBasis.NEAT_STEPS.value:
+            neat_gravado = (gravado.get("neat") if isinstance(gravado, dict) else None) or {}
+            dispensada = neat_mod.cardio_forecast_dismissal_state(
+                local_date, hoje, neat_gravado.get("cardio_forecast_kcal"), _cardio_forecast_dismissed(cur, aluno, local_date)
+            )
         # Plano só com retrato adaptativo na meta (único caso com faixa): sem leitura extra nos demais.
         faixa = target_balance_range_block(meta, load_published_plans(cur, aluno)) if meta and meta.get("energy") else None
     origem = detalhe_gasto.pop(COMPLETENESS_KEY, None)
@@ -419,6 +430,7 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
         "closure": fechamento,
         "completeness_source": origem,
         "completeness_source_label": completeness_label(origem),
+        **({"cardio_forecast_dismissed": dispensada} if dispensada is not None else {}),
     }
 
 
@@ -520,6 +532,67 @@ def _set_planned(
                 except planned.PlannedTrainingUnavailable as erro:
                     raise _error(422, erro.code, nutrition_labels.limitation_label(erro.code)) from None
                 planned.record(cur, aluno, local_date, sugestao, planned.SOURCE_BUTTON)
+        return build_day(conn, aluno, local_date)
+
+
+# #606: dispensa manual da previsão do extra de cardio (modo NEAT), um registro por (usuário, dia); não mexe no histórico.
+ERR_CARDIO_FORECAST_DISMISSAL_NOT_TODAY = "cardio_forecast_dismissal_not_today"
+ERR_CARDIO_FORECAST_DISMISSALS_MISSING = "nutrition_cardio_forecast_dismissals_table_missing"
+CARDIO_FORECAST_DISMISSALS_MIGRATION = "147_nutrition_cardio_forecast_dismissals.py"
+_DISMISSAL_SELECT_SQL = f"SELECT 1 AS ok FROM {CARDIO_FORECAST_DISMISSALS_TABLE} WHERE user_id = %s AND local_date = %s"
+_DISMISSAL_UPSERT_SQL = (
+    f"INSERT INTO {CARDIO_FORECAST_DISMISSALS_TABLE} (user_id, local_date) VALUES (%s, %s) "
+    "ON DUPLICATE KEY UPDATE local_date = VALUES(local_date)"
+)
+_DISMISSAL_DELETE_SQL = f"DELETE FROM {CARDIO_FORECAST_DISMISSALS_TABLE} WHERE user_id = %s AND local_date = %s"
+
+
+def _cardio_forecast_dismissed(cur: Any, aluno: int, local_date: date) -> Optional[bool]:
+    """Há dispensa gravada no dia? `None` sem a migração 147."""
+    if not has_cardio_forecast_dismissals_table(cur):
+        return None
+    cur.execute(_DISMISSAL_SELECT_SQL, (int(aluno), local_date))
+    return cur.fetchone() is not None
+
+
+@router.put("/days/{local_date}/cardio-forecast-dismissal")
+def dismiss_cardio_forecast(
+    request: Request,
+    local_date: date,
+    user_id: Optional[int] = Query(default=None),
+    identity: Identity = Depends(require_permission("nutricao.diario", "editar")),
+):
+    """Dispensa a previsão do extra de cardio de hoje (#606). Só hoje; idempotente."""
+    return _set_cardio_dismissal(local_date, user_id, identity, permissions_for_request(request, identity), "editar", dismissed=True)
+
+
+@router.delete("/days/{local_date}/cardio-forecast-dismissal")
+def undo_cardio_forecast_dismissal(
+    request: Request,
+    local_date: date,
+    user_id: Optional[int] = Query(default=None),
+    identity: Identity = Depends(require_permission("nutricao.diario", "excluir")),
+):
+    """Desfaz a dispensa da previsão do extra de cardio de hoje (#606). Idempotente."""
+    return _set_cardio_dismissal(local_date, user_id, identity, permissions_for_request(request, identity), "excluir", dismissed=False)
+
+
+def _set_cardio_dismissal(
+    local_date: date, user_id: Optional[int], identity: Identity, permissoes: Any, acao: str, *, dismissed: bool
+) -> dict[str, Any]:
+    aluno = resolve_target_user(identity, permissoes, "nutricao.diario", acao, user_id)
+    with _connect() as conn:
+        with conn.cursor() as cur:
+            _require_tables(cur)
+            if not has_cardio_forecast_dismissals_table(cur):
+                raise _error(503, ERR_CARDIO_FORECAST_DISMISSALS_MISSING,
+                             f"A dispensa da previsão exige a migração {CARDIO_FORECAST_DISMISSALS_MIGRATION}.",
+                             migration=CARDIO_FORECAST_DISMISSALS_MIGRATION)
+            fetch_target_user(cur, aluno)
+        if not neat_mod.cardio_forecast_applies(local_date, _today_for(conn, aluno), False):  # a previsão só existe hoje
+            raise _error(422, ERR_CARDIO_FORECAST_DISMISSAL_NOT_TODAY, "Só a previsão de hoje pode ser dispensada.")
+        with conn.cursor() as cur:
+            cur.execute(_DISMISSAL_UPSERT_SQL if dismissed else _DISMISSAL_DELETE_SQL, (int(aluno), local_date))
         return build_day(conn, aluno, local_date)
 
 

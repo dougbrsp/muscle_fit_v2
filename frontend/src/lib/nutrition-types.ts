@@ -1116,6 +1116,8 @@ export type NutritionTargetAdjustment = {
 
 /** `GET /nutrition/days/{date}`. */
 export type NutritionDay = {
+  /** Previsão de cardio de hoje dispensada (#606); só vem em hoje no plano NEAT, senão ausente. */
+  cardio_forecast_dismissed?: boolean;
   /** Null sem meta; ausente em backend antigo. A meta ajustada já vem em `balance.rows[].target`. */
   target_adjustment?: NutritionTargetAdjustment | null;
   /** Faixa do balanço real da meta (#547); null fora do plano adaptativo ou sem meta; ausente em backend antigo. */

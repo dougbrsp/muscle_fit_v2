@@ -267,7 +267,7 @@ describe('TrainingKcalRow: treino previsto de hoje (#385 L95a)', () => {
   const HOJE = '2026-11-30';
   let qc: QueryClient;
 
-  async function montarComData(training: DayTraining) {
+  async function montarComData(training: DayTraining, cardioForecastDismissed?: boolean) {
     qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     vi.spyOn(qc, 'invalidateQueries');
     root = createRoot(host);
@@ -276,7 +276,7 @@ describe('TrainingKcalRow: treino previsto de hoje (#385 L95a)', () => {
         createElement(
           QueryClientProvider,
           { client: qc },
-          createElement(MantineProvider, { env: 'test' }, createElement(TrainingKcalRow, { training, date: HOJE })),
+          createElement(MantineProvider, { env: 'test' }, createElement(TrainingKcalRow, { training, date: HOJE, cardioForecastDismissed })),
         ),
       );
     });
@@ -376,5 +376,35 @@ describe('TrainingKcalRow: treino previsto de hoje (#385 L95a)', () => {
     });
     expect(botao('Vou treinar hoje')).toBeUndefined();
     expect(host.querySelector('[data-testid="treino-previsto-indisponivel"]')?.textContent).toBe('Sem Modelo ativo.');
+  });
+
+  describe('previsão de cardio (#606)', () => {
+  // Espera a mutação assíncrona terminar de renderizar (até ~1 s), em vez de um único tick.
+  async function esperar(cond: () => boolean) {
+    for (let i = 0; i < 50 && !cond(); i++) await act(async () => new Promise((r) => setTimeout(r, 20)));
+  }
+  it('campo ausente: a ação não aparece', async () => {
+    await montarComData(BASE);
+    expect(host.querySelector('[data-testid="previsao-cardio"]')).toBeNull();
+  });
+
+  it('false: "Dispensar" chama o PUT e atualiza as queries', async () => {
+    api.apiFetch.mockResolvedValue({});
+    await montarComData(BASE, false);
+    await act(async () => botao('Dispensar previsão de cardio de hoje')!.click());
+    await esperar(() => vi.mocked(qc.invalidateQueries).mock.calls.length > 0);
+    expect(api.apiFetch).toHaveBeenCalledWith(`/nutrition/days/${HOJE}/cardio-forecast-dismissal`, { method: 'PUT' });
+    expect(qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['nutrition-diary'] });
+  });
+
+  it('true: "Restaurar" chama o DELETE; erro mostra a mensagem da API', async () => {
+    api.apiFetch.mockRejectedValue(new ApiError('x', 422, { error: 'cardio_forecast_dismissal_not_today', message: 'Só vale para hoje.' }));
+    await montarComData(BASE, true);
+    expect(botao('Dispensar')).toBeUndefined();
+    await act(async () => botao('Restaurar previsão')!.click());
+    await esperar(() => host.querySelector('[data-testid="previsao-cardio-erro"]') !== null);
+    expect(api.apiFetch).toHaveBeenCalledWith(`/nutrition/days/${HOJE}/cardio-forecast-dismissal`, { method: 'DELETE' });
+    expect(host.querySelector('[data-testid="previsao-cardio-erro"]')?.textContent).toContain('Só vale para hoje.');
+  });
   });
 });
