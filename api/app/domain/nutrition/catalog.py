@@ -69,6 +69,7 @@ class FoodSource(str, Enum):
     TACO = "taco"
     USDA = "usda"
     OFF = "off"
+    FATSECRET = "fatsecret"
     TBCA_MANUAL = "tbca_manual"
     USER = "user"
     LABEL_PHOTO = "label_photo"
@@ -103,20 +104,31 @@ OFF_LICENSE: Final[str] = (
     "Open Database License (ODbL) v1.0; conteúdo individual sob a Database Contents License (DbCL) v1.0."
 )
 
+# FatSecret Platform API, edição Basic (#618): atribuição obrigatória "Powered by fatsecret".
+FATSECRET_CITATION: Final[str] = "Powered by fatsecret (https://www.fatsecret.com)."
+FATSECRET_LICENSE: Final[str] = (
+    "Dados da FatSecret Platform API (edição Basic), sob os termos de uso da FatSecret; "
+    "a atribuição \"Powered by fatsecret\" é obrigatória."
+)
+
 SOURCE_CITATIONS: Final[Mapping[FoodSource, str]] = {
     FoodSource.TACO: TACO_CITATION,
     FoodSource.USDA: USDA_CITATION,
     FoodSource.OFF: OFF_CITATION,
+    FoodSource.FATSECRET: FATSECRET_CITATION,
 }
 SOURCE_LICENSES: Final[Mapping[FoodSource, str]] = {
     FoodSource.TACO: TACO_LICENSE,
     FoodSource.USDA: USDA_LICENSE,
     FoodSource.OFF: OFF_LICENSE,
+    FoodSource.FATSECRET: FATSECRET_LICENSE,
 }
 
 # Fontes que a API não edita (tabela publicada ou cópia de base externa; a
 # correção é um alimento novo). USDA e OFF desde o L3b.
-READ_ONLY_SOURCES: Final[frozenset[FoodSource]] = frozenset({FoodSource.TACO, FoodSource.USDA, FoodSource.OFF})
+READ_ONLY_SOURCES: Final[frozenset[FoodSource]] = frozenset(
+    {FoodSource.TACO, FoodSource.USDA, FoodSource.OFF, FoodSource.FATSECRET}
+)
 # Fonte gravada pelo `POST /nutrition/foods` (cadastro manual, D-G: nasce privado).
 USER_ENTRY_SOURCE: Final[FoodSource] = FoodSource.USER
 # Fontes que o cadastro do usuário aceita (L6): o manual e o formulário pré-preenchido
@@ -222,6 +234,7 @@ class FoodOrigin(str, Enum):
     BARCODE = "barcode"
     TYPED = "typed"
     USDA = "usda"
+    FATSECRET = "fatsecret"
     TACO = "taco"
     TBCA_MANUAL = "tbca_manual"
     AI = "ai"
@@ -240,6 +253,7 @@ def food_origin(source: Any, barcode: Any) -> Optional[FoodOrigin]:
         FoodSource.LABEL_PHOTO: FoodOrigin.LABEL_PHOTO,
         FoodSource.OFF: FoodOrigin.BARCODE_OFF,
         FoodSource.USDA: FoodOrigin.USDA,
+        FoodSource.FATSECRET: FoodOrigin.FATSECRET,
         FoodSource.TACO: FoodOrigin.TACO,
         FoodSource.TBCA_MANUAL: FoodOrigin.TBCA_MANUAL,
         FoodSource.AI_ESTIMATE: FoodOrigin.AI,

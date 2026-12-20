@@ -1397,9 +1397,11 @@ PADROES: tuple[Padrao, ...] = (
         regex=re.compile(
             r"""["'`](?:energy-k(?:cal|j)|saturated-fat|trans-fat|added-sugars|[a-z]+(?:-[a-z]+)*_100g"""
             r"""|as_sold|SR Legacy|Foundation)["'`]"""
-            r"|\b(?:foodNutrients|nutrientId|aggregated_set|nutriments|value_computed|fdcId|dataType|totalHits)\b"
+            r"|\b(?:foodNutrients|nutrientId|aggregated_set|nutriments|value_computed|fdcId|dataType|totalHits|metric_serving_amount|metric_serving_unit|food_description)\b"
             r"|\b(?:1003|1004|1005|1008|1062|1079|1093|1257|1258|2047|2048)\b(?![.,_]?\d)"
             r"|\b(?:OFF_LOOKUPS_PER_USER_DAY|OFF_LOOKUP_COUNTED_SOURCE|USDA_SEARCH_PAGE_SIZE|GTIN_LENGTHS|GS1_\w+"
+            r"|FATSECRET_(?:DAILY_CALL_LIMIT|(?:SEARCHES|IMPORTS|DETAIL_CALLS)_PER_USER_DAY|SEARCH_(?:PAGE_SIZE|FIRST_PAGE|CACHE_\w+)"
+            r"|TOKEN_MARGIN_SECONDS|USAGE_BLOCK_SECONDS|NUTRIENT_KEYS|SERVING_UNITS|VALUE_DECIMALS|DEFAULT_SERVING_FLAG|ATTRIBUTION_\w+)"
             r"|USDA_(?:DATA_TYPES|NUTRIENT_IDS|ENERGY_CANDIDATES)"
             r"|OFF_(?:NUTRIENT_KEYS|ENERGY_CANDIDATES|PER_BASIS|ACCEPTED_PREPARATION|IGNORED_NUTRIENT_SOURCES"
             r"|PRODUCT_FIELDS|NAME_FIELDS))\s*(?::[^=\n]+)?=\s*(?:[\d(\[{\"'`]|frozenset|new Set|FoodSource)"
@@ -4098,7 +4100,7 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          # revisão do guardião (2026-10-17): payload cru, literais, constantes redefinidas e EAN à mão
          'if food["dataType"] == "Foundation":', "tipos = ['Foundation', 'SR Legacy']", 'if s == "as_sold":',
          'total = payload["totalHits"]', "kcal = n.value_computed", "x = produto.nutriments",
-         "OFF_LOOKUPS_PER_USER_DAY = 30", "const USDA_SEARCH_PAGE_SIZE = 25;", "GTIN_LENGTHS: Final = (8, 13)",
+         "OFF_LOOKUPS_PER_USER_DAY = 30", "FATSECRET_DETAIL_CALLS_PER_USER_DAY = 100", "FATSECRET_TOKEN_MARGIN_SECONDS = 300.0", "FATSECRET_SERVING_UNITS = {\"g\": Unit.GRAM}", "FATSECRET_SEARCH_PAGE_SIZE: Final[int] = 25", "const USDA_SEARCH_PAGE_SIZE = 25;", "GTIN_LENGTHS: Final = (8, 13)",
          "OFF_NUTRIENT_KEYS = {", "OFF_LOOKUP_COUNTED_SOURCE = FoodSource.OFF", "if (!/^\\d{13}$/.test(ean))",
          "ok = soma % 10 == 0", "const re = /\\d{12,14}/;"),
         ("PORTION_AMOUNT_MAX: Final[float] = 2000.0", "alimento = fontes.map_usda_food(detalhe, fdc_id)",

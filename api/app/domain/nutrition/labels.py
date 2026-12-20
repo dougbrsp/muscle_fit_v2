@@ -731,6 +731,7 @@ FOOD_SOURCE_LABELS: Final[Mapping[FoodSource, str]] = {
     FoodSource.TACO: "TACO 4ª ed.",
     FoodSource.USDA: "USDA FoodData Central",
     FoodSource.OFF: "Open Food Facts",
+    FoodSource.FATSECRET: "FatSecret",
     FoodSource.TBCA_MANUAL: "TBCA (digitado)",
     FoodSource.USER: "Cadastro próprio",
     FoodSource.LABEL_PHOTO: "Foto do rótulo",
@@ -745,6 +746,7 @@ FOOD_ORIGIN_LABELS: Final[Mapping[catalog_mod.FoodOrigin, str]] = {
     catalog_mod.FoodOrigin.BARCODE: "Código de barras",
     catalog_mod.FoodOrigin.TYPED: "Digitado",
     catalog_mod.FoodOrigin.USDA: "USDA",
+    catalog_mod.FoodOrigin.FATSECRET: "FatSecret",
     catalog_mod.FoodOrigin.TACO: "TACO",
     catalog_mod.FoodOrigin.TBCA_MANUAL: "TBCA",
     catalog_mod.FoodOrigin.AI: "IA",
@@ -1241,6 +1243,10 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         f"Limite de {ext_mod.OFF_LOOKUPS_PER_USER_DAY} consultas novas de código de barras por dia atingido. "
         "Produtos já consultados continuam disponíveis; tente de novo amanhã."
     ),
+    ext_mod.ERR_FATSECRET_DAILY_LIMIT: (
+        f"Limite de {ext_mod.FATSECRET_IMPORTS_PER_USER_DAY} importações novas da FatSecret por dia atingido. "
+        "Alimentos já importados continuam disponíveis; tente de novo amanhã."
+    ),
     # Uso de IA (L5a): o 429 de cada feature leva o número (`ai_quota_exceeded_label`).
     ai_usage_mod.ERR_AI_QUOTA_EXCEEDED: "Limite diário de leituras por IA atingido. Tente de novo amanhã.",
     # Foto do rótulo (L6, `label_photo`): upload, worker e revisão da leitura.
@@ -1352,6 +1358,10 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     catalog_mod.ERR_INVALID_TABLE_BASE: (
         f"A quantidade a que os valores se referem precisa estar entre {catalog_mod.TABLE_BASE_AMOUNT_MIN:g} e "
         f"{catalog_mod.TABLE_BASE_AMOUNT_MAX:g} (g ou ml)."
+    ),
+    ext_mod.ERR_FATSECRET_NO_METRIC_SERVING: (
+        "O alimento da FatSecret não traz porção em g ou ml, então não dá para converter para 100 g/ml; "
+        "cadastre-o manualmente."
     ),
     ext_mod.ERR_USDA_DATA_TYPE: (
         "Só alimentos "

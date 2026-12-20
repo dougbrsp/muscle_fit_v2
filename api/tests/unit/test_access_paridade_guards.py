@@ -95,6 +95,7 @@ from tests.unit.test_access_guarda_cobertura_rotas import (
     ROTA_NOVA_SEMANAS_ROTACAO,
     ROTAS_NOVAS_PASSOS,
     ROTAS_NOVAS_DISPENSA_CARDIO,
+    ROTAS_NOVAS_FATSECRET,
     ROTA_NOVA_REDUNDANCIA,
     ROTA_NOVA_CICLOS_REDUNDANCIA,
     ROTAS_NOVAS_RECEITAS,
@@ -877,7 +878,7 @@ def _permitido(rota: str, papel: str, tipo: str = "session") -> bool:
 
 def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_e_5a_e_1_do_164():
     com_permissao, _ = _rotas_convertidas()
-    assert len(com_permissao) == 410  # +5 do #590 (ROTAS_NOVAS_PASSOS), +2 do #606 (ROTAS_NOVAS_DISPENSA_CARDIO)
+    assert len(com_permissao) == 412  # +5 do #590 (ROTAS_NOVAS_PASSOS), +2 do #606 (ROTAS_NOVAS_DISPENSA_CARDIO), +2 do #618 (ROTAS_NOVAS_FATSECRET)
     # +1 do #453 (POST /exercises/import)
     # + 1 do #467 (ROTA_NOVA_DUPLICAR_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #444 (ROTA_NOVA_ALIMENTOS_BARCODE, so em ROTAS_NOVAS_POS_RETRATO)
@@ -896,8 +897,8 @@ def test_paridade_cobre_as_380_rotas_com_permissao_353_do_retrato_mais_14_do_3a_
     # + 1 do #195 (ROTA_NOVA_ALIMENTOS_LISTA, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #216 (ROTA_NOVA_REGISTRO_EXERCICIO, so em ROTAS_NOVAS_POS_RETRATO)
     # + 1 do #396 (ROTA_NOVA_PAINEL_SEM_PROGRESSAO, no 2E (57 = 56 + 1) e em ROTAS_NOVAS_POS_RETRATO)
-    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 5 + 2 == 410  # +2 do #606, +5 do #590, + 1 do #483 e + 1 do #519
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 58 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
+    assert 9 + 34 + 72 + 39 + 16 + 57 + 29 + 57 + 42 + 14 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 5 + 2 + 2 == 412  # +2 do #618, +2 do #606, +5 do #590, + 1 do #483 e + 1 do #519
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 60 and set(ROTAS_NOVAS_POS_RETRATO) <= set(com_permissao)
     assert len(_rotas_2f3()) == 42
     assert len(_rotas_2f2()) == 59
     assert len(_rotas_2f1()) == 29
@@ -1076,7 +1077,7 @@ def test_o_conjunto_convertido_no_2d2_e_exatamente_o_das_16_rotas_dos_4_modulos(
             modulo = getattr(route.endpoint, "__module__", "")
             if modulo in MODULOS_2D2:
                 for metodo in route.methods - {"HEAD", "OPTIONS"}:
-                    if f"{metodo} {route.path}" not in (ROTA_NOVA_ALIMENTOS_LISTA, ROTA_NOVA_ALIMENTOS_EXCLUIR, ROTA_NOVA_ALIMENTOS_BARCODE):  # as novas sao provadas a parte
+                    if f"{metodo} {route.path}" not in (ROTA_NOVA_ALIMENTOS_LISTA, ROTA_NOVA_ALIMENTOS_EXCLUIR, ROTA_NOVA_ALIMENTOS_BARCODE, *ROTAS_NOVAS_FATSECRET):  # as novas sao provadas a parte
                         contagem[modulo] = contagem.get(modulo, 0) + 1
     # Toda rota viva dos 4 modulos declara permissao (nenhuma ficou de fora do lote).
     assert sum(contagem.values()) == 16, contagem
@@ -1107,6 +1108,8 @@ def test_as_16_rotas_do_2d2_declaram_o_recurso_do_contrato_com_a_acao_do_metodo(
                 chave = f"{metodo} {route.path}"
                 if chave == ROTA_PROMOTE:
                     esperado = [("admin.catalogos", "editar")]
+                elif chave in ROTAS_NOVAS_FATSECRET:  # busca exige editar, alinhada a UI e a importacao
+                    esperado = [ROTAS_NOVAS_FATSECRET[chave]]
                 else:
                     esperado = [(MODULOS_2D2[modulo], ACAO_POR_METODO[metodo])]
                 declarado = _rotas_convertidas()[0].get(chave)
@@ -1594,7 +1597,7 @@ def test_paridade_das_11_rotas_do_3a_admin_e_token_mestre_permitidos_regular_pt_
         ROTA_NOVA_DIAGNOSTICO, ROTA_NOVA_SEMANAS_ROTACAO, ROTA_NOVA_COMPARACAO_PLANO, *ROTAS_NOVAS_FASES,
         *ROTAS_NOVAS_TREINO_PREVISTO, *ROTAS_NOVAS_TREINO_AO_VIVO, ROTA_NOVA_PAINEL_SEM_PROGRESSAO,
         ROTA_NOVA_REINICIO_PROGRESSAO, ROTA_NOVA_ALIMENTOS_BARCODE, ROTA_NOVA_DUPLICAR_EXERCICIO,
-        *ROTAS_NOVAS_PASSOS, *ROTAS_NOVAS_DISPENSA_CARDIO}
+        *ROTAS_NOVAS_PASSOS, *ROTAS_NOVAS_DISPENSA_CARDIO, *ROTAS_NOVAS_FATSECRET}
     ):
         declaradas = vivas[rota]
         assert [(d[0], d[1]) for d in declaradas] == [ROTAS_NOVAS_POS_RETRATO[rota]], rota

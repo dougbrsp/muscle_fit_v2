@@ -106,6 +106,19 @@ resource "aws_secretsmanager_secret" "usda_api_key" {
   description = "Chave de API de acesso ao USDA" # igual ao console; ver comentario acima (sem UpdateSecret no pipeline)
 }
 
+# FatSecret (Issue #618): os segredos ja existem, criados fora do Terraform.
+# Sao data source (nao resource/import) para o Terraform NAO passar a
+# gerencia-los; so le o ARN completo (com sufixo aleatorio). Sem
+# aws_secretsmanager_secret_version: o valor nunca passa pelo state.
+# O plan precisa so de DescribeSecret/GetResourcePolicy (SecretsMetadados).
+data "aws_secretsmanager_secret" "fatsecret_client_id" {
+  name = "musclefit/fatsecret_client_id"
+}
+
+data "aws_secretsmanager_secret" "fatsecret_client_secret" {
+  name = "musclefit/fatsecret_client_secret"
+}
+
 # musclefit/claude-api-key: chave da API da Anthropic (Claude), provedor LLM
 # opcional por feature (api/app/llm_anthropic.py, infra/llm_providers.tf).
 # Quem le: as 3 Lambdas que ja leem a chave da OpenAI (api-core,

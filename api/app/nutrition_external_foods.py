@@ -26,6 +26,12 @@ Rotas (prefixo `/nutrition/foods`):
                                 idempotente pelo `UNIQUE (source, source_id)`:
                                 201 ao criar, 200 se já existia
 
+- `GET  /fatsecret/search?q=`   busca por nome na FatSecret (edição Basic, #618): `{query, total_hits, items,
+                                unavailable, attribution}`; sem credencial, teto diário, limite de uso ou
+                                qualquer falha: lista vazia com `unavailable: true`, nunca 5xx
+- `POST /fatsecret/{food_id}/import`  `food.get` -> motor (porção métrica -> base 100 g/ml) -> grava PÚBLICO
+                                (`source='fatsecret'`, `source_id` = food_id, porção na citação); 201/200
+
 Regra dos motores (`docs/motores/FONTES_DA_VERDADE.md` §3.7 e §49): GTIN, limite
 diário, tipos de dado do USDA, ids/chaves de nutriente, conversões, energia,
 citação e licença são de `domain/nutrition/external_sources` e `catalog`; textos
@@ -73,6 +79,12 @@ FOOD_BY_SOURCE_SQL = f"SELECT {', '.join(FOOD_COLUMNS)} FROM {FOODS} WHERE sourc
 OFF_LOOKUPS_TODAY_SQL = (
     f"SELECT COUNT(*) AS n FROM {FOODS} WHERE source = %s AND owner_user_id IS NULL AND barcode IS NOT NULL "
     "AND created_by = %s AND created_at >= %s"
+)
+
+# Importações FatSecret do usuário hoje (público, `created_by`): só a importação nova grava linha.
+FATSECRET_IMPORTS_TODAY_SQL = (
+    f"SELECT COUNT(*) AS n FROM {FOODS} WHERE source = %s AND owner_user_id IS NULL AND created_by = %s "
+    "AND created_at >= %s"
 )
 
 # Colunas gravadas pela importação, na ordem. Público (`owner_user_id` NULL):
@@ -342,6 +354,70 @@ def import_usda_food(
         return _external_food_response(existente, identity, permissoes, created=False)
     detalhe = _external(lambda: ext.usda_food(fdc_id))
     alimento = fontes.map_usda_food(detalhe, fdc_id)
+    if not alimento.ok:
+        raise _invalid_external_food(alimento)
+    return _external_food_response(_save(alimento, identity), identity, permissoes, created=True)
+
+
+# ---------------------------------------------------------------------------
+# FatSecret (edição Basic): busca por nome e importação
+# ---------------------------------------------------------------------------
+
+
+def _fatsecret_attribution() -> dict[str, str]:
+    return {"text": fontes.FATSECRET_ATTRIBUTION_TEXT, "url": fontes.FATSECRET_ATTRIBUTION_URL}
+
+
+@router.get("/fatsecret/search")
+def search_fatsecret(
+    q: str = Query(..., min_length=1, max_length=120),
+    identity: Identity = Depends(require_permission("nutricao.alimentos", "editar")),
+):
+    """Complemento das fontes locais: qualquer falha vira lista vazia sinalizada, nunca erro."""
+    termo = " ".join(q.split())
+    vazio = {"query": termo, "total_hits": 0, "items": [], "unavailable": False, "attribution": _fatsecret_attribution()}
+    if not termo:
+        return vazio
+    try:
+        ext.ensure_fatsecret_configured()
+        payload = ext.fatsecret_search(termo, int(identity.user_id))
+    except ext.ExternalSourceError:
+        return {**vazio, "unavailable": True}
+    return {**vazio, **fontes.fatsecret_search_result(payload)}
+
+
+@router.post("/fatsecret/{food_id}/import", status_code=201)
+def import_fatsecret_food(
+    request: Request,
+    response: Response,
+    food_id: str = Path(..., pattern=r"^[0-9]{1,18}$"),
+    identity: Identity = Depends(require_permission("nutricao.alimentos", "editar")),
+):
+    permissoes = permissions_for_request(request, identity)
+    _external(ext.ensure_fatsecret_configured)
+    with _connect() as conn:
+        with conn.cursor() as cur:
+            require_food_tables(cur)
+            existente = _food_by_source(cur, FoodSource.FATSECRET, food_id)
+            if existente is None:
+                cur.execute(FATSECRET_IMPORTS_TODAY_SQL, (
+                    FoodSource.FATSECRET.value, int(identity.user_id), _off_day_start(conn, identity.user_id)))
+                feitas = int((cur.fetchone() or {}).get("n") or 0)
+    if existente is not None:
+        response.status_code = 200
+        return _external_food_response(existente, identity, permissoes, created=False)
+    if not fontes.fatsecret_import_allowed(feitas):
+        raise _error(
+            429, fontes.ERR_FATSECRET_DAILY_LIMIT, nutrition_labels.limitation_label(fontes.ERR_FATSECRET_DAILY_LIMIT),
+            limit=fontes.FATSECRET_IMPORTS_PER_USER_DAY,
+        )
+    if not ext.count_fatsecret_detail(int(identity.user_id)):
+        raise _error(
+            429, fontes.ERR_FATSECRET_DAILY_LIMIT, nutrition_labels.limitation_label(fontes.ERR_FATSECRET_DAILY_LIMIT),
+            limit=fontes.FATSECRET_DETAIL_CALLS_PER_USER_DAY,
+        )
+    detalhe = _external(lambda: ext.fatsecret_food(food_id))
+    alimento = fontes.map_fatsecret_food(detalhe, food_id)
     if not alimento.ok:
         raise _invalid_external_food(alimento)
     return _external_food_response(_save(alimento, identity), identity, permissoes, created=True)

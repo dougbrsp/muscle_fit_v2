@@ -679,6 +679,24 @@ export type UsdaSearchItem = {
 
 export type UsdaSearchResponse = { query: string; total_hits: number | null; items: UsdaSearchItem[] };
 
+/** Item de `GET /nutrition/foods/fatsecret/search` (edição Basic: só nome, marca e descrição). */
+export type FatSecretSearchItem = {
+  food_id: string;
+  name: string;
+  brand: string | null;
+  food_type: string | null;
+  description: string | null;
+};
+
+/** `unavailable` = fonte fora do ar ou sem cota: `items` vem vazio e não é erro. */
+export type FatSecretSearchResponse = {
+  query: string;
+  total_hits: number | null;
+  items: FatSecretSearchItem[];
+  unavailable: boolean;
+  attribution: { text: string; url: string };
+};
+
 // ---------------------------------------------------------------------------
 // Diário de refeições (Lote L4): respostas de `api/app/nutrition_meals.py` e
 // `api/app/nutrition_days.py`. Nutrientes com os códigos da RDC 429 do motor
