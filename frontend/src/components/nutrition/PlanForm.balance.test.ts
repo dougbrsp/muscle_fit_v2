@@ -241,11 +241,11 @@ describe('PlanForm: escolha do modo de déficit no cutting (L93b)', () => {
     expect(radio('Percentual do gasto').checked).toBe(false);
     expect(radio('Ritmo de perda').checked).toBe(false);
     expect(host.textContent).toContain(MSG);
-    expect(botaoSalvar().disabled).toBe(true);
+    expect(botaoSalvar().getAttribute('aria-disabled')).toBe('true');
     expect(temCampo('Ritmo de perda (%')).toBe(false);
 
     await radio('Ritmo de perda').click();
-    expect(botaoSalvar().disabled).toBe(false);
+    expect(botaoSalvar().getAttribute('aria-disabled')).not.toBe('true');
     expect(temCampo('Ritmo de perda (%')).toBe(true);
     expect(temCampo('Déficit (% do gasto)')).toBe(false);
 
@@ -275,7 +275,7 @@ describe('PlanForm: escolha do modo de déficit no cutting (L93b)', () => {
     await escolherEstrategia('Manutenção');
     await escolherEstrategia('Cutting');
     expect(radio('Ritmo de perda').checked).toBe(false);
-    expect(botaoSalvar().disabled).toBe(true);
+    expect(botaoSalvar().getAttribute('aria-disabled')).toBe('true');
   });
 
   it('edição pré-seleciona o modo salvo; bulking não mostra a escolha', async () => {
@@ -285,7 +285,7 @@ describe('PlanForm: escolha do modo de déficit no cutting (L93b)', () => {
     root = null;
     await montar(plano({ weekly_rate_share: 0.005 }));
     expect(radio('Ritmo de perda').checked).toBe(true);
-    expect(botaoSalvar().disabled).toBe(false);
+    expect(botaoSalvar().getAttribute('aria-disabled')).not.toBe('true');
     await act(async () => root!.unmount());
     root = null;
     await montar(plano({ strategy: 'bulking' }));
@@ -297,9 +297,9 @@ describe('PlanForm: escolha do modo de déficit no cutting (L93b)', () => {
     await montar(plano({ strategy: 'bulking' }));
     await escolherEstrategia('Cutting');
     expect(host.textContent).toContain(MSG);
-    expect(botaoSalvar().disabled).toBe(true);
+    expect(botaoSalvar().getAttribute('aria-disabled')).toBe('true');
     await radio('Ritmo de perda').click();
-    expect(botaoSalvar().disabled).toBe(false);
+    expect(botaoSalvar().getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('cutting mostra o Select e esconde o Switch; bulking mostra o Switch e não o Select', async () => {

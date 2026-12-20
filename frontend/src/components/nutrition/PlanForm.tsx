@@ -1,10 +1,10 @@
 'use client';
 
-import { Button, Checkbox, Fieldset, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { Button, Checkbox, Fieldset, Grid, Group, NumberInput, SegmentedControl, Select, Stack, Switch, Text, Textarea } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { formatNumberOrDash } from '@/lib/format';
-import { useState } from 'react';
+import { Children, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NutritionLimitations } from './NutritionLimitations';
 import { TdeeBreakdownLines } from './TdeeBreakdown';
 import motorConstants from '@/lib/motor-constants.generated.json';
@@ -113,6 +113,40 @@ import {
   type NutritionPlanSettingsPayload,
   type NutritionWatchCalorieMode,
 } from '@/lib/nutrition-types';
+
+/** Ajuda (`description`) abaixo do campo: o rótulo e o campo da linha ficam alinhados por cima, seja qual for a altura da ajuda. */
+const AJUDA_ABAIXO = { inputWrapperOrder: ['label', 'input', 'error', 'description'] as ('label' | 'input' | 'error' | 'description')[] };
+
+/** Linha da grade única: 1 filho = largura inteira, 2 = metades, 3+ = terços; uma coluna no estreito. Sem metades vazias. */
+export function Linha({ children }: { children: ReactNode }) {
+  const itens = Children.toArray(children);
+  if (itens.length === 0) return null;
+  const span = itens.length === 1 ? 12 : itens.length === 2 ? 6 : 4;
+  return (
+    <Grid gutter="md" align="flex-start">
+      {itens.map((item, i) => (
+        <Grid.Col key={i} span={{ base: 12, sm: span }}>
+          {item}
+        </Grid.Col>
+      ))}
+    </Grid>
+  );
+}
+
+/** Seção condicional: abre logo abaixo do controle e rola (suave) só o necessário até o primeiro campo novo; ao fechar não rola. */
+function Revelar({ aberto, children }: { aberto: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const antes = useRef(aberto);
+  useEffect(() => {
+    if (aberto && !antes.current) {
+      const alvo = ref.current?.querySelector<HTMLElement>('input:not([type=radio]):not([type=hidden]), select, textarea, button') ?? ref.current;
+      const reduzir = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      alvo?.scrollIntoView({ block: 'nearest', behavior: reduzir ? 'auto' : 'smooth' });
+    }
+    antes.current = aberto;
+  }, [aberto]);
+  return aberto ? <div ref={ref}>{children}</div> : null;
+}
 
 type NumberField = number | string;
 
@@ -455,6 +489,28 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     setAntesDaSugestao(state.undo);
   }
 
+  const formRef = useRef<HTMLFieldSetElement>(null);
+  // Bloqueios de validação do cliente (a mensagem de cada campo já aparece junto dele).
+  const bloqueado = erroFatorCliente != null || erroCoefCliente != null || precisaEscolher || gkgVazio;
+
+  /** Rola até o primeiro campo marcado como inválido (aria-invalid, na ordem da tela) e põe o foco nele. */
+  function irAoPrimeiroInvalido(): boolean {
+    const alvo = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!alvo) return false;
+    const reduzir = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    alvo.scrollIntoView({ block: 'center', behavior: reduzir ? 'auto' : 'smooth' });
+    alvo.focus({ preventScroll: true });
+    return true;
+  }
+
+  function salvar() {
+    if (bloqueado) {
+      irAoPrimeiroInvalido();
+      return;
+    }
+    saveMutation.mutate();
+  }
+
   const saveMutation = useMutation({
     mutationFn: () => {
       return plan
@@ -463,6 +519,12 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
     },
     onSuccess: onSaved,
   });
+
+  // Erro da API por campo: o campo recebe a mensagem e o foco.
+  useEffect(() => {
+    if (saveMutation.isError) irAoPrimeiroInvalido();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveMutation.error]);
 
   const erro = saveMutation.isError ? nutritionErrorInfo(saveMutation.error, 'Não foi possível salvar o rascunho.') : null;
   // Erros do salvar e bloqueios da prévia do rascunho salvo que apontam um campo (`<código>:<campo>`).
@@ -509,9 +571,9 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
         }
       />
 
-      <Fieldset variant="unstyled" p={0} disabled={sugestaoPendente}>
+      <Fieldset ref={formRef} variant="unstyled" p={0} disabled={sugestaoPendente}>
         <Stack gap="md">
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+          <Linha>
             <Select
               label="Estratégia"
               placeholder="Escolha a estratégia"
@@ -529,9 +591,9 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 onChange={(event) => changeAdvanced(event.currentTarget.checked)}
               />
             )}
-          </SimpleGrid>
+          </Linha>
 
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+          <Linha>
             <NumberInput
               label="Peso-alvo (kg)"
               value={form.goalWeight}
@@ -542,6 +604,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             />
             <NumberInput
               label="% de gordura alvo"
+              {...AJUDA_ABAIXO}
               description={stopBodyFatHint(form.strategy)}
               value={form.goalBodyFat}
               onChange={(goalBodyFat) => update({ goalBodyFat })}
@@ -550,11 +613,11 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               decimalSeparator=","
               suffix="%"
             />
-          </SimpleGrid>
+          </Linha>
 
           {!adaptativo && !neat && (
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
-              <Stack gap={4} data-testid="fator-atividade">
+            <Stack gap={4} data-testid="fator-atividade">
+              <Linha>
                 <Select
                   label="Fator de atividade"
                   data={[
@@ -569,6 +632,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 {fatorNumero && (
                   <NumberInput
                     label="Fator (número)"
+                    {...AJUDA_ABAIXO}
                     description={
                       automatico
                         ? 'Vale para a rotina fora do exercício nos dias sincronizados; sem sincronização vale o fator da escala.'
@@ -587,6 +651,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                     data-testid="fator-numero"
                   />
                 )}
+              </Linha>
                 {fatorNumero && corpoDoFator !== null && (
                   <Text size="xs" c="var(--mf-ink-2)" aria-live="polite" data-testid="fator-base">
                     {previaFator.isError
@@ -598,13 +663,13 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                           : 'Base indisponível: faltam dados do perfil (TMB).'}
                   </Text>
                 )}
-              </Stack>
-            </SimpleGrid>
+            </Stack>
           )}
 
-          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+          <Linha>
             <Select
               label="Fórmula da TMB"
+              {...AJUDA_ABAIXO}
               description={adaptativo ? adaptiveFieldHint('bmr_formula') : undefined}
               data={[...BMR_FORMULA_OPTIONS]}
               value={form.bmrFormula}
@@ -613,6 +678,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             />
             <Select
               label="Gasto do treino"
+              {...AJUDA_ABAIXO}
               description={TDEE_MODE_HINTS[form.tdeeMode]}
               data={[...TDEE_MODE_OPTIONS]}
               value={form.tdeeMode}
@@ -626,6 +692,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             {!automatico && !neat && ( // #591: o NEAT não usa a escala do fator; o valor fica no estado e no corpo
               <Select
                 label="Nível de atividade"
+                {...AJUDA_ABAIXO}
                 description={
                   adaptativo
                     ? adaptiveFieldHint('activity_level')
@@ -639,26 +706,28 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 clearable
               />
             )}
-          </SimpleGrid>
+          </Linha>
 
           {automatico && (
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <Linha>
               <Select
                 label="Rotina fora do exercício"
+                {...AJUDA_ABAIXO}
                 description="Como é o seu dia sem contar o treino. O treino e o cardio medidos pelo Intervals entram à parte."
                 data={[...ROUTINE_LEVEL_OPTIONS]}
                 value={form.activityLevel ?? DEFAULT_ROUTINE_LEVEL}
                 onChange={(activityLevel) => update({ activityLevel: activityLevel ?? DEFAULT_ROUTINE_LEVEL })}
                 allowDeselect={false}
               />
-            </SimpleGrid>
+            </Linha>
           )}
 
           {neat && (
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <Linha>
             <Stack gap={4} data-testid="neat-passos">
                 <NumberInput
                   label="kcal por passo"
+                  {...AJUDA_ABAIXO}
                   description={`Vazio usa o padrão do motor: ${NEAT_DEFAULT_COEFFICIENT.kcal_per_kg_per_km.toLocaleString('pt-BR')} kcal/kg/km × peso × passada (${NEAT_DEFAULT_COEFFICIENT.stride_height_ratio.toLocaleString('pt-BR')} × altura). Líquido, acima do repouso.`}
                   placeholder="Padrão (peso e altura)"
                   value={form.kcalPerStep}
@@ -721,13 +790,14 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   </Stack>
                 )}
               </Stack>
-            </SimpleGrid>
+            </Linha>
           )}
 
           {adaptativo && (
-            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <Linha>
             <Select
                 label="Calorias do relógio"
+                {...AJUDA_ABAIXO}
                 description={adaptiveFieldHint('watch_calorie_mode')}
                 data={[...WATCH_CALORIE_MODE_OPTIONS]}
                 value={form.watchCalorieMode}
@@ -735,7 +805,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 allowDeselect={false}
                 data-testid="plano-calorias-relogio"
               />
-            </SimpleGrid>
+            </Linha>
           )}
 
           <Stack gap="xs">
@@ -746,22 +816,23 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               // Exclusivo com o ajuste percentual: ligar um desliga o outro, e os valores do outro ficam guardados.
               onChange={(event) => update({ manualOn: event.currentTarget.checked, ...(event.currentTarget.checked ? { balanceOn: false } : {}) })}
             />
-            {form.manualOn && (
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+            <Revelar aberto={form.manualOn}>
+              <Stack gap="xs">
+              <Linha>
                 <Select
                   label="Gramas manuais e treino"
+                  {...AJUDA_ABAIXO}
                   description={MANUAL_TRAINING_MODE_HINTS[modosManuais.includes(form.manualMode) ? form.manualMode : DEFAULT_MANUAL_TRAINING_MODE]}
                   data={MANUAL_TRAINING_MODE_OPTIONS.filter((opcao) => modosManuais.includes(opcao.value))}
                   value={modosManuais.includes(form.manualMode) ? form.manualMode : DEFAULT_MANUAL_TRAINING_MODE}
                   onChange={(manualMode) => update({ manualMode: manualMode ?? DEFAULT_MANUAL_TRAINING_MODE })}
                   allowDeselect={false}
                 />
-              </SimpleGrid>
-            )}
-            {form.manualOn && (
-              <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+              </Linha>
+              <Linha>
                 <NumberInput
                   label="Proteína (g)"
+                  {...AJUDA_ABAIXO}
                   description={shareText(shares?.protein)}
                   value={form.manualProtein}
                   onChange={(manualProtein) => update({ manualProtein })}
@@ -771,6 +842,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 />
                 <NumberInput
                   label="Carboidrato (g)"
+                  {...AJUDA_ABAIXO}
                   description={shareText(shares?.carb)}
                   value={form.manualCarb}
                   onChange={(manualCarb) => update({ manualCarb })}
@@ -780,6 +852,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 />
                 <NumberInput
                   label="Gordura (g)"
+                  {...AJUDA_ABAIXO}
                   description={shareText(shares?.fat)}
                   value={form.manualFat}
                   onChange={(manualFat) => update({ manualFat })}
@@ -787,13 +860,14 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   decimalScale={0}
                   inputMode="numeric"
                 />
-                {preview && !semSalvar && (
-                  <Text size="xs" c="var(--mf-ink-2)" data-testid="manual-energia">
-                    Energia do rascunho salvo: {formatKcal(preview.target.kcal)}
-                  </Text>
-                )}
-              </SimpleGrid>
-            )}
+              </Linha>
+              {preview && !semSalvar && (
+                <Text size="xs" c="var(--mf-ink-2)" data-testid="manual-energia">
+                  Energia do rascunho salvo: {formatKcal(preview.target.kcal)}
+                </Text>
+              )}
+              </Stack>
+            </Revelar>
           </Stack>
 
           {usaRitmo && (
@@ -829,7 +903,8 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 data-testid="ajuste-percentual"
               />
             )}
-            {balanceOn && (
+            <Revelar aberto={balanceOn}>
+              <Stack gap="xs">
               <SegmentedControl
                 aria-label="Déficit ou superávit"
                 data={CALORIE_BALANCE_STRATEGIES.map((codigo) => ({ value: codigo, label: calorieBalanceDirection(codigo) ?? codigo }))}
@@ -838,11 +913,10 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 onChange={(strategy) => update({ strategy })}
                 data-testid="ajuste-direcao"
               />
-            )}
-            {balanceOn && (
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <Linha>
                 <NumberInput
                   label={`${direcao ?? 'Ajuste calórico'} (% do gasto)`}
+                  {...AJUDA_ABAIXO}
                   description={`Máximo do motor: ${balanceMaxPercent?.toLocaleString('pt-BR')}% do gasto de manutenção.`}
                   value={form.balancePercent}
                   onChange={(balancePercent) => update({ balancePercent })}
@@ -857,6 +931,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 />
                 <NumberInput
                   label="Gordura (g/kg)"
+                  {...AJUDA_ABAIXO}
                   description={['Por kg do peso corporal total registrado.', rangeHint(calorieBalanceFatWarningRange(form.strategy), ' g/kg')]
                     .filter(Boolean)
                     .join(' · ')}
@@ -869,17 +944,19 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   decimalSeparator=","
                   error={erroDoCampo('fat_g_per_kg')}
                 />
-              </SimpleGrid>
-            )}
+              </Linha>
+              </Stack>
+            </Revelar>
           </Stack>
 
           {ranges && (
             <Stack gap="md">
-              {((usaRitmo && !balanceOn && !precisaEscolher) || (usaSuperavit && !balanceOn)) && (
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <Revelar aberto={(usaRitmo && !balanceOn && !precisaEscolher) || (usaSuperavit && !balanceOn)}>
+                <Linha>
                   {usaRitmo && !balanceOn && !precisaEscolher && (
                     <NumberInput
                       label="Ritmo de perda (% do peso por semana)"
+                      {...AJUDA_ABAIXO}
                       description={rangeHint(ranges.weekly_rate_share, '%', true)}
                       value={form.ratePercent}
                       onChange={(ratePercent) => update({ ratePercent })}
@@ -893,6 +970,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   {usaSuperavit && !balanceOn && (
                     <NumberInput
                       label="Superávit (% do gasto)"
+                      {...AJUDA_ABAIXO}
                       description={rangeHint(surplusRange, '%', true)}
                       value={form.surplusPercent}
                       onChange={(surplusPercent) => update({ surplusPercent })}
@@ -903,11 +981,11 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                       suffix="%"
                     />
                   )}
-                </SimpleGrid>
-              )}
+                </Linha>
+              </Revelar>
               {!form.manualOn && !balanceOn && !precisaEscolher && (
                 <Stack gap={4} data-testid="gordura-campo">
-                  <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                  <Linha>
                     <Select
                       label="Unidade da gordura"
                       data={[
@@ -922,6 +1000,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                     {form.fatUnit === 'gkg' ? (
                       <NumberInput
                         label="Gordura (g/kg)"
+                        {...AJUDA_ABAIXO}
                         description={['Por kg do peso corporal total registrado.', rangeHint(fatGPerKgWarningRange(form.strategy), ' g/kg')]
                           .filter(Boolean)
                           .join(' · ')}
@@ -938,6 +1017,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                     ) : (
                       <NumberInput
                         label="Gordura (% das kcal)"
+                        {...AJUDA_ABAIXO}
                         description={rangeHint(ranges.fat_kcal_share, '%', true)}
                         value={form.fatPercent}
                         onChange={(fatPercent) => update({ fatPercent })}
@@ -948,7 +1028,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                         suffix="%"
                       />
                     )}
-                  </SimpleGrid>
+                  </Linha>
                   {fatGkgOn && preview && !semSalvar && (
                     <Text size="xs" c="var(--mf-ink-2)" data-testid="gordura-gkg-previa">
                       Rascunho salvo: {formatKcal(preview.target.kcal)} · proteína {formatNumberOrDash(preview.target.protein_g, 0)} g ·
@@ -978,10 +1058,11 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 </Text>
               )}
               {(!form.manualOn || (usaCarboMinimo && !balanceOn && !precisaEscolher && !fatGkgOn)) && (
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+                <Linha>
                   {!form.manualOn && (
                     <NumberInput
                       label="Proteína (g/kg)"
+                      {...AJUDA_ABAIXO}
                       description={[proteinBasis, rangeHint(ranges.protein_g_per_kg, ' g/kg')].filter(Boolean).join(' · ')}
                       value={form.protein}
                       onChange={(protein) => update({ protein })}
@@ -995,6 +1076,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                   {usaCarboMinimo && !balanceOn && !precisaEscolher && !fatGkgOn && (
                     <NumberInput
                       label="Carboidrato mínimo (g/kg)"
+                      {...AJUDA_ABAIXO}
                       description={rangeHint(ranges.carb_min_g_per_kg, ' g/kg')}
                       value={form.carbMin}
                       onChange={(carbMin) => update({ carbMin })}
@@ -1004,14 +1086,15 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                       decimalSeparator=","
                     />
                   )}
-                </SimpleGrid>
+                </Linha>
               )}
             </Stack>
           )}
 
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+          <Linha>
             <Select
               label="Prioridade de macros"
+              {...AJUDA_ABAIXO}
               description={
                 balanceOn
                   ? 'No ajuste calórico percentual a gordura fica em g/kg: a prioridade não se aplica e o plano usa a equilibrada.'
@@ -1025,7 +1108,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
               disabled={form.manualOn || balanceOn || fatGkgOn}
               allowDeselect={false}
             />
-          </SimpleGrid>
+          </Linha>
 
           {weeklyBalanceApplies(form.tdeeMode) && (
             <Stack gap={4} data-testid="equilibrio-semanal">
@@ -1036,8 +1119,8 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 onChange={(event) => update({ weeklyBalance: event.currentTarget.checked })}
                 data-testid="equilibrio-chave"
               />
-              {form.weeklyBalance && (
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              <Revelar aberto={form.weeklyBalance}>
+                <Linha>
                   <NumberInput
                     label="Piso diário (kcal)"
                     placeholder="TMB"
@@ -1064,8 +1147,8 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                     error={erroTeto}
                     data-testid="equilibrio-teto"
                   />
-                </SimpleGrid>
-              )}
+                </Linha>
+              </Revelar>
             </Stack>
           )}
 
@@ -1093,16 +1176,17 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
             />
           )}
 
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+          <Linha>
               <NumberInput
                 label="Refeições por dia"
+                {...AJUDA_ABAIXO}
                 description={rangeHint(NUTRITION_FORM_RANGES.meals_per_day, '')}
                 value={form.meals}
                 onChange={(meals) => update({ meals })}
                 {...bounds(NUTRITION_FORM_RANGES.meals_per_day)}
                 allowDecimal={false}
               />
-          </SimpleGrid>
+          </Linha>
 
           <Textarea
             label="Observações"
@@ -1139,9 +1223,12 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
         </Button>
         <Button
           color="mf"
-          onClick={() => saveMutation.mutate()}
+          onClick={salvar}
           loading={saveMutation.isPending}
-          disabled={!form.strategy || precisaEscolher || sugestaoPendente || gkgVazio || erroFatorCliente != null || erroCoefCliente != null}
+          // Bloqueio de validação só avisa (aria-disabled): o clique leva ao primeiro campo inválido.
+          aria-disabled={bloqueado || undefined}
+          data-disabled={bloqueado || undefined}
+          disabled={!form.strategy || sugestaoPendente}
         >
           Salvar rascunho
         </Button>

@@ -200,10 +200,10 @@ describe('PlanForm: gordura em g/kg (#450)', () => {
     await montar(plano({ weekly_rate_share: 0.005 }));
     await unidade('g/kg');
     const botao = () => Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'Salvar rascunho') as HTMLButtonElement;
-    expect(botao().disabled).toBe(true);
+    expect(botao().getAttribute('aria-disabled')).toBe('true');
     expect(host.textContent).toContain(FG.labels['param_out_of_range:fat_g_per_kg']);
     await digitar(campo('Gordura (g/kg)')!, '0,8');
-    expect(botao().disabled).toBe(false);
+    expect(botao().getAttribute('aria-disabled')).not.toBe('true');
     expect(updatePlan).not.toHaveBeenCalled();
   });
 
