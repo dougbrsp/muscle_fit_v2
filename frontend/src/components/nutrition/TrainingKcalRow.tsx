@@ -3,7 +3,7 @@
 import { Alert, Badge, Button, Card, Group, Stack, Text, Title } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { clearPlannedTraining, diaryKeys, nutritionErrorInfo, setPlannedTraining } from '@/lib/nutrition-api';
+import { clearPlannedTraining, diaryKeys, dismissCardioForecast, restoreCardioForecast, nutritionErrorInfo, setPlannedTraining } from '@/lib/nutrition-api';
 import { ACTIVITY_BADGE_CODES, TRAINING_KCAL_NATURE_OPTIONS, nutritionLabel, nutritionNotice } from '@/lib/nutrition-constants';
 import { adaptiveLabel, dashboardKeys } from '@/lib/nutrition-dashboard';
 import { formatDurationMinutes, formatKcal, formatWithUnit } from '@/lib/nutrition-format';
@@ -94,13 +94,35 @@ function PlannedTrainingSection({ date, training }: { date: string; training: Da
   );
 }
 
+/** Dispensa/restaura a previsão de cardio de hoje (#606); o backend recalcula a meta e o gasto. */
+function CardioForecastAction({ date, dismissed, userId }: { date: string; dismissed: boolean; userId?: number }) {
+  const qc = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () => (dismissed ? restoreCardioForecast(date, userId) : dismissCardioForecast(date, userId)),
+    onSuccess: () =>
+      Promise.all([qc.invalidateQueries({ queryKey: diaryKeys.all }), qc.invalidateQueries({ queryKey: dashboardKeys.all })]),
+  });
+  return (
+    <Stack gap={6} data-testid="previsao-cardio">
+      <Button size="compact-xs" variant="subtle" onClick={() => mutation.mutate()} loading={mutation.isPending} style={{ alignSelf: 'flex-start' }}>
+        {dismissed ? 'Restaurar previsão' : 'Dispensar previsão de cardio de hoje'}
+      </Button>
+      {mutation.isError && (
+        <Alert color="red" icon={<IconAlertTriangle size={16} />} role="alert" data-testid="previsao-cardio-erro">
+          {nutritionErrorInfo(mutation.error, 'Não foi possível atualizar a previsão de cardio.').message}
+        </Alert>
+      )}
+    </Stack>
+  );
+}
+
 /**
  * kcal do treino do dia: "informado × estimado". A informada vem das sessões
  * (com a proveniência manual × Intervals do dono `calories_source`); a
  * estimativa por MET e qual das duas o motor usa vêm prontas
  * (`energy_expenditure.compare_training_kcal`). A tela só exibe.
  */
-export function TrainingKcalRow({ training, date }: { training: DayTraining; date?: string }) {
+export function TrainingKcalRow({ training, date, cardioForecastDismissed, userId }: { training: DayTraining; date?: string; cardioForecastDismissed?: boolean; userId?: number }) {
   const extra = training.extra_activity;
   const temExtra = extra !== undefined && extra.kcal > 0;
   // Sem duplicar: a atividade que já aparece em `extra_activity` (mesmo id) fica só lá, com o detalhe do líquido.
@@ -120,6 +142,7 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
         {date && (training.planned_training || training.planned_training_offer) && (
           <PlannedTrainingSection date={date} training={training} />
         )}
+        {date && cardioForecastDismissed !== undefined && <CardioForecastAction date={date} dismissed={cardioForecastDismissed} userId={userId} />}
         {training.tdee_basis_note && (
           <Text size="sm" c="yellow" data-testid="gasto-fallback" role="status">
             {training.tdee_basis_note}

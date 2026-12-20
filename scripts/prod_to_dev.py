@@ -136,6 +136,7 @@ USER_TABLES: tuple[str, ...] = (
     "manual_effort_metrics",
     "meals",  # 082
     "muscle_recovery_coefficients",
+    "nutrition_cardio_forecast_dismissals",  # 147 (#606): UNIQUE (user_id, local_date)
     "nutrition_checkin_settings",  # 103: PK user_id
     "nutrition_checkins",  # 103
     "nutrition_daily_targets",  # 079

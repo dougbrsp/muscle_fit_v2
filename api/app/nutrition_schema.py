@@ -125,6 +125,9 @@ CHECKIN_TABLES_MISSING_MESSAGE = (
 # código tolera a ausência (o sync não falha, só não registra; a leitura cai na regra antiga).
 SYNC_RUNS_TABLE = "intervals_sync_runs"
 SYNC_RUNS_TABLES: tuple[str, ...] = (SYNC_RUNS_TABLE,)
+# #606 (migração 147): dispensa manual da previsão do extra de cardio do modo NEAT, um registro por (usuário, dia).
+CARDIO_FORECAST_DISMISSALS_TABLE = "nutrition_cardio_forecast_dismissals"
+CARDIO_FORECAST_DISMISSALS_TABLES: tuple[str, ...] = (CARDIO_FORECAST_DISMISSALS_TABLE,)
 SYNC_RUNS_MIGRATION = "107"
 
 # Fechamento manual do dia e correção manual de atividades (108, Lote G): aditivas; sem as tabelas não há fechamentos
@@ -397,6 +400,11 @@ def has_sync_runs_table(cursor: Any) -> bool:
     return _has_tables(cursor, SYNC_RUNS_TABLES)
 
 
+def has_cardio_forecast_dismissals_table(cursor: Any) -> bool:
+    """A dispensa da previsão de cardio (147) existe NESTE schema? Sem DDL; cache só do positivo."""
+    return _has_tables(cursor, CARDIO_FORECAST_DISMISSALS_TABLES)
+
+
 def has_adjustment_tables(cursor: Any) -> bool:
     """Fechamento do dia e correção de atividades (108) existem NESTE schema? Sem DDL; cache só do positivo."""
     return _has_tables(cursor, ADJUSTMENT_TABLES)
@@ -462,6 +470,8 @@ __all__ = [
     "has_food_tables",
     "has_nutrition_tables",
     "has_sync_runs_table",
+    "has_cardio_forecast_dismissals_table",
+    "CARDIO_FORECAST_DISMISSALS_TABLE",
     "ACTIVITY_CORRECTIONS_TABLE",
     "ADJUSTMENT_MIGRATION",
     "ADJUSTMENT_TABLES",

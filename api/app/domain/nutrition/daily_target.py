@@ -252,6 +252,9 @@ class DayContext:
     # #598: gasto PREVISTO de um dia a vir (média dos mesmos dias da semana, dono `weekly_balance.forecast_expenditure`);
     # substitui o gasto do dia. Só no hash quando informado.
     tdee_override_kcal: Optional[float] = None
+    # #606: só no plano NEAT e só HOJE: extra de cardio com passos previsto (`neat.cardio_forecast_kcal`, já sem a dispensa
+    # do dia); o motor o descarta se houver sessão real importada. Só no hash quando informado.
+    cardio_forecast_kcal: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
         extras = {"extra_activities": [item.to_dict() for item in self.extra_activities]} if self.extra_activities else {}
@@ -273,6 +276,8 @@ class DayContext:
             extras["kcal_override"] = self.kcal_override
         if self.tdee_override_kcal is not None:
             extras["tdee_override_kcal"] = self.tdee_override_kcal
+        if self.cardio_forecast_kcal is not None:
+            extras["cardio_forecast_kcal"] = self.cardio_forecast_kcal
         return {
             **extras,
             "day": self.day.isoformat(),
@@ -522,7 +527,12 @@ def compute_daily_target(
         if soma_extras else ee.NO_EXTRA_ACTIVITY_KCAL
     )
     limitacoes_treino = (*limitacoes_treino, *extra.limitations)
-    atividade_kcal = (treino.kcal or 0.0) + extra.kcal
+    # #606: extra de cardio previsto de hoje (NEAT). Sessão real com passos no dia o substitui; o gasto previsto do #598
+    # (`tdee_override_kcal`) já traz o cardio do histórico, então ali ele também não entra.
+    previsao_cardio = None
+    if eh_neat and soma_extras and day_context.tdee_override_kcal is None:
+        previsao_cardio = neat_mod.reconciled_cardio_forecast(day_context.cardio_forecast_kcal, extra.lines)
+    atividade_kcal = (treino.kcal or 0.0) + extra.kcal + (previsao_cardio or 0.0)
     estimativa: Optional[adaptive_energy.DayEnergyEstimate] = None
     if plan_params.tdee_mode == ee.TdeeMode.ADAPTIVE_BALANCE:
         # O gasto vem da estimativa pronta do dia (ou da inicial por fórmula, sem histórico); TODO o resto da meta
@@ -548,7 +558,8 @@ def compute_daily_target(
         )
         if gasto.neat is not None:  # #591: natureza (líquida/bruta) e repouso descontado de cada parcela somada
             gasto = replace(gasto, neat=replace(
-                gasto.neat, activity_parcels=ee.neat_activity_parcels(treino if com_treino else None, extra)
+                gasto.neat, activity_parcels=ee.neat_activity_parcels(treino if com_treino else None, extra, previsao_cardio),
+                cardio_forecast_kcal=previsao_cardio,
             ))
 
     if day_context.tdee_override_kcal is not None and gasto.kcal is not None:
