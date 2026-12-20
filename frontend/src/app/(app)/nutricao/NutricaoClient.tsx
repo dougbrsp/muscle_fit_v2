@@ -150,7 +150,7 @@ export function NutricaoClient() {
               <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
                 <TargetVsIntakeCard day={dia} />
                 <Stack gap="md">
-                  <TrainingKcalRow training={dia.training} date={date} />
+                  <TrainingKcalRow training={dia.training} date={date} cardioForecastDismissed={dia.cardio_forecast_dismissed} />
                   <DayClosureControl
                     date={date}
                     today={weekQuery.data?.today ?? dia.today ?? null}

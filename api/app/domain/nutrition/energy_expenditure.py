@@ -908,15 +908,21 @@ class NeatParts:
     # Parcelas de atividade somadas (força e cardio sem passos) com a natureza da fonte e o repouso descontado
     # (`neat_activity_parcels`). O coeficiente é sempre líquido (`neat.NEAT_COEFFICIENT_NATURE`).
     activity_parcels: tuple[Mapping[str, Any], ...] = ()
+    # #606: extra de cardio com passos PREVISTO para hoje (`neat.cardio_forecast_kcal`), já dentro do total; None = sem
+    # previsão (só então fora do to_dict: os dias NEAT sem previsão ficam como antes).
+    cardio_forecast_kcal: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        dados = {
             "steps": self.steps, "steps_source": self.steps_source, "steps_last_date": self.steps_last_date,
             "kcal_per_step": self.kcal_per_step, "kcal_per_step_source": self.kcal_per_step_source,
             "kcal_per_step_nature": neat.NEAT_COEFFICIENT_NATURE,
             "neat_kcal": self.neat_kcal,
             "activity_parcels": [dict(p) for p in self.activity_parcels],
         }
+        if self.cardio_forecast_kcal is not None:
+            dados["cardio_forecast_kcal"] = self.cardio_forecast_kcal
+        return dados
 
 
 def _activity_parcel(code: str, kcal: float, gross_kcal: float, discount: float, rest_missing: bool) -> dict[str, Any]:
@@ -933,7 +939,9 @@ def _activity_parcel(code: str, kcal: float, gross_kcal: float, discount: float,
     }
 
 
-def neat_activity_parcels(training: Optional["TrainingKcal"], extra: Optional["ExtraActivityKcal"]) -> tuple[dict[str, Any], ...]:
+def neat_activity_parcels(
+    training: Optional["TrainingKcal"], extra: Optional["ExtraActivityKcal"], cardio_forecast_kcal: Optional[float] = None,
+) -> tuple[dict[str, Any], ...]:
     """#591: natureza (líquida/bruta) e repouso descontado de cada parcela de atividade somada no modo NEAT. A kcal já
     chega LÍQUIDA de `resolve_*_kcal`/`extra_activity_kcal` (desconto TMB/1440 × minutos de `_net_kcal`): a MET é bruta
     (`MET_KCAL_CALORIE_MODE`); a informada segue o modo do relógio (ADR 0016: ativa por padrão; `reclassify` a torna
@@ -950,6 +958,8 @@ def neat_activity_parcels(training: Optional["TrainingKcal"], extra: Optional["E
             extra.resting_discount_kcal,
             LIMIT_REST_NOT_DISCOUNTED in extra.limitations,
         ))
+    if cardio_forecast_kcal is not None:  # #606: o extra previsto é líquido (mesma régua do extra realizado)
+        parcelas.append(_activity_parcel(BREAKDOWN_CARDIO_FORECAST, cardio_forecast_kcal, cardio_forecast_kcal, 0.0, False))
     return tuple(parcelas)
 
 
@@ -1206,6 +1216,7 @@ BREAKDOWN_BASE: Final[str] = "base"
 BREAKDOWN_STRENGTH: Final[str] = "training"  # a força, já LÍQUIDA do repouso da sessão (nome alinhado a `training_kcal`)
 BREAKDOWN_EXTRAS: Final[str] = "extras"
 BREAKDOWN_NEAT: Final[str] = "neat"  # #591: passos × kcal/passo
+BREAKDOWN_CARDIO_FORECAST: Final[str] = "cardio_forecast"  # #606: extra de cardio com passos previsto (estimado), só hoje
 BREAKDOWN_NOTE_NEAT_STEPS_AVG7: Final[str] = "neat_steps_avg7"
 BREAKDOWN_ACTIVITY_PREFIX: Final[str] = "activity_"  # `activity_<n>`: uma parcela por atividade do Intervals
 BREAKDOWN_NOTE_INCLUDED: Final[str] = "training_included_in_factor"
@@ -1336,10 +1347,15 @@ def tdee_breakdown(
 def _neat_breakdown(tdee_result: "TdeeResult", extra_kcal: Any, extra_items: Any, total_pub: float) -> TdeeBreakdown:
     """NEAT: TMB (base, absorve o arredondamento) + passos + força + cardio sem passos = total."""
     passos = _round_step(tdee_result.neat.neat_kcal)  # type: ignore[union-attr]
+    previsto = tdee_result.neat.cardio_forecast_kcal or 0.0  # type: ignore[union-attr]  # #606: fora da força
+    previsto_pub = _round_step(previsto)
     resto = tdee_breakdown(replace(tdee_result, neat=None, mode=TdeeMode.EXPLICIT_TRAINING, activity_factor=1.0,
-                                   kcal=(tdee_result.kcal or 0.0) - tdee_result.neat.neat_kcal),  # type: ignore[union-attr]
+                                   kcal=(tdee_result.kcal or 0.0) - tdee_result.neat.neat_kcal - previsto,  # type: ignore[union-attr]
+                                   training_kcal=max(0.0, (non_negative_number(tdee_result.training_kcal) or 0.0) - previsto)),
                            extra_kcal, TdeeBasis.CLASSIC, extra_items)
     partes = list(resto.parts) if resto is not None else [BreakdownPart(BREAKDOWN_BASE, total_pub - passos)]
+    if previsto_pub > 0:
+        partes.append(BreakdownPart(BREAKDOWN_CARDIO_FORECAST, previsto_pub))
     partes[0] = BreakdownPart(BREAKDOWN_BASE, total_pub - passos - sum(p.kcal for p in partes[1:]))
     natureza = {p["code"]: p for p in tdee_result.neat.activity_parcels}  # type: ignore[union-attr]
     agregado = natureza.get(BREAKDOWN_EXTRAS) or {}
@@ -1428,6 +1444,7 @@ def tdee_result_from_stored(tdee: Mapping[str, Any]) -> Optional[TdeeResult]:
             activity_parcels=tuple(
                 p for p in neat_gravado.get("activity_parcels") or () if isinstance(p, Mapping)
             ),
+            cardio_forecast_kcal=_stored_number(neat_gravado.get("cardio_forecast_kcal")),
         )
     return TdeeResult(
         neat=partes_neat,

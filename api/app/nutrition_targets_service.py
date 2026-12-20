@@ -58,6 +58,7 @@ from .domain.nutrition.energy_expenditure import (
     TdeeBasis,
     activity_total_kcal,
     extra_activity_kcal,
+    neat_input_for,
     intervals_in_sync,
 )
 from .domain.nutrition.daily_target import (
@@ -107,6 +108,7 @@ from .nutrition_energy_service import (
 from .nutrition_phase_periods import load_phase_periods
 from .nutrition_planned_training import load_planned_training, load_template_slots
 from .steps import load_daily_steps
+from .nutrition_schema import CARDIO_FORECAST_DISMISSALS_TABLE, has_cardio_forecast_dismissals_table
 from .nutrition_schema import _has_column, _has_tables, has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
 
 logger = logging.getLogger(__name__)
@@ -498,6 +500,10 @@ class UserInputs:
     model_weekdays: Optional[frozenset[int]] = None
     model_minutes: dict[int, float] = field(default_factory=dict)  # minutos planejados por dia da semana (0 = segunda)
     model_failed: bool = False  # a LEITURA do Modelo levantou (diferente de "Modelo sem dias")
+    # #606: plano NEAT com hoje na janela: as 4 semanas da previsão do cardio foram lidas (sem isso, nenhuma previsão) e os
+    # dias em que o usuário dispensou a previsão.
+    cardio_history_loaded: bool = False
+    cardio_forecast_dismissed: frozenset[date] = frozenset()
     # Cache da distribuição por (segunda, hoje, plano): os 7 dias brutos e o `distribute()` rodam UMA vez por semana.
     # init=False: `replace(inputs, ...)` não herda o cache de outras entradas.
     week_cache: dict[Any, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
@@ -547,6 +553,10 @@ def load_user_inputs(
         inicio_semana = week_days(date_from)[0]
         date_from = inicio_semana - timedelta(weeks=weekly_balance_mod.WEEKLY_BALANCE_HISTORY_WEEKS)
         date_to = max(date_to, week_days(date_to)[-1])
+    # #606: previsão do cardio de hoje no NEAT: as mesmas leituras (sessões, extras, passos) cobrem as 4 semanas anteriores.
+    previsao_cardio = date_from <= today <= date_to and any(plano.is_neat for plano in plans)
+    if previsao_cardio:
+        date_from = min(date_from, today - timedelta(weeks=neat_mod.CARDIO_FORECAST_HISTORY_WEEKS))
     cur.execute(_PROFILE_SQL, (uid,))
     perfil = _decimal_free(cur.fetchone() or {})
 
@@ -652,7 +662,13 @@ def load_user_inputs(
             if dia is not None and kcal is not None:
                 guardadas[dia] = kcal
     dias_modelo, minutos_modelo, modelo_falhou = _model_weekdays(user_id) if equilibrio else (None, {}, False)
+    dispensas: frozenset[date] = frozenset()
+    if previsao_cardio and has_cardio_forecast_dismissals_table(cur):  # sem a 147: nenhuma dispensa
+        cur.execute(CARDIO_FORECAST_DISMISSALS_SQL, (uid, today))
+        dispensas = frozenset(d for d in (_as_date(r.get("local_date")) for r in cur.fetchall() or []) if d is not None)
     return UserInputs(
+        cardio_history_loaded=previsao_cardio,
+        cardio_forecast_dismissed=dispensas,
         balance_loaded=equilibrio,
         stored_kcal=guardadas,
         model_weekdays=dias_modelo,
@@ -731,6 +747,26 @@ def without_day_phase(inputs: UserInputs) -> UserInputs:
     """As mesmas entradas SEM a fase do dia (#385 L93c2): checagens de plano e sugestões julgam os PARÂMETROS do plano no
     dia comum da estratégia, não o refeed/diet break de hoje. O histórico do estimador segue com a fase (é o passado real)."""
     return replace(inputs, phase_inputs=None)
+
+
+CARDIO_FORECAST_DISMISSALS_SQL = f"SELECT local_date FROM {CARDIO_FORECAST_DISMISSALS_TABLE} WHERE user_id = %s AND local_date = %s"
+
+
+def _cardio_forecast_kcal(inputs: UserInputs, settings: PlanSettings, day: date, today: date, sujeito: Any) -> Optional[float]:
+    """#606: extra de cardio previsto do dia (regra do dono `neat`). O histórico são os mesmos dias da semana das 4 semanas
+    anteriores (metas memoizadas em `week_cache`, as mesmas do #598), com o extra de cada sessão que gera passos refeito com
+    o kcal/passo VIGENTE (decisão 3). Fora do NEAT, de hoje ou com dispensa: None."""
+    if not (settings.is_neat and inputs.cardio_history_loaded) or not neat_mod.cardio_forecast_applies(
+        day, today, day in inputs.cardio_forecast_dismissed
+    ):
+        return None
+    coef = neat_input_for(
+        sujeito.subject.weight_kg, sujeito.subject.height_cm, settings.plan_params(sujeito.ffm_age_days).kcal_per_step, None
+    ).kcal_per_step
+    return neat_mod.cardio_forecast_kcal([
+        neat_mod.cardio_forecast_day_extra(compute_day_raw(inputs, settings, anterior, today).target.extra_activity.lines, coef)
+        for anterior in neat_mod.cardio_forecast_history_dates(day)
+    ])
 
 
 def imported_counted_from_extras(extras: Iterable[ExtraActivity], credit_step_activities: bool = False) -> int:
@@ -878,6 +914,9 @@ def _compute_day_raw(
         imported_activities_today=importadas,
         steps=steps_input_for_day(inputs.steps, day, today) if settings.is_neat else None,
     )
+    previsao_cardio = _cardio_forecast_kcal(inputs, settings, day, today, sujeito)
+    if previsao_cardio is not None:
+        contexto = replace(contexto, cardio_forecast_kcal=previsao_cardio)
     meta = compute_daily_target(
         sujeito.subject, settings.plan_params(sujeito.ffm_age_days), contexto, scale_bmr=sujeito.scale_bmr_kcal
     )

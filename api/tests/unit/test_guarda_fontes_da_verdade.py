@@ -1170,6 +1170,14 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts"}),
     ),
     Padrao(
+        chave="neat_previsao_cardio",
+        regra="janela, dias regulares ou limiar de extra da previsão do cardio do NEAT redefinidos fora do dono (#606)",
+        regex=re.compile(r"\bCARDIO_FORECAST_[A-Z_]+\s*(?::[^=\n]+)?=\s*\d"),
+        donos=("api/app/domain/nutrition/neat.py",),
+        inventario="NUTRICAO-606",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="indicadores_corporais",
         regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
         regex=re.compile(
@@ -2972,6 +2980,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "fator_atividade_informado": {},  # #587 (18/12/2026): dono novo, nasce vazia
     "neat_kcal_por_passo": {},  # #591 (19/12/2026): dono novo, nasce vazia
     "equilibrio_semanal": {},  # #598 (19/12/2026): dono novo, nasce vazia
+    "neat_previsao_cardio": {},  # #606 (20/12/2026): nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3893,6 +3902,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("WEEKLY_BALANCE_SPREAD_SHARE: Final[float] = 0.5", "const WEEKLY_BALANCE_SPREAD_SHARE = 0.5;",
          "WEEKLY_BALANCE_FLOOR_RANGE_KCAL: Final[tuple[int, int]] = (1000, 4000)"),
         ("weekly_balance.WEEKLY_BALANCE_SPREAD_SHARE", "spread_share: SPREAD", "WEEKLY_BALANCE_FLOOR_RANGE_KCAL[0]"),
+    ),
+    "neat_previsao_cardio": (
+        ("CARDIO_FORECAST_HISTORY_WEEKS: Final[int] = 4", "const CARDIO_FORECAST_MIN_REGULAR_DAYS = 3;",
+         "CARDIO_FORECAST_REGULAR_EXTRA_KCAL = 50.0"),
+        ("neat.CARDIO_FORECAST_HISTORY_WEEKS", "if x > CARDIO_FORECAST_REGULAR_EXTRA_KCAL:",
+         "weeks=neat_mod.CARDIO_FORECAST_HISTORY_WEEKS"),
     ),
     "neat_kcal_por_passo": (
         ("KCAL_PER_STEP_MIN: Final[float] = 0.0050", "const KCAL_PER_STEP_MAX = 0.1;", "STRIDE_HEIGHT_RATIO = 0.415",

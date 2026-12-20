@@ -188,6 +188,8 @@ _CLASSIFICACAO_ESPERADA = {
     "access_audit_log": "excluded",
     # #421 (migração 134): reinício da progressão, dado do usuário
     "exercise_progression_resets": "user",
+    # #606 (migração 147): dispensa da previsão do cardio do NEAT, dado do usuário
+    "nutrition_cardio_forecast_dismissals": "user",
 }
 
 

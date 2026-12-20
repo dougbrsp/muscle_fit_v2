@@ -133,7 +133,7 @@ def test_empate_hoje_igual_a_media_usa_o_dia():
 
 @pytest.mark.parametrize("date_from,esperado_ini", [
     (HOJE - timedelta(days=10), HOJE - timedelta(days=17)),
-    (HOJE, HOJE - timedelta(days=7)),
+    (HOJE, HOJE - timedelta(weeks=4, days=7)),  # #606: hoje na janela de plano NEAT: os 28 dias da previsao pedem os passos deles
     (HOJE + timedelta(days=5), HOJE - timedelta(days=7)),
 ])
 def test_faixa_de_datas_dos_passos_no_load_user_inputs(monkeypatch, date_from, esperado_ini):
