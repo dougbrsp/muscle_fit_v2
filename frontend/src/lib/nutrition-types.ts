@@ -1383,3 +1383,24 @@ export type RecipeListItem = {
 export type RecipeScope = 'mine' | 'public' | 'favorites';
 
 export type RecipeListResponse = { items: RecipeListItem[] };
+
+/** Bloco `current_week_progress` de `GET /nutrition/dashboard` (#617): números prontos do motor `weekly_budget`. */
+export type CurrentWeekProgress = {
+  target_kcal: number | null;
+  consumed_kcal: number;
+  remaining_kcal: number | null;
+  excess_kcal: number | null;
+  /** Fração da meta (1 = 100%). */
+  consumed_share: number | null;
+  days: Array<{
+    local_date: string;
+    target_kcal: number | null;
+    consumed_kcal: number | null;
+    is_future: boolean;
+    intake_incomplete: boolean;
+  }>;
+  limitations: NutritionLimitation[];
+};
+
+/** `NutritionDashboard` ainda sem o campo no tipo dono; ausente em backend antigo. */
+export type WithWeekProgress = { current_week_progress?: CurrentWeekProgress | null };

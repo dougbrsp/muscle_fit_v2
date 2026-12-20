@@ -11,6 +11,8 @@ import { DashboardCardSkeleton, EmptyState, ErrorState } from '@/components/dash
 import { AdaptiveCalculationDetails } from '@/components/nutrition/AdaptiveCalculationDetails';
 import { AdaptiveEnergyCard } from '@/components/nutrition/AdaptiveEnergyCard';
 import { CheckinHistory } from '@/components/nutrition/CheckinHistory';
+import type { WithWeekProgress } from '@/lib/nutrition-types';
+import { WeekProgressBars } from '@/components/nutrition/WeekProgressBars';
 import { NutritionLimitations } from '@/components/nutrition/NutritionLimitations';
 import { NutritionSubnav } from '@/components/nutrition/NutritionSubnav';
 import { apiFetch } from '@/lib/api';
@@ -59,6 +61,8 @@ const ProjectionCurvesChart = dynamic(() => import('@/components/nutrition/Proje
 async function fetchCurrentUser(): Promise<SessionUser> {
   return apiFetch<SessionUser>('/auth/me');
 }
+
+type WithWeek = NutritionDashboard & WithWeekProgress;
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -459,6 +463,7 @@ export function DashboardNutricaoClient() {
             {data.plan ? ` · plano ${STRATEGY_OPTIONS.find((o) => o.value === data.plan?.strategy)?.label ?? data.plan.strategy}` : ''}
           </Text>
           <NutritionLimitations items={data.empty_states} title="O que falta para o painel ficar completo" tone="info" />
+          {(data as WithWeek).current_week_progress && <WeekProgressBars progress={(data as WithWeek).current_week_progress!} />}
           <AdherenceSection data={data} />
           <MacrosSection data={data} />
           <BodySection data={data} />

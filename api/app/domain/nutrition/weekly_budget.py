@@ -412,3 +412,91 @@ def week_report(
         incomplete_days=incompletos,
         limitations=tuple(limitacoes),
     )
+
+
+# ---------------------------------------------------------------------------
+# Progresso da semana corrente (#617): meta da semana × consumido até hoje
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DayProgress:
+    local_date: date
+    target_kcal: Optional[float]  # meta final do dia (futuro = prevista); sem meta calculável = `None`
+    consumed_kcal: Optional[float]  # kcal de total completo até hoje; futuro ou incompleto = `None`
+    is_future: bool
+    intake_incomplete: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "local_date": self.local_date.isoformat(),
+            "target_kcal": self.target_kcal,
+            "consumed_kcal": self.consumed_kcal,
+            "is_future": self.is_future,
+            "intake_incomplete": self.intake_incomplete,
+        }
+
+
+@dataclass(frozen=True)
+class WeekProgress:
+    target_kcal: Optional[float]
+    consumed_kcal: float
+    remaining_kcal: Optional[float]  # meta − consumido; `None` com excedente ou sem meta
+    excess_kcal: Optional[float]  # consumido − meta; `None` sem excedente ou sem meta
+    consumed_share: Optional[float]  # consumido / meta (fração); `None` sem meta
+    days: tuple[DayProgress, ...]
+    limitations: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "target_kcal": self.target_kcal,
+            "consumed_kcal": self.consumed_kcal,
+            "remaining_kcal": self.remaining_kcal,
+            "excess_kcal": self.excess_kcal,
+            "consumed_share": self.consumed_share,
+            "days": [dia.to_dict() for dia in self.days],
+            "limitations": list(self.limitations),
+        }
+
+
+def week_progress(
+    days: Sequence[date],
+    day_targets: Sequence[Optional[MacroTargets]],
+    day_totals: Sequence[Optional[NutritionTotals]],
+    today: date,
+) -> WeekProgress:
+    """Meta da semana (Σ metas finais calculáveis, dias futuros com a prevista: o mesmo
+    `weekly_budget`) × consumido até hoje (Σ kcal de total COMPLETO, `complete_energy_kcal`,
+    a mesma do diário). Dia futuro só entra na meta; dia sem meta fica fora da meta
+    (`no_day_target`); dia de total incompleto fica fora do consumido (`intake_incomplete_days`):
+    o mínimo somado como total seria falso. Sem refeição = 0 consumido, sem limitação."""
+    linhas: list[DayProgress] = []
+    for dia, meta, total in zip(days, day_targets, day_totals):
+        futuro = dia > today
+        consumido = None if futuro else complete_energy_kcal(total)
+        linhas.append(
+            DayProgress(
+                local_date=dia,
+                target_kcal=float(meta.kcal) if meta is not None and meta.computable else None,  # type: ignore[arg-type]
+                consumed_kcal=consumido,
+                is_future=futuro,
+                intake_incomplete=not futuro and total is not None and consumido is None,
+            )
+        )
+    alvo = weekly_budget(day_targets).kcal
+    consumido_semana = sum((linha.consumed_kcal for linha in linhas if linha.consumed_kcal is not None), 0.0)
+    saldo = None if alvo is None else alvo - consumido_semana
+    limitacoes: list[str] = []
+    if any(linha.target_kcal is None for linha in linhas):
+        limitacoes.append(LIMIT_NO_DAY_TARGET)
+    if any(linha.intake_incomplete for linha in linhas):
+        limitacoes.append(LIMIT_INCOMPLETE_INTAKE_DAYS)
+    return WeekProgress(
+        target_kcal=alvo,
+        consumed_kcal=consumido_semana,
+        remaining_kcal=saldo if saldo is not None and saldo >= 0 else None,
+        excess_kcal=-saldo if saldo is not None and saldo < 0 else None,
+        consumed_share=consumido_semana / alvo if alvo else None,
+        days=tuple(linhas),
+        limitations=tuple(limitacoes),
+    )

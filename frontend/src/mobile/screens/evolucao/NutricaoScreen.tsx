@@ -5,6 +5,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { AdaptiveCalculationDetails } from '@/components/nutrition/AdaptiveCalculationDetails';
 import { AdaptiveEnergyCard } from '@/components/nutrition/AdaptiveEnergyCard';
+import type { WithWeekProgress } from '@/lib/nutrition-types';
+import { WeekProgressBars } from '@/components/nutrition/WeekProgressBars';
 import { NutritionLimitations } from '@/components/nutrition/NutritionLimitations';
 import { ProjectionCurvesChart } from '@/components/nutrition/ProjectionCurvesChart';
 import {
@@ -126,6 +128,8 @@ export function NutricaoScreen() {
   );
 }
 
+type WithWeek = NutritionDashboard & WithWeekProgress;
+
 function Painel({ data }: { data: NutritionDashboard }) {
   return (
     <>
@@ -136,6 +140,11 @@ function Painel({ data }: { data: NutritionDashboard }) {
       <div className={styles.gap}>
         <NutritionLimitations items={data.empty_states} title="O que falta para o painel ficar completo" tone="info" />
       </div>
+      {(data as WithWeek).current_week_progress && (
+        <div className={styles.gap}>
+          <WeekProgressBars progress={(data as WithWeek).current_week_progress!} />
+        </div>
+      )}
       <Aderencia data={data} />
       <Macros data={data} />
       <Corpo data={data} />
