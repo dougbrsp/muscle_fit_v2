@@ -222,9 +222,9 @@ describe('PlanForm: modo NEAT por passos (#591)', { timeout: 20_000 }, () => {
     await digitar(campo('kcal por passo')!, String(K.max * 2).replace('.', ','));
     await esperar(1);
     expect(host.textContent).toContain(KCAL_PER_STEP_RANGE_MESSAGE);
-    expect(botaoSalvar().disabled).toBe(true);
+    expect(botaoSalvar().getAttribute('aria-disabled')).toBe('true');
     await clicar(sel('neat-coeficiente-padrao')!);
-    expect(botaoSalvar().disabled).toBe(false);
+    expect(botaoSalvar().getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('alternar entre os modos não perde o rascunho; fora do NEAT o corpo não leva kcal_per_step', async () => {
