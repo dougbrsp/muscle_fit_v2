@@ -25,15 +25,20 @@ User-Agent do OFF (obrigatório pela documentação da API): nome + versão do a
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import os
 import socket
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import date, datetime, timezone
 from typing import Any, Mapping, Optional, Sequence
 
+from .domain.nutrition import external_sources as fontes
 from .observability import log_event
 
 APP_USER_AGENT = "MuscleFit/1.0 (+https://musclefit.com.br)"
@@ -53,7 +58,18 @@ OFF_PRODUCT_PATH = "/api/v3.6/product/{code}.json"
 
 SOURCE_USDA = "usda"
 SOURCE_OFF = "off"
-_SOURCE_NAMES = {SOURCE_USDA: "USDA FoodData Central", SOURCE_OFF: "Open Food Facts"}
+SOURCE_FATSECRET = "fatsecret"
+_SOURCE_NAMES = {SOURCE_USDA: "USDA FoodData Central", SOURCE_OFF: "Open Food Facts", SOURCE_FATSECRET: "FatSecret"}
+
+FATSECRET_CLIENT_ID_ENV = "FATSECRET_CLIENT_ID"
+FATSECRET_CLIENT_SECRET_ENV = "FATSECRET_CLIENT_SECRET"
+FATSECRET_TOKEN_URL = "https://oauth.fatsecret.com/connect/token"
+FATSECRET_SEARCH_URL = "https://platform.fatsecret.com/rest/foods/search/v1"
+# `food.get` na versão da edição Basic; se a conta devolver 110/111, a importação responde 503 (indisponível).
+FATSECRET_FOOD_URL = "https://platform.fatsecret.com/rest/food/v4"
+FATSECRET_SCOPE = "basic"
+# Timeout curto: a busca da FatSecret é só um complemento das fontes locais.
+FATSECRET_HTTP_TIMEOUT_SECONDS = 4.0
 
 EVENT_EXTERNAL_FAILED = "nutrition.external_source_failed"
 
@@ -153,6 +169,7 @@ def _request_json(
     *,
     headers: Mapping[str, str],
     body: Optional[Mapping[str, Any]] = None,
+    form: Optional[Mapping[str, str]] = None,
     timeout: float = EXTERNAL_HTTP_TIMEOUT_SECONDS,
 ) -> Any:
     """Faz a requisição e devolve o JSON. Separado para os testes trocarem só a
@@ -161,6 +178,9 @@ def _request_json(
     cabecalhos = {"Accept": "application/json", "User-Agent": APP_USER_AGENT, **headers}
     if dados is not None:
         cabecalhos["Content-Type"] = "application/json"
+    if form is not None:
+        dados = urllib.parse.urlencode(form).encode("utf-8")
+        cabecalhos["Content-Type"] = "application/x-www-form-urlencoded"
     request = urllib.request.Request(url, data=dados, method=method, headers=cabecalhos)
     try:
         with _open(request, timeout) as response:
@@ -223,6 +243,172 @@ def usda_food(fdc_id: int) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# FatSecret Platform API, edição Basic (https://platform.fatsecret.com/api/Default.aspx)
+# ---------------------------------------------------------------------------
+# OAuth2 client_credentials (Basic Auth no /connect/token, escopo `basic`), token em
+# cache no processo. Os erros da API vêm no JSON (`{"error": {"code": ...}}`) com HTTP
+# 200; a classe de cada código é do motor (`fatsecret_error_class`). Nunca entram em
+# log: token, segredo, cabeçalho nem corpo do token.
+# shortcut: token, cache da busca, contador diário e bloqueio por limite são por processo
+# (cada container da Lambda tem os seus); subir para tabela/Redis se o teto real apertar.
+
+_fs_token: Optional[tuple[str, float]] = None  # (token, instante de expiração em `_clock`)
+_fs_search_cache: dict[str, tuple[float, dict[str, Any]]] = {}  # termo normalizado -> (instante, payload)
+_fs_calls: tuple[Optional[date], int] = (None, 0)
+_fs_blocked_until = 0.0
+_fs_user_searches: dict[int, tuple[date, int]] = {}  # user_id -> (dia UTC, buscas com chamada)
+_fs_user_details: dict[int, tuple[date, int]] = {}  # user_id -> (dia UTC, chamadas a food.get)
+# shortcut: o contador por usuário é por container da Lambda (some no cold start); subir para tabela se abusarem.
+_fs_lock = threading.Lock()  # protege contadores, bloqueio, token e cache da busca (sem I/O dentro do lock)
+_clock = time.monotonic
+
+
+def _utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _fatsecret_credentials() -> Optional[tuple[str, str]]:
+    def _limpo(nome: str) -> str:
+        valor = os.environ.get(nome, "").strip()
+        return valor if valor.isprintable() and not any(c.isspace() for c in valor) else ""
+
+    ident, segredo = _limpo(FATSECRET_CLIENT_ID_ENV), _limpo(FATSECRET_CLIENT_SECRET_ENV)
+    return (ident, segredo) if ident and segredo else None
+
+
+def fatsecret_configured() -> bool:
+    return _fatsecret_credentials() is not None
+
+
+def ensure_fatsecret_configured() -> None:
+    if not fatsecret_configured():
+        raise _fail(SOURCE_FATSECRET, "configuration", KIND_NOT_CONFIGURED, "missing_credentials")
+
+
+def _fatsecret_token(*, force_renew: bool = False) -> str:
+    global _fs_token
+    with _fs_lock:
+        atual = _fs_token
+    if not force_renew and atual is not None and _clock() < atual[1]:
+        return atual[0]
+    credenciais = _fatsecret_credentials()
+    if credenciais is None:
+        raise _fail(SOURCE_FATSECRET, "token", KIND_NOT_CONFIGURED, "missing_credentials")
+    basico = base64.b64encode(f"{credenciais[0]}:{credenciais[1]}".encode("utf-8")).decode("ascii")
+    payload = _request_json(
+        SOURCE_FATSECRET, "token", "POST", FATSECRET_TOKEN_URL,
+        headers={"Authorization": f"Basic {basico}"},
+        form={"grant_type": "client_credentials", "scope": FATSECRET_SCOPE},
+        timeout=FATSECRET_HTTP_TIMEOUT_SECONDS,
+    )
+    token = payload.get("access_token") if isinstance(payload, dict) else None
+    if not isinstance(token, str) or not token.strip():
+        raise _fail(SOURCE_FATSECRET, "token", KIND_BAD_GATEWAY, "unexpected_payload")
+    with _fs_lock:
+        _fs_token = (token, fontes.fatsecret_token_expiry(_clock(), payload.get("expires_in")))
+    return token
+
+
+_FS_CLASS_KIND: Mapping[fontes.FatSecretErrorClass, str] = {
+    fontes.FatSecretErrorClass.RENEW_TOKEN: KIND_UNAVAILABLE,
+    fontes.FatSecretErrorClass.UNAVAILABLE: KIND_UNAVAILABLE,
+    fontes.FatSecretErrorClass.QUOTA: KIND_UNAVAILABLE,
+    fontes.FatSecretErrorClass.CREDENTIALS: KIND_NOT_CONFIGURED,
+    fontes.FatSecretErrorClass.NOT_FOUND: KIND_NOT_FOUND,
+    fontes.FatSecretErrorClass.BAD_REQUEST: KIND_BAD_GATEWAY,
+}
+
+
+def _fatsecret_get(operation: str, url: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    """GET autenticado com o orçamento diário, o bloqueio por limite de uso e uma renovação do token em 105/106."""
+    global _fs_blocked_until, _fs_calls
+    with _fs_lock:
+        bloqueado = _clock() < _fs_blocked_until
+    if bloqueado:
+        raise _fail(SOURCE_FATSECRET, operation, KIND_UNAVAILABLE, "quota_blocked")
+    consulta = urllib.parse.urlencode({**params, "format": "json"})
+    for tentativa in (0, 1):
+        with _fs_lock:
+            dia, usadas = _fs_calls
+            hoje = _utc_today()
+            usadas = usadas if dia == hoje else 0
+            permitido = fontes.fatsecret_calls_allowed(usadas)
+            if permitido:
+                _fs_calls = (hoje, usadas + 1)
+        if not permitido:
+            raise _fail(SOURCE_FATSECRET, operation, KIND_UNAVAILABLE, "daily_limit")
+        token = _fatsecret_token(force_renew=tentativa == 1)
+        payload = _request_json(
+            SOURCE_FATSECRET, operation, "GET", f"{url}?{consulta}",
+            headers={"Authorization": f"Bearer {token}"}, timeout=FATSECRET_HTTP_TIMEOUT_SECONDS,
+        )
+        if not isinstance(payload, dict):
+            raise _fail(SOURCE_FATSECRET, operation, KIND_BAD_GATEWAY, "unexpected_payload")
+        erro = payload.get("error")
+        if erro is None:
+            return payload
+        codigo = erro.get("code") if isinstance(erro, dict) else None
+        classe = fontes.fatsecret_error_class(codigo)
+        if classe is fontes.FatSecretErrorClass.RENEW_TOKEN and tentativa == 0:
+            continue
+        if classe is fontes.FatSecretErrorClass.QUOTA:
+            with _fs_lock:
+                _fs_blocked_until = _clock() + fontes.FATSECRET_USAGE_BLOCK_SECONDS
+        raise _fail(SOURCE_FATSECRET, operation, _FS_CLASS_KIND[classe], f"api_error_{classe.value}")
+    raise _fail(SOURCE_FATSECRET, operation, KIND_UNAVAILABLE, "token_rejected")  # pragma: no cover
+
+
+def _count_user(contadores: dict[int, tuple[date, int]], user_id: int, permitido_fn: Any) -> bool:
+    """Conta uma chamada do usuário no dia UTC (processo); False no teto, sem contar."""
+    with _fs_lock:
+        hoje = _utc_today()
+        dia, usadas = contadores.get(int(user_id), (hoje, 0))
+        usadas = usadas if dia == hoje else 0
+        permitido = permitido_fn(usadas)
+        if permitido:
+            contadores[int(user_id)] = (hoje, usadas + 1)
+    return permitido
+
+
+def _count_user_search(user_id: Optional[int]) -> None:
+    """Teto por usuário/dia só no cache miss; ao atingir, levanta indisponível (a rota degrada, não erra)."""
+    if user_id is not None and not _count_user(_fs_user_searches, user_id, fontes.fatsecret_search_allowed):
+        raise _fail(SOURCE_FATSECRET, "search", KIND_UNAVAILABLE, "user_daily_limit")
+
+
+def count_fatsecret_detail(user_id: int) -> bool:
+    """Conta uma chamada a `food.get` do usuário antes dela (gravando ou não); False = teto, a rota responde 429."""
+    return _count_user(_fs_user_details, user_id, fontes.fatsecret_detail_allowed)
+
+
+def fatsecret_search(query: str, user_id: Optional[int] = None) -> dict[str, Any]:
+    """`foods.search` v1 pelo termo, com cache por termo normalizado. Sem chamada possível (teto, limite de
+    uso, falha) devolve a última resposta guardada do termo, mesmo vencida; sem ela, levanta o erro."""
+    chave = fontes.fatsecret_cache_key(query)
+    with _fs_lock:
+        guardado = _fs_search_cache.get(chave)
+    if guardado is not None and fontes.fatsecret_cache_fresh(_clock() - guardado[0]):
+        return guardado[1]
+    try:
+        _count_user_search(user_id)
+        payload = _fatsecret_get("search", FATSECRET_SEARCH_URL, fontes.fatsecret_search_params(query))
+    except ExternalSourceError:
+        if guardado is not None:
+            return guardado[1]
+        raise
+    with _fs_lock:
+        if len(_fs_search_cache) >= fontes.FATSECRET_SEARCH_CACHE_MAX_ENTRIES and chave not in _fs_search_cache:
+            _fs_search_cache.pop(min(_fs_search_cache, key=lambda k: _fs_search_cache[k][0]))
+        _fs_search_cache[chave] = (_clock(), payload)
+    return payload
+
+
+def fatsecret_food(food_id: str) -> dict[str, Any]:
+    """`food.get` (porções métricas). `food_id` só dígitos (a rota valida)."""
+    return _fatsecret_get("food", FATSECRET_FOOD_URL, {"food_id": str(food_id)})
+
+
+# ---------------------------------------------------------------------------
 # Open Food Facts (https://openfoodfacts.github.io/openfoodfacts-server/api/)
 # ---------------------------------------------------------------------------
 
@@ -247,7 +433,11 @@ __all__ = [
     "APP_USER_AGENT",
     "EXTERNAL_HTTP_TIMEOUT_SECONDS",
     "ExternalSourceError",
+    "ensure_fatsecret_configured",
     "ensure_usda_configured",
+    "fatsecret_configured",
+    "fatsecret_food",
+    "fatsecret_search",
     "off_product",
     "usda_api_key",
     "usda_configured",

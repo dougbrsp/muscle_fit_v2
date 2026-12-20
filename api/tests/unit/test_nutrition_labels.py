@@ -143,8 +143,11 @@ def test_export_for_frontend():
     assert bloco["food_bases"] == ["g", "ml"] and bloco["default_food_basis"] in bloco["food_bases"]
     assert set(bloco["food_basis_labels"]) == set(bloco["food_bases"])
     assert bloco["food_citations"] == {
-        "taco": _cat.TACO_CITATION, "usda": _cat.USDA_CITATION, "off": _cat.OFF_CITATION}
-    assert bloco["food_licenses"] == {"taco": _cat.TACO_LICENSE, "usda": _cat.USDA_LICENSE, "off": _cat.OFF_LICENSE}
+        "taco": _cat.TACO_CITATION, "usda": _cat.USDA_CITATION, "off": _cat.OFF_CITATION,
+        "fatsecret": _cat.FATSECRET_CITATION}  # #618: + fatsecret (citação e licença; contagem do bloco inalterada)
+    assert bloco["food_licenses"] == {
+        "taco": _cat.TACO_LICENSE, "usda": _cat.USDA_LICENSE, "off": _cat.OFF_LICENSE,
+        "fatsecret": _cat.FATSECRET_LICENSE}
     assert bloco["usda_data_types"] == [t.value for t in _ext.USDA_DATA_TYPES]
     assert bloco["default_bmr_formula"] == _bmr.DEFAULT_BMR_FORMULA.value
     assert bloco["default_bmr_formula"] == _plan.build_plan_settings(strategy="maintenance").settings.bmr_formula.value

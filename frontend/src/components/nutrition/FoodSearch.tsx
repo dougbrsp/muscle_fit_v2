@@ -31,6 +31,7 @@ import {
 import { favoriteErrorLines, removeFavoriteIfPresent } from '@/lib/nutrition-favorites';
 import { FOOD_PER_100_FIELDS, FOOD_REQUIRED_FIELDS, FOOD_SOURCE_OPTIONS, nutritionLabel } from '@/lib/nutrition-constants';
 import { formatWithUnit } from '@/lib/nutrition-format';
+import { FatSecretResults } from './FatSecretResults';
 import { FoodOriginBadge } from './FoodOriginBadge';
 import type { FoodSearchItem, FoodSearchScope } from '@/lib/nutrition-types';
 import { usePresentationSlot } from '@/lib/presentation-slots';
@@ -285,6 +286,16 @@ export function FoodSearch({ isAdmin, selectedId, onSelect, onRegister, register
             </Table.Tbody>
           </Table>
         </Paper>
+      )}
+
+      {scope === 'visible' && (
+        <FatSecretResults
+          term={texto.trim()}
+          onImported={(food) => {
+            void invalidateFoodQueries(queryClient);
+            onSelect({ ...food, score: 0, auto_accept: false });
+          }}
+        />
       )}
     </Stack>
   );

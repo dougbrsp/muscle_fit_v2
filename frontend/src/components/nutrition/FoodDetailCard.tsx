@@ -3,11 +3,13 @@
 import { Badge, Button, Group, Modal, Paper, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import { IconEdit, IconTrash, IconWorld } from '@tabler/icons-react';
 import { useState } from 'react';
+import { FatSecretAttribution } from './FatSecretAttribution';
 import { FieldSourcesNote } from './FieldSourcesNote';
 import { PortionsEditor } from './PortionsEditor';
 import {
   FOOD_BASIS_OPTIONS,
   FOOD_PER_100_FIELDS,
+  FOOD_CITATIONS,
   FOOD_SERVING_FIELDS,
   FOOD_SOURCE_OPTIONS,
   nutritionLabel,
@@ -64,6 +66,7 @@ export function FoodDetailCard({ food, onEdit, onPromote, promoting, onPortionAd
                 </Text>
               ))}
             </Group>
+            {food.source === 'fatsecret' && FOOD_CITATIONS.fatsecret && <FatSecretAttribution text={FOOD_CITATIONS.fatsecret} />}
           </div>
           <Group gap="xs">
             {food.permissions.can_edit && (

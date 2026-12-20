@@ -80,6 +80,8 @@ resource "aws_iam_role_policy" "musclefit_api_core_data_api" {
           aws_secretsmanager_secret.secret_encryption_key.arn,
           aws_secretsmanager_secret.turnstile_secret_key.arn,
           aws_secretsmanager_secret.usda_api_key.arn,
+          data.aws_secretsmanager_secret.fatsecret_client_id.arn,
+          data.aws_secretsmanager_secret.fatsecret_client_secret.arn,
         ]
       }
     ]
@@ -258,6 +260,9 @@ resource "aws_lambda_function" "musclefit_api_core" {
       # SO a api-core recebe: as rotas do catalogo ficam aqui (plano de
       # nutricao, secao 8.1); engines/IA/intervals-sync nao chamam o USDA.
       USDA_API_KEY_SECRET_ARN = aws_secretsmanager_secret.usda_api_key.arn
+      # FatSecret (#618): segredos externos ao Terraform (data source).
+      FATSECRET_CLIENT_ID_SECRET_ARN     = data.aws_secretsmanager_secret.fatsecret_client_id.arn
+      FATSECRET_CLIENT_SECRET_SECRET_ARN = data.aws_secretsmanager_secret.fatsecret_client_secret.arn
 
       # Cards ilustrados de exercicios - ver o bloco de locals acima. Os
       # OPENAI_IMAGE_* entram pelo merge() com local.exercise_card_image_env.

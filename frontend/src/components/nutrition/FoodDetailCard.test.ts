@@ -95,3 +95,14 @@ describe('FoodDetailCard: excluir alimento (#140)', () => {
     expect(confirmar.disabled || confirmar.hasAttribute('data-disabled')).toBe(true);
   });
 });
+
+describe('FoodDetailCard: atribuição FatSecret (#618)', () => {
+  it('source fatsecret mostra a atribuição; outro source não', async () => {
+    await montar({ ...alimento({}), source: 'fatsecret' } as FoodDetail);
+    expect(document.body.textContent).toContain('Powered by fatsecret');
+    await act(async () => { root?.unmount(); });
+    host?.remove();
+    await montar(alimento({}));
+    expect(document.body.textContent).not.toContain('Powered by fatsecret');
+  });
+});
