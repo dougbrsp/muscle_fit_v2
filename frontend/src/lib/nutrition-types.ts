@@ -1003,7 +1003,21 @@ export type DayExtraActivityItem = {
   calorie_mode?: string | null;
   /** Só presente quando uma correção manual foi aplicada. */
   correction?: { action: string; energy_kind?: string | null } | null;
+  /** Só no modo NEAT, em cardio que gera passos (#603): `net_kcal` da linha é o `extra_kcal`. */
+  step_session?: StepSession | null;
 };
+
+/** Conta da sessão com passos no modo NEAT, pronta do motor: líquido − crédito de passos = extra. */
+export type StepSession = {
+  activity_net_kcal: number;
+  steps_credit_kcal: number;
+  steps: number;
+  steps_estimated: boolean;
+  extra_kcal: number;
+};
+
+/** Rótulos da conta da sessão com passos (`labels.step_session`). */
+export type StepSessionLabels = { activity_net: string; steps_credit: string; steps: string; steps_estimated: string; extra: string };
 
 /** Atividade importada do Intervals que conta como treino realizado (ADR 0059); pronta do backend. */
 export type RealizedImportedActivity = {
@@ -1037,7 +1051,7 @@ export type DayTraining = {
   /** Bloco do treino: bruto, desconto de repouso e líquido usado (`kcal`), prontos do motor. */
   training_block?: { gross_kcal?: number | null; resting_discount_kcal?: number | null; kcal?: number | null };
   /** Rótulos prontos do motor (título do bloco e sufixo do líquido). */
-  labels?: { activities_title: string; net_suffix: string; excluded_reasons: Record<string, string> };
+  labels?: { activities_title: string; net_suffix: string; excluded_reasons: Record<string, string>; step_session?: StepSessionLabels };
   /** Atividades extras do dia (motor `extra_activity_kcal`); ausente em resposta antiga. */
   extra_activity?: DayExtraActivity;
   /** Treino + extra = total de atividade do dia, somado pelo motor (`total_kcal` nulo se o treino é desconhecido). */

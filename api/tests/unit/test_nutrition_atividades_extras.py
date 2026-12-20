@@ -673,5 +673,5 @@ def test_contrato_do_treino_e_da_comparacao_sempre_traz_bruto_desconto_e_liquido
     assert rotulos["activities_title"] == "Atividades do Intervals" and rotulos["net_suffix"] == "líquido do repouso da sessão"
     assert set(rotulos["excluded_reasons"]) == {
         ee.EXCLUDED_DUPLICATE, ee.EXCLUDED_ABOVE_CEILING, ee.EXCLUDED_NO_KCAL, ee.EXCLUDED_BY_USER,
-        ee.EXCLUDED_STEPS_COUNTED,  # #591: modo NEAT
+        ee.EXCLUDED_STEPS_COUNTED_LEGACY,
     }

@@ -95,9 +95,9 @@ BIKE = ee.ExtraActivity(kind="cardio", calories_kcal=400.0, label="Ride", durati
                         start=datetime(2026, 12, 16, 18, 0), activity_id="10")
 
 
-def test_contagem_de_importadas_no_neat_exclui_as_que_geram_passos():
+def test_contagem_de_importadas_no_neat_conta_as_que_geram_passos():  # #603: entram pelo extra
     assert svc.imported_counted_from_extras((CAMINHADA, BIKE)) == 2
-    assert svc.imported_counted_from_extras((CAMINHADA, BIKE), exclude_step_activities=True) == 1
+    assert svc.imported_counted_from_extras((CAMINHADA, BIKE), credit_step_activities=True) == 2
 
 
 def test_checkin_recebe_os_passos_reais(monkeypatch):

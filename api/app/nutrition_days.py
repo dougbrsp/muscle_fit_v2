@@ -245,11 +245,15 @@ def _late_activity(cur: Any, user_id: int, day: date, today: date, meta: dict[st
             return None
         gravado = read_stored_tdee(cur, user_id, day) or {}  # o modo da META congelada, não o do plano atual
         sem_passos = gravado.get("mode") in {m.value for m in TDEE_MODES_COUNTING_STEPS}
+        kcal_por_passo = (gravado.get("neat") or {}).get("kcal_per_step")
+        if sem_passos and kcal_por_passo is None:  # sem o coeficiente gravado o crédito seria 0: não inventa atividade tardia
+            return None
         atual = load_user_inputs(cur, user_id, day, day, today, plans=(em_vigor[1],))
         sessoes = day_context_for(day, today, atual.sessions.get(day, ())).training_sessions
         kcal = late_activity_kcal(
             day, today, (meta.get("extra_activity") or {}).get("kcal"), atual.extra_activities.get(day, ()),
-            meta.get("bmr_kcal"), sessoes, exclude_step_activities=sem_passos,
+            meta.get("bmr_kcal"), sessoes, credit_step_activities=sem_passos,
+            kcal_per_step=kcal_por_passo,
         )
         return nutrition_labels.late_activity_public(kcal)
     except Exception as erro:  # noqa: BLE001 - seção aditiva: o diário não cai por causa dela
