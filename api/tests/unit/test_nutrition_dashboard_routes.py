@@ -148,7 +148,8 @@ def test_aderencia_conta_dias_fechados_hoje_fica_fora_e_sem_registro_e_a_parte(d
     db.add_body(ALUNO, HOJE - timedelta(days=3), weight=80)
     cliente = _client()
     _refeicao(cliente, HOJE, db.arroz, 500)
-    _refeicao(cliente, HOJE - timedelta(days=2), db.arroz, 500)  # fechado, sem meta gravada (sem backfill)
+    # fechado ANTES da semana corrente, sem meta gravada (o dashboard só garante a semana do diário, #617)
+    _refeicao(cliente, HOJE - timedelta(days=7), db.arroz, 500)
     corpo = cliente.get("/nutrition/dashboard").json()
     hoje = corpo["days"][-1]
     assert hoje["local_date"] == HOJE.isoformat() and hoje["state"] == "open_today" and not hoje["logged"]
@@ -159,7 +160,7 @@ def test_aderencia_conta_dias_fechados_hoje_fica_fora_e_sem_registro_e_a_parte(d
     assert adh["meal_days_without_target"] == 1  # só o dia COM refeição e sem meta
     assert dash.EMPTY_DAYS_WITHOUT_TARGET in _codigos(corpo["empty_states"])
     assert corpo["plan"]["strategy"] == "maintenance" and corpo["plan"]["effective_from"] == INICIO_DO_PLANO.isoformat()
-    assert (ALUNO, HOJE - timedelta(days=2)) not in db.targets  # o dashboard não faz backfill
+    assert (ALUNO, HOJE - timedelta(days=7)) not in db.targets  # não faz backfill fora da semana corrente
     ultima = corpo["weeks"][-1]
     assert HOJE.isoformat() not in ultima["report"]["logged_days"]
     assert all(set(item) == {"code", "label"} for item in ultima["report"]["limitations"])
@@ -171,7 +172,7 @@ def test_com_plano_e_poucos_dias_registrados_avisa(db):
 
 
 def test_gasto_da_formula_ignora_a_meta_de_hoje(db):
-    _publicar(db, strategy="maintenance")
+    _publicar(db, strategy="maintenance", inicio=HOJE)  # sem plano antes de hoje: a semana não ganha metas passadas (#617)
     db.add_body(ALUNO, HOJE - timedelta(days=3), weight=80)
     corpo = _client().get("/nutrition/dashboard").json()  # só hoje tem meta gravada
     assert (ALUNO, HOJE) in db.targets

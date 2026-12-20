@@ -20,8 +20,10 @@ Regra dos motores (`docs/motores/FONTES_DA_VERDADE.md` §82): a agregação é d
 projeção até o alvo é a do plano (`plan.project_plan_goal` com o TDEE estável
 `plan.projection_tdee`, o mesmo da prévia do plano do N2); aqui só se leem as linhas gravadas (metas materializadas,
 totais gravados das refeições, composição corporal) e se monta a resposta. Não há
-soma de nutrientes nem regra de nutrição neste arquivo. O dashboard NÃO materializa
-metas de dias passados (sem backfill): dia com refeição e sem meta gravada é avisado.
+soma de nutrientes nem regra de nutrição neste arquivo. O dashboard garante as metas dos 7 dias
+da semana corrente (`ensure_diary_targets`), como o `/nutrition/weeks`: backfill dos passados
+congelados e materialização dos futuros. Fora da semana não materializa: dia com refeição e sem
+meta gravada é avisado.
 Acesso: `nutrition_access` (D-L). Tabelas ausentes: 503 citando a migração.
 """
 
@@ -45,7 +47,7 @@ from .domain.nutrition.phases import (
     START_SOURCE_TREND, GoalKind, execution_warnings, goal_kind_of, project_curves, select_observed_rate, select_start_weight,
 )
 from .domain.nutrition.subject import resolve_subject
-from .domain.nutrition.weekly_budget import day_balance, target_macros
+from .domain.nutrition.weekly_budget import day_balance, target_macros, week_days, week_progress
 from .intelligence.dashboard.body_service import moving_average_points
 from .intelligence.dashboard.metrics_registry import threshold
 from .intelligence.dashboard.time_windows import user_timezone, user_today_for
@@ -197,7 +199,9 @@ def get_dashboard(
         hoje = _today_for(conn, aluno)
         dias_lidos = dash.window_dates(hoje, dash.fetch_days(janela))
         inicio_lido = dias_lidos[0]
-        ensure_diary_targets(conn, aluno, [hoje], today=hoje)
+        # A semana do diário (segunda a domingo, `/nutrition/weeks`): metas finais dos 7 dias numa chamada só.
+        semana = week_days(hoje)
+        metas_semana = ensure_diary_targets(conn, aluno, semana, today=hoje)
         with conn.cursor() as cur:
             metas_linhas, refeicoes = read_window_rows(cur, aluno, inicio_lido, hoje, hoje)
             cur.execute(MUSCLE_WINDOW_SQL, (aluno, inicio_lido, hoje))
@@ -251,6 +255,12 @@ def get_dashboard(
     semanas = dash.week_blocks(dias, alvos, totais, estados)
     for bloco in semanas:
         bloco["report"]["limitations"] = nutrition_labels.limitation_items(bloco["report"]["limitations"])
+    # Progresso da semana corrente (#617): as refeições da segunda até hoje já estão na janela lida.
+    totais_por_dia = dict(zip(dias_lidos, totais_lidos))
+    progresso_semana = week_progress(
+        semana, [target_of(metas_semana.rows.get(dia)) for dia in semana], [totais_por_dia.get(dia) for dia in semana], hoje
+    ).to_dict()
+    progresso_semana["limitations"] = nutrition_labels.limitation_items(progresso_semana["limitations"])
 
     # --- corpo: média móvel do dono do dashboard de corpo, olhando para trás do início da janela ----
     pesados = [
@@ -359,6 +369,7 @@ def get_dashboard(
         "days": [linha.to_dict() for linha in linhas_dia],
         "adherence": aderencia.to_dict(),
         "weeks": semanas,
+        "current_week_progress": progresso_semana,
         "body": {"points": pontos, "weight_trend": tendencia_peso},
         "projection": projecao,
         "average_target": dash.average_target_kcal(dias_lidos, hoje, alvos_lidos),
