@@ -11,6 +11,7 @@ import {
 } from '@tabler/icons-react';
 import { useId, useRef, useState } from 'react';
 import { loadAdjustmentText } from '@/lib/set-engine-status';
+import { hasSides, type SideField } from '@/lib/set-sides';
 import { DISPLAY_DECIMALS, loadStepperStep, type WeightUnit } from '@/lib/weight-units';
 import {
   restSetDraftFrom,
@@ -69,6 +70,22 @@ export function RestSavedSetEditor({
   const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(initialError);
   const summary = restSetSummary(values, weightUnit);
+  // #612: série unilateral edita reps/RPE por lado; os oficiais são do servidor.
+  const sidesMode = hasSides(values);
+  const editSide = (field: SideField, value: number | null) => setDraft((current) => ({ ...current, [field]: value }));
+  const loadField = (
+    <SteppedField
+      label="Carga"
+      accessibleName={`Carga (${weightUnit})`}
+      labelSuffix={<span className={styles.fieldHint}>{weightUnit}</span>}
+      value={draft.weight}
+      onChange={(value) => setDraft((current) => ({ ...current, weight: value }))}
+      step={loadStepperStep(weightUnit, loadIncrementKg)}
+      min={0}
+      decimalScale={DISPLAY_DECIMALS[weightUnit]}
+      suffix=""
+    />
+  );
 
   function open() {
     setDraft(restSetDraftFrom(values, weightUnit));
@@ -109,35 +126,68 @@ export function RestSavedSetEditor({
       </div>
       {editing && (
         <div role="group" aria-label="Editar série executada" data-testid="rest-set-editor">
-          <div className={styles.fieldGrid}>
-            <SteppedField
-              label="Reps"
-              value={draft.reps}
-              onChange={(value) => setDraft((current) => ({ ...current, reps: value }))}
-              step={1}
-              min={0}
-              decimalScale={0}
-            />
-            <SteppedField
-              label="Carga"
-              accessibleName={`Carga (${weightUnit})`}
-              labelSuffix={<span className={styles.fieldHint}>{weightUnit}</span>}
-              value={draft.weight}
-              onChange={(value) => setDraft((current) => ({ ...current, weight: value }))}
-              step={loadStepperStep(weightUnit, loadIncrementKg)}
-              min={0}
-              decimalScale={DISPLAY_DECIMALS[weightUnit]}
-              suffix=""
-            />
-            <SteppedField
-              label="RPE"
-              value={draft.rpe}
-              onChange={(value) => setDraft((current) => ({ ...current, rpe: value }))}
-              step={0.5}
-              min={0}
-              decimalScale={1}
-            />
-          </div>
+          {sidesMode ? (
+            // Mesmo padrão do `SetLoggerCard` (M102): reps e RPE por lado, carga única.
+            <div className={styles.sideStack} data-testid="rest-set-edit-sides">
+              {(
+                [
+                  ['left', 'Esquerdo', 'esquerdo', 'reps_left', 'rpe_left'],
+                  ['right', 'Direito', 'direito', 'reps_right', 'rpe_right'],
+                ] as const
+              ).map(([key, title, name, repsField, rpeField]) => (
+                <div
+                  key={key}
+                  className={styles.sideGroup}
+                  role="group"
+                  aria-label={`Lado ${name}`}
+                  data-testid={`rest-set-edit-side-${key}`}
+                >
+                  <span className={styles.sideGroupTitle}>{title}</span>
+                  <div className={`${styles.fieldGrid} ${styles.fieldGrid2} ${styles.fieldGridKeep2}`}>
+                    <SteppedField
+                      label="Reps"
+                      accessibleName={`Repetições do lado ${name}`}
+                      value={draft[repsField] ?? null}
+                      onChange={(value) => editSide(repsField, value)}
+                      step={1}
+                      min={0}
+                      decimalScale={0}
+                    />
+                    <SteppedField
+                      label="RPE"
+                      accessibleName={`RPE do lado ${name}`}
+                      value={draft[rpeField] ?? null}
+                      onChange={(value) => editSide(rpeField, value)}
+                      step={0.5}
+                      min={0}
+                      decimalScale={1}
+                    />
+                  </div>
+                </div>
+              ))}
+              <div className={styles.fieldGrid}>{loadField}</div>
+            </div>
+          ) : (
+            <div className={styles.fieldGrid}>
+              <SteppedField
+                label="Reps"
+                value={draft.reps}
+                onChange={(value) => setDraft((current) => ({ ...current, reps: value }))}
+                step={1}
+                min={0}
+                decimalScale={0}
+              />
+              {loadField}
+              <SteppedField
+                label="RPE"
+                value={draft.rpe}
+                onChange={(value) => setDraft((current) => ({ ...current, rpe: value }))}
+                step={0.5}
+                min={0}
+                decimalScale={1}
+              />
+            </div>
+          )}
           {error && (
             <p role="alert" data-testid="rest-set-edit-error" style={{ color: WM_COLOR.danger }}>
               {error}
