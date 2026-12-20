@@ -260,7 +260,9 @@ _SESSIONS_SQL = APP_SESSIONS_SQL  # o mesmo texto serve ao provisório do gasto 
 # duplicata, teto) é `energy_expenditure.extra_activity_kcal`. Sem LIKE de classificação aqui.
 EXTRA_ACTIVITIES_SQL = (
     "SELECT ia.id, ia.external_id, ia.start_time, ia.activity_date, ia.sport_type, ia.name, ia.calories_kcal, "
-    "ia.elapsed_time_seconds, ia.moving_time_seconds "
+    "ia.elapsed_time_seconds, ia.moving_time_seconds, "
+    # #603: cadência média por perna (JSON do Intervals), para os passos da sessão no modo NEAT; NULL/"null" -> sem cadência.
+    "JSON_UNQUOTE(JSON_EXTRACT(ia.raw_json, '$.average_cadence')) AS average_cadence "
     "FROM intervals_activities ia "
     "LEFT JOIN activity_intervals_link l ON l.intervals_activity_id = ia.id AND l.user_id = ia.user_id "
     "WHERE ia.user_id = %s AND ia.activity_date BETWEEN %s AND %s AND l.id IS NULL "
@@ -620,6 +622,8 @@ def load_user_inputs(
                         activity_id=None if row.get("id") is None else str(row.get("id")),
                         correction=_correcao(row.get("id")),
                         sport_type=row.get("sport_type"),
+                        average_cadence=_float(row.get("average_cadence")),
+                        moving_seconds=row.get("moving_time_seconds"),
                     )
                 )
     em_dia = False
@@ -729,14 +733,14 @@ def without_day_phase(inputs: UserInputs) -> UserInputs:
     return replace(inputs, phase_inputs=None)
 
 
-def imported_counted_from_extras(extras: Iterable[ExtraActivity], exclude_step_activities: bool = False) -> int:
+def imported_counted_from_extras(extras: Iterable[ExtraActivity], credit_step_activities: bool = False) -> int:
     """Atividades importadas que CONTAM no dia nos modos que não leem o histórico adaptativo (explícito/automático). O dono
     da normalização, dos tetos, das exclusões do usuário e da desduplicação é `activity_energy` (via
     `energy_expenditure.extra_activity_kcal`); aqui só se lê o resultado, SEM depender da sincronização em dia (o diário
-    conta a atividade importada do mesmo jeito). No plano NEAT (`exclude_step_activities`) as que geram passos não contam, como na
-    meta (#591). Modo embutido não carrega extras nem previsto: o previsto nunca vale ali."""
+    conta a atividade importada do mesmo jeito). No plano NEAT (`credit_step_activities`, #603) as que geram passos contam (entram pelo extra), como na
+    meta. Modo embutido não carrega extras nem previsto: o previsto nunca vale ali."""
     itens = tuple(extras)
-    return sum(1 for linha in (extra_activity_kcal(itens, exclude_step_activities=exclude_step_activities).lines if itens else ()) if linha.excluded_reason is None)
+    return sum(1 for linha in (extra_activity_kcal(itens, credit_step_activities=credit_step_activities).lines if itens else ()) if linha.excluded_reason is None)
 
 
 def _forecast_comp(

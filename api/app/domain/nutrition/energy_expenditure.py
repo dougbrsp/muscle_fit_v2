@@ -158,14 +158,13 @@ def _net_kcal(kcal: float, calorie_mode: Any, duration_min: Any, bmr_kcal: Any) 
 # Motivos de uma atividade do Intervals não somar (`ExtraLine.excluded_reason`; rótulos em `labels.py`).
 EXCLUDED_DUPLICATE: Final[str] = "duplicate"  # duplicata certa (mesmo id externo/impressão) ou mesmo treino da sessão do app
 EXCLUDED_ABOVE_CEILING: Final[str] = "above_ceiling"  # kcal acima de `activity_energy.MAX_PLAUSIBLE_ACTIVITY_KCAL`
+# LEGADO (#603): só para EXIBIR linhas de dias congelados pela #591 que ainda trazem este motivo no payload gravado; o motor não o produz mais.
+EXCLUDED_STEPS_COUNTED_LEGACY: Final[str] = "counted_in_steps"
 EXCLUDED_NO_KCAL: Final[str] = "no_kcal"  # sem kcal informada: não soma e não é estimada
 # Correção manual `exclude` (`activity_energy.apply_activity_corrections`): o mesmo código da marca do dono.
 EXCLUDED_BY_USER: Final[str] = activity_energy.ActivityFlag.EXCLUDED_BY_USER.value
 # Treino que cruza com outro do Intervals por horário/duração (`activity_energy.deduplicate`, só sinaliza): CONTA e avisa.
 LIMIT_POSSIBLE_DOUBLE_COUNT = "possible_double_count"
-# #591: no modo NEAT a atividade que gera passos (caminhada, corrida, trilha: `neat.generates_steps`) já entrou pelos
-# passos e não soma como cardio.
-EXCLUDED_STEPS_COUNTED: Final[str] = "counted_in_steps"
 # A sessão do app entra na deduplicação como atividade de FORÇA, a classe do dono da classificação (módulo puro).
 SESSION_ACTIVITY_KIND: Final[str] = STRENGTH_ACTIVITY_KIND
 _SESSION_ID_PREFIX: Final[str] = "session:"
@@ -195,6 +194,10 @@ class ExtraActivity:
     # #591: tipo cru do Intervals (`sport_type`), só para `neat.generates_steps` no modo NEAT. Fora do `to_dict` de propósito:
     # o hash dos dias dos modos atuais não muda.
     sport_type: Optional[str] = None
+    # #603: cadência média por perna e segundos em movimento (Intervals), só para os passos da sessão no modo NEAT. Fora do
+    # `to_dict` (e do hash do dia) pela mesma razão do `sport_type`.
+    average_cadence: Any = None
+    moving_seconds: Any = None
 
     @property
     def duration_min(self) -> Optional[float]:
@@ -230,6 +233,8 @@ class ExtraLine:
     # Modo da kcal que valeu (padrão ou o da correção) e a correção que o motor APLICOU (ignorada = None).
     calorie_mode: Optional[str] = None
     correction: Optional[activity_energy.ActivityCorrection] = None
+    # #603: só no modo NEAT e em cardio que gera passos; `net_kcal` aí já é o EXTRA (o que somou).
+    step_session: Optional[neat.StepSession] = None
 
     def to_dict(self) -> dict[str, Any]:
         dados = {
@@ -240,6 +245,11 @@ class ExtraLine:
             "excluded_reason": self.excluded_reason,
         }
         dados.pop("correction", None)
+        if self.step_session is not None:  # campos novos só no modo NEAT: o hash dos outros modos não muda
+            dados.update(
+                activity_net_kcal=self.step_session.net_kcal, steps_credit_kcal=self.step_session.credit_kcal,
+                steps=self.step_session.steps, steps_estimated=self.step_session.estimated, extra_kcal=self.step_session.extra_kcal,
+            )
         if self.calorie_mode is not None:
             dados["calorie_mode"] = self.calorie_mode
         if self.correction is not None:
@@ -298,7 +308,7 @@ def _session_activities(sessions: Any) -> list[activity_energy.RawActivity]:
 
 def extra_activity_kcal(
     activities: Any = (), bmr_kcal: Any = None, calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE, sessions: Any = (),
-    exclude_step_activities: bool = False,
+    credit_step_activities: bool = False, kcal_per_step: Any = None,
 ) -> ExtraActivityKcal:
     """Soma a kcal de TODA atividade do Intervals recebida (qualquer tipo), LÍQUIDA do repouso da janela de cada uma
     (mesma regra do treino: `_net_kcal`). Usa a normalização e a deduplicação do dono (`activity_energy`):
@@ -307,7 +317,9 @@ def extra_activity_kcal(
     - duplicata certa (mesmo id externo/impressão) ou mesmo treino de uma sessão do app com horário (início próximo,
       duração parecida): não soma (`EXCLUDED_DUPLICATE`; a sessão é a que conta);
     - possível duplicata entre atividades do Intervals: CONTA e avisa (`LIMIT_POSSIBLE_DOUBLE_COUNT`);
-    - sem duração: entra como está, com `LIMIT_REST_NOT_DISCOUNTED`.
+    - sem duração: entra como está, com `LIMIT_REST_NOT_DISCOUNTED`;
+    - `credit_step_activities` (modo NEAT, #603): o cardio que gera passos (`neat.step_session`) soma só o EXTRA = líquido
+      menos o crédito de passos (passos × `kcal_per_step`), nunca negativo nem acima do líquido; sem duração entra integral.
     Correção manual do usuário (`ExtraActivity.correction`, casada pelo `activity_id`) entra ANTES de normalizar e
     deduplicar pela regra do dono (`activity_energy.apply_activity_corrections`) e prevalece sobre `calorie_mode`:
     `exclude` não soma (`EXCLUDED_BY_USER`); `reclassify` troca o modo daquela atividade (bruta desconta o repouso, ativa
@@ -348,9 +360,6 @@ def extra_activity_kcal(
         if atividade.excluded:
             linhas.append(ExtraLine(item, gross_kcal=informada or 0.0, excluded_reason=EXCLUDED_BY_USER, correction=correcao))
             continue
-        if exclude_step_activities and neat.generates_steps(item.sport_type, item.label):  # #591: já está nos passos
-            linhas.append(ExtraLine(item, gross_kcal=informada or 0.0, excluded_reason=EXCLUDED_STEPS_COUNTED, correction=correcao))
-            continue
         if informada is None:
             sem_kcal = True
             linhas.append(ExtraLine(item, excluded_reason=EXCLUDED_NO_KCAL, correction=correcao))
@@ -364,12 +373,23 @@ def extra_activity_kcal(
             continue
         possivel = possivel or bool(atividade.possible_duplicate_of)
         kcal, desconto, faltou = _net_kcal(informada, modo, item.duration_min, bmr_kcal)
+        passos = None
+        if credit_step_activities:
+            minutos = positive_number(item.moving_seconds)
+            passos = neat.step_session(
+                item.sport_type, item.label, item.average_cadence,
+                item.duration_min if minutos is None else minutos / activity_energy.SECONDS_PER_MINUTE, kcal, kcal_per_step,
+            )
+        bruto_item = informada
+        if passos is not None:
+            kcal = passos.extra_kcal
+            bruto_item = kcal + desconto  # o crédito de passos não é repouso: o bruto é o que somou mais o desconto
         liquido += kcal
-        bruto += informada
+        bruto += bruto_item
         sem_desconto = sem_desconto or faltou
         linhas.append(ExtraLine(
             item, gross_kcal=informada, resting_discount_kcal=desconto, net_kcal=kcal,
-            calorie_mode=activity_energy.normalize_calorie_mode(modo).value, correction=correcao,
+            calorie_mode=activity_energy.normalize_calorie_mode(modo).value, correction=correcao, step_session=passos,
         ))
     limitacoes = (
         *((LIMIT_ACTIVITY_WITHOUT_KCAL,) if sem_kcal else ()),

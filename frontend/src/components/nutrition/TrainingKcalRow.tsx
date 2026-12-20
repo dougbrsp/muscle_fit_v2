@@ -158,6 +158,11 @@ export function TrainingKcalRow({ training, date }: { training: DayTraining; dat
                     {adaptiveLabel('activity_kcal_classification', ACTIVITY_BADGE_CODES.kcalManual)}
                   </Badge>
                 )}
+                {!excluida && item.step_session && training.labels?.step_session && (
+                  <Text size="xs" c="dimmed" data-testid="extra-passos">
+                    {`${training.labels.step_session.activity_net} ${formatKcal(item.step_session.activity_net_kcal)} − ${training.labels.step_session.steps_credit} ${formatKcal(item.step_session.steps_credit_kcal)} (${training.labels.step_session.steps} ${formatWithUnit(item.step_session.steps, '', 0).trim()}${item.step_session.steps_estimated ? ` · ${training.labels.step_session.steps_estimated}` : ''}) = ${training.labels.step_session.extra} ${formatKcal(item.step_session.extra_kcal)}`}
+                  </Text>
+                )}
                 {excluida && (
                   <Text size="xs" c="dimmed" data-testid="extra-excluida">
                     {`não somada: ${training.labels?.excluded_reasons?.[item.excluded_reason!] ?? item.excluded_reason}`}

@@ -318,7 +318,17 @@ EXCLUDED_ACTIVITY_REASON_LABELS: Final[Mapping[str, str]] = {
     ee_mod.EXCLUDED_ABOVE_CEILING: "Acima do teto plausível de kcal: não somou",
     ee_mod.EXCLUDED_NO_KCAL: "Sem kcal: não somou",
     ee_mod.EXCLUDED_BY_USER: "Excluída por você: não somou",
-    ee_mod.EXCLUDED_STEPS_COUNTED: "Já contada nos passos (NEAT): não somou",
+    ee_mod.EXCLUDED_STEPS_COUNTED_LEGACY: "Contada nos passos (regra anterior)",  # só exibição de dia congelado (#603)
+}
+
+
+# #603: rótulos da linha de cardio que gera passos no modo NEAT (líquido, crédito de passos, passos, estimado, extra).
+STEP_SESSION_LABELS: Final[Mapping[str, str]] = {
+    "activity_net": "Gasto líquido",
+    "steps_credit": "Crédito de passos",
+    "steps": "Passos",
+    "steps_estimated": "Passos estimados (sem cadência medida)",
+    "extra": "Extra (líquido menos o crédito de passos)",
 }
 
 
@@ -328,6 +338,7 @@ def activity_block_labels() -> dict[str, Any]:
         "activities_title": ACTIVITIES_BLOCK_TITLE,
         "net_suffix": NET_OF_REST_SUFFIX,
         "excluded_reasons": dict(EXCLUDED_ACTIVITY_REASON_LABELS),
+        "step_session": dict(STEP_SESSION_LABELS),
     }
 
 

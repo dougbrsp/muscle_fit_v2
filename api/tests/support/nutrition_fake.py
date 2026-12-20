@@ -104,13 +104,13 @@ class FakeNutritionDB:
     def add_intervals_activity(self, user_id: int, day: date, sport_type: str, kcal: Optional[float],
                                name: Optional[str] = None, linked: bool = False, elapsed: Optional[int] = None,
                                moving: Optional[int] = None, external_id: Optional[str] = None,
-                               start: Optional[datetime] = None) -> None:
+                               start: Optional[datetime] = None, average_cadence: Optional[float] = None) -> None:
         linha_id = len(self.intervals_extras) + 1
         self.intervals_extras.append(
             {"id": linha_id, "external_id": external_id or f"ext-{linha_id}", "start_time": start,
              "user_id": user_id, "activity_date": day, "sport_type": sport_type, "name": name,
              "calories_kcal": Decimal(str(kcal)) if kcal is not None else None,
-             "elapsed_time_seconds": elapsed, "moving_time_seconds": moving,
+             "elapsed_time_seconds": elapsed, "moving_time_seconds": moving, "average_cadence": average_cadence,
              "linked": linked, "raw_json": "{\"nao\": \"deve sair\"}"}
         )
 
@@ -396,7 +396,7 @@ class FakeCursor:
             return self._result([{"minutes_since_sync": db.intervals_minutes_since_sync}])
         if sql == svc.EXTRA_ACTIVITIES_SQL:
             colunas = ("id", "external_id", "start_time", "activity_date", "sport_type", "name", "calories_kcal",
-                       "elapsed_time_seconds", "moving_time_seconds")
+                       "elapsed_time_seconds", "moving_time_seconds", "average_cadence")
             return self._result([{c: r.get(c) for c in colunas} for r in db.intervals_extras
                                  if r["user_id"] == p[0] and p[1] <= r["activity_date"] <= p[2] and not r["linked"]])
         if sql == energy_svc.USER_TIMEZONE_SQL:

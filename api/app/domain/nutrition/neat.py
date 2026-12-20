@@ -142,6 +142,52 @@ def generates_steps(*texts: Any) -> bool:
     return False
 
 
+# Passos reais da sessão (#603): o Intervals grava a cadência média POR PERNA (`average_cadence`), então passos = cadência ×
+# CADENCE_LEGS × minutos em movimento. Sem cadência, estimativa por modalidade (cadência total, passos/min) e marca de estimado.
+CADENCE_LEGS: Final[int] = 2
+DEFAULT_WALK_STEPS_PER_MIN: Final[float] = 110.0
+DEFAULT_RUN_STEPS_PER_MIN: Final[float] = 170.0
+_RUN_TERMS: Final[frozenset[str]] = frozenset(normalize_text(p) for p in ("run", "running", "corrida", "virtualrun"))
+
+
+def _matches_terms(terms: frozenset[str], *texts: Any) -> bool:
+    for texto in texts:
+        bruto = str(texto or "")
+        palavras = [normalize_text(w) for w in _WORD_RE.findall(bruto)] + [normalize_text(bruto)]
+        if any(_word_matches(w, t) for w in palavras for t in terms):
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class StepSession:
+    """Cardio que gera passos no modo NEAT (#603): passos da sessão (e se estimados), líquido, crédito de passos e extra."""
+
+    steps: float
+    estimated: bool
+    net_kcal: float
+    credit_kcal: float
+    extra_kcal: float
+
+
+def step_session(
+    sport_type: Any, label: Any, average_cadence: Any, minutes: Any, net_kcal: Any, kcal_per_step: Any
+) -> Optional[StepSession]:
+    """Extra da sessão que gera passos = `min(líquido, max(0, líquido − passos × kcal/passo))`; `None` se a atividade não
+    gera passos, sem minutos ou sem líquido (quem chama conta a atividade como está). Sem coeficiente o crédito é 0."""
+    duracao, liquido = positive_number(minutes), positive_number(net_kcal)
+    if duracao is None or liquido is None or not generates_steps(sport_type, label):
+        return None
+    cadencia = positive_number(average_cadence)
+    if cadencia is not None:
+        passos, estimado = cadencia * CADENCE_LEGS * duracao, False
+    else:
+        corrida = _matches_terms(_RUN_TERMS, sport_type, label)
+        passos, estimado = (DEFAULT_RUN_STEPS_PER_MIN if corrida else DEFAULT_WALK_STEPS_PER_MIN) * duracao, True
+    credito = neat_kcal(passos, kcal_per_step) or 0.0
+    return StepSession(passos, estimado, liquido, credito, min(liquido, max(0.0, liquido - credito)))
+
+
 def neat_kcal(steps: Any, kcal_per_step: Any) -> Optional[float]:
     passos, coef = positive_number(steps), positive_number(kcal_per_step)
     return None if passos is None or coef is None else passos * coef
