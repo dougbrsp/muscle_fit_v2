@@ -516,7 +516,8 @@ def compute_daily_target(
     )
     extra = (
         ee.extra_activity_kcal(
-            day_context.extra_activities, tmb.kcal, sessions=day_context.training_sessions, exclude_step_activities=eh_neat
+            day_context.extra_activities, tmb.kcal, sessions=day_context.training_sessions, credit_step_activities=eh_neat,
+            kcal_per_step=entrada_neat.kcal_per_step if entrada_neat is not None else None,
         )
         if soma_extras else ee.NO_EXTRA_ACTIVITY_KCAL
     )
@@ -721,17 +722,17 @@ LATE_ACTIVITY_MIN_KCAL: Final[float] = 20.0
 
 def late_activity_kcal(
     day: date, today: date, stored_extra_kcal: Any, activities: Sequence[ee.ExtraActivity], bmr_kcal: Any,
-    sessions: Sequence[SessionFacts] = (), exclude_step_activities: bool = False,
+    sessions: Sequence[SessionFacts] = (), credit_step_activities: bool = False, kcal_per_step: Any = None,
 ) -> Optional[float]:
     """kcal de atividade que chegou DEPOIS do congelamento e NÃO entrou na meta (a meta não reabre). Recalcula o extra
     pelo MESMO cálculo e base da meta (`ee.extra_activity_kcal` com a TMB gravada do dia e as sessões dele: líquido do
     repouso, duplicatas e correções) e devolve (atual − gravado) quando ≥ `LATE_ACTIVITY_MIN_KCAL`; None se o dia não
     congelou ou a diferença é ruído/negativa. Só para meta que somou extras (quem chama confere o modo gravado).
-    `exclude_step_activities` (plano NEAT, #591): como na meta, a caminhada/corrida já está nos passos."""
+    `credit_step_activities`/`kcal_per_step` (plano NEAT, #603): como na meta, a caminhada/corrida entra pelo extra."""
     if not is_target_frozen(day, today):
         return None
     return _late_difference(stored_extra_kcal, ee.extra_activity_kcal(
-        activities, bmr_kcal, sessions=sessions, exclude_step_activities=exclude_step_activities).kcal)
+        activities, bmr_kcal, sessions=sessions, credit_step_activities=credit_step_activities, kcal_per_step=kcal_per_step).kcal)
 
 
 def late_adaptive_activity_kcal(

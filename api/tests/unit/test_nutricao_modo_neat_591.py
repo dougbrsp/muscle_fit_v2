@@ -152,7 +152,8 @@ def test_meta_tmb_mais_neat_mais_forca_mais_cardio_sem_passos():
     meta = _neat()
     coef = neat.default_kcal_per_step(90.0, 180.0)
     caminhada = next(l for l in meta.extra_activity.lines if l.item.label == "Morning Walk")
-    assert caminhada.excluded_reason == ee.EXCLUDED_STEPS_COUNTED and caminhada.net_kcal == 0
+    assert caminhada.excluded_reason is None and caminhada.step_session is not None  # #603: entra pelo extra, não é excluída
+    assert caminhada.net_kcal == caminhada.step_session.extra_kcal
     esperado = meta.bmr.kcal + 10000 * coef + meta.training_kcal.kcal + meta.extra_activity.kcal
     assert meta.tdee.kcal == pytest.approx(esperado)
     assert meta.tdee.activity_factor is None and meta.tdee.neat.neat_kcal == pytest.approx(10000 * coef)
@@ -232,9 +233,9 @@ def test_migracao_145_coluna_decimal_5_4_nula():
 def test_atividade_tardia_no_neat_ignora_caminhada_mas_o_explicito_conta():
     hoje = DIA.replace(day=20)  # dia congelado
     args = (DIA, hoje, 0.0, (CAMINHADA,), 1900.0)
-    assert dt.late_activity_kcal(*args, exclude_step_activities=True) is None
+    assert dt.late_activity_kcal(*args, credit_step_activities=True, kcal_per_step=0.05) is None  # extra 0: crédito cobre o líquido
     assert dt.late_activity_kcal(*args) is not None
-    assert dt.late_activity_kcal(DIA, hoje, 0.0, (BIKE,), 1900.0, exclude_step_activities=True) is not None
+    assert dt.late_activity_kcal(DIA, hoje, 0.0, (BIKE,), 1900.0, credit_step_activities=True) is not None
 
 
 if __name__ == "__main__":

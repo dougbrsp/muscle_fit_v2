@@ -459,7 +459,23 @@ def test_atividade_tardia_decide_pelo_modo_gravado_na_meta_e_nao_pelo_plano_atua
                         lambda *a, **k: SimpleNamespace(sessions={}, extra_activities={}))
     monkeypatch.setattr(days_mod, "day_context_for", lambda *a: SimpleNamespace(training_sessions=()))
     monkeypatch.setattr(days_mod, "late_activity_kcal", lambda *a, **k: capturado.update(k))
-    for gravado, esperado in (({"mode": "neat_steps"}, True), ({"mode": "explicit_training"}, False), (None, False)):
+    neat_gravado = {"mode": "neat_steps", "neat": {"kcal_per_step": 0.04}}
+    for gravado, esperado in ((neat_gravado, True), ({"mode": "explicit_training"}, False), (None, False)):
         monkeypatch.setattr(days_mod, "read_stored_tdee", lambda cur, uid, d, g=gravado: g)
         days_mod._late_activity(None, 1, HOJE, HOJE + timedelta(days=1), {})
-        assert capturado["exclude_step_activities"] is esperado
+        assert capturado["credit_step_activities"] is esperado
+    assert capturado["kcal_per_step"] is None  # modo não NEAT: sem coeficiente
+    monkeypatch.setattr(days_mod, "read_stored_tdee", lambda cur, uid, d: neat_gravado)
+    days_mod._late_activity(None, 1, HOJE, HOJE + timedelta(days=1), {})
+    assert capturado["kcal_per_step"] == 0.04  # o coeficiente gravado chega ao motor
+
+
+def test_atividade_tardia_neat_sem_coeficiente_gravado_devolve_none(monkeypatch):
+    from types import SimpleNamespace
+    from app.domain.nutrition.energy_expenditure import TdeeMode
+    plano_atual = SimpleNamespace(sums_extra_activities=True, tdee_mode=TdeeMode.NEAT_STEPS)
+    monkeypatch.setattr(days_mod, "is_target_frozen", lambda d, t: True)
+    monkeypatch.setattr(days_mod, "load_published_plans", lambda cur, uid: SimpleNamespace(for_day=lambda d: (None, plano_atual)))
+    monkeypatch.setattr(days_mod, "read_stored_tdee", lambda cur, uid, d: {"mode": "neat_steps", "neat": {}})
+    monkeypatch.setattr(days_mod, "load_user_inputs", lambda *a, **k: pytest.fail("não deve recalcular"))
+    assert days_mod._late_activity(None, 1, HOJE, HOJE + timedelta(days=1), {}) is None

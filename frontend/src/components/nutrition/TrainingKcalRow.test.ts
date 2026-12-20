@@ -237,6 +237,30 @@ describe('TrainingKcalRow: gasto do dia com cardio e caminhadas', () => {
     expect(usado).toContain('354 kcal');
     expect(usado).toContain('líquido do repouso da sessão');
   });
+
+  it('NEAT: sessão com passos mostra líquido, crédito e extra com os rótulos da API (cadência real e estimada)', async () => {
+    const rotulos = { activity_net: 'Gasto líquido', steps_credit: 'Crédito de passos', steps: 'Passos', steps_estimated: 'estimado', extra: 'Extra' };
+    const sessaoPassos = (steps: number, estimated: boolean) => ({ activity_net_kcal: 300, steps_credit_kcal: 120, steps, steps_estimated: estimated, extra_kcal: 180 });
+    await montar({
+      ...BASE,
+      labels: { activities_title: 'Atividades do Intervals', net_suffix: 'líquido', excluded_reasons: {}, step_session: rotulos },
+      extra_activity: {
+        kcal: 360,
+        kcal_nature: 'reported',
+        items: [
+          { kind: 'cardio', calories_kcal: 300, label: 'Walk', net_kcal: 180, excluded_reason: null, step_session: sessaoPassos(3000, false) },
+          { kind: 'cardio', calories_kcal: 300, label: 'Run', net_kcal: 180, excluded_reason: null, step_session: sessaoPassos(5100, true) },
+          { kind: 'cardio', calories_kcal: 50, label: 'Ride', net_kcal: 50, excluded_reason: null },
+        ],
+      },
+      activity_kcal: { training_kcal: null, extra_kcal: 410, total_kcal: 410 },
+    });
+    const linhas = Array.from(host.querySelectorAll('[data-testid="extra-item"]'));
+    const t = (i: number) => (linhas[i].querySelector('[data-testid="extra-passos"]')?.textContent ?? '').replace(/ /g, ' ');
+    expect(t(0)).toBe('Gasto líquido 300 kcal − Crédito de passos 120 kcal (Passos 3.000) = Extra 180 kcal');
+    expect(t(1)).toContain('Passos 5.100 · estimado');
+    expect(linhas[2].querySelector('[data-testid="extra-passos"]')).toBeNull();
+  });
 });
 
 describe('TrainingKcalRow: treino previsto de hoje (#385 L95a)', () => {

@@ -1161,7 +1161,8 @@ PADROES: tuple[Padrao, ...] = (
         chave="neat_kcal_por_passo",
         regra="coeficiente kcal/passo do NEAT ou sua faixa redefinidos fora do dono (#591)",
         regex=re.compile(
-            r"\b(?:KCAL_PER_STEP_(?:MIN|MAX|STEP|DECIMALS)|NEAT_KCAL_PER_KG_PER_KM|STRIDE_HEIGHT_RATIO)"
+            r"\b(?:KCAL_PER_STEP_(?:MIN|MAX|STEP|DECIMALS)|NEAT_KCAL_PER_KG_PER_KM|STRIDE_HEIGHT_RATIO"
+            r"|CADENCE_LEGS|DEFAULT_(?:WALK|RUN)_STEPS_PER_MIN)"
             r"\s*(?::[^=\n]+)?=\s*\d"
         ),
         donos=("api/app/domain/nutrition/neat.py",),
@@ -3895,7 +3896,9 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "neat_kcal_por_passo": (
         ("KCAL_PER_STEP_MIN: Final[float] = 0.0050", "const KCAL_PER_STEP_MAX = 0.1;", "STRIDE_HEIGHT_RATIO = 0.415",
-         "NEAT_KCAL_PER_KG_PER_KM: float = 0.5"),
+         "NEAT_KCAL_PER_KG_PER_KM: float = 0.5",
+         "CADENCE_LEGS: Final[int] = 2", "DEFAULT_WALK_STEPS_PER_MIN: Final[float] = 110.0",
+         "DEFAULT_RUN_STEPS_PER_MIN: Final[float] = 170.0"),
         ("neat.KCAL_PER_STEP_MIN", "if coef <= KCAL_PER_STEP_MAX:", "min: KCAL_PER_STEP_MIN,",
          "KCAL_PER_STEP_STEP == 0.0001"),
     ),
