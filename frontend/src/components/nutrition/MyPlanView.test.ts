@@ -7,9 +7,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { NutritionMyPlan } from '@/lib/nutrition-types';
 
 const fetchMock = vi.fn();
+const dayMock = vi.fn();
 vi.mock('@/lib/nutrition-api', async (orig) => ({
   ...(await orig<typeof import('@/lib/nutrition-api')>()),
   fetchMyNutritionPlan: () => fetchMock(),
+  fetchNutritionDay: () => dayMock(),
 }));
 
 import { MyPlanView } from './MyPlanView';
@@ -49,6 +51,7 @@ afterEach(async () => {
   host.remove();
   document.body.innerHTML = '';
   fetchMock.mockReset();
+  dayMock.mockReset();
 });
 
 async function montar(dados: Partial<NutritionMyPlan>) {
@@ -70,6 +73,9 @@ async function montar(dados: Partial<NutritionMyPlan>) {
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0));
   });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
 }
 
 describe('MyPlanView: confiança do gasto', () => {
@@ -83,5 +89,35 @@ describe('MyPlanView: confiança do gasto', () => {
     await montar({ energy: { confidence_level: 'medium', valid_days: 12, window_days: 21 } });
     expect(host.textContent).toContain('Confiança do gasto');
     expect(host.textContent).toContain('Média (12 de 21 dias válidos)');
+  });
+});
+
+const alvo = (kcal: number, carbs_g: number) => ({ kcal, protein_g: 180, carbs_g, fat_g: 70, limitations: [] });
+const comHoje = { today_target: alvo(2432, 276), week: [{ local_date: '2026-11-05', target: alvo(2432, 276) }] } as unknown as Partial<NutritionMyPlan>;
+
+describe('MyPlanView: meta final (#610)', () => {
+  it('mostra a meta final do diário como principal e rotula o alvo intermediário, macros inclusive', async () => {
+    dayMock.mockResolvedValue({ target: alvo(2343, 254) });
+    await montar(comHoje);
+    expect(host.querySelector('[data-testid="meta-final-hoje"]')?.textContent).toContain('2.343');
+    const estagio = host.querySelector('[data-testid="meta-estagio-hoje"]')?.textContent ?? '';
+    expect(estagio).toContain('Alvo antes do equilíbrio semanal e do ciclo de carboidratos');
+    expect(estagio).toContain('2.432');
+    expect(estagio).toContain('276');
+    expect(host.textContent).toContain('Alvo antes do equilíbrio semanal e do ciclo de carboidratos');
+  });
+
+  it('equilíbrio e ciclo desligados: um valor só, sem rótulo de estágio', async () => {
+    dayMock.mockResolvedValue({ target: alvo(2432, 276) });
+    await montar(comHoje);
+    expect(host.querySelector('[data-testid="meta-final-hoje"]')?.textContent).toContain('2.432');
+    expect(host.querySelector('[data-testid="meta-estagio-hoje"]')).toBeNull();
+    expect(host.textContent).not.toContain('antes do equilíbrio');
+  });
+
+  it('diário indisponível: mostra o alvo do plano rotulado como estágio', async () => {
+    dayMock.mockRejectedValue(new Error('x'));
+    await montar(comHoje);
+    expect(host.querySelector('[data-testid="meta-estagio-hoje"]')?.textContent).toContain('meta final indisponível');
   });
 });

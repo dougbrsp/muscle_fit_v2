@@ -73,7 +73,7 @@ export type PresentationSlots = {
   }>;
   /** Meta do dia × ingestão (celular): linhas só com o que tem valor, no lugar dos cartões. */
   targetVsIntake: ComponentType<{ day: NutritionDay }>;
-  weekTargets: ComponentType<{ rows: WeekRow[]; today: string }>;
+  weekTargets: ComponentType<{ rows: WeekRow[]; today: string; stageLabel?: string }>;
   mealItems: ComponentType<{ items: MealItem[] }>;
   foodResults: ComponentType<{
     items: FoodSearchItem[];
