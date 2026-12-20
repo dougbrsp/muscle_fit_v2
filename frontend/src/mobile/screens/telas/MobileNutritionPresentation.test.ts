@@ -119,3 +119,29 @@ describe('MobileNutritionPresentation: foodResults', () => {
     expect(onSelect).toHaveBeenCalledWith(it1);
   });
 });
+
+describe('MobileNutritionPresentation: weekTargets', () => {
+  async function semana(stageLabel?: string) {
+    function Semana() {
+      const Week = usePresentationSlot('weekTargets')!;
+      return h(Week, { rows: [], today: '2026-12-20', stageLabel });
+    }
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(h(MantineProvider, null, h(MobileNutritionPresentation, null, h(Semana))));
+    });
+  }
+
+  it('com rótulo de estágio: mostra no cabeçalho', async () => {
+    await semana('Antes do balanço');
+    expect(host.textContent).toContain('Metas dos 7 dias · Antes do balanço');
+  });
+
+  it('sem rótulo: cabeçalho inalterado', async () => {
+    await semana();
+    expect(host.textContent).toContain('Metas dos 7 dias');
+    expect(host.textContent).not.toContain('·');
+  });
+});
