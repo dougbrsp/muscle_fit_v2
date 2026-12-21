@@ -45,6 +45,9 @@ FORECAST_HISTORY: Final[str] = "history"  # média dos dias correspondentes
 FORECAST_PLANNED: Final[str] = "planned"  # treino sem histórico: previsto do motor pelos minutos do slot
 FORECAST_BASE: Final[str] = "base"  # descanso (ou adaptativo) sem histórico: gasto base do dia
 FORECAST_PLANNED_TRAINING_SOURCE: Final[str] = PLANNED_TRAINING_SOURCES[0]  # origem do treino previsto pelos minutos do slot
+# #622: tipo do dia previsto (o do Modelo no dia da semana), exposto no detalhe do dia sem mudar `is_training_day`.
+FORECAST_DAY_TRAINING: Final[str] = "training"
+FORECAST_DAY_REST: Final[str] = "rest"
 
 LIMIT_WEEKLY_BALANCE_INFEASIBLE: Final[str] = "weekly_balance_infeasible"
 LIMIT_WEEKLY_BALANCE_INCOMPLETE_WEEK: Final[str] = "weekly_balance_incomplete_week"
@@ -135,6 +138,14 @@ class Forecast:
     source: str
     tdee_kcal: Optional[float] = None  # só na fonte `history`
     planned_minutes: Optional[float] = None  # só na fonte `planned`
+    sample_size: Optional[int] = None  # #622: dias na média, só na fonte `history`
+    day_kind: Optional[str] = None  # #622: `FORECAST_DAY_*` do dia previsto, só na fonte `history`
+
+    def marker(self) -> Optional[dict[str, Any]]:
+        """#622: marcador gravado em `inputs_json.forecast` (fora do hash): só na previsão pelo histórico."""
+        if self.source != FORECAST_HISTORY:
+            return None
+        return {"source": self.source, "sample_size": self.sample_size, "day_kind": self.day_kind}
 
 
 def forecast_expenditure(
@@ -149,10 +160,17 @@ def forecast_expenditure(
     minutos no slot cai no previsto do motor (`planned`) e o resto no gasto base (o adaptativo traz o previsto na estimativa)."""
     iguais = [kcal for dia, treinou, kcal in history if dia < today and treinou == model_trains and kcal is not None]
     if iguais:
-        return Forecast(FORECAST_HISTORY, tdee_kcal=sum(iguais) / len(iguais))
+        return Forecast(
+            FORECAST_HISTORY, tdee_kcal=sum(iguais) / len(iguais), sample_size=len(iguais), day_kind=forecast_day_kind(model_trains)
+        )
     if model_trains and not is_adaptive and planned_minutes > 0:
         return Forecast(FORECAST_PLANNED, planned_minutes=planned_minutes)
     return Forecast(FORECAST_BASE)
+
+
+def forecast_day_kind(model_trains: bool) -> str:
+    """#622: tipo do dia previsto pelo histórico (o mesmo critério de `forecast_expenditure`: o dia do Modelo)."""
+    return FORECAST_DAY_TRAINING if model_trains else FORECAST_DAY_REST
 
 
 @dataclass(frozen=True)

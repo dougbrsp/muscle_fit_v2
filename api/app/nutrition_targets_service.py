@@ -74,6 +74,7 @@ from .domain.nutrition.daily_target import (
     backfill_marker,
     day_context_for,
     days_to_materialize,
+    history_forecast_applied,
     diary_target_action,
     diary_window,
     is_target_frozen,
@@ -207,8 +208,11 @@ _TARGETS_SQL = (
     "WHERE user_id = %s AND local_date BETWEEN %s AND %s ORDER BY local_date"
 )
 # Gasto gravado pelo motor na meta do dia (`inputs_json.tdee`): a composição do dia relê isto, nada se recalcula.
+# #622: na MESMA consulta, o gasto previsto pelo histórico (#598, `day_context.tdee_override_kcal`) e o marcador da previsão.
 _STORED_TDEE_SQL = (
-    f"SELECT JSON_EXTRACT(inputs_json, '$.tdee') AS tdee_json FROM {TARGETS_TABLE} "
+    "SELECT JSON_EXTRACT(inputs_json, '$.tdee') AS tdee_json, "
+    "JSON_EXTRACT(inputs_json, '$.day_context.tdee_override_kcal') AS tdee_override_json, "
+    f"JSON_EXTRACT(inputs_json, '$.forecast') AS forecast_json FROM {TARGETS_TABLE} "
     "WHERE user_id = %s AND local_date = %s"
 )
 _LAST_TARGET_DATE_SQL = f"SELECT MAX(local_date) AS ultimo FROM {TARGETS_TABLE} WHERE user_id = %s"
@@ -743,6 +747,7 @@ class DayComputation:
     context: DayContext
     settings: PlanSettings
     weekly_balance: Optional[dict[str, Any]] = None  # #598: bloco pronto da semana (`weekly_balance.WeekDistribution.to_dict`)
+    forecast: Optional[weekly_balance_mod.Forecast] = None  # #622: previsão aplicada (fora do hash; `inputs_json.forecast`)
 
 
 def without_day_phase(inputs: UserInputs) -> UserInputs:
@@ -807,20 +812,23 @@ def _forecast_comp(
     if contexto is comp.context:
         return comp
     meta = compute_daily_target(comp.subject.subject, settings.plan_params(comp.subject.ffm_age_days), contexto, scale_bmr=comp.subject.scale_bmr_kcal)
-    return replace(comp, target=meta, context=contexto)
+    return replace(comp, target=meta, context=contexto, forecast=previsao)
 
 
 def _week_distribution(
     inputs: UserInputs, settings: PlanSettings, day: date, today: date
-) -> Optional[tuple[weekly_balance_mod.WeekDistribution, dict[date, DayContext], dict[date, Any]]]:
+) -> Optional[tuple[
+    weekly_balance_mod.WeekDistribution, dict[date, DayContext], dict[date, Any], dict[date, Optional[weekly_balance_mod.Forecast]]
+]]:
     """Distribuição da semana de `day` (uma vez por semana, plano e hoje: cache em `inputs.week_cache`) e o contexto de
-    cada dia (com a previsão). None = algum dia sem gasto ou meta calculável: a semana não fecha."""
+    cada dia (com a previsão e a `Forecast` aplicada, #622). None = algum dia sem gasto ou meta calculável: a semana não fecha."""
     chave = (week_days(day)[0], today, repr(settings))
     if chave in inputs.week_cache:
         return inputs.week_cache[chave]
     entradas: list[weekly_balance_mod.DayInput] = []
     contextos: dict[date, DayContext] = {}
     comps: dict[date, DayComputation] = {}
+    previsoes: dict[date, Optional[weekly_balance_mod.Forecast]] = {}
     resultado = None
     for d in week_days(day):
         c = _forecast_comp(inputs, settings, compute_day_raw(inputs, settings, d, today), today)
@@ -843,6 +851,7 @@ def _week_distribution(
         ))
         contextos[d] = c.context
         comps[d] = c
+        previsoes[d] = c.forecast
     if entradas:
         distribuicao = weekly_balance_mod.distribute(entradas)
         if inputs.model_weekdays is None and any(d >= today for d in week_days(day)):
@@ -859,7 +868,7 @@ def _week_distribution(
             distribuicao, [metas[d].macros.kcal for d in week_days(day)], referencia.weight_kg, resolved_fat_mass_kg(referencia),
             weekly_balance_mod.configured_weekly_rate(settings.strategy_params()),
         )
-        resultado = (distribuicao, contextos, metas)
+        resultado = (distribuicao, contextos, metas, previsoes)
     inputs.week_cache[chave] = resultado
     return resultado
 
@@ -877,12 +886,12 @@ def compute_day(
         return replace(comp, weekly_balance={
             "limitations": nutrition_labels.limitation_items((weekly_balance_mod.LIMIT_WEEKLY_BALANCE_UNAVAILABLE,))
         })
-    distribuicao, contextos, metas = semana
+    distribuicao, contextos, metas, previsoes = semana
     contexto, meta = contextos[day], metas[day]
     bloco = distribuicao.to_dict()
     bloco["limitations"] = nutrition_labels.limitation_items(distribuicao.limitations)
     bloco["mean_expenditure_label"] = nutrition_labels.WEEKLY_BALANCE_MEAN_EXPENDITURE_LABEL
-    return replace(comp, target=meta, context=contexto, weekly_balance=bloco)
+    return replace(comp, target=meta, context=contexto, weekly_balance=bloco, forecast=previsoes[day])
 
 
 def compute_day_raw(
@@ -1091,6 +1100,9 @@ def _upsert_params(
         "plan": comp.settings.to_dict(),
         "day_context": comp.context.to_dict(),
     }
+    marcador = comp.forecast.marker() if comp.forecast is not None and comp.context.is_history_forecast else None
+    if marcador is not None:  # #622: fora do hash (`inputs_fingerprint`): só a tela do dia lê
+        entradas["forecast"] = marcador
     limitacoes = meta.limitations
     if backfilled_on is not None:
         entradas["materialization"] = backfill_marker(backfilled_on)
@@ -1156,11 +1168,35 @@ def _unchanged(existing: Optional[dict[str, Any]], plan_id: int, fingerprint: st
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class StoredEnergy:
+    """O que o motor gravou na meta do dia para a composição do gasto (`None` = sem meta ou sem o campo)."""
+
+    tdee: Optional[dict[str, Any]] = None  # `TdeeResult.to_dict()`
+    tdee_override_kcal: Optional[float] = None  # #598: gasto previsto pelo histórico (`day_context`)
+    forecast: Optional[dict[str, Any]] = None  # #622: `weekly_balance.Forecast.marker()`; linha antiga não tem
+
+    @property
+    def is_history_forecast(self) -> bool:
+        return history_forecast_applied(self.tdee_override_kcal)
+
+
+def read_stored_energy(cur: Any, user_id: int, day: date) -> StoredEnergy:
+    """`tdee`, `tdee_override_kcal` e marcador da previsão gravados na meta do dia. 1 SELECT."""
+    cur.execute(_STORED_TDEE_SQL, (int(user_id), day))
+    linha = cur.fetchone() or {}
+    tdee, previsao = _json_value(linha.get("tdee_json")), _json_value(linha.get("forecast_json"))
+    override = _json_value(linha.get("tdee_override_json"))
+    return StoredEnergy(
+        tdee=tdee if isinstance(tdee, dict) else None,
+        tdee_override_kcal=float(override) if isinstance(override, (int, float)) and not isinstance(override, bool) else None,
+        forecast=previsao if isinstance(previsao, dict) else None,
+    )
+
+
 def read_stored_tdee(cur: Any, user_id: int, day: date) -> Optional[dict[str, Any]]:
     """O `tdee` que o motor gravou na meta do dia (`TdeeResult.to_dict()`), ou `None` sem meta/sem o campo. 1 SELECT."""
-    cur.execute(_STORED_TDEE_SQL, (int(user_id), day))
-    valor = _json_value((cur.fetchone() or {}).get("tdee_json"))
-    return valor if isinstance(valor, dict) else None
+    return read_stored_energy(cur, user_id, day).tdee
 
 
 def history_key_for_day(cur: Any, user_id: int, day: date) -> Optional[tuple[str, str]]:
@@ -1306,6 +1342,7 @@ __all__ = [
     "day_public",
     "history_key_for_day",
     "ensure_daily_targets",
+    "read_stored_energy",
     "read_stored_tdee",
     "ensure_diary_targets",
     "inputs_fingerprint",

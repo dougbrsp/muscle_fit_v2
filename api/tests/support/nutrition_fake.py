@@ -343,8 +343,10 @@ class FakeCursor:
             return self._result([])
         if sql == svc._STORED_TDEE_SQL:
             alvo = db.targets.get((p[0], p[1]))
-            tdee = ((alvo or {}).get("inputs_json") or {}).get("tdee")
-            return self._result([{"tdee_json": json.dumps(tdee) if tdee is not None else None}] if alvo else [])
+            entradas = (alvo or {}).get("inputs_json") or {}
+            colunas = {"tdee_json": entradas.get("tdee"), "forecast_json": entradas.get("forecast"),
+                       "tdee_override_json": (entradas.get("day_context") or {}).get("tdee_override_kcal")}
+            return self._result([{k: json.dumps(v) if v is not None else None for k, v in colunas.items()}] if alvo else [])
         if sql == schema_mod.tables_sql(1) and p == (phase_mod.TABLE,):
             return self._result([{"n": 1 if db.phase_periods_table else 0}])
         if sql in (phase_mod.LIST_SQL, phase_mod.ACTIVE_SQL, phase_mod.ACTIVE_FOR_UPDATE_SQL, phase_mod.BY_ID_SQL,
