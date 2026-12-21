@@ -1217,6 +1217,9 @@ BREAKDOWN_STRENGTH: Final[str] = "training"  # a força, já LÍQUIDA do repouso
 BREAKDOWN_EXTRAS: Final[str] = "extras"
 BREAKDOWN_NEAT: Final[str] = "neat"  # #591: passos × kcal/passo
 BREAKDOWN_CARDIO_FORECAST: Final[str] = "cardio_forecast"  # #606: extra de cardio com passos previsto (estimado), só hoje
+# #622: gasto do dia previsto pelo histórico (#598, `tdee_override_kcal`): resíduo estimado = total − base do modo − demais
+# parcelas. COM SINAL (a média histórica pode ficar abaixo da base + passos do dia) e omitido se zero.
+BREAKDOWN_HISTORY_FORECAST: Final[str] = "history_forecast"
 BREAKDOWN_NOTE_NEAT_STEPS_AVG7: Final[str] = "neat_steps_avg7"
 BREAKDOWN_ACTIVITY_PREFIX: Final[str] = "activity_"  # `activity_<n>`: uma parcela por atividade do Intervals
 BREAKDOWN_NOTE_INCLUDED: Final[str] = "training_included_in_factor"
@@ -1302,13 +1305,18 @@ def _activity_parts(extra_items: Any) -> list[tuple[str, float]]:
 
 
 def tdee_breakdown(
-    tdee_result: "TdeeResult", extra_kcal: Any, basis: "TdeeBasis", extra_items: Any = ()
+    tdee_result: "TdeeResult", extra_kcal: Any, basis: "TdeeBasis", extra_items: Any = (), history_forecast: bool = False
 ) -> Optional[TdeeBreakdown]:
     """Decompõe o gasto do dia em parcelas que fecham o total. `tdee_result` é o do dia (modo EFETIVO: o automático
     sincronizado vem como explícito, com `training_kcal` = força + extras; o embutido e o fallback ignoram o treino);
     `extra_kcal` são as atividades do Intervals já somadas; `extra_items` (opcional, `ExtraActivityKcal.to_dict()["items"]`)
     quebra os extras em UMA parcela por atividade, com o nome do Intervals; `basis` diz se é clássico, automático ou
-    fallback. `None` sem TMB ou fator (gasto desconhecido). Parcela zero é omitida; a base sempre entra e fecha o total."""
+    fallback. `None` sem TMB ou fator (gasto desconhecido). Parcela zero é omitida; a base sempre entra e fecha o total.
+    `history_forecast` (#622): o total é a previsão pelo histórico (#598); a base volta a ser a do modo e o resto vira a
+    parcela `BREAKDOWN_HISTORY_FORECAST` (só apresentação: total, metas e hash não mudam)."""
+    if history_forecast:
+        quebra = tdee_breakdown(tdee_result, extra_kcal, basis, extra_items)
+        return None if quebra is None else _with_history_forecast(quebra, tdee_result.base_kcal)
     total = tdee_result.kcal
     if total is None or tdee_result.base_kcal is None:
         return None  # inclui o adaptativo sem estimativa (sem `adaptive` e sem fator)
@@ -1342,6 +1350,18 @@ def tdee_breakdown(
         partes.append(BreakdownPart(BREAKDOWN_STRENGTH, forca))
     partes.extend(extras_parcelas)
     return TdeeBreakdown(parts=tuple(partes), base=BreakdownBase.ROUTINE, notes=(), total_kcal=total_pub)
+
+
+def _with_history_forecast(quebra: TdeeBreakdown, base_kcal: Optional[float]) -> TdeeBreakdown:
+    """#622: a base (sempre `parts[0]`, em todos os modos) volta a ser a do modo arredondada (TMB no NEAT; TMB × fator no
+    explícito/automático/embutido; gasto adaptativo médio no adaptativo) e o que ela absorvia da previsão vira parcela
+    própria, com sinal. A soma continua igual ao total publicado."""
+    if base_kcal is None:
+        return quebra
+    base = _round_step(base_kcal)
+    residuo = quebra.parts[0].kcal - base
+    previsao = (BreakdownPart(BREAKDOWN_HISTORY_FORECAST, residuo),) if residuo != 0 else ()
+    return replace(quebra, parts=(replace(quebra.parts[0], kcal=base), *quebra.parts[1:], *previsao))
 
 
 def _neat_breakdown(tdee_result: "TdeeResult", extra_kcal: Any, extra_items: Any, total_pub: float) -> TdeeBreakdown:
@@ -1459,13 +1479,13 @@ def tdee_result_from_stored(tdee: Mapping[str, Any]) -> Optional[TdeeResult]:
 
 
 def tdee_breakdown_from_stored(
-    tdee: Mapping[str, Any], extra_kcal: Any, basis: "TdeeBasis", extra_items: Any = ()
+    tdee: Mapping[str, Any], extra_kcal: Any, basis: "TdeeBasis", extra_items: Any = (), history_forecast: bool = False
 ) -> Optional[TdeeBreakdown]:
     """Composição do gasto do DIA a partir do que está GRAVADO na meta (`inputs_json.tdee`), para todos os modos.
     Mesma saída de `tdee_breakdown` (é a mesma função por baixo: nada de regra duplicada); soma das parcelas == total.
     `None` se o dict gravado estiver incompleto."""
     resultado = tdee_result_from_stored(tdee)
-    return None if resultado is None else tdee_breakdown(resultado, extra_kcal, basis, extra_items)
+    return None if resultado is None else tdee_breakdown(resultado, extra_kcal, basis, extra_items, history_forecast)
 
 
 def _adaptive_breakdown(partes: AdaptiveParts, total_pub: float) -> TdeeBreakdown:

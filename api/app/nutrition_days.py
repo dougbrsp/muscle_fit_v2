@@ -83,6 +83,7 @@ from .nutrition_targets_service import (
     UserInputs,
     load_published_plans,
     load_user_inputs,
+    read_stored_energy,
     read_stored_tdee,
 )
 from .request_models import ActivityCorrectionIn, NutritionDayIn
@@ -265,8 +266,9 @@ def _late_activity(cur: Any, user_id: int, day: date, today: date, meta: dict[st
         return None
 
 
+FORECAST_KEY = "forecast"  # #622: marcador do dia previsto pelo histórico (`labels.history_forecast_public`); só com previsão
 REALIZED_KEY = "realized_imported"  # chave interna de `energy_detail` (sai do corpo; vira `training.realized_imported_activities`)
-_NOT_READ: Any = object()  # `energy_detail`: o `tdee` gravado ainda não foi lido por quem chama
+_NOT_READ: Any = object()  # `energy_detail`: o gasto gravado (`read_stored_energy`) ainda não foi lido por quem chama
 
 
 def energy_detail(
@@ -279,8 +281,10 @@ def energy_detail(
     execuções do sync, TMB recente, trava de descanso e modo da kcal do plano que vale no dia), com o selo
     confirmado/pendente; `energy` = o retrato do dia já gravado (só plano adaptativo). Sem meta no dia: tudo `null`.
     Dia fora do horizonte do histórico (`adaptive_energy.REPLAY_HISTORY_DAYS` dias terminando hoje) ou sem Intervals
-    importado: `activities` é `null`. Cada parte falha sozinha (vira `null`, log só com o tipo da exceção). Custo: 1 SELECT
-    da composição; sem Intervals +1 (plano) +1 (prova de sincronização); com Intervals, além disso, a carga do histórico
+    importado: `activities` é `null`. Cada parte falha sozinha (vira `null`, log só com o tipo da exceção). `forecast` (#622)
+    = marcador do gasto previsto pelo histórico, lido da mesma linha gravada (sem o Modelo atual). Custo: 1 SELECT da
+    composição, que já traz a previsão e o marcador (`read_stored_energy`; 0 se a rota passou `gravado_lido`);
+    sem Intervals +1 (plano) +1 (prova de sincronização); com Intervals, além disso, a carga do histórico
     SEM perfil/medidas (reaproveita `entradas`, já lidas pela rota): refeições, TMB gravada, atividades do horizonte,
     execuções e fuso."""
     detalhe: dict[str, Any] = {
@@ -290,12 +294,26 @@ def energy_detail(
         return detalhe
     detalhe["energy"] = meta.get("energy")
     try:
-        gravado = read_stored_tdee(cur, user_id, day) if gravado_lido is _NOT_READ else gravado_lido
+        registro = read_stored_energy(cur, user_id, day) if gravado_lido is _NOT_READ else gravado_lido
+        gravado = registro.tdee if registro is not None else None
         base = TdeeBasis(meta.get("tdee_basis") or TdeeBasis.CLASSIC.value)
         extra = (meta.get("extra_activity") or {}).get("kcal")
         itens_extra = (meta.get("extra_activity") or {}).get("items")
+        # #622: gasto previsto pelo histórico (#598) gravado na meta, em qualquer dia: base do modo + parcela de previsão e
+        # o marcador gravado (tipo do dia e N). Linha antiga sem marcador: rótulo genérico.
+        previsto = gravado is not None and registro.is_history_forecast
+        rotulo_previsao = None
+        if previsto:
+            marcador = registro.forecast or {}
+            detalhe[FORECAST_KEY] = nutrition_labels.history_forecast_public(
+                day.weekday(), marcador.get("day_kind"), marcador.get("sample_size")
+            )
+            rotulo_previsao = detalhe[FORECAST_KEY]["label"]
         if gravado is not None:
-            detalhe["breakdown"] = nutrition_labels.tdee_breakdown_public(tdee_breakdown_from_stored(gravado, extra, base, itens_extra))
+            detalhe["breakdown"] = nutrition_labels.tdee_breakdown_public(
+                tdee_breakdown_from_stored(gravado, extra, base, itens_extra, history_forecast=previsto),
+                rotulo_previsao,
+            )
     except Exception as erro:  # noqa: BLE001 - seção aditiva: o diário não cai por causa dela
         logger.warning("nutrition.day_breakdown_failed error=%s", type(erro).__name__)
     try:
@@ -378,8 +396,8 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
         desconta = False
         if meta:
             try:
-                gravado = read_stored_tdee(cur, aluno, local_date)
-                desconta = (gravado or {}).get("mode") in {m.value for m in TDEE_MODES_TRAINING_APART}
+                gravado = read_stored_energy(cur, aluno, local_date)  # 1 SELECT, reaproveitado por `energy_detail`
+                desconta = (gravado.tdee or {}).get("mode") in {m.value for m in TDEE_MODES_TRAINING_APART}
             except Exception as erro:  # noqa: BLE001 - sem o modo gravado o treino segue bruto; a seção de explicação trata a falha
                 gravado = _NOT_READ
                 logger.warning("nutrition.day_stored_tdee_failed error=%s", type(erro).__name__)
@@ -394,7 +412,7 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
         # #606: só com meta NEAT; quando o campo vem (previsão aplicada no gasto gravado ou dispensa gravada) é do dono `neat`.
         dispensada = None
         if neat_mod.cardio_forecast_applies(local_date, hoje, False) and (meta or {}).get("tdee_basis") == TdeeBasis.NEAT_STEPS.value:
-            neat_gravado = (gravado.get("neat") if isinstance(gravado, dict) else None) or {}
+            neat_gravado = ((gravado.tdee if gravado is not _NOT_READ else None) or {}).get("neat") or {}
             dispensada = neat_mod.cardio_forecast_dismissal_state(
                 local_date, hoje, neat_gravado.get("cardio_forecast_kcal"), _cardio_forecast_dismissed(cur, aluno, local_date)
             )

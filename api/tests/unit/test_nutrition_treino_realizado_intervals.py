@@ -230,7 +230,7 @@ def test_build_day_move_a_chave_interna_para_training_e_nao_vaza(monkeypatch):
     m(days_mod, "meals_public", lambda *a, **k: [])
     m(days_mod, "_read_day_log", lambda *a, **k: None)
     m(days_mod, "load_user_inputs", lambda *a, **k: SimpleNamespace(sessions={}, series=None))
-    m(days_mod, "read_stored_tdee", lambda *a, **k: None)
+    m(days_mod, "read_stored_energy", lambda *a, **k: svc.StoredEnergy())
     m(days_mod, "energy_detail", lambda *a, **k: {days_mod.REALIZED_KEY: realizadas, "activities": None})
     m(days_mod.adjustments, "read_closure", lambda *a, **k: None)
     m(days_mod, "_late_activity", lambda *a, **k: None)
@@ -240,3 +240,26 @@ def test_build_day_move_a_chave_interna_para_training_e_nao_vaza(monkeypatch):
     assert days_mod.REALIZED_KEY not in corpo["energy_detail"]
     assert corpo["training"]["realized_imported_activities"] == realizadas
     assert corpo["training"]["planned_training"] is None
+
+
+def test_build_day_dispensa_do_cardio_previsto_le_o_neat_do_registro_gravado(monkeypatch):
+    """#622: `read_stored_energy` devolve `StoredEnergy`; o estado da dispensa (#606) sai do `tdee.neat` gravado."""
+    meta = {"kcal_target": 2500.0, "planned_training_kcal": None, "tdee_basis": "neat_steps", "extra_activity": None}
+    m = monkeypatch.setattr
+    m(days_mod, "fetch_target_user", lambda cur, aluno: {"id": aluno})
+    m(days_mod, "_today_for", lambda conn, aluno: HOJE)
+    m(days_mod, "ensure_diary_targets", lambda *a, **k: SimpleNamespace(rows={HOJE: meta}, actions={HOJE: SimpleNamespace(value="kept")}))
+    m(days_mod, "read_meal_rows", lambda *a, **k: [])
+    m(days_mod, "meals_public", lambda *a, **k: [])
+    m(days_mod, "_read_day_log", lambda *a, **k: None)
+    m(days_mod, "load_user_inputs", lambda *a, **k: SimpleNamespace(sessions={}, series=None))
+    gravado = svc.StoredEnergy(tdee={"mode": "neat_steps", "neat": {"cardio_forecast_kcal": 120}})
+    m(days_mod, "read_stored_energy", lambda *a, **k: gravado)
+    m(days_mod, "energy_detail", lambda *a, **k: {days_mod.REALIZED_KEY: None, "activities": None})
+    m(days_mod, "_cardio_forecast_dismissed", lambda *a, **k: False)
+    m(days_mod.adjustments, "read_closure", lambda *a, **k: None)
+    m(days_mod, "_late_activity", lambda *a, **k: None)
+    m(planned, "has_table", lambda cur: True)
+    m(planned, "read_active", lambda *a, **k: None)
+    corpo = days_mod.build_day(_Conn(), 2, HOJE)
+    assert corpo["cardio_forecast_dismissed"] is False

@@ -214,6 +214,11 @@ class PlannedTraining:
         return {"minutes": self.minutes, "source": self.source}
 
 
+def history_forecast_applied(tdee_override_kcal: Optional[float]) -> bool:
+    """#622: há gasto previsto pelo histórico (`DayContext.tdee_override_kcal`, também o valor lido da meta gravada)."""
+    return tdee_override_kcal is not None
+
+
 @dataclass(frozen=True)
 class DayContext:
     """O que o dia tem: treino (kcal informada / duração / tipo), fase e a
@@ -256,6 +261,11 @@ class DayContext:
     # #606: só no plano NEAT e só HOJE: extra de cardio com passos previsto (`neat.cardio_forecast_kcal`, já sem a dispensa
     # do dia); o motor o descarta se houver sessão real importada. Só no hash quando informado.
     cardio_forecast_kcal: Optional[float] = None
+
+    @property
+    def is_history_forecast(self) -> bool:
+        """#622: o dia é previsto pelo histórico (#598): único predicado, usado por quem rotula a previsão."""
+        return history_forecast_applied(self.tdee_override_kcal)
 
     def to_dict(self) -> dict[str, Any]:
         extras = {"extra_activities": [item.to_dict() for item in self.extra_activities]} if self.extra_activities else {}
