@@ -49,6 +49,11 @@ _SECRETS = [
     # ilegivel, a variavel fica ausente e o cold start segue (best-effort
     # abaixo); quem consome responde 503 (plano de nutricao, secao 8.1).
     ("USDA_API_KEY", "USDA_API_KEY_SECRET_ARN"),
+    # Nutricao: credenciais da FatSecret Platform API (`musclefit/fatsecret_client_id` e
+    # `musclefit/fatsecret_client_secret`, #618), so na api-core. Sem ARN (DEV, testes): no-op;
+    # a busca da FatSecret fica indisponivel e as fontes locais seguem.
+    ("FATSECRET_CLIENT_ID", "FATSECRET_CLIENT_ID_SECRET_ARN"),
+    ("FATSECRET_CLIENT_SECRET", "FATSECRET_CLIENT_SECRET_SECRET_ARN"),
 ]
 
 

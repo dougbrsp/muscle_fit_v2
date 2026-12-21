@@ -67,6 +67,7 @@ import type {
   RecipeSavePayload,
   RecipeVersionSummary,
   UsdaSearchResponse,
+  FatSecretSearchResponse,
 } from './nutrition-types';
 
 export const nutritionKeys = {
@@ -336,7 +337,18 @@ export function promoteFood(foodId: number): Promise<FoodItem> {
 
 export const externalFoodKeys = {
   usdaSearch: (q: string) => ['nutrition-usda-search', q] as const,
+  fatsecretSearch: (q: string) => ['nutrition-fatsecret-search', q] as const,
 };
+
+/** Busca por nome na FatSecret (edição Basic, dados em inglês). `unavailable` não é erro. */
+export function searchFatSecretFoods(q: string): Promise<FatSecretSearchResponse> {
+  return apiFetch<FatSecretSearchResponse>(`/nutrition/foods/fatsecret/search?${new URLSearchParams({ q }).toString()}`);
+}
+
+/** Importa um item da FatSecret para o catálogo. 503 indisponível; 404; 422 `fatsecret_no_metric_serving`. */
+export function importFatSecretFood(foodId: string): Promise<ExternalFoodResponse> {
+  return apiFetch<ExternalFoodResponse>(`/nutrition/foods/fatsecret/${encodeURIComponent(foodId)}/import`, { method: 'POST' });
+}
 
 /** Código de barras: catálogo (cache) ou Open Food Facts. 404 = produto desconhecido; 429 = limite do dia. */
 export function lookupBarcode(ean: string): Promise<BarcodeLookupResponse> {

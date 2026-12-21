@@ -1,5 +1,5 @@
 """RBAC dos alimentos na nutricao (ADR 0011, lote 2D-2), por HTTP: catalogo (`nutrition_foods`),
-fontes externas, preferidos e foto de rotulo (19 rotas).
+fontes externas, preferidos e foto de rotulo (21 rotas; #618: + FatSecret).
 
 O resolvedor REAL de permissoes roda sobre um banco falso de concessoes (`access_service._db`). As
 concessoes dos papeis (usuario, personal trainer, admin) vem de `DEFAULT_GRANTS_BY_GROUP`; os
@@ -70,6 +70,10 @@ ROTAS = [
      "nutricao.alimentos", "ver", 200),
     ("usda-import", "post", "/nutrition/foods/usda/{fdc_id}/import", "/nutrition/foods/usda/173161/import", None,
      "nutricao.alimentos", "editar", 201),
+    ("fatsecret-search", "get", "/nutrition/foods/fatsecret/search", "/nutrition/foods/fatsecret/search?q=rice", None,
+     "nutricao.alimentos", "editar", 200),
+    ("fatsecret-import", "post", "/nutrition/foods/fatsecret/{food_id}/import", "/nutrition/foods/fatsecret/33691/import",
+     None, "nutricao.alimentos", "editar", 201),
     ("fav-list", "get", "/nutrition/favorites", "/nutrition/favorites", None, "nutricao.alimentos", "ver", 200),
     ("fav-add", "post", "/nutrition/favorites", "/nutrition/favorites", {"food_id": 2}, "nutricao.alimentos", "editar", 201),
     ("fav-reorder", "post", "/nutrition/favorites/reorder", "/nutrition/favorites/reorder", {"food_ids": [1]},
@@ -82,7 +86,7 @@ ROTAS = [
 ]
 SEM_PROMOTE = [r for r in ROTAS if r[0] != "promote"]
 ESCRITAS_ALIMENTOS = [r for r in ROTAS if r[1] != "get" and r[5] == "nutricao.alimentos"]
-ESCRITAS = [r for r in ROTAS if r[1] != "get"]
+ESCRITAS = [r for r in ROTAS if r[1] != "get" or r[6] == "editar"]  # inclui a busca FatSecret (GET com editar)
 DELETES = [r for r in ROTAS if r[1] == "delete"]
 ROTAS_IA = [r for r in ROTAS if r[5] == "ia.nutricao"]
 
@@ -273,6 +277,14 @@ def ctx(monkeypatch):
     monkeypatch.setattr(ext, "usda_search", lambda body: payloads.load(payloads.USDA_SEARCH))
     monkeypatch.setattr(ext, "usda_food", lambda fdc_id: payloads.load(payloads.USDA_SR_LEGACY))
     monkeypatch.setenv(ext.USDA_API_KEY_ENV, "chave-de-teste")
+    # #618: FatSecret sem rede nem credencial.
+    monkeypatch.setattr(ext, "ensure_fatsecret_configured", lambda: None)
+    monkeypatch.setattr(ext, "count_fatsecret_detail", lambda user_id: True)
+    monkeypatch.setattr(ext, "fatsecret_search", lambda termo, uid=None: {"foods": {"total_results": "0"}})
+    monkeypatch.setattr(ext, "fatsecret_food", lambda fid: {"food": {"food_id": fid, "food_name": "Oatmeal", "servings": {
+        "serving": {"serving_id": "10", "serving_description": "1 cup", "metric_serving_amount": "200.000",
+                    "metric_serving_unit": "g", "is_default": "1", "calories": "100", "carbohydrate": "20",
+                    "protein": "4", "fat": "1"}}}})
     quota = Quota(monkeypatch)
     app = FastAPI()
     for modulo in MODULOS:
@@ -515,7 +527,10 @@ def test_grupo_so_com_ver_e_negado_em_toda_escrita(ctx, rota):
     assert db.queries == [] and quota.eventos == []
 
 
-@pytest.mark.parametrize("rota", [r for r in ROTAS if r[1] == "get"], ids=_ids([r for r in ROTAS if r[1] == "get"]))
+LEITURAS_VER = [r for r in ROTAS if r[1] == "get" and r[6] == "ver"]  # a busca FatSecret (#618) exige editar
+
+
+@pytest.mark.parametrize("rota", LEITURAS_VER, ids=_ids(LEITURAS_VER))
 def test_grupo_so_com_ver_le_o_que_ver_cobre(ctx, rota):
     client, state, _, db, _ = ctx
     _como(state, SO_VER)
@@ -591,14 +606,14 @@ def _rotas_vivas():
     return vivas
 
 
-def test_as_rotas_vivas_dos_4_modulos_sao_19_e_batem_com_a_tabela():
+def test_as_rotas_vivas_dos_4_modulos_sao_21_e_batem_com_a_tabela():
     vivas = _rotas_vivas()
-    assert len(vivas) == 19 and len(set(vivas)) == 19
+    assert len(vivas) == 21 and len(set(vivas)) == 21
     assert set(vivas) == {(r[1], r[2]) for r in ROTAS}
 
 
 @pytest.mark.parametrize("metodo,modelo", _rotas_vivas(), ids=lambda v: v)
-def test_usuario_sem_grupo_e_negado_nas_19_rotas_vivas(ctx, metodo, modelo):
+def test_usuario_sem_grupo_e_negado_nas_21_rotas_vivas(ctx, metodo, modelo):
     client, state, perms, db, quota = ctx
     rota = next(r for r in ROTAS if (r[1], r[2]) == (metodo, modelo))
     _como(state, SEM_GRUPO)

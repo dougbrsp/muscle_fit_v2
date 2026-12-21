@@ -679,6 +679,24 @@ export type UsdaSearchItem = {
 
 export type UsdaSearchResponse = { query: string; total_hits: number | null; items: UsdaSearchItem[] };
 
+/** Item de `GET /nutrition/foods/fatsecret/search` (edição Basic: só nome, marca e descrição). */
+export type FatSecretSearchItem = {
+  food_id: string;
+  name: string;
+  brand: string | null;
+  food_type: string | null;
+  description: string | null;
+};
+
+/** `unavailable` = fonte fora do ar ou sem cota: `items` vem vazio e não é erro. */
+export type FatSecretSearchResponse = {
+  query: string;
+  total_hits: number | null;
+  items: FatSecretSearchItem[];
+  unavailable: boolean;
+  attribution: { text: string; url: string };
+};
+
 // ---------------------------------------------------------------------------
 // Diário de refeições (Lote L4): respostas de `api/app/nutrition_meals.py` e
 // `api/app/nutrition_days.py`. Nutrientes com os códigos da RDC 429 do motor
@@ -1383,3 +1401,24 @@ export type RecipeListItem = {
 export type RecipeScope = 'mine' | 'public' | 'favorites';
 
 export type RecipeListResponse = { items: RecipeListItem[] };
+
+/** Bloco `current_week_progress` de `GET /nutrition/dashboard` (#617): números prontos do motor `weekly_budget`. */
+export type CurrentWeekProgress = {
+  target_kcal: number | null;
+  consumed_kcal: number;
+  remaining_kcal: number | null;
+  excess_kcal: number | null;
+  /** Fração da meta (1 = 100%). */
+  consumed_share: number | null;
+  days: Array<{
+    local_date: string;
+    target_kcal: number | null;
+    consumed_kcal: number | null;
+    is_future: boolean;
+    intake_incomplete: boolean;
+  }>;
+  limitations: NutritionLimitation[];
+};
+
+/** `NutritionDashboard` ainda sem o campo no tipo dono; ausente em backend antigo. */
+export type WithWeekProgress = { current_week_progress?: CurrentWeekProgress | null };

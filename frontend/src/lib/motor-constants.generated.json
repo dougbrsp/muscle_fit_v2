@@ -1698,6 +1698,7 @@
       "taco",
       "usda",
       "off",
+      "fatsecret",
       "tbca_manual",
       "user",
       "label_photo",
@@ -1708,6 +1709,7 @@
       "taco": "TACO 4ª ed.",
       "usda": "USDA FoodData Central",
       "off": "Open Food Facts",
+      "fatsecret": "FatSecret",
       "tbca_manual": "TBCA (digitado)",
       "user": "Cadastro próprio",
       "label_photo": "Foto do rótulo",
@@ -1749,12 +1751,14 @@
     "food_citations": {
       "taco": "Núcleo de Estudos e Pesquisas em Alimentação (NEPA-UNICAMP). Tabela Brasileira de Composição de Alimentos – TACO. 4. ed. rev. e ampl. Campinas: NEPA-UNICAMP, 2011. 161 p.",
       "usda": "U.S. Department of Agriculture, Agricultural Research Service. FoodData Central, 2019. fdc.nal.usda.gov.",
-      "off": "Contém informações do Open Food Facts (https://world.openfoodfacts.org), disponibilizadas sob a Open Database License (ODbL)."
+      "off": "Contém informações do Open Food Facts (https://world.openfoodfacts.org), disponibilizadas sob a Open Database License (ODbL).",
+      "fatsecret": "Powered by fatsecret (https://www.fatsecret.com)."
     },
     "food_licenses": {
       "taco": "Reprodução total ou parcial permitida desde que citada a fonte (NEPA-UNICAMP).",
       "usda": "CC0 1.0 Universal (domínio público).",
-      "off": "Open Database License (ODbL) v1.0; conteúdo individual sob a Database Contents License (DbCL) v1.0."
+      "off": "Open Database License (ODbL) v1.0; conteúdo individual sob a Database Contents License (DbCL) v1.0.",
+      "fatsecret": "Dados da FatSecret Platform API (edição Basic), sob os termos de uso da FatSecret; a atribuição \"Powered by fatsecret\" é obrigatória."
     },
     "usda_data_types": [
       "Foundation",

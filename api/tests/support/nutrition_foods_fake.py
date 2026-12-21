@@ -427,6 +427,11 @@ class FakeCursor:
                     if r["source"] == fonte and r["owner_user_id"] is None and r["barcode"]
                     and r["created_by"] == usuario and r["created_at"] >= inicio)
             self._rows = [{"n": n}]
+        elif sql == external.FATSECRET_IMPORTS_TODAY_SQL:
+            fonte, usuario, inicio = p
+            n = sum(1 for r in db.foods.values() if r["source"] == fonte and r["owner_user_id"] is None
+                    and r["created_by"] == usuario and r["created_at"] >= inicio)
+            self._rows = [{"n": n}]
         elif sql == external.INSERT_EXTERNAL_FOOD_SQL:
             dados = dict(zip(external._IMPORT_COLUMNS, p))
             if any(r["source"] == dados["source"] and r["source_id"] == dados["source_id"] for r in db.foods.values()):
