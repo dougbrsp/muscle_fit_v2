@@ -220,6 +220,8 @@ export type NutritionWeeklyBalanceDay = {
   cap_applied: boolean;
   /** Dia passado com meta gravada: não muda. */
   fixed: boolean;
+  /** #623: dia de fase de manutenção (refeed/diet break), fora da redistribuição. */
+  phase_fixed?: boolean;
 };
 
 /** Bloco `weekly_balance` da meta e da prévia; só vem com o equilíbrio ativo. */
@@ -233,6 +235,16 @@ export type NutritionWeeklyBalance = {
   cap_kcal: number | null;
   limitations: NutritionLimitation[];
   days: NutritionWeeklyBalanceDay[];
+  /** #623: decomposição do déficit, em kcal/semana (positivo = abaixo do gasto); pronta da API. */
+  prescribed_weekly_deficit_kcal?: number | null;
+  phase_discount_kcal?: number | null;
+  /** Positivo = o ciclo de carboidratos somou kcal (menos déficit). */
+  cycle_delta_kcal?: number | null;
+  target_weekly_deficit_kcal?: number | null;
+  /** Fração do peso por semana, sem arredondamento. */
+  effective_weekly_rate?: number | null;
+  configured_rate?: number | null;
+  energy_density_kcal_per_kg?: number | null;
 };
 
 /** Meta de um dia — calculada (preview) ou materializada (`nutrition_daily_targets`). */
@@ -1422,3 +1434,13 @@ export type CurrentWeekProgress = {
 
 /** `NutritionDashboard` ainda sem o campo no tipo dono; ausente em backend antigo. */
 export type WithWeekProgress = { current_week_progress?: CurrentWeekProgress | null };
+
+/** #623: campos de déficit do check-in que a API traz além de `Checkin` (check-in antigo não os tem). */
+export type CheckinWeeklyDeficitFields = {
+  summary?: {
+    prescribed_weekly_deficit_kcal?: number | null;
+    target_weekly_deficit_kcal?: number | null;
+    executed_weekly_deficit_kcal?: number | null;
+  } | null;
+  weekly_deficit_items?: NutritionLimitation[];
+};

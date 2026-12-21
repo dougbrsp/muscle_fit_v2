@@ -166,6 +166,8 @@ def test_gera_uma_proposta_por_semana_mesmo_com_aberturas_concorrentes(db):
     assert ck["proposal"]["change_items"][0]["field"] == "weekly_rate_share"
     assert ck["expires_on"] == (HOJE + timedelta(days=wc.PROPOSAL_VALIDITY_DAYS)).isoformat()
     assert ck["summary"]["complete_days"] == 7 and len(ck["days"]) == 7
+    assert {"prescribed_weekly_deficit_kcal", "target_weekly_deficit_kcal", "executed_weekly_deficit_kcal"} <= set(ck["summary"])  # #623
+    assert isinstance(ck["weekly_deficit_items"], list)
     for _ in range(3):  # aberturas seguintes (e simultâneas) leem a mesma linha
         assert cliente.get("/nutrition/checkin").json()["checkin"]["id"] == ck["id"]
     assert db.checkin_inserts == 1 and len(db.checkins) == 1

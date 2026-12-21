@@ -54,6 +54,7 @@ from typing import Any, Final, Optional, Sequence
 from . import bmr as bmr_mod
 from . import energy_expenditure as ee
 from . import neat
+from . import weekly_balance as wbal_mod
 from .adaptive_energy import CONFIDENCE_MEDIUM_FROM, AdaptiveEnergyState, DayEnergyEstimate, estimate_for_day
 from .adaptive_tdee import MIN_WEIGHT_SPAN_DAYS, PREFERRED_WINDOW_DAYS, AdaptiveTdee, observed_tdee, weight_trend
 from .anthropometrics import Subject, positive_number
@@ -360,9 +361,12 @@ class WeekSummary:
     lean_trend: BodyTrend
     fat_trend: BodyTrend
     observed_tdee: dict[str, Any]
+    # #623: prescrito, das metas e executado (dono: `wbal_mod.week_deficits`). None = check-in antigo.
+    deficits: Optional[wbal_mod.WeekDeficits] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            **(self.deficits.to_dict() if self.deficits is not None else {}),
             "complete_days": self.complete_days,
             "days_with_target": self.days_with_target,
             "mean_intake_kcal": self.mean_intake_kcal,
@@ -888,6 +892,12 @@ def _summary(
         lean_trend=lean,
         fat_trend=fat,
         observed_tdee=observado.to_dict(),
+        deficits=wbal_mod.week_deficits(
+            wbal_mod.configured_weekly_rate(inputs.settings.strategy_params()), inputs.subject.weight_kg, fat_mass,
+            [(b, a) for a, b in pares],
+            [(float(d.tdee_kcal), float(d.intake.kcal)) for d in completos if positive_number(d.tdee_kcal) is not None and d.intake.kcal is not None],  # type: ignore[arg-type, union-attr]
+            MIN_COMPLETE_DAYS,
+        ),
     )
     return resumo, len(completos), gordura
 

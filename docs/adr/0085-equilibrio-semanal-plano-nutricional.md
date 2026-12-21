@@ -29,3 +29,20 @@ Planos publicados não mudam: a coluna nasce 0 (desligado) e a distribuição s�
 ## Riscos
 
 Ativar no meio da semana faz os dias restantes compensarem metas gravadas pela regra antiga. O dia passado é recalculado até congelar (dois dias após a data); depois a meta gravada fica e o dia fixo usa o alvo pré-ciclo. Sem Modelo com dias da semana, o treino futuro não é previsto (`weekly_balance_no_forecast`).
+
+## Adendo #623 (21/12/2026): dia de fase fixo e decomposição do déficit
+
+Decisão do mantenedor (opção A+B da issue #623):
+
+- **Dia de fase fixo.** O dia de fase de manutenção (refeed ou diet break num plano que não é de manutenção, regra `daily_target.maintenance_phase_applies`) entra no `distribute` fixo no alvo de manutenção, com as guardas de piso e teto, e fica fora da redistribuição. O alvo semanal W não muda. Os dias livres de corte repartem W menos os fixos, então o refeed fica com déficit 0 e os dias de corte cumprem o prescrito proporcional. Antes, o refeed era diluído e saía com déficit.
+- **Campos novos no bloco da semana** (`WeekDistribution.to_dict`, em `weekly_balance` da meta do dia e da prévia do plano), em kcal/semana, com déficit positivo = abaixo do gasto:
+  - `prescribed_weekly_deficit_kcal`: soma do déficit que o motor daria a cada dia sem a fase (≈ 7 × D pela densidade do motor); fora do cutting por ritmo (`configured_rate` nulo) vem nulo, junto de `phase_discount_kcal`.
+  - `phase_discount_kcal`: déficit que os dias de fase deixam de fazer.
+  - `cycle_delta_kcal`: kcal que o ciclo de carboidratos e os tetos diários somaram à semana (positivo = menos déficit).
+  - `target_weekly_deficit_kcal`: soma de (gasto − meta final).
+  - `effective_weekly_rate`, `configured_rate` (só no cutting por ritmo) e `energy_density_kcal_per_kg`. A taxa efetiva usa a referência: peso e massa gorda do domingo da semana.
+  - Por dia, `phase_fixed`.
+  - Identidade aproximada: prescrito − desconto − Δ ciclo ≈ déficit das metas. O resíduo vem de dia passado gravado ou de corte por piso/teto.
+- **`rate_applied`.** O `rate_applied` do dia redistribuído segue o delta real (`energy_density.weekly_rate_share_for_daily_kcal`); negativo significa superávit. O dia sem ritmo, como o de fase, continua `None`.
+- **Check-in semanal.** O resumo (`WeekSummary.to_dict`) traz `prescribed_weekly_deficit_kcal`, `target_weekly_deficit_kcal`, `executed_weekly_deficit_kcal` e `weekly_deficit_limitations` (dono `weekly_balance.week_deficits`). O executado só sai com os dias completos mínimos da semana válida. A rota de detalhe expõe `weekly_deficit_items` com rótulos. Check-in antigo não tem as chaves (nulo).
+- **Impacto em produção.** Medição de 21/12/2026, só leitura: 1 usuário com plano publicado e `weekly_balance` ligado, 0 planos publicados com padrão de fase; 1 período ativo de refeed (24 e 25/12). Mudam só as metas não congeladas da semana de 21 a 27/12 desse usuário: o refeed passa ao nível de manutenção e os dias de corte descem, com a soma semanal igual. Em semanas sem fase, kcal e hash ficam idênticos; muda só `rate_applied` no payload ao vivo. Sem migração e sem mudança de `ENGINE_VERSION`.
