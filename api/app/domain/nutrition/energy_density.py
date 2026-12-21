@@ -74,3 +74,11 @@ def weekly_kg_for_daily_kcal(daily_kcal: Any, fat_mass_kg: Any) -> Optional[floa
     if densidade is None or positive_number(densidade) is None:
         return None
     return kcal * DAYS_PER_WEEK / densidade
+
+
+def weekly_rate_share_for_daily_kcal(daily_kcal: Any, weight_kg: Any, fat_mass_kg: Any) -> Optional[float]:
+    """Ritmo semanal (fração do peso, positivo = perda) implicado por um déficit diário (#623: o `rate_applied` do dia
+    redistribuído e a taxa efetiva da semana). None sem peso ou sem massa gorda."""
+    kg = weekly_kg_for_daily_kcal(daily_kcal, fat_mass_kg)
+    peso = positive_number(weight_kg)
+    return kg / peso if kg is not None and peso is not None else None

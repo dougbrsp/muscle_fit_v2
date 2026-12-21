@@ -91,3 +91,26 @@ describe('CheckinReview', () => {
     expect(html).toContain('O plano mudou depois desta proposta.');
   });
 });
+
+describe('CheckinReview: déficits da semana (#623)', () => {
+  it('mostra os três déficits lado a lado e as limitações', () => {
+    const html = render(
+      checkin({
+        summary: { complete_days: 6, prescribed_weekly_deficit_kcal: 3850, target_weekly_deficit_kcal: 3700, executed_weekly_deficit_kcal: 2100 } as never,
+        weekly_deficit_items: [{ code: 'weekly_deficit_partial_week', label: 'Déficit das metas estimado pela média.' }],
+      } as never),
+    );
+    expect(html).toContain('checkin-weekly-deficits');
+    expect(html).toContain('Prescrito');
+    expect(html).toContain('Das metas');
+    expect(html).toContain('Executado');
+    expect(html).toContain('Déficit das metas estimado pela média.');
+  });
+
+  it('null mostra traço e sem nenhum dado o bloco some', () => {
+    const parcial = render(checkin({ summary: { complete_days: 6, prescribed_weekly_deficit_kcal: 3850, executed_weekly_deficit_kcal: null } as never }));
+    expect(parcial).toContain('checkin-weekly-deficits');
+    expect(parcial).toContain('—');
+    expect(render(checkin())).not.toContain('checkin-weekly-deficits');
+  });
+});

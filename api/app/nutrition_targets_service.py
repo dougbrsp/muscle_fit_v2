@@ -61,7 +61,9 @@ from .domain.nutrition.energy_expenditure import (
     neat_input_for,
     intervals_in_sync,
 )
+from .domain.nutrition.body_composition import resolved_fat_mass_kg
 from .domain.nutrition.daily_target import (
+    maintenance_phase_applies,
     DailyTarget,
     DayContext,
     PlannedTraining,
@@ -810,7 +812,7 @@ def _forecast_comp(
 
 def _week_distribution(
     inputs: UserInputs, settings: PlanSettings, day: date, today: date
-) -> Optional[tuple[weekly_balance_mod.WeekDistribution, dict[date, DayContext]]]:
+) -> Optional[tuple[weekly_balance_mod.WeekDistribution, dict[date, DayContext], dict[date, Any]]]:
     """Distribuição da semana de `day` (uma vez por semana, plano e hoje: cache em `inputs.week_cache`) e o contexto de
     cada dia (com a previsão). None = algum dia sem gasto ou meta calculável: a semana não fecha."""
     chave = (week_days(day)[0], today, repr(settings))
@@ -818,6 +820,7 @@ def _week_distribution(
         return inputs.week_cache[chave]
     entradas: list[weekly_balance_mod.DayInput] = []
     contextos: dict[date, DayContext] = {}
+    comps: dict[date, DayComputation] = {}
     resultado = None
     for d in week_days(day):
         c = _forecast_comp(inputs, settings, compute_day_raw(inputs, settings, d, today), today)
@@ -828,16 +831,35 @@ def _week_distribution(
         piso, teto = weekly_balance_mod.day_limits(
             settings.strategy, t.tdee.kcal, t.bmr.kcal, settings.weekly_balance_floor_kcal, settings.weekly_balance_cap_kcal
         )
+        # #623: a fase do dia (decidida pelo dono da meta) vai ao equilíbrio, com o alvo que o dia teria SEM ela.
+        de_fase = maintenance_phase_applies(c.context.phase_kind, settings.strategy)
+        sem_fase = compute_daily_target(
+            c.subject.subject, settings.plan_params(c.subject.ffm_age_days), replace(c.context, phase_kind=None),
+            scale_bmr=c.subject.scale_bmr_kcal,
+        ).kcal_target.kcal if de_fase else None
         entradas.append(weekly_balance_mod.DayInput(
             d, t.tdee.kcal, t.kcal_target.kcal, piso, teto, inputs.stored_kcal.get(d, t.kcal_target.kcal) if d < today else None,
+            phase_fixed=de_fase, unphased_kcal=sem_fase,
         ))
         contextos[d] = c.context
+        comps[d] = c
     if entradas:
         distribuicao = weekly_balance_mod.distribute(entradas)
         if inputs.model_weekdays is None and any(d >= today for d in week_days(day)):
             sem_previsao = weekly_balance_mod.LIMIT_WEEKLY_BALANCE_FORECAST_UNAVAILABLE if inputs.model_failed else weekly_balance_mod.LIMIT_WEEKLY_BALANCE_NO_FORECAST
             distribuicao = replace(distribuicao, limitations=(*distribuicao.limitations, sem_previsao))
-        resultado = (distribuicao, contextos)
+        metas: dict[date, Any] = {}
+        for d, c in comps.items():  # a meta FINAL de cada dia (ciclo e tetos por cima), uma vez por semana
+            contextos[d] = replace(contextos[d], kcal_override=distribuicao.kcal_for(d))
+            metas[d] = compute_daily_target(
+                c.subject.subject, settings.plan_params(c.subject.ffm_age_days), contextos[d], scale_bmr=c.subject.scale_bmr_kcal
+            )
+        referencia = comps[week_days(day)[-1]].subject.subject  # peso e massa gorda de referência da semana (o domingo)
+        distribuicao = weekly_balance_mod.with_deficit_breakdown(
+            distribuicao, [metas[d].macros.kcal for d in week_days(day)], referencia.weight_kg, resolved_fat_mass_kg(referencia),
+            weekly_balance_mod.configured_weekly_rate(settings.strategy_params()),
+        )
+        resultado = (distribuicao, contextos, metas)
     inputs.week_cache[chave] = resultado
     return resultado
 
@@ -855,11 +877,8 @@ def compute_day(
         return replace(comp, weekly_balance={
             "limitations": nutrition_labels.limitation_items((weekly_balance_mod.LIMIT_WEEKLY_BALANCE_UNAVAILABLE,))
         })
-    distribuicao, contextos = semana
-    contexto = replace(contextos[day], kcal_override=distribuicao.kcal_for(day))
-    meta = compute_daily_target(
-        comp.subject.subject, settings.plan_params(comp.subject.ffm_age_days), contexto, scale_bmr=comp.subject.scale_bmr_kcal
-    )
+    distribuicao, contextos, metas = semana
+    contexto, meta = contextos[day], metas[day]
     bloco = distribuicao.to_dict()
     bloco["limitations"] = nutrition_labels.limitation_items(distribuicao.limitations)
     bloco["mean_expenditure_label"] = nutrition_labels.WEEKLY_BALANCE_MEAN_EXPENDITURE_LABEL

@@ -16,10 +16,11 @@ import {
 import { formatKcal, formatShareAsPercent } from '@/lib/nutrition-format';
 import { MOBILE_TOKENS } from '@/mobile/tokens';
 import { usePresentationSlot } from '@/lib/presentation-slots';
+import type { CheckinWeeklyDeficitFields, NutritionLimitation } from '@/lib/nutrition-types';
 import { NutritionLimitations } from './NutritionLimitations';
 
 type Props = {
-  checkin: Checkin;
+  checkin: Checkin & CheckinWeeklyDeficitFields;
   busy?: boolean;
   error?: string | null;
   onAccept?: () => void;
@@ -68,6 +69,38 @@ function weekRows(summary: Partial<CheckinSummary>, goal: Checkin['goal']): Row[
       reference: lean?.valid_for_bia ? `tendência: ${signed(lean.weekly_change, 'kg/sem')}` : 'sem tendência (veja os motivos)',
     },
   ];
+}
+
+/** Déficits da semana (#623) lado a lado, prontos do motor; null (check-in antigo) vira "—" e some se nada veio. */
+function WeeklyDeficits({ summary, items }: { summary: NonNullable<CheckinWeeklyDeficitFields['summary']>; items: NutritionLimitation[] }) {
+  const valores = [
+    ['Prescrito', summary.prescribed_weekly_deficit_kcal],
+    ['Das metas', summary.target_weekly_deficit_kcal],
+    ['Executado', summary.executed_weekly_deficit_kcal],
+  ] as const;
+  if (valores.every(([, v]) => v == null) && items.length === 0) return null;
+  return (
+    <Card withBorder radius="md" bg="var(--mf-surface)" data-testid="checkin-weekly-deficits">
+      <Stack gap="xs">
+        <Title order={4} c="var(--mf-ink)">
+          Déficit da semana
+        </Title>
+        <Group gap="lg" align="flex-start">
+          {valores.map(([rotulo, v]) => (
+            <Stack key={rotulo} gap={0}>
+              <Text size="xs" c="var(--mf-ink-2)">
+                {rotulo}
+              </Text>
+              <Text size="sm" fw={700}>
+                {v == null ? '—' : `${formatNumberOrDash(v, 0)} kcal/sem`}
+              </Text>
+            </Stack>
+          ))}
+        </Group>
+        <NutritionLimitations items={items} title="Sobre os déficits" tone="info" />
+      </Stack>
+    </Card>
+  );
 }
 
 function MacroCell({ value, unit }: { value: number | null; unit: string }) {
@@ -179,6 +212,8 @@ export function CheckinReview({ checkin, busy = false, error = null, onAccept, o
           )}
         </Stack>
       </Card>
+
+      <WeeklyDeficits summary={checkin.summary ?? {}} items={checkin.weekly_deficit_items ?? []} />
 
       <NutritionLimitations items={checkin.reason_items} title="Por que o motor decidiu assim" tone="info" />
 
