@@ -289,7 +289,17 @@ TDEE_BREAKDOWN_PART_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_ACTIVITY_ADJUSTMENT: "Ajuste pela atividade",
     ee_mod.BREAKDOWN_NEAT: "Passos (NEAT)",
     ee_mod.BREAKDOWN_CARDIO_FORECAST: "Extra de cardio previsto (estimado)",  # #606: só hoje, pelo padrão das 4 semanas
+    ee_mod.BREAKDOWN_HISTORY_FORECAST: "Previsão pelo histórico (estimada)",  # #622: sem dia da semana/tipo conhecidos
 }
+# #622: parcelas estimadas (a tela marca como estimativa).
+TDEE_BREAKDOWN_ESTIMATED_PARTS: Final[frozenset[str]] = frozenset({ee_mod.BREAKDOWN_HISTORY_FORECAST})
+FORECAST_DAY_KIND_LABELS: Final[Mapping[str, str]] = {
+    wbal_mod.FORECAST_DAY_TRAINING: "com treino",
+    wbal_mod.FORECAST_DAY_REST: "de descanso",
+}
+FORECAST_SOURCE_LABELS: Final[Mapping[str, str]] = {wbal_mod.FORECAST_HISTORY: "Previsto pelo histórico"}
+
+
 TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ee_mod.BREAKDOWN_NOTE_INCLUDED: "O fator de atividade já inclui o seu exercício; o treino do dia não é somado de novo.",
     ee_mod.BREAKDOWN_NOTE_AUTO_FALLBACK: TDEE_BASIS_NOTES["auto_fallback"],
@@ -310,6 +320,37 @@ TDEE_BREAKDOWN_NOTE_LABELS: Final[Mapping[str, str]] = {
     ),
 }
 
+
+def _weekday_name(weekday: int, plural: bool) -> str:
+    """"segunda"/"segundas" a partir de `WEEKDAY_LABELS` ("Segunda-feira", "Sábado")."""
+    nome = WEEKDAY_LABELS[weekday].split("-")[0].lower()
+    return f"{nome}s" if plural else nome
+
+
+def history_forecast_label(weekday: Optional[int], day_kind: Optional[str], sample_size: Optional[int] = None) -> str:
+    """#622: "Previsão pelo histórico (média de 4 segundas com treino, estimada)"; sem `sample_size` fica "média das
+    segundas com treino"; sem dia da semana ou tipo, o rótulo genérico da parcela."""
+    if weekday is None or day_kind not in FORECAST_DAY_KIND_LABELS:
+        return TDEE_BREAKDOWN_PART_LABELS[ee_mod.BREAKDOWN_HISTORY_FORECAST]
+    tipo = FORECAST_DAY_KIND_LABELS[day_kind]
+    if sample_size:
+        media = f"média de {sample_size} {_weekday_name(weekday, sample_size != 1)} {tipo}"
+    else:
+        artigo = "dos" if weekday >= 5 else "das"  # sábado/domingo são masculinos
+        media = f"média {artigo} {_weekday_name(weekday, True)} {tipo}"
+    return f"Previsão pelo histórico ({media}, estimada)"
+
+
+def history_forecast_public(weekday: int, day_kind: Optional[str], sample_size: Optional[int] = None) -> dict[str, Any]:
+    """#622: marcador do dia PREVISTO (origem `history`, tipo treino/descanso). Não muda `is_training_day`."""
+    return {
+        "source": wbal_mod.FORECAST_HISTORY,
+        "source_label": FORECAST_SOURCE_LABELS[wbal_mod.FORECAST_HISTORY],
+        "day_kind": day_kind,
+        "day_kind_label": FORECAST_DAY_KIND_LABELS.get(day_kind),
+        "sample_size": sample_size,
+        "label": history_forecast_label(weekday, day_kind, sample_size),
+    }
 
 # --- Bloco de atividades do dia (diário): rótulos prontos; a tela não escreve texto de regra --------------------------
 ACTIVITIES_BLOCK_TITLE: Final[str] = "Atividades do Intervals"
@@ -353,9 +394,9 @@ def late_activity_public(kcal: Any) -> Any:
     return {"kcal": kcal, "label": f"Atividade que não entrou na meta deste dia: +{kcal:.0f} kcal"}
 
 
-def tdee_breakdown_public(breakdown: Any) -> Any:
+def tdee_breakdown_public(breakdown: Any, forecast_label: Optional[str] = None) -> Any:
     """Composição do gasto pronta para a tela (`None` se o motor não montou): o motor entrega códigos e kcal; aqui só
-    entram os rótulos pt-BR."""
+    entram os rótulos pt-BR. `forecast_label` (#622, `history_forecast_label`) substitui o rótulo genérico da parcela de previsão."""
     if breakdown is None:
         return None
     partes = []
@@ -366,7 +407,11 @@ def tdee_breakdown_public(breakdown: Any) -> Any:
             rotulo = TDEE_BREAKDOWN_BASE_LABELS[breakdown.base]
         else:
             rotulo = TDEE_BREAKDOWN_PART_LABELS[parte.code]
+        if parte.code == ee_mod.BREAKDOWN_HISTORY_FORECAST and forecast_label:
+            rotulo = forecast_label
         publica = {"code": parte.code, "label": rotulo, "kcal": parte.kcal}
+        if parte.code in TDEE_BREAKDOWN_ESTIMATED_PARTS:
+            publica["estimated"] = True
         if parte.energy_nature is not None:  # #591: só no modo NEAT
             publica["energy_nature"] = parte.energy_nature
             publica["energy_nature_label"] = ENERGY_NATURE_LABELS[parte.energy_nature]

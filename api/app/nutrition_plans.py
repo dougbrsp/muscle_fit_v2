@@ -576,14 +576,25 @@ def _target_detail(comp: DayComputation, today: date) -> dict[str, Any]:
             "neat_label": nutrition_labels.neat_label(meta.tdee.neat),  # #591: None fora do NEAT
         },
         # Composição do gasto pronta para a tela (dono: `energy_expenditure.tdee_breakdown`; só saída pública).
+        # #622: gasto previsto pelo histórico (#598) vira parcela própria, com N e tipo do dia da previsão aplicada.
         "tdee_breakdown": nutrition_labels.tdee_breakdown_public(
-            tdee_breakdown(meta.tdee, meta.extra_activity.kcal, meta.tdee_basis, meta.extra_activity.to_dict()["items"])
+            tdee_breakdown(meta.tdee, meta.extra_activity.kcal, meta.tdee_basis, meta.extra_activity.to_dict()["items"],
+                           history_forecast=comp.context.is_history_forecast),
+            _history_forecast_label(comp),
         ),
         "training": meta.training_kcal.to_dict(),
         "kcal_target": alvo,
         "macros": meta.macros.to_dict(),
         "protein_per_meal_g": meta.protein_per_meal_g,
     }
+
+
+def _history_forecast_label(comp: DayComputation) -> Optional[str]:
+    """#622: rótulo da parcela de previsão pelo histórico com N e tipo do dia (`comp.forecast`); sem ela, o genérico."""
+    previsao = comp.forecast
+    if not comp.context.is_history_forecast or previsao is None:
+        return None
+    return nutrition_labels.history_forecast_label(comp.day.weekday(), previsao.day_kind, previsao.sample_size)
 
 
 def _goal(comp: DayComputation) -> dict[str, Any]:
