@@ -6,14 +6,22 @@ passou, ou cortado pelo piso/teto) fica no valor dele; os LIVRES dividem o resta
     alvo(dia) = R / n_livres + `WEEKLY_BALANCE_SPREAD_SHARE` × (gasto do dia − gasto médio dos livres)
 O corte do piso/teto vira dia fixo e a conta repete até estabilizar (a soma sempre fecha em W). Sem dia livre e com sobra,
 o motor não quebra: devolve `LIMIT_WEEKLY_BALANCE_INFEASIBLE`.
+
+#623: dia de FASE de manutenção (refeed/diet break, `daily_target.maintenance_phase_applies`) fica fixo no alvo dele (a
+manutenção, já limitado pelo piso/teto), fora da redistribuição: os livres repartem W − fixos, então o refeed fica com
+déficit 0 e os dias de corte cumprem o prescrito proporcional. O bloco da semana expõe a decomposição do déficit
+(`with_deficit_breakdown`): prescrito − desconto da fase − Δ do ciclo ≈ déficit das metas (o resíduo vem de dia passado
+gravado ou de corte por piso/teto). Convenção de sinais: déficit positivo = comer abaixo do gasto; `cycle_delta_kcal` =
+kcal que o ciclo de carboidratos somou à semana (positivo = menos déficit).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, Final, Optional, Sequence
 
+from . import energy_density as density_mod
 from . import energy_expenditure as ee
 from . import strategy as strategy_mod
 from .daily_target import PLANNED_TRAINING_SOURCES
@@ -43,6 +51,10 @@ LIMIT_WEEKLY_BALANCE_INCOMPLETE_WEEK: Final[str] = "weekly_balance_incomplete_we
 LIMIT_WEEKLY_BALANCE_NO_FORECAST: Final[str] = "weekly_balance_no_forecast"  # Modelo sem dia da semana: sem previsão dos futuros
 LIMIT_WEEKLY_BALANCE_FORECAST_UNAVAILABLE: Final[str] = "weekly_balance_forecast_unavailable"  # leitura do Modelo falhou
 LIMIT_WEEKLY_BALANCE_UNAVAILABLE: Final[str] = "weekly_balance_unavailable"  # dia sem gasto: volta isolado
+# #623: déficits da semana no check-in (prescrito, das metas e executado).
+LIMIT_WEEKLY_DEFICIT_NO_PRESCRIBED: Final[str] = "weekly_deficit_no_prescribed"  # sem ritmo configurado, peso ou massa gorda
+LIMIT_WEEKLY_DEFICIT_FEW_COMPLETE_DAYS: Final[str] = "weekly_deficit_few_complete_days"  # executado exige dias completos
+LIMIT_WEEKLY_DEFICIT_PARTIAL_WEEK: Final[str] = "weekly_deficit_partial_week"  # média dos dias com dado × 7
 ERR_WEEKLY_BALANCE_FLOOR_OUT_OF_RANGE: Final[str] = "param_out_of_range:weekly_balance_floor_kcal"
 ERR_WEEKLY_BALANCE_CAP_OUT_OF_RANGE: Final[str] = "param_out_of_range:weekly_balance_cap_kcal"
 ERR_WEEKLY_BALANCE_CAP_BELOW_FLOOR: Final[str] = "weekly_balance_cap_below_floor"
@@ -151,6 +163,8 @@ class DayInput:
     min_kcal: Optional[float] = None  # piso efetivo do dia (já com TMB e segurança)
     max_kcal: Optional[float] = None  # teto do dia (o do plano, e o da estratégia no bulking)
     fixed_kcal: Optional[float] = None  # dia que já passou: fica neste valor
+    phase_fixed: bool = False  # #623: dia de fase de manutenção: fica no `raw_kcal` (a manutenção), fora da redistribuição
+    unphased_kcal: Optional[float] = None  # #623: alvo do dia SEM a fase (só no dia de fase): base do prescrito
 
 
 @dataclass(frozen=True)
@@ -161,11 +175,13 @@ class DayResult:
     floor_applied: bool = False
     cap_applied: bool = False
     fixed: bool = False
+    phase_fixed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "local_date": self.day.isoformat(), "tdee_kcal": round(self.expenditure_kcal), "kcal": round(self.kcal),
             "floor_applied": self.floor_applied, "cap_applied": self.cap_applied, "fixed": self.fixed,
+            "phase_fixed": self.phase_fixed,
         }
 
 
@@ -178,6 +194,14 @@ class WeekDistribution:
     cap_kcal: Optional[float]
     days: tuple[DayResult, ...]
     limitations: tuple[str, ...] = field(default=())
+    # #623: decomposição do déficit (kcal/semana; ver o docstring do módulo). None = não calculável.
+    prescribed_weekly_deficit_kcal: Optional[float] = None
+    phase_discount_kcal: Optional[float] = None
+    cycle_delta_kcal: Optional[float] = None
+    target_weekly_deficit_kcal: Optional[float] = None
+    effective_weekly_rate: Optional[float] = None
+    configured_rate: Optional[float] = None
+    energy_density_kcal_per_kg: Optional[float] = None
 
     def kcal_for(self, day: date) -> Optional[float]:
         return next((d.kcal for d in self.days if d.day == day), None)
@@ -192,7 +216,21 @@ class WeekDistribution:
             "cap_kcal": None if self.cap_kcal is None else round(self.cap_kcal),
             "days": [d.to_dict() for d in self.days],
             "limitations": list(self.limitations),
+            "prescribed_weekly_deficit_kcal": _round(self.prescribed_weekly_deficit_kcal),
+            "phase_discount_kcal": _round(self.phase_discount_kcal),
+            "cycle_delta_kcal": _round(self.cycle_delta_kcal),
+            "target_weekly_deficit_kcal": _round(self.target_weekly_deficit_kcal),
+            "effective_weekly_rate": self.effective_weekly_rate,
+            "configured_rate": self.configured_rate,
+            "energy_density_kcal_per_kg": _round(self.energy_density_kcal_per_kg),
         }
+
+
+
+
+
+def _round(value: Optional[float]) -> Optional[float]:
+    return None if value is None else round(value)
 
 
 def distribute(days: Sequence[DayInput], share: float = WEEKLY_BALANCE_SPREAD_SHARE) -> WeekDistribution:
@@ -203,6 +241,15 @@ def distribute(days: Sequence[DayInput], share: float = WEEKLY_BALANCE_SPREAD_SH
     fixos: dict[date, float] = {d.day: float(d.fixed_kcal) for d in days if d.fixed_kcal is not None}
     pisos: set[date] = set()
     tetos: set[date] = set()
+    for d in days:  # #623: dia de fase fica na manutenção (com as guardas do piso e do teto), fora da redistribuição
+        if d.phase_fixed and d.day not in fixos:
+            fixos[d.day] = float(d.raw_kcal)
+            if d.min_kcal is not None and fixos[d.day] < d.min_kcal:
+                fixos[d.day] = float(d.min_kcal)
+                pisos.add(d.day)
+            elif d.max_kcal is not None and fixos[d.day] > d.max_kcal:
+                fixos[d.day] = float(d.max_kcal)
+                tetos.add(d.day)
     limitacoes: list[str] = []
     if len(days) != DAYS_PER_WEEK:
         limitacoes.append(LIMIT_WEEKLY_BALANCE_INCOMPLETE_WEEK)
@@ -248,6 +295,7 @@ def distribute(days: Sequence[DayInput], share: float = WEEKLY_BALANCE_SPREAD_SH
         DayResult(
             d.day, d.expenditure_kcal, fixos[d.day] if d.day in fixos else alvos[d.day],
             floor_applied=d.day in pisos, cap_applied=d.day in tetos, fixed=d.fixed_kcal is not None,
+            phase_fixed=d.phase_fixed,
         )
         for d in days
     )
@@ -261,5 +309,87 @@ def distribute(days: Sequence[DayInput], share: float = WEEKLY_BALANCE_SPREAD_SH
         floor_kcal=max(pisos_v) if pisos_v else None,
         cap_kcal=min(tetos_v) if tetos_v else None,
         days=resultado,
+        limitations=tuple(limitacoes),
+        prescribed_weekly_deficit_kcal=float(sum(d.expenditure_kcal - _unphased(d) for d in days)),
+        phase_discount_kcal=float(sum(d.raw_kcal - _unphased(d) for d in days if d.phase_fixed)),
+    )
+
+
+def _unphased(d: DayInput) -> float:
+    return float(d.unphased_kcal if d.phase_fixed and d.unphased_kcal is not None else d.raw_kcal)
+
+
+def configured_weekly_rate(strategy_params: Any) -> Optional[float]:
+    """Ritmo configurado (fração do peso por semana) do cutting por ritmo; None nos outros modos (percentual, bulking,
+    manutenção), que não têm ritmo para comparar."""
+    if strategy_params.strategy != strategy_mod.Strategy.CUTTING or strategy_params.balance_share is not None:
+        return None
+    taxa = strategy_params.weekly_rate_share
+    return float(taxa if taxa is not None else strategy_mod.CUT_WEEKLY_RATE_SHARE_DEFAULT)
+
+
+def with_deficit_breakdown(
+    dist: WeekDistribution, final_kcal: Sequence[Optional[float]], weight_kg: Any, fat_mass_kg: Any, configured_rate: Optional[float]
+) -> WeekDistribution:
+    """Completa o bloco da semana com o Δ do ciclo, o déficit das metas FINAIS (`final_kcal`, um por dia na ordem de
+    `dist.days`, já com o ciclo e os tetos diários) e a taxa efetiva com a densidade usada."""
+    # Fora do cutting por ritmo não há prescrito: prescrito e desconto ficam None (coerente com o check-in).
+    base = dist if configured_rate is not None else replace(dist, prescribed_weekly_deficit_kcal=None, phase_discount_kcal=None)
+    if len(final_kcal) != len(dist.days) or any(k is None for k in final_kcal):
+        return replace(base, configured_rate=configured_rate)
+    finais = [float(k) for k in final_kcal if k is not None]
+    ciclo = sum(finais) - float(sum(d.kcal for d in dist.days))
+    deficit = float(sum(d.expenditure_kcal for d in dist.days)) - sum(finais)
+    dias = len(dist.days) or DAYS_PER_WEEK
+    return replace(
+        base, cycle_delta_kcal=ciclo, target_weekly_deficit_kcal=deficit, configured_rate=configured_rate,
+        effective_weekly_rate=density_mod.weekly_rate_share_for_daily_kcal(deficit / dias, weight_kg, fat_mass_kg),
+        energy_density_kcal_per_kg=density_mod.tissue_energy_density(fat_mass_kg),
+    )
+
+
+@dataclass(frozen=True)
+class WeekDeficits:
+    """#623: os três déficits da semana do check-in (kcal/semana, positivo = abaixo do gasto)."""
+
+    prescribed_weekly_deficit_kcal: Optional[float]
+    target_weekly_deficit_kcal: Optional[float]
+    executed_weekly_deficit_kcal: Optional[float]
+    limitations: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "prescribed_weekly_deficit_kcal": _round(self.prescribed_weekly_deficit_kcal),
+            "target_weekly_deficit_kcal": _round(self.target_weekly_deficit_kcal),
+            "executed_weekly_deficit_kcal": _round(self.executed_weekly_deficit_kcal),
+            "weekly_deficit_limitations": list(self.limitations),
+        }
+
+
+def week_deficits(
+    configured_rate: Optional[float], weight_kg: Any, fat_mass_kg: Any,
+    target_days: Sequence[tuple[float, float]], complete_days: Sequence[tuple[float, float]], min_complete_days: int,
+) -> WeekDeficits:
+    """Prescrito = 7 × déficit diário do ritmo configurado pela densidade do motor; das metas = média (gasto − meta) dos
+    dias com meta × 7; executado = média (gasto − ingestão) dos dias COMPLETOS × 7, só com `min_complete_days` (a mesma
+    regra da semana válida do check-in). Pares = (gasto, meta) e (gasto, ingestão)."""
+    limitacoes: list[str] = []
+    peso = None if weight_kg is None or configured_rate is None else float(weight_kg) * configured_rate
+    diario = density_mod.daily_kcal_for_weekly_rate(peso, fat_mass_kg)
+    if diario is None:
+        limitacoes.append(LIMIT_WEEKLY_DEFICIT_NO_PRESCRIBED)
+    metas = [g - m for g, m in target_days]
+    feitos = [g - i for g, i in complete_days]
+    if metas and len(metas) < DAYS_PER_WEEK:
+        limitacoes.append(LIMIT_WEEKLY_DEFICIT_PARTIAL_WEEK)
+    executado = None
+    if len(feitos) >= min_complete_days and feitos:
+        executado = sum(feitos) / len(feitos) * DAYS_PER_WEEK
+    else:
+        limitacoes.append(LIMIT_WEEKLY_DEFICIT_FEW_COMPLETE_DAYS)
+    return WeekDeficits(
+        prescribed_weekly_deficit_kcal=None if diario is None else diario * DAYS_PER_WEEK,
+        target_weekly_deficit_kcal=sum(metas) / len(metas) * DAYS_PER_WEEK if metas else None,
+        executed_weekly_deficit_kcal=executado,
         limitations=tuple(limitacoes),
     )

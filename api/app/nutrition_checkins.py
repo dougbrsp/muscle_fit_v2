@@ -199,6 +199,8 @@ def checkin_public(row: dict[str, Any], today: date, *, detail: bool = True) -> 
     }
     if detail:
         publico["summary"] = entradas.get("summary")
+        # #623: rótulos das limitações dos três déficits (check-in antigo não tem a chave: lista vazia)
+        publico["weekly_deficit_items"] = nutrition_labels.limitation_items((entradas.get("summary") or {}).get("weekly_deficit_limitations"))
         publico["days"] = entradas.get("days")
         publico["strategy"] = entradas.get("strategy")
         publico["goal"] = entradas.get("goal")
@@ -206,7 +208,10 @@ def checkin_public(row: dict[str, Any], today: date, *, detail: bool = True) -> 
     else:
         publico["summary"] = {
             chave: (entradas.get("summary") or {}).get(chave)
-            for chave in ("mean_intake_kcal", "mean_target_kcal", "mean_tdee_kcal", "weight_weekly_change_kg", "complete_days")
+            for chave in (
+                "mean_intake_kcal", "mean_target_kcal", "mean_tdee_kcal", "weight_weekly_change_kg", "complete_days",
+                "prescribed_weekly_deficit_kcal", "target_weekly_deficit_kcal", "executed_weekly_deficit_kcal",
+            )
         }
     return publico
 

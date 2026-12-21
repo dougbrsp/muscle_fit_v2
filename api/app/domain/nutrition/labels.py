@@ -1014,6 +1014,13 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "Equilíbrio semanal sem previsão dos treinos futuros: não foi possível ler o Modelo ativo agora."
     ),
     wbal_mod.LIMIT_WEEKLY_BALANCE_UNAVAILABLE: "Equilíbrio semanal indisponível: um dia da semana está sem gasto calculado.",
+    wbal_mod.LIMIT_WEEKLY_DEFICIT_NO_PRESCRIBED: (
+        "Sem déficit prescrito: o plano não é de corte por ritmo, ou faltam peso ou massa gorda."
+    ),
+    wbal_mod.LIMIT_WEEKLY_DEFICIT_FEW_COMPLETE_DAYS: (
+        f"Déficit executado só com {wb_mod.MIN_LOGGED_DAYS_FOR_WEEK} dias completos ou mais no diário."
+    ),
+    wbal_mod.LIMIT_WEEKLY_DEFICIT_PARTIAL_WEEK: "Déficit das metas estimado pela média dos dias com meta × 7.",
     ee_mod.LIMIT_NEAT_KCAL_PER_STEP_MISSING: "Sem kcal por passo: informe o número ou registre peso e altura.",
     strategy_mod.LIMIT_MISSING_TDEE: "Gasto total (TDEE) não calculável.",
     strategy_mod.LIMIT_MISSING_BMR_FOR_FLOOR: "Sem TMB para aplicar o piso de ingestão do cutting.",

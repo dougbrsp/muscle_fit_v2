@@ -4,6 +4,7 @@ import { Badge, Group, Stack, Table, Text } from '@mantine/core';
 import { formatNumberOrDash } from '@/lib/format';
 import type { NutritionWeeklyBalance } from '@/lib/nutrition-types';
 import { formatDateBR } from '@/lib/physical-indicators-types';
+import { WeeklyDeficitSummary } from './WeeklyDeficitSummary';
 
 const kcal = (v: number | null | undefined, vazio = '-') => (v == null ? vazio : `${formatNumberOrDash(v, 0)} kcal`);
 
@@ -18,6 +19,7 @@ export function WeeklyBalanceTable({ balance }: { balance: NutritionWeeklyBalanc
         <Text size="sm">Piso: <b>{kcal(balance.floor_kcal)}</b></Text>
         <Text size="sm">Teto: <b>{kcal(balance.cap_kcal, 'sem teto')}</b></Text>
       </Group>
+      <WeeklyDeficitSummary balance={balance} />
       {balance.limitations.map((l) => (
         <Text key={l.code} size="xs" c="var(--mf-ink-2)" data-testid="weekly-balance-limitation">
           {l.label}
@@ -41,6 +43,7 @@ export function WeeklyBalanceTable({ balance }: { balance: NutritionWeeklyBalanc
                 <Table.Td ta="right">{kcal(d.kcal)}</Table.Td>
                 <Table.Td>
                   <Group gap={4}>
+                    {d.phase_fixed && <Badge variant="light" color="mf" size="sm">Fase de manutenção (fixo)</Badge>}
                     {d.fixed && <Badge variant="light" color="gray" size="sm">Já fechado</Badge>}
                     {d.floor_applied && <Badge variant="light" color="mf" size="sm">Piso aplicado</Badge>}
                     {d.cap_applied && <Badge variant="light" color="mf" size="sm">Teto aplicado</Badge>}

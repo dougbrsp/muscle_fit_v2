@@ -67,6 +67,7 @@ from typing import Any, Final, Iterable, Optional, Sequence
 
 from . import bmr as bmr_mod
 from . import carb_cycling
+from . import energy_density
 from . import energy_expenditure as ee
 from . import adaptive_energy
 from . import macros as macros_mod
@@ -444,6 +445,12 @@ def _cycle_base(
     )
 
 
+
+def maintenance_phase_applies(phase_kind: Optional[PhaseKind], strategy: Any) -> bool:
+    """O dia de fase vira manutenção (refeed/diet break num plano que não é de manutenção)? Fonte única: a meta do dia e o
+    equilíbrio semanal (#623: dia de fase fixo, fora da redistribuição)."""
+    return phase_kind is not None and phase_kind in MAINTENANCE_KCAL_PHASES and strategy != strategy_mod.Strategy.MAINTENANCE
+
 def compute_daily_target(
     subject: Subject,
     plan_params: PlanParams,
@@ -567,14 +574,19 @@ def compute_daily_target(
     params = plan_params.strategy_params
     limitacoes_fase: tuple[str, ...] = ()
     fase = day_context.phase_kind
-    if fase is not None and fase in MAINTENANCE_KCAL_PHASES and params.strategy != strategy_mod.Strategy.MAINTENANCE:
+    if maintenance_phase_applies(fase, params.strategy):
         limitacoes_fase = (LIMIT_BALANCE_SHARE_IGNORED_PHASE,) if params.balance_share is not None else ()
         params = params.as_maintenance()
     massa_gorda = resolved_fat_mass_kg(subject)
     alvo = strategy_mod.kcal_target(params, gasto.kcal, tmb.kcal, subject.weight_kg, massa_gorda)
     if day_context.kcal_override is not None and alvo.kcal is not None and gasto.kcal is not None:
         # #598: a distribuição semanal manda no alvo do dia; o ciclo e os tetos diários seguem por cima.
-        alvo = replace(alvo, kcal=day_context.kcal_override, delta_kcal=day_context.kcal_override - gasto.kcal)
+        # #623: o ritmo segue o delta real do dia (o dia sem ritmo, como o de fase, continua sem).
+        delta_real = day_context.kcal_override - gasto.kcal
+        ritmo = None if alvo.rate_applied is None else energy_density.weekly_rate_share_for_daily_kcal(
+            -delta_real, subject.weight_kg, massa_gorda
+        )
+        alvo = replace(alvo, kcal=day_context.kcal_override, delta_kcal=delta_real, rate_applied=ritmo)
 
     mlg = resolved_ffm_kg(subject)
     limitacoes_manual: tuple[str, ...] = ()

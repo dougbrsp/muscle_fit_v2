@@ -335,7 +335,8 @@ class StrategyParams:
 class KcalTarget:
     """Alvo calórico do dia: kcal (None = não calculável), diferença para o
     TDEE (negativa = déficit), ritmo semanal implicado (% do PC, positivo =
-    perda; só no cutting) e os clamps aplicados."""
+    perda; só no cutting) e os clamps aplicados. `rate_applied` negativo
+    significa superávit (dia acima do gasto, #623)."""
 
     kcal: Optional[float]
     delta_kcal: Optional[float]

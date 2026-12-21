@@ -99,3 +99,14 @@ describe('WeeklyBalanceTable (#598)', () => {
     expect(host.textContent).toContain('Alvo após o equilíbrio, antes do ciclo de carboidratos');
   });
 });
+
+describe('WeeklyBalanceTable: fase fixa (#623)', () => {
+  it('marca o dia de fase de manutenção e mostra o bloco de déficit', async () => {
+    await montar(balance({
+      prescribed_weekly_deficit_kcal: 3850, target_weekly_deficit_kcal: 3700,
+      days: [{ local_date: '2026-12-21', tdee_kcal: 2500, kcal: 2500, floor_applied: false, cap_applied: false, fixed: false, phase_fixed: true }],
+    }));
+    expect(dia('2026-12-21')).toContain('Fase de manutenção');
+    expect(host.querySelector('[data-testid="weekly-deficit-summary"]')).not.toBeNull();
+  });
+});
