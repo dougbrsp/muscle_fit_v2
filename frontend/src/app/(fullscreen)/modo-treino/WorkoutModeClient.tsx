@@ -13,6 +13,7 @@ import { useOfflineUser } from '@/lib/offline/use-offline-user';
 import type { PlanCardioResponse } from '@/lib/analytics-types';
 import { type StoredWorkoutModeSession, type WorkoutAiSummaryResult } from '@/lib/workout-mode-types';
 import { useIaControls } from '@/lib/screen-permissions';
+import { unlockWorkoutAudio, useWorkoutSpeechPreference } from '@/lib/workout-mode-speech';
 import { fetchWorkoutSummary } from '@/lib/workout-mode-ai';
 import {
   clearParkedSession,
@@ -75,6 +76,7 @@ export function WorkoutModeClient() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const ia = useIaControls();
+  const speech = useWorkoutSpeechPreference();
   const [session, setSession] = useState<StoredWorkoutModeSession | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [exitOpen, { open: openExit, close: closeExit }] = useDisclosure(false);
@@ -114,6 +116,13 @@ export function WorkoutModeClient() {
     setSession(null);
     setStaleNotice(true);
   }
+
+  // #626: o primeiro toque libera o áudio no iOS para a fala automática.
+  useEffect(() => {
+    if (!speech.enabled) return;
+    document.addEventListener('click', unlockWorkoutAudio, { once: true });
+    return () => document.removeEventListener('click', unlockWorkoutAudio);
+  }, [speech.enabled]);
 
   function handlePerSetAiToggle(enabled: boolean) {
     setPerSetAiEnabled(enabled);
@@ -216,6 +225,7 @@ export function WorkoutModeClient() {
       aiToggle={
         session && ia.canModoTreino ? { checked: perSetAiEnabled, onChange: handlePerSetAiToggle } : null
       }
+      speechToggle={session && speech.canUse ? { checked: speech.enabled, onChange: speech.setEnabled, disabled: speech.saving } : null}
       onExit={openExit}
       onHeaderSlot={setHeaderSlot}
       inSession={Boolean(session)}

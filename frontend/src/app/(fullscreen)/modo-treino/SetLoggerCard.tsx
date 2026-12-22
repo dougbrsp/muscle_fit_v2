@@ -65,6 +65,7 @@ import {
 import { isWorkingSetType } from '@/lib/set-types';
 import { LOAD_CEILING_ACTION_LABEL, LOAD_CEILING_UNDO_LABEL, stepUpAllowed } from '@/lib/equipment-load-ceiling';
 import { ExerciseCardViewer } from './ExerciseCardViewer';
+import { SpeechReplayButton } from './SpeechReplayButton';
 import type { LoadCeilingControl } from './useEquipmentLoadCeiling';
 import { MuscleMapDisclosure } from './MuscleMapDisclosure';
 import { PhotoLightbox, usePhotoLightbox } from './PhotoLightbox';
@@ -1527,12 +1528,14 @@ type EvaluationProps = {
   loading: boolean;
   error: boolean;
   result: SetEvaluationResult | null;
+  // #626: só com a resposta falada ligada ("Ouvir de novo").
+  jobId?: string | null;
 };
 
 // Card de avaliação de IA, exibido assim que `POST /exercises/evaluate-set`
 // responde — chamado em paralelo com o início do `RestTimer`, nunca bloqueia
 // o fluxo do treino (loading discreto, erro tratado como "indisponível").
-export function SetEvaluationCard({ loading, error, result }: EvaluationProps) {
+export function SetEvaluationCard({ loading, error, result, jobId }: EvaluationProps) {
   if (!loading && !error && !result) return null;
   // set-eval-v4: categoria = ação do motor (rótulo/direção do JSON gerado);
   // categoria antiga em cache vira selo neutro.
@@ -1561,7 +1564,7 @@ export function SetEvaluationCard({ loading, error, result }: EvaluationProps) {
       {!loading && !error && result && (
         <Group align="flex-start" gap="sm" wrap="nowrap">
           <IconSparkles size={20} style={{ color: WM_COLOR.orange, flexShrink: 0, marginTop: 2 }} />
-          <div>
+          <div style={{ flex: 1, minWidth: 0 }}>
             {category && (
               <Badge size="sm" color={category.color} variant="light" mb={4}>
                 {category.label}
@@ -1593,6 +1596,7 @@ export function SetEvaluationCard({ loading, error, result }: EvaluationProps) {
               </Badge>
             ))}
           </div>
+          <SpeechReplayButton jobId={jobId} />
         </Group>
       )}
     </Card>
@@ -1603,13 +1607,15 @@ type ExerciseSummaryProps = {
   loading: boolean;
   error: boolean;
   result: ExerciseSummaryResult | null;
+  // #626: só com a resposta falada ligada ("Ouvir de novo").
+  jobId?: string | null;
 };
 
 // Card de resumo de fim de EXERCÍCIO, exibido assim que
 // `POST /exercises/{id}/summarize` responde — disparado incondicionalmente
 // quando a última série de um exercício é salva. Nunca bloqueia o fluxo do
 // treino: loading discreto, erro tratado como "indisponível".
-export function ExerciseSummaryCard({ loading, error, result }: ExerciseSummaryProps) {
+export function ExerciseSummaryCard({ loading, error, result, jobId }: ExerciseSummaryProps) {
   if (!loading && !error && !result) return null;
 
   return (
@@ -1632,7 +1638,7 @@ export function ExerciseSummaryCard({ loading, error, result }: ExerciseSummaryP
       {!loading && !error && result && (
         <Group align="flex-start" gap="sm" wrap="nowrap">
           <IconSparkles size={20} style={{ color: WM_COLOR.orange, flexShrink: 0, marginTop: 2 }} />
-          <div>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <Text size="xs" fw={700} c={WM_COLOR.orange} mb={2}>
               Resumo do exercício
             </Text>
@@ -1640,6 +1646,7 @@ export function ExerciseSummaryCard({ loading, error, result }: ExerciseSummaryP
               {result.summary}
             </Text>
           </div>
+          <SpeechReplayButton jobId={jobId} />
         </Group>
       )}
     </Card>

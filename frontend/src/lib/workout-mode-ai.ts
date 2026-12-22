@@ -64,8 +64,17 @@ async function pollWorkoutAiJob<TResult>(jobId: string): Promise<TResult> {
 // síncrono antigo, via polling curto em `GET /jobs/{job_id}` — usar no lugar
 // de `apiFetch` direto nesses 2 endpoints específicos (o resumo do treino usa `fetchWorkoutSummary`).
 export async function fetchWorkoutAiResult<TResult>(path: string, init: RequestInit = {}): Promise<TResult> {
+  return (await fetchWorkoutAiJob<TResult>(path, init)).result;
+}
+
+// Igual a `fetchWorkoutAiResult`, mas devolve também o `job_id` (#626: a fala
+// do resultado é pedida por job em `POST /workout-mode/speech`).
+export async function fetchWorkoutAiJob<TResult>(
+  path: string,
+  init: RequestInit = {},
+): Promise<{ jobId: string; result: TResult }> {
   const { job_id } = await apiFetch<{ job_id: string; status: string }>(path, { ...init, method: init.method ?? 'POST' });
-  return pollWorkoutAiJob<TResult>(job_id);
+  return { jobId: job_id, result: await pollWorkoutAiJob<TResult>(job_id) };
 }
 
 // Resumo de IA do treino inteiro (`POST /activities/{id}/ai-summary/generate`).

@@ -53,7 +53,7 @@ var CSP_REPORT_ONLY = [
   "frame-src https://challenges.cloudflare.com",
   "worker-src 'self' blob:",
   "manifest-src 'self'",
-  "media-src 'self' blob:",
+  "media-src 'self' blob: https://musclefit-uploads.s3.amazonaws.com https://musclefit-uploads.s3.sa-east-1.amazonaws.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -17,7 +17,8 @@ import {
 } from '@mantine/core';
 import { IconAlertTriangle, IconArrowLeft, IconCheck, IconPlayerStop } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { createSequenceGuard, type SequenceGuard } from '@/lib/workout-mode-rest-set-edit';
 import { apiFetch, ApiError } from '@/lib/api';
 import {
   type FormPracticeMark,
@@ -47,7 +48,8 @@ import {
   type SetEvaluationResult,
   type SuggestedProgressionResponse,
 } from '@/lib/workout-mode-types';
-import { fetchWorkoutAiResult } from '@/lib/workout-mode-ai';
+import { fetchWorkoutAiJob } from '@/lib/workout-mode-ai';
+import { speakWorkoutJob, useWorkoutSpeechPreference } from '@/lib/workout-mode-speech';
 import { resolveNextSetPreview } from '@/lib/workout-mode-next-set';
 import { DEFAULT_MEASURE, MEASURE_OPTIONS } from '@/lib/set-measures';
 import { suggestionCalibrationLabel } from '@/lib/suggested-progression';
@@ -97,7 +99,8 @@ type LoggedSet = {
   duration_seconds?: number | null;
 };
 
-type AiState<T> = { loading: boolean; error: boolean; result: T | null };
+// `jobId` (#626): job da IA, para a fala e o "Ouvir de novo".
+type AiState<T> = { loading: boolean; error: boolean; result: T | null; jobId?: string };
 
 const IDLE_AI = { loading: false, error: false, result: null };
 
@@ -154,6 +157,11 @@ export function FreeformScreen({
   const [evaluation, setEvaluation] = useState<AiState<SetEvaluationResult>>(IDLE_AI);
   const [exerciseSummary, setExerciseSummary] = useState<AiState<ExerciseSummaryResult>>(IDLE_AI);
   const canExerciseSummary = useIaControls().canAnaliseTreinos;
+  const { enabled: speechEnabled, enabledRef: speechEnabledRef } = useWorkoutSpeechPreference();
+  // Fala só da resposta mais recente: análise/resumo atrasado de antes de avançar não é falado.
+  const speechGuardRef = useRef<{ evaluation: SequenceGuard; summary: SequenceGuard } | null>(null);
+  speechGuardRef.current ??= { evaluation: createSequenceGuard(), summary: createSequenceGuard() };
+  const speechGuard = speechGuardRef.current;
 
   // Passo 1 — grupos musculares do catálogo canônico.
   const groupsQuery = useQuery({
@@ -296,6 +304,8 @@ export function FreeformScreen({
       setLoggedSets([]);
       setFreeMeasure(DEFAULT_MEASURE);
       setResting(false);
+      speechGuard.evaluation.invalidate();
+      speechGuard.summary.invalidate();
       setEvaluation(IDLE_AI);
       setExerciseSummary(IDLE_AI);
       setPhase('logging');
@@ -346,6 +356,7 @@ export function FreeformScreen({
       if (perSetAiEnabled) {
         runEvaluation(setNumber, values, previousSets);
       } else {
+        speechGuard.evaluation.invalidate();
         setEvaluation(IDLE_AI);
       }
     },
@@ -356,8 +367,9 @@ export function FreeformScreen({
   // erro vira "avaliação indisponível" no card.
   function runEvaluation(setNumber: number, values: SetLoggerValues, previousSets: LoggedSet[]) {
     if (!selectedExercise) return;
+    const seq = speechGuard.evaluation.begin();
     setEvaluation({ loading: true, error: false, result: null });
-    fetchWorkoutAiResult<SetEvaluationResult>('/exercises/evaluate-set', {
+    fetchWorkoutAiJob<SetEvaluationResult>('/exercises/evaluate-set', {
       method: 'POST',
       body: JSON.stringify({
         exercise_name: selectedExercise.exercise_name,
@@ -384,7 +396,10 @@ export function FreeformScreen({
         previous_sets_this_session: previousSets,
       }),
     })
-      .then((result) => setEvaluation({ loading: false, error: false, result }))
+      .then(({ jobId, result }) => {
+        setEvaluation({ loading: false, error: false, result, jobId });
+        if (result.note?.trim() && speechGuard.evaluation.isCurrent(seq)) void speakWorkoutJob(jobId, speechEnabledRef);
+      })
       .catch(() => setEvaluation({ loading: false, error: true, result: null }));
   }
 
@@ -393,9 +408,13 @@ export function FreeformScreen({
   // natural de conclusão aqui (não existe "próximo item da ficha").
   function runExerciseSummary(exerciseId: number) {
     if (!canExerciseSummary) return; // POST /exercises/{id}/summarize exige ia.analise_treinos/editar
+    const seq = speechGuard.summary.begin();
     setExerciseSummary({ loading: true, error: false, result: null });
-    fetchWorkoutAiResult<ExerciseSummaryResult>(`/exercises/${exerciseId}/summarize`, { method: 'POST' })
-      .then((result) => setExerciseSummary({ loading: false, error: false, result }))
+    fetchWorkoutAiJob<ExerciseSummaryResult>(`/exercises/${exerciseId}/summarize`, { method: 'POST' })
+      .then(({ jobId, result }) => {
+        setExerciseSummary({ loading: false, error: false, result, jobId });
+        if (result.summary?.trim() && speechGuard.summary.isCurrent(seq)) void speakWorkoutJob(jobId, speechEnabledRef);
+      })
       .catch(() => setExerciseSummary({ loading: false, error: true, result: null }));
   }
 
@@ -418,6 +437,8 @@ export function FreeformScreen({
     setSuggested(null);
     setLoggedSets([]);
     setResting(false);
+    speechGuard.evaluation.invalidate();
+    speechGuard.summary.invalidate();
     setEvaluation(IDLE_AI);
     setExerciseSummary(IDLE_AI);
     setPhase('pick-group');
@@ -675,7 +696,12 @@ export function FreeformScreen({
               weightUnit={weightUnit}
             />
             {perSetAiEnabled && (
-              <SetEvaluationCard loading={evaluation.loading} error={evaluation.error} result={evaluation.result} />
+              <SetEvaluationCard
+                loading={evaluation.loading}
+                error={evaluation.error}
+                result={evaluation.result}
+                jobId={speechEnabled ? evaluation.jobId : null}
+              />
             )}
           </>
         ) : (
@@ -761,6 +787,7 @@ export function FreeformScreen({
             loading={exerciseSummary.loading}
             error={exerciseSummary.error}
             result={exerciseSummary.result}
+            jobId={speechEnabled ? exerciseSummary.jobId : null}
           />
         )}
         <Button size="lg" radius="xl" h={56} fullWidth onClick={startNewExercise}>
