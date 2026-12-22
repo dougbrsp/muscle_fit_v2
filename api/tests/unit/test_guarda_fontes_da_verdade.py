@@ -3175,6 +3175,7 @@ CONSUMIDOR_DO_PROMPT: dict[str, str] = {
     "api/privado/prompts/workout_summary/": "api/app/workout_summary_ai.py",
     "api/privado/prompts/goal_context/": "api/app/goal_prompt_context.py",
     "api/privado/prompts/prompt_user_data/": "api/app/prompt_user_data.py",
+    "api/privado/prompts/writing_style/": "api/app/writing_style_prompt.py",  # #633
     # M103 P3: periodização (com a seção de cardio) e os dois prompts legados
     # de geração de ficha (Modelo v1 e seleção v2).
     "api/privado/prompts/periodization/": "api/app/periodization/context.py",

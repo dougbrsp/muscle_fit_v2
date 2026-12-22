@@ -212,10 +212,11 @@ def _versao_do_prompt(feature: str) -> str:
         workout_summary_ai,
     )
     from app.periodization import core as periodization_core
+    from app.writing_style_prompt import prompt_version_with_style
 
     return {
-        "set_evaluation": exercise_set_evaluation_ai.PROMPT_VERSION,
-        "exercise_summary": exercise_summary_ai.PROMPT_VERSION,
+        "set_evaluation": prompt_version_with_style(exercise_set_evaluation_ai.PROMPT_VERSION),
+        "exercise_summary": prompt_version_with_style(exercise_summary_ai.PROMPT_VERSION),
         "workout_summary": workout_summary_ai.PROMPT_VERSION,
         "insights": insights_prompt.PROMPT_VERSION,
         "workouts_analysis": report_ai.PROMPT_VERSION,
