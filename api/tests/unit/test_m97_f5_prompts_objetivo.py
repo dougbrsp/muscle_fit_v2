@@ -151,17 +151,17 @@ def test_default_explicito_e_igual_ao_sem_objetivo_em_todos_os_prompts():
 
 
 def test_versao_do_prompt_nao_muda_no_default_e_ganha_sufixo_nos_ramos_novos():
-    assert set_eval.effective_prompt_version(None) == set_eval.PROMPT_VERSION
-    assert set_eval.effective_prompt_version(_set_eval_prompt(DEFAULT)[1]) == set_eval.PROMPT_VERSION
+    assert set_eval.effective_prompt_version(None) == f"{set_eval.PROMPT_VERSION}+estilo-v1"
+    assert set_eval.effective_prompt_version(_set_eval_prompt(DEFAULT)[1]) == f"{set_eval.PROMPT_VERSION}+estilo-v1"
     assert set_eval.effective_prompt_version(_set_eval_prompt(OUTRO)[1]) == (
-        f"{set_eval.PROMPT_VERSION}+{gpc.GOAL_PROMPT_VERSION}"
+        f"{set_eval.PROMPT_VERSION}+{gpc.GOAL_PROMPT_VERSION}+estilo-v1"
     )
     assert set_eval.effective_prompt_version(_set_eval_prompt(deload=DELOAD_ITEM)[1]) == (
-        f"{set_eval.PROMPT_VERSION}+{gpc.DELOAD_PROMPT_VERSION}"
+        f"{set_eval.PROMPT_VERSION}+{gpc.DELOAD_PROMPT_VERSION}+estilo-v1"
     )
-    assert exercise_summary.effective_prompt_version({}) == exercise_summary.PROMPT_VERSION
+    assert exercise_summary.effective_prompt_version({}) == f"{exercise_summary.PROMPT_VERSION}+estilo-v1"
     assert exercise_summary.effective_prompt_version({"training_goal": OUTRO, "deload": True}) == (
-        f"{exercise_summary.PROMPT_VERSION}+{gpc.GOAL_PROMPT_VERSION}+{gpc.DELOAD_PROMPT_VERSION}"
+        f"{exercise_summary.PROMPT_VERSION}+{gpc.GOAL_PROMPT_VERSION}+{gpc.DELOAD_PROMPT_VERSION}+estilo-v1"
     )
     activity, _, _ = _workout_summary_inputs()
     assert workout_summary.effective_prompt_version(activity) == workout_summary.PROMPT_VERSION

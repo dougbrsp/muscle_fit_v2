@@ -218,13 +218,14 @@ SET_EVAL = {
 }
 
 # sha256 calculado com o código de ANTES do M103 P4.
+# Hashes recalculados na #633, com o bloco de estilo anexado ao fim.
 SET_EVAL_SHA = {
-    "decisao_com_carga_alerta": "9d5e0daf577be4e118c48189f6f1e2bc4b51138b58c189e6fd21cb0398e6c67b",
-    "decisao_sem_carga_sem_status": "f9c9310828d615cb948aa40a9743b111b443ce25db6a934726843e58a9956f1f",
-    "legado_sem_motor": "387df5484bf1abc93c7559a3e4d4a615d1bfa3f78f6256bf3e22854e7b95f26a",
-    "rampa_conjunto_publicado_forca": "caae665e2cfd0074561eccc445073e7cb832eb591187e6c33698511d7bfc88e7",
-    "sem_decisao_recuperacao": "2878b255ecb58df42821631b334f6f42f43a3790525e4100faa843e189bfbca4",
-    "sem_passo_dor_alta_lados_deload": "72550d5addc0ffb2b02b2e80e7613236c2fb1d7fcee9497465ef4f5e5b13a29f",
+    "decisao_com_carga_alerta": "664bcd6a0b3d5e403c7b2c216340175196b836eb5881efb125a264b13b8e0d34",
+    "decisao_sem_carga_sem_status": "dfb59176a816a45b3c875103d862e1c889bcf3716503c3469fdb29f759679ce9",
+    "legado_sem_motor": "01dc6eafd9e6a1db878d6c343ad3a401978fa4f96d128d6ba724cdae44c1bb5f",
+    "rampa_conjunto_publicado_forca": "d97e252f55805625043ca0619d2f9eed1da59cf2d40079433c23241790548aff",
+    "sem_decisao_recuperacao": "0d7f06f4f0fe537519e91c1d9d6653c0a2e0c28e4b466a0a9b23130f70c2804b",
+    "sem_passo_dor_alta_lados_deload": "4a773baf1c383b4970d52d550ea71f9cc0ac87a5b6b49a71f1bf7394f3219afe",
 }
 
 

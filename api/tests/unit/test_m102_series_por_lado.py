@@ -20,6 +20,7 @@ import pytest
 from pydantic import ValidationError
 
 from app import workout_sessions as ws
+from app.writing_style_prompt import prompt_version_with_style
 from app.domain import effective_intensity as ei
 from app.domain import set_sides as ss
 from app.exercise_set_update_merge import PRESERVED_SET_FIELDS, merge_set_patch, merge_sets_for_update
@@ -201,7 +202,7 @@ def test_resumo_de_exercicio_mostra_os_lados_e_a_regra():
     sem = es._format_sets([{"set_number": 1, "set_type": "working", "reps": 8, "weight_kg": 20, "rpe": 9}])
     assert "por lado" not in sem and ss.WORST_SIDE_RULE_TEXT not in sem
     assert es.effective_prompt_version({"sets": com}).endswith(ss.PROMPT_VERSION_SUFFIX)
-    assert es.effective_prompt_version({"sets": []}) == es.PROMPT_VERSION
+    assert es.effective_prompt_version({"sets": []}) == prompt_version_with_style(es.PROMPT_VERSION)
 
 
 def test_resumo_de_treino_e_avaliacao_versionam_so_com_lados():
