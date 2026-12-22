@@ -17,7 +17,7 @@ from typing import Any, Mapping, Optional
 from .workout_ai_generation_core import JOB_TYPE_EVALUATE_SET, JOB_TYPE_EXERCISE_SUMMARY
 
 # Decisao do mantenedor (21/12): voz e modelo da conta do sistema (configuracao publica, nao segredo).
-VOICE_ID = "oJebhZNaPllxk6W0LSBA"
+VOICE_ID = "RGymW84CSmfVugnA5tvA"
 MODEL_ID = "eleven_flash_v2_5"
 OUTPUT_FORMAT = "mp3_44100_64"
 AUDIO_CONTENT_TYPE = "audio/mpeg"
