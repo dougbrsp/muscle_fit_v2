@@ -1128,6 +1128,11 @@ app.include_router(training_preferences_router)
 from app.equipment_load_ceiling import router as equipment_load_ceiling_router
 app.include_router(equipment_load_ceiling_router)
 
+# Fala do Modo Treino (#626, migracao 148): GET/PUT /me/workout-speech e
+# POST /workout-mode/speech, sempre do usuario corrente. Paths top-level -> catch-all da api-core.
+from app.workout_speech import router as workout_speech_router
+app.include_router(workout_speech_router)
+
 # Estado do Motor de Progressão v2 (migração 036, PR-10), somente leitura e
 # sempre do usuário corrente: GET /progression/tracks e
 # GET /progression/tracks/{id}/decisions. Em modo sombra (PROGRESSION_ENGINE)

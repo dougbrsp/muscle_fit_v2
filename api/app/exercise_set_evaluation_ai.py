@@ -49,6 +49,7 @@ from .rag_storage import ensure_rag_local
 from .models import SET_EVAL_EXERCISE_NAME_MAX_CHARS, SET_EVAL_NOTES_MAX_CHARS
 from . import prompt_store
 from .openai_client import LLM_TIMEOUT_LIVE_SECONDS, OpenAIGenerationError, call_openai_structured
+from .writing_style_prompt import prompt_version_with_style, with_style
 from .prompt_user_data import sanitize_user_text, user_data_block, user_data_inline, user_data_rule
 from .set_types import WORKING, is_preparatory_set, normalize_set_type
 
@@ -119,7 +120,7 @@ def engine_is_deload(engine: Optional[PairEngineContext]) -> bool:
 
 def effective_prompt_version(engine: Optional[PairEngineContext] = None) -> str:
     """`PROMPT_VERSION` com o sufixo dos ramos novos (objetivo/deload)."""
-    return goal_prompt_version(PROMPT_VERSION, engine_goal(engine), engine_is_deload(engine))
+    return prompt_version_with_style(goal_prompt_version(PROMPT_VERSION, engine_goal(engine), engine_is_deload(engine)))
 
 # `SET_EVALUATION_CATEGORIES` vem do dono (`domain/set_evaluation_categories.py`)
 # e e reexportado daqui: o enum do schema, o parsing e o eval leem dele.
@@ -459,7 +460,7 @@ def build_prompt(
             "regra_categoria": category_rule,
         },
     )
-    return prompt.strip()
+    return with_style(prompt.strip())
 
 
 def call_openai(prompt: str, user_id: Any = None, prompt_version: str = PROMPT_VERSION) -> dict[str, Any]:

@@ -236,4 +236,28 @@ resource "aws_s3_bucket_lifecycle_configuration" "musclefit_uploads" {
       days_after_initiation = 1
     }
   }
+
+  # Fala do modo treino (#626): cache de audio TTS (`workout-speech/`), servido
+  # por URL pre-assinada (fora da CDN). E so cache: se expirar, a api-core
+  # sintetiza de novo. Mesmo desenho das regras acima (bucket versionado).
+  rule {
+    id     = "workout-speech-expire-30d"
+    status = "Enabled"
+
+    filter {
+      prefix = "workout-speech/"
+    }
+
+    expiration {
+      days = 30
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
 }

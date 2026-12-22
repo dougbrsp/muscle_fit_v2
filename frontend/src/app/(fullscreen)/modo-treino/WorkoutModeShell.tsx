@@ -13,8 +13,11 @@ import styles from './workout-mode.module.css';
  * card próprio —, e o conteúdo numa coluna flexível da altura da viewport
  * (`100dvh`), para o rodapé de ação de cada tela descer até o fim dela.
  */
+const toggleStyles = { label: { fontSize: 13, paddingLeft: 6, whiteSpace: 'nowrap' as const } };
+
 export function WorkoutModeShell({
   aiToggle,
+  speechToggle,
   onExit,
   onHeaderSlot,
   inSession,
@@ -22,6 +25,8 @@ export function WorkoutModeShell({
 }: {
   // Toggle "IA por série": só com sessão ativa.
   aiToggle?: { checked: boolean; onChange: (checked: boolean) => void } | null;
+  // #626: "Resposta falada" (preferência no servidor), mesma regra do toggle acima.
+  speechToggle?: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean } | null;
   onExit: () => void;
   // Vaga da linha de progresso (portal da tela de execução).
   onHeaderSlot?: (element: HTMLDivElement | null) => void;
@@ -60,7 +65,12 @@ export function WorkoutModeShell({
             >
               Modo de treino
             </Text>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <ActionIcon size={44} radius="xl" variant="subtle" color="gray" aria-label="Sair do modo de treino" onClick={onExit} style={{ flexShrink: 0 }}>
+              <IconX size={20} />
+            </ActionIcon>
+          </div>
+          {(aiToggle || speechToggle) && (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', flexWrap: 'wrap', columnGap: 16, rowGap: 4, paddingBottom: 6 }}>
               {aiToggle && (
                 <Switch
                   size="sm"
@@ -68,14 +78,24 @@ export function WorkoutModeShell({
                   color="mf"
                   checked={aiToggle.checked}
                   onChange={(event) => aiToggle.onChange(event.currentTarget.checked)}
-                  styles={{ label: { fontSize: 13, paddingLeft: 6, whiteSpace: 'nowrap' } }}
+                  styles={toggleStyles}
                 />
               )}
-              <ActionIcon size={44} radius="xl" variant="subtle" color="gray" aria-label="Sair do modo de treino" onClick={onExit}>
-                <IconX size={20} />
-              </ActionIcon>
+              {speechToggle && (
+                <Switch
+                  size="sm"
+                  label="Voz"
+                  aria-label="Resposta falada"
+                  title="Lê a análise em voz alta; o texto é enviado à ElevenLabs."
+                  color="mf"
+                  disabled={speechToggle.disabled}
+                  checked={speechToggle.checked}
+                  onChange={(event) => speechToggle.onChange(event.currentTarget.checked)}
+                  styles={toggleStyles}
+                />
+              )}
             </div>
-          </div>
+          )}
           <div ref={onHeaderSlot} />
         </Container>
       </Box>

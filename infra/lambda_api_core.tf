@@ -82,6 +82,7 @@ resource "aws_iam_role_policy" "musclefit_api_core_data_api" {
           aws_secretsmanager_secret.usda_api_key.arn,
           data.aws_secretsmanager_secret.fatsecret_client_id.arn,
           data.aws_secretsmanager_secret.fatsecret_client_secret.arn,
+          data.aws_secretsmanager_secret.elevenlabs_api_key.arn,
         ]
       }
     ]
@@ -263,6 +264,12 @@ resource "aws_lambda_function" "musclefit_api_core" {
       # FatSecret (#618): segredos externos ao Terraform (data source).
       FATSECRET_CLIENT_ID_SECRET_ARN     = data.aws_secretsmanager_secret.fatsecret_client_id.arn
       FATSECRET_CLIENT_SECRET_SECRET_ARN = data.aws_secretsmanager_secret.fatsecret_client_secret.arn
+      # Fala do modo treino (#626): chave ElevenLabs (data source) e prefixo do
+      # cache de audio no EQUIPMENT_PHOTOS_BUCKET (musclefit-uploads). S3 ja
+      # coberto por musclefit-api-core-uploads (bucket/*); lifecycle de 30 dias
+      # em infra/s3_uploads.tf.
+      ELEVENLABS_API_KEY_SECRET_ARN = data.aws_secretsmanager_secret.elevenlabs_api_key.arn
+      WORKOUT_SPEECH_PREFIX         = "workout-speech/"
 
       # Cards ilustrados de exercicios - ver o bloco de locals acima. Os
       # OPENAI_IMAGE_* entram pelo merge() com local.exercise_card_image_env.

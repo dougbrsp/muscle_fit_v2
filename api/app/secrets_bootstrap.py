@@ -54,6 +54,9 @@ _SECRETS = [
     # a busca da FatSecret fica indisponivel e as fontes locais seguem.
     ("FATSECRET_CLIENT_ID", "FATSECRET_CLIENT_ID_SECRET_ARN"),
     ("FATSECRET_CLIENT_SECRET", "FATSECRET_CLIENT_SECRET_SECRET_ARN"),
+    # Fala do Modo Treino (#626): chave da ElevenLabs (`musclefit/elevenlabs-api-key`), so na api-core.
+    # Sem ARN (DEV, testes): no-op; a rota de fala responde `unavailable`.
+    ("ELEVENLABS_API_KEY", "ELEVENLABS_API_KEY_SECRET_ARN"),
 ]
 
 

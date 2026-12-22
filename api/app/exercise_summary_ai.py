@@ -22,6 +22,7 @@ from .goal_prompt_context import focus_text, prompt_section
 from .goal_prompt_context import prompt_version as goal_prompt_version
 from .openai_client import LLM_TIMEOUT_LIVE_SECONDS, OpenAIGenerationError
 from .openai_client import call_openai as _call_openai_shared
+from .writing_style_prompt import prompt_version_with_style, with_style
 from .prompt_user_data import USER_NAME_MAX_CHARS, USER_NOTES_MAX_CHARS, user_data_inline, user_data_rule
 from .domain.set_sides import WORST_SIDE_RULE_TEXT, has_sides, prompt_version_with_sides, sides_text
 from .set_labels import set_display_label
@@ -55,7 +56,9 @@ def _text(part: str, values: Mapping[str, str]) -> str:
 
 def effective_prompt_version(payload: dict[str, Any]) -> str:
     """`PROMPT_VERSION` com o sufixo dos ramos novos (objetivo/deload)."""
-    version = goal_prompt_version(PROMPT_VERSION, payload.get("training_goal"), bool(payload.get("deload")))
+    version = prompt_version_with_style(
+        goal_prompt_version(PROMPT_VERSION, payload.get("training_goal"), bool(payload.get("deload")))
+    )
     # M102: séries com lados = ramo novo do prompt (sufixo do dono).
     return prompt_version_with_sides(version, any(has_sides(s) for s in payload.get("sets") or []))
 
@@ -147,7 +150,7 @@ def build_prompt(payload: dict[str, Any]) -> str:
             "bloco_objetivo": goal_text,
         },
     )
-    return prompt.strip()
+    return with_style(prompt.strip())
 
 
 def call_openai(prompt: str, user_id: Any = None, prompt_version: str = PROMPT_VERSION) -> str:
