@@ -198,6 +198,11 @@ export async function replayWorkoutJob(jobId: string): Promise<void> {
   start(jobId, url);
 }
 
+/** Aviso de privacidade só quando o usuário LIGOU e o servidor confirmou. */
+export function shouldNotifyElevenLabs(sent: boolean, data: WorkoutSpeechPreference): boolean {
+  return sent && data.enabled;
+}
+
 const PREFERENCE_KEY = ['workout-speech'] as const;
 
 /** Preferência "Resposta falada" (servidor), só com `ia.modo_treino/editar`. */
@@ -223,7 +228,12 @@ export function useWorkoutSpeechPreference() {
       queryClient.setQueryData<WorkoutSpeechPreference>(PREFERENCE_KEY, context?.previous ?? { enabled: false });
       notifications.show({ color: 'gray', message: 'Não foi possível salvar a resposta falada.' });
     },
-    onSuccess: (data) => queryClient.setQueryData(PREFERENCE_KEY, data),
+    onSuccess: (data, sent) => {
+      queryClient.setQueryData(PREFERENCE_KEY, data);
+      if (shouldNotifyElevenLabs(sent, data)) {
+        notifications.show({ message: 'O texto da análise é enviado à ElevenLabs para virar áudio.' });
+      }
+    },
   });
   const enabled = canUse && Boolean(query.data?.enabled);
   const enabledRef = useRef(enabled);
