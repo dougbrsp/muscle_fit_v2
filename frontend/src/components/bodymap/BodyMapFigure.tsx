@@ -1,10 +1,11 @@
 'use client';
 
-import { Text } from '@mantine/core';
+import { Text, useComputedColorScheme } from '@mantine/core';
 import { Fragment, useId, useState, type KeyboardEvent } from 'react';
 import {
   BODYMAP_MAX_WIDTH,
   BODYMAP_VIEW_GAP,
+  bodyMapPaint,
   parseHexColor,
   tintMatrixValues,
   type BodyMapEntryLike,
@@ -12,7 +13,6 @@ import {
 } from './bodymap';
 import {
   BODYMAP_CANVAS,
-  BODYMAP_COMPOSITOR,
   BODYMAP_REGIONS,
   BODYMAP_VIEW_ORDER,
   BODYMAP_VIEWS,
@@ -21,9 +21,6 @@ import {
 } from './regions.v1';
 
 const VIEW_LABEL: Record<BodyMapView, string> = { front: 'Frente', back: 'Costas' };
-
-/** Opacidade da região tingida sobre a arte escurecida (a do protótipo aprovado). */
-const REGION_OPACITY = 0.9;
 
 /** Cor que não é hex (ex.: `var(--x)`) não passa pela matriz: vira preenchimento chapado. */
 const FLAT_FALLBACK_OPACITY = 0.6;
@@ -78,6 +75,9 @@ export function BodyMapFigure<T extends BodyMapEntryLike>({
   // `useId` traz ":" — fora dos ids para o `url(#...)` não depender de escape.
   const uid = `bm${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  // Primeiro render = escuro (igual ao export estático); o claro entra no efeito do Mantine.
+  const light = useComputedColorScheme('dark') === 'light';
+  const { baseSlope, baseIntercept, tint: tintParams, regionOpacity } = bodyMapPaint(light);
   const layers = layersByColor(regions);
   const { front, back } = BODYMAP_VIEWS;
 
@@ -127,16 +127,16 @@ export function BodyMapFigure<T extends BodyMapEntryLike>({
               <defs>
                 <filter id={`${prefix}-dim`} {...filterRegion}>
                   <feComponentTransfer>
-                    <feFuncR type="linear" slope={BODYMAP_COMPOSITOR.dim} />
-                    <feFuncG type="linear" slope={BODYMAP_COMPOSITOR.dim} />
-                    <feFuncB type="linear" slope={BODYMAP_COMPOSITOR.dim} />
+                    <feFuncR type="linear" slope={baseSlope} intercept={baseIntercept} />
+                    <feFuncG type="linear" slope={baseSlope} intercept={baseIntercept} />
+                    <feFuncB type="linear" slope={baseSlope} intercept={baseIntercept} />
                   </feComponentTransfer>
                 </filter>
                 {visibleLayers.map(({ layer, index, paths }) =>
                   layer.rgb ? (
                     <Fragment key={layer.color}>
                       <filter id={`${prefix}-tint-${index}`} {...filterRegion}>
-                        <feColorMatrix type="matrix" values={tintMatrixValues(layer.rgb)} />
+                        <feColorMatrix type="matrix" values={tintMatrixValues(layer.rgb, tintParams)} />
                       </filter>
                       <clipPath id={`${prefix}-clip-${index}`}>
                         {paths.map((d, i) => (
@@ -166,7 +166,7 @@ export function BodyMapFigure<T extends BodyMapEntryLike>({
                   data-level={layer.level}
                   data-slugs={layer.slugs.filter((slug) => BODYMAP_REGIONS[slug][view]).join(' ')}
                   clipPath={layer.rgb ? `url(#${prefix}-clip-${index})` : undefined}
-                  opacity={layer.rgb ? REGION_OPACITY : FLAT_FALLBACK_OPACITY}
+                  opacity={layer.rgb ? regionOpacity : FLAT_FALLBACK_OPACITY}
                 >
                   {layer.rgb ? (
                     <image

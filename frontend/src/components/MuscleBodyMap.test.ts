@@ -13,7 +13,8 @@ import {
   muscleMapLegend,
 } from '@/lib/workout-mode-types';
 import { theme } from '@/theme';
-import { BODYMAP_BASE_IMAGES, parseHexColor, tintMatrixValues } from './bodymap/bodymap';
+import { BODYMAP_BASE_IMAGES, BODYMAP_LIGHT, parseHexColor, tintMatrixValues } from './bodymap/bodymap';
+import { BODYMAP_COMPOSITOR } from './bodymap/regions.v1';
 import { MUSCLE_GROUP_BODY_MAP_QUERY_KEY, MuscleBodyMap, type MuscleMapEntry } from './MuscleBodyMap';
 
 /**
@@ -40,14 +41,22 @@ type Props = {
   bodyColor?: string;
 };
 
-function render(props: Props, groupToSlugs: Record<string, string[]> | null = GROUP_TO_SLUGS): string {
+function render(
+  props: Props,
+  groupToSlugs: Record<string, string[]> | null = GROUP_TO_SLUGS,
+  scheme: 'dark' | 'light' = 'dark',
+): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (groupToSlugs) client.setQueryData(MUSCLE_GROUP_BODY_MAP_QUERY_KEY, groupToSlugs);
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client },
-      createElement(MantineProvider, { theme }, createElement(MuscleBodyMap, props)),
+      createElement(
+        MantineProvider,
+        { theme, defaultColorScheme: scheme },
+        createElement(MuscleBodyMap, props),
+      ),
     ),
   );
 }
@@ -194,6 +203,22 @@ describe('cores do mapa do Modo Treino por esquema', () => {
 
 describe('MuscleBodyMap (casos de borda)', () => {
   const legend = MUSCLE_MAP_LEGEND;
+
+  it('primeiro render (export estático) é o escuro: filtro dim e sem intercepto', () => {
+    const html = render({ items: [], colors: MUSCLE_MAP_COLORS, legend });
+    expect(html).toContain('slope="0.82"');
+    expect(html).not.toContain('intercept=');
+  });
+
+  it('tema claro: base clareada (slope/intercept claros) e tinta com k0/k1 claros', () => {
+    const items = [{ muscle_group: 'Peitoral', intensity: 1, tooltip: 'x' }];
+    const html = render({ items, colors: ['#ef4444'], legend }, GROUP_TO_SLUGS, 'light');
+    expect(html).toContain('slope="0.76"');
+    expect(html).toContain('intercept="0.32"');
+    expect(html).toContain(
+      `values="${tintMatrixValues([239, 68, 68], { ...BODYMAP_COMPOSITOR, k0: BODYMAP_LIGHT.k0, k1: BODYMAP_LIGHT.k1 })}"`,
+    );
+  });
 
   it('slug sem região, slug desconhecido e grupo fora do mapa são ignorados sem erro', () => {
     const html = render({

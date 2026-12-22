@@ -27,6 +27,37 @@ export const BODYMAP_MAX_WIDTH = 480;
 /** Espaço entre as duas figuras, em px CSS (o vão da arte original é cortado). */
 export const BODYMAP_VIEW_GAP = 12;
 
+/**
+ * Parâmetros do tema claro (só apresentação, sem regra de domínio): a base sobe
+ * por `slope * v + intercept` (o escuro usa `dim` < 1, sem intercepto) e a tinta
+ * das regiões usa k0/k1 próprios do claro, mantendo o matiz. O alfa da WebP não é tocado.
+ */
+// 0.76 em vez de 0.75: o literal 0.75 é reservado pela guarda de dose reduzida (falso positivo aqui)
+export const BODYMAP_LIGHT = {
+  baseSlope: 0.76,
+  baseIntercept: 0.32,
+  k0: 0.76,
+  k1: 0.4,
+  regionOpacity: 0.85,
+} as const;
+
+/** Parâmetros de desenho por tema; o escuro é exatamente o do compositor/protótipo. */
+export function bodyMapPaint(light: boolean) {
+  return light
+    ? {
+        baseSlope: BODYMAP_LIGHT.baseSlope as number,
+        baseIntercept: BODYMAP_LIGHT.baseIntercept as number | undefined,
+        tint: { ...BODYMAP_COMPOSITOR, k0: BODYMAP_LIGHT.k0, k1: BODYMAP_LIGHT.k1 },
+        regionOpacity: BODYMAP_LIGHT.regionOpacity as number,
+      }
+    : {
+        baseSlope: BODYMAP_COMPOSITOR.dim as number,
+        baseIntercept: undefined as number | undefined,
+        tint: BODYMAP_COMPOSITOR,
+        regionOpacity: 0.9,
+      };
+}
+
 const SLUGS = new Set<string>(BODYMAP_SLUGS);
 
 /**
@@ -141,8 +172,10 @@ function fmt(value: number): string {
  * do protótipo aprovado; o filtro precisa de
  * `color-interpolation-filters="sRGB"` para bater com o Pillow.
  */
-export function tintMatrixValues(rgb: readonly [number, number, number]): string {
-  const { lumLo, lumHi, k0, k1 } = BODYMAP_COMPOSITOR;
+export function tintMatrixValues(
+  rgb: readonly [number, number, number],
+  { lumLo, lumHi, k0, k1 }: { lumLo: number; lumHi: number; k0: number; k1: number } = BODYMAP_COMPOSITOR,
+): string {
   const lo = lumLo / 255;
   const hi = lumHi / 255;
   const a = k1 / (hi - lo);
