@@ -82,6 +82,10 @@ test('politica cobre o que o app carrega e nao tem report-uri externo', () => {
   for (const src of ['data:', 'blob:', 'https://musclefit-uploads.s3.amazonaws.com']) {
     assert.ok(csp.get('img-src').includes(src), src);
   }
+  for (const src of ['blob:', 'https://musclefit-uploads.s3.amazonaws.com', 'https://musclefit-uploads.s3.sa-east-1.amazonaws.com']) {
+    assert.ok(csp.get('media-src').includes(src), src);
+  }
+  assert.ok(!csp.get('media-src').includes('data:'));
   assert.deepEqual(csp.get('object-src'), ["'none'"]);
   assert.deepEqual(csp.get('frame-ancestors'), ["'none'"]);
   assert.equal(csp.has('report-uri'), false);

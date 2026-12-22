@@ -119,6 +119,12 @@ data "aws_secretsmanager_secret" "fatsecret_client_secret" {
   name = "musclefit/fatsecret_client_secret"
 }
 
+# ElevenLabs (#626, fala do modo treino): mesmo padrao da FatSecret, segredo
+# criado pelo mantenedor fora do Terraform.
+data "aws_secretsmanager_secret" "elevenlabs_api_key" {
+  name = "musclefit/elevenlabs-api-key"
+}
+
 # musclefit/claude-api-key: chave da API da Anthropic (Claude), provedor LLM
 # opcional por feature (api/app/llm_anthropic.py, infra/llm_providers.tf).
 # Quem le: as 3 Lambdas que ja leem a chave da OpenAI (api-core,

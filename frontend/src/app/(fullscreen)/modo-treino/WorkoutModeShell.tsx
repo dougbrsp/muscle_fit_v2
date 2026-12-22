@@ -15,6 +15,7 @@ import styles from './workout-mode.module.css';
  */
 export function WorkoutModeShell({
   aiToggle,
+  speechToggle,
   onExit,
   onHeaderSlot,
   inSession,
@@ -22,6 +23,8 @@ export function WorkoutModeShell({
 }: {
   // Toggle "IA por série": só com sessão ativa.
   aiToggle?: { checked: boolean; onChange: (checked: boolean) => void } | null;
+  // #626: "Resposta falada" (preferência no servidor), mesma regra do toggle acima.
+  speechToggle?: { checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean } | null;
   onExit: () => void;
   // Vaga da linha de progresso (portal da tela de execução).
   onHeaderSlot?: (element: HTMLDivElement | null) => void;
@@ -60,7 +63,7 @@ export function WorkoutModeShell({
             >
               Modo de treino
             </Text>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 1, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: '100%' }}>
               {aiToggle && (
                 <Switch
                   size="sm"
@@ -69,6 +72,20 @@ export function WorkoutModeShell({
                   checked={aiToggle.checked}
                   onChange={(event) => aiToggle.onChange(event.currentTarget.checked)}
                   styles={{ label: { fontSize: 13, paddingLeft: 6, whiteSpace: 'nowrap' } }}
+                />
+              )}
+              {speechToggle && (
+                <Switch
+                  size="sm"
+                  label="Voz"
+                  aria-label="Resposta falada"
+                  title="Lê a análise em voz alta; o texto é enviado à ElevenLabs."
+                  description="Texto enviado à ElevenLabs"
+                  styles={{ label: { fontSize: 13, paddingLeft: 6, whiteSpace: 'nowrap' }, description: { fontSize: 10, paddingLeft: 6, whiteSpace: 'nowrap' } }}
+                  color="mf"
+                  disabled={speechToggle.disabled}
+                  checked={speechToggle.checked}
+                  onChange={(event) => speechToggle.onChange(event.currentTarget.checked)}
                 />
               )}
               <ActionIcon size={44} radius="xl" variant="subtle" color="gray" aria-label="Sair do modo de treino" onClick={onExit}>

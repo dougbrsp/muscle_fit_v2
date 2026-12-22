@@ -22,7 +22,7 @@ import { overlayQueuedSets } from '@/lib/offline/overlay';
 import { fetchWithSnapshot, readSnapshot } from '@/lib/offline/snapshots';
 import { opQueue } from '@/lib/offline/queue';
 import { useOpQueue, useOpStatus } from '@/lib/offline/use-op-queue';
-import { initialRpe } from '@/lib/workout-mode-execution-view';
+import { aiTipView, initialRpe } from '@/lib/workout-mode-execution-view';
 import { postSetOrQueue, type SetPostResult } from './offline-set-post';
 import styles from './workout-mode.module.css';
 import {
@@ -50,7 +50,8 @@ import {
   type WorkoutModePlanExercise,
   type WorkoutPlanDetail,
 } from '@/lib/workout-mode-types';
-import { fetchWorkoutAiResult } from '@/lib/workout-mode-ai';
+import { fetchWorkoutAiJob } from '@/lib/workout-mode-ai';
+import { speakWorkoutJob, useWorkoutSpeechPreference } from '@/lib/workout-mode-speech';
 import { loadStoredSession, restoreBriefedKeys, saveStoredSession } from '@/lib/workout-mode-storage';
 import { exerciseKeySlot } from '@/lib/workout-mode-exercise-key';
 import {
@@ -309,9 +310,11 @@ type EvaluationState = {
   // (`suggested_next_*`) só pode virar default da PRÓXIMA série do MESMO
   // exercício, nunca de um exercício diferente.
   forKey: string | null;
+  // #626: job da IA, para a fala e o "Ouvir de novo".
+  jobId?: string;
 };
 
-type ExerciseSummaryState = { loading: boolean; error: boolean; result: ExerciseSummaryResult | null };
+type ExerciseSummaryState = { loading: boolean; error: boolean; result: ExerciseSummaryResult | null; jobId?: string };
 
 const IDLE_SUMMARY: ExerciseSummaryState = { loading: false, error: false, result: null };
 const IDLE_EVALUATION: EvaluationState = { loading: false, error: false, result: null, forKey: null };
@@ -603,6 +606,8 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   const restActiveRef = useRef(restoredRest != null);
   const [resting, setResting] = useState(restoredRest != null);
   const [restIsExerciseTransition, setRestIsExerciseTransition] = useState(restoredRest?.exercise_transition ?? false);
+  const restTransitionRef = useRef(restIsExerciseTransition);
+  restTransitionRef.current = restIsExerciseTransition;
   // Etapa que abriu o descanso atual (aquecimento/ajuste/técnica); `null` =
   // série de trabalho. Define o intervalo do cronômetro (`resolveRestSeconds`).
   const [restAfterStageKind, setRestAfterStageKind] = useState<RestAfterStageKind | null>(
@@ -661,6 +666,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   const [evaluation, setEvaluation] = useState<EvaluationState>(IDLE_EVALUATION);
   const [exerciseSummary, setExerciseSummary] = useState<ExerciseSummaryState>(IDLE_SUMMARY);
   const canExerciseSummary = useIaControls().canAnaliseTreinos;
+  const { enabled: speechEnabled, enabledRef: speechEnabledRef } = useWorkoutSpeechPreference();
   // RPE 10 Lote 6/P9: status do motor da última série de trabalho salva (resposta
   // do servidor), para o descanso e o card da próxima série do mesmo exercício.
   const [lastSavedSet, setLastSavedSet] = useState<{ forKey: string | null; saved: SavedSetIntensity } | null>(() =>
@@ -2093,7 +2099,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     if (!current) return;
     const seq = evalGuardRef.current!.begin();
     setEvaluation({ loading: true, error: false, result: null, forKey: evalKey });
-    fetchWorkoutAiResult<SetEvaluationResult>('/exercises/evaluate-set', {
+    fetchWorkoutAiJob<SetEvaluationResult>('/exercises/evaluate-set', {
       method: 'POST',
       body: JSON.stringify({
         exercise_name: effectiveExerciseName,
@@ -2136,8 +2142,11 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         })),
       }),
     })
-      .then((result) => {
-        if (evalGuardRef.current!.isCurrent(seq)) setEvaluation({ loading: false, error: false, result, forKey: evalKey });
+      .then(({ jobId, result }) => {
+        if (!evalGuardRef.current!.isCurrent(seq)) return;
+        setEvaluation({ loading: false, error: false, result, forKey: evalKey, jobId });
+        // Só fala o que o card mostra (nota vazia: card oculto, sem fala).
+        if (aiTipView(true, result)) void speakWorkoutJob(jobId, speechEnabledRef);
       })
       .catch(() => {
         if (evalGuardRef.current!.isCurrent(seq)) {
@@ -2153,9 +2162,12 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     if (!canExerciseSummary) return; // POST /exercises/{id}/summarize exige ia.analise_treinos/editar
     const seq = summaryGuardRef.current!.begin();
     setExerciseSummary({ loading: true, error: false, result: null });
-    fetchWorkoutAiResult<ExerciseSummaryResult>(`/exercises/${exerciseId}/summarize`, { method: 'POST' })
-      .then((result) => {
-        if (summaryGuardRef.current!.isCurrent(seq)) setExerciseSummary({ loading: false, error: false, result });
+    fetchWorkoutAiJob<ExerciseSummaryResult>(`/exercises/${exerciseId}/summarize`, { method: 'POST' })
+      .then(({ jobId, result }) => {
+        if (!summaryGuardRef.current!.isCurrent(seq)) return;
+        setExerciseSummary({ loading: false, error: false, result, jobId });
+        // Só fala se o card do resumo está visível (mesmo critério do render).
+        if (restTransitionRef.current && canExerciseSummary) void speakWorkoutJob(jobId, speechEnabledRef);
       })
       .catch(() => {
         if (summaryGuardRef.current!.isCurrent(seq)) setExerciseSummary({ loading: false, error: true, result: null });
@@ -3362,12 +3374,14 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
             loading={evaluation.loading}
             error={evaluation.error}
             result={evaluation.result}
+            jobId={speechEnabled ? evaluation.jobId : null}
           />
           {restIsExerciseTransition && canExerciseSummary && (
             <ExerciseSummaryCard
               loading={exerciseSummary.loading}
               error={exerciseSummary.error}
               result={exerciseSummary.result}
+              jobId={speechEnabled ? exerciseSummary.jobId : null}
             />
           )}
           {nextPendingItem ? (

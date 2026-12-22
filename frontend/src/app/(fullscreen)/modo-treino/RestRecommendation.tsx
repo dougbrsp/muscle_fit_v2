@@ -27,6 +27,7 @@ import type { SetEvaluationResult } from '@/lib/workout-mode-types';
 import { WM_COLOR } from './ui/workout-mode-css-vars';
 import { SteppedField } from './SetLoggerCard';
 import { ClampText } from './ui/ClampText';
+import { SpeechReplayButton } from './SpeechReplayButton';
 import { StatusChip } from './ui/StatusChip';
 import styles from './workout-mode.module.css';
 
@@ -322,11 +323,14 @@ export function RestAiEvaluationCard({
   loading,
   error,
   result,
+  jobId,
 }: {
   enabled: boolean;
   loading: boolean;
   error: boolean;
   result: SetEvaluationResult | null;
+  // #626: só com a resposta falada ligada ("Ouvir de novo").
+  jobId?: string | null;
 }) {
   if (!enabled) return null;
   const tip = aiTipView(enabled, result);
@@ -382,6 +386,7 @@ export function RestAiEvaluationCard({
           </ClampText>
         )}
       </div>
+      {!loading && !error && tip && <SpeechReplayButton jobId={jobId} />}
     </section>
   );
 }
