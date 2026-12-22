@@ -259,6 +259,15 @@ describe('fala do Modo Treino', () => {
   });
 });
 
+describe('aviso da ElevenLabs', () => {
+  it('só avisa ao ligar com sucesso; desligar ou falha não avisam', async () => {
+    const speech = await import('./workout-mode-speech');
+    expect(speech.shouldNotifyElevenLabs(true, { enabled: true })).toBe(true);
+    expect(speech.shouldNotifyElevenLabs(false, { enabled: false })).toBe(false);
+    expect(speech.shouldNotifyElevenLabs(true, { enabled: false })).toBe(false);
+  });
+});
+
 // `SpeechReplayButton` mora aqui: o vitest só coleta `*.test.ts` (ver vitest.config).
 describe('SpeechReplayButton', () => {
   async function render(jobId: string | null) {
