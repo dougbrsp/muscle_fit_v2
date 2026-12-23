@@ -895,8 +895,8 @@ terceiro) e decide o que roda:
 
 | Job | PR para `develop` | PR para `develop` com rotulo `ci-completo` | PR para `main` (promocao) |
 |---|---|---|---|
-| `lint backend` + `backend unit` | se mudou `api/**`, `docker-compose.yml`, `localstack/**`, `dev/**`, `nginx/**` (inclui o submodulo `api/privado`), `.gitmodules`, `.env.example`, `scripts/smoke-async-jobs.sh` ou o workflow | sempre | sempre |
-| `lint frontend` + `frontend build` (vitest, build, smoke do export) | se mudou `frontend/**`, `infra/cloudfront-functions/**` ou o workflow | sempre | sempre |
+| `lint backend` + `backend unit` | se mudou `api/**`, `docker-compose.yml`, `localstack/**`, `dev/**`, `nginx/**` (inclui o submodulo `api/privado`), `.gitmodules`, `.env.example`, `.github/actions/checkout-privado/**`, `scripts/smoke-async-jobs.sh` ou o workflow | sempre | sempre |
+| `lint frontend` + `frontend build` (vitest, build, smoke do export) + `backend unit` (a guarda dos motores le `frontend/src`) | se mudou `frontend/**`, `infra/cloudfront-functions/**` ou o workflow | sempre | sempre |
 | `backend tests` (integracao + dataapi, MySQL) | nao roda | sempre | sempre |
 | `backend smoke test` (compose + LocalStack + jobs assincronos) | nao roda | sempre | sempre |
 | `ci-docker-images.yml` (3 imagens Lambda) | se mudou `api/Dockerfile*`, `api/requirements*`, um `.dockerignore`, `infra/lambda_*.tf`, `.github/scripts/*` ou o workflow | sempre | sempre |
@@ -905,7 +905,7 @@ terceiro) e decide o que roda:
   shim da Data API, compose/LocalStack, handlers de Lambda ou dependencias.
   `gh pr edit <n> --add-label ci-completo` dispara a rodada completa na hora
   (evento `labeled`) e o rotulo continua valendo nos pushes seguintes. Remover
-  o rotulo nao dispara nada; o proximo push volta ao modo filtrado.
+  o rotulo nao dispara nada; o proximo push volta ao modo filtrado. PR que mexe em `.github/compose/**` ou `.github/scripts/escolher-base-python.sh` ja roda tudo no `ci-develop.yml`, sem o rotulo (M82).
 - **Promocao `develop -> main`:** roda sempre tudo. A `main` continua
   protegida pela suite inteira; o que a develop deixou de rodar e pego ali.
 - **Veredito:** job pulado aparece como *skipping*, nunca pendente. Nao ha
@@ -919,9 +919,6 @@ terceiro) e decide o que roda:
   `ci-deploy-lambda-coverage`, `ci-cloudfront-functions`). O
   `deploy-producao.yml` e o `db-migrations.yml` mantem o grupo proprio
   `backend-deploy` sem cancelamento.
-- **Branch protection:** o repositorio e privado no plano gratuito, entao a
-  API de protecao de branch/rulesets responde 403 e nao ha check obrigatorio
-  configurado; o criterio de merge e o CI verde (`pass` ou `skipping`).
 
 ## Smoke das imagens Lambda de producao
 
