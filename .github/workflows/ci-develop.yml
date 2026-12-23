@@ -21,7 +21,8 @@ name: CI (develop)
 #   - PR para `develop`: o job `changes` le os arquivos do PR e so roda o que
 #     a area tocada exige. Backend (`api/**`, compose, localstack, dev, nginx,
 #     submodulo privado api/privado...) -> lint-backend + backend-unit. Frontend (`frontend/**`,
-#     CloudFront Functions) -> lint-frontend + frontend-build. Integracao com
+#     CloudFront Functions) -> lint-frontend + frontend-build + backend-unit
+#     (a guarda dos motores varre frontend/src). Integracao com
 #     MySQL (`backend-tests`) e smoke compose + LocalStack (`backend-smoke`)
 #     NAO rodam, a menos que o PR tenha o rotulo `ci-completo`.
 #   - PR para `main` (promocao do lote) ou PR com rotulo `ci-completo`: roda
@@ -156,7 +157,7 @@ jobs:
             echo ""
             echo "- modo: $motivo"
             echo "- backend (lint-backend, backend-unit): $backend"
-            echo "- frontend (lint-frontend, frontend-build): $frontend"
+            echo "- frontend (lint-frontend, frontend-build, backend-unit): $frontend"
             echo "- integracao + smoke compose: $completo"
             echo ""
             echo "<details><summary>arquivos alterados ($(wc -l < "$alterados"))</summary>"
@@ -395,8 +396,9 @@ jobs:
     needs: changes
     # M103 P0: a guarda e os testes de RAG leem o submodulo privado api/privado.
     # PR de fork nao recebe a PRIVADO_DEPLOY_KEY: o job e pulado.
+    # Roda tambem em PR so de frontend: a guarda le frontend/src (#647).
     if: >-
-      needs.changes.outputs.backend == 'true' &&
+      (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true') &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     steps:
