@@ -1178,6 +1178,18 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts"}),
     ),
     Padrao(
+        chave="forca_densidade_neat",
+        regra="constantes ou versão do modelo de força por densidade do NEAT redefinidas fora do dono (#643)",
+        regex=re.compile(
+            r"""\b(?:PAUSE_MET|REFERENCE_REPS_RANGE|REFERENCE_PAUSE_SECONDS|HEAVY_MOVEMENT_(?:WEIGHT|CODES)"""
+            r"""|RECENT_DENSITY_WINDOW_DAYS|STRENGTH_MODEL_VERSION)\s*(?::[^=\n]+)?=\s*(?:frozenset\b|[\d("'{\[])"""
+            r"""|["'`]strength-density-v\d"""
+        ),
+        donos=("api/app/domain/nutrition/strength_energy.py",),
+        inventario="NUTRICAO-643",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="indicadores_corporais",
         regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
         regex=re.compile(
@@ -2983,6 +2995,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "neat_kcal_por_passo": {},  # #591 (19/12/2026): dono novo, nasce vazia
     "equilibrio_semanal": {},  # #598 (19/12/2026): dono novo, nasce vazia
     "neat_previsao_cardio": {},  # #606 (20/12/2026): nasce vazia
+    "forca_densidade_neat": {},  # #643 (23/12/2026): dono novo, nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3911,6 +3924,14 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          "CARDIO_FORECAST_REGULAR_EXTRA_KCAL = 50.0"),
         ("neat.CARDIO_FORECAST_HISTORY_WEEKS", "if x > CARDIO_FORECAST_REGULAR_EXTRA_KCAL:",
          "weeks=neat_mod.CARDIO_FORECAST_HISTORY_WEEKS"),
+    ),
+    "forca_densidade_neat": (
+        ("PAUSE_MET: Final[float] = 2.0", "const REFERENCE_PAUSE_SECONDS = 90;", "REFERENCE_REPS_RANGE = (8, 15)",
+         "HEAVY_MOVEMENT_WEIGHT = 1.6", 'HEAVY_MOVEMENT_CODES = frozenset({"agachar"})',
+         "RECENT_DENSITY_WINDOW_DAYS: int = 28", 'STRENGTH_MODEL_VERSION: Final[str] = "v2"',
+         'if versao == "strength-density-v1":'),
+        ("strength_energy.PAUSE_MET", "if met <= PAUSE_MET:", "version=STRENGTH_MODEL_VERSION", "modelo.version == PAUSE_MET",
+         "dias=strength_energy.RECENT_DENSITY_WINDOW_DAYS"),
     ),
     "neat_kcal_por_passo": (
         ("KCAL_PER_STEP_MIN: Final[float] = 0.0050", "const KCAL_PER_STEP_MAX = 0.1;", "STRIDE_HEIGHT_RATIO = 0.415",

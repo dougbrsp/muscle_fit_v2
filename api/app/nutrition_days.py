@@ -39,6 +39,7 @@ from .domain.calories_source import calories_source_label, resolve_calories_sour
 from .domain.nutrition import adaptive_energy
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition import neat as neat_mod
+from .domain.nutrition import strength_energy
 from .domain.nutrition.daily_target import (
     day_context_for,
     diary_target_notice,
@@ -55,6 +56,7 @@ from .domain.nutrition.energy_expenditure import (
     activity_total_kcal,
     compare_sessions_kcal,
     met_for_session,
+    stored_strength_model_version,
     tdee_breakdown_from_stored,
 )
 from .domain.nutrition.subject import resolve_subject
@@ -81,10 +83,13 @@ from .nutrition_targets_service import (
     history_key_for_day,
     ensure_diary_targets,
     UserInputs,
+    correction_lookup,
     load_published_plans,
+    load_sessions,
     load_user_inputs,
     read_stored_energy,
     read_stored_tdee,
+    read_stored_weight,
 )
 from .request_models import ActivityCorrectionIn, NutritionDayIn
 from .security import Identity
@@ -182,23 +187,35 @@ def _training(
     cur: Any, user_id: int, day: date, today: date, extra: Optional[dict[str, Any]] = None, basis: Optional[str] = None,
     entradas: Optional[UserInputs] = None, bmr_kcal: Optional[float] = None,
     planned_kcal: Optional[float] = None, realized_imported: Optional[list[dict[str, Any]]] = None,
+    strength_version: Optional[str] = None,
 ) -> dict[str, Any]:
     """Linha "informado × estimado": sessões concluídas (com a proveniência do
     dono), contexto do dia e a comparação de naturezas do motor. `planned_kcal` = a parcela que a meta gravada somou
     pelo treino previsto (`DailyTarget.planned_training_kcal`; None quando a meta não somou). `realized_imported` = as
     atividades importadas do Intervals que contam no dia (`DayActivity.realized_public`, ADR 0059): só exibição, em todos
-    os modos de gasto, e substituem o previsto; `is_training_day` segue só pelas sessões do app."""
+    os modos de gasto, e substituem o previsto; `is_training_day` segue só pelas sessões do app. `strength_version`
+    (#643) = versão do modelo de força gravada na meta do dia: só então a comparação usa o modelo; dia gravado com a
+    regra anterior compara como antes. Só em dia com sessão: +2 consultas (sessões e séries) e, se não congelado, +2
+    (correções manuais que a meta aplica e a sonda do schema)."""
     realizadas = realized_imported or []
     cur.execute(SESSIONS_OF_DAY_SQL, (int(user_id), day))
     sessoes = list(cur.fetchall() or [])
     entradas = entradas if entradas is not None else load_user_inputs(cur, user_id, day, day, today)
-    contexto = day_context_for(day, today, entradas.sessions.get(day, ()))
+    do_dia, modelo = entradas.sessions.get(day, ()), None
+    if strength_version and do_dia:
+        # shortcut: a meta congelada não reabre, então o dia congelado compara sem correção (uma correção anterior ao
+        # congelamento diverge da meta); para fechar isso, ler a correção gravada em `inputs_json`.
+        correcoes = {} if is_target_frozen(day, today) else {"correction_of": correction_lookup(cur, user_id)}
+        do_dia = load_sessions(cur, user_id, day, day, strength_facts=True, **correcoes).get(day, ())
+        modelo = strength_energy.session_model
+    contexto = day_context_for(day, today, do_dia)
     comparacao = None
     if contexto.is_training_day:
         sujeito = resolve_subject(entradas.series.readings_on(day), day)
         # A MESMA função do motor que a meta do dia usa (soma por sessão; dia misto = parcialmente estimado).
         comparacao = compare_sessions_kcal(
-            contexto.training_sessions, sujeito.subject.weight_kg, met_for_session(contexto.session_kind), bmr_kcal
+            contexto.training_sessions, sujeito.subject.weight_kg, met_for_session(contexto.session_kind), bmr_kcal,
+            strength_model=modelo,
         )
     # Treino de força (o usado pelo motor) + cardio/caminhada do Intervals = gasto de atividade do dia, tudo pelo motor.
     # `extra` é o que o motor gravou na meta do dia (só o plano automático sincronizado tem); os modos clássicos não
@@ -251,6 +268,7 @@ def _late_activity(cur: Any, user_id: int, day: date, today: date, meta: dict[st
         gravado = read_stored_tdee(cur, user_id, day) or {}  # o modo da META congelada, não o do plano atual
         sem_passos = gravado.get("mode") in {m.value for m in TDEE_MODES_COUNTING_STEPS}
         kcal_por_passo = (gravado.get("neat") or {}).get("kcal_per_step")
+        versao_forca = stored_strength_model_version(gravado)  # #643: recalcula pela regra com que o dia foi gravado
         if sem_passos and kcal_por_passo is None:  # sem o coeficiente gravado o crédito seria 0: não inventa atividade tardia
             return None
         atual = load_user_inputs(cur, user_id, day, day, today, plans=(em_vigor[1],))
@@ -259,6 +277,8 @@ def _late_activity(cur: Any, user_id: int, day: date, today: date, meta: dict[st
             day, today, (meta.get("extra_activity") or {}).get("kcal"), atual.extra_activities.get(day, ()),
             meta.get("bmr_kcal"), sessoes, credit_step_activities=sem_passos,
             kcal_per_step=kcal_por_passo,
+            weight_kg=read_stored_weight(cur, user_id, day) if versao_forca else None,
+            strength_model_version=versao_forca,
         )
         return nutrition_labels.late_activity_public(kcal)
     except Exception as erro:  # noqa: BLE001 - seção aditiva: o diário não cai por causa dela
@@ -406,6 +426,7 @@ def build_day(conn: Any, aluno: int, local_date: date) -> dict[str, Any]:
             cur, aluno, local_date, hoje, (meta or {}).get("extra_activity"), (meta or {}).get("tdee_basis"), entradas,
             (meta or {}).get("bmr_kcal") if desconta else None, (meta or {}).get("planned_training_kcal"),
             detalhe_gasto.pop(REALIZED_KEY, None),
+            stored_strength_model_version(None if gravado is _NOT_READ else gravado.tdee),
         )
         tardia = _late_activity(cur, aluno, local_date, hoje, meta) if desconta else None
         fechamento = adjustments.read_closure(cur, aluno, local_date)

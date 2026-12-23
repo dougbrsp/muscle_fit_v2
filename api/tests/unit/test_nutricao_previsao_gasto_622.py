@@ -66,8 +66,8 @@ def test_residuo_negativo_entra_com_sinal_e_fecha():
 SUJEITO = Subject(Sex.MALE, 35, 180.0, 90.0, body_fat_percent=15.0, activity_level=ActivityLevel.MODERATE)
 # Gerado com o código ANTES do #622 (develop 308d5690): tdee, meta do dia e hash das entradas não mudam.
 LINHA_DE_BASE = {
-    ("neat_steps", None): (2342.4, 2022.4, "d8d88d7a82961d0e"),
-    ("neat_steps", 3161.9): (3161.9, 2613.5401673640167, "160d8a5e0432a94b"),
+    ("neat_steps", None): (2342.4, 2022.4, "186f02745305256a"),
+    ("neat_steps", 3161.9): (3161.9, 2613.5401673640167, "57cd6ebe36838755"),
     ("explicit_training", None): (2831.36, 2283.0001673640168, "52312794184a5e22"),
     ("explicit_training", 3161.9): (3161.9, 2613.5401673640167, "6eda0f759bcef36e"),
     ("included_in_factor", None): (3134.7200000000003, 2586.360167364017, "6443b6c00eee7818"),

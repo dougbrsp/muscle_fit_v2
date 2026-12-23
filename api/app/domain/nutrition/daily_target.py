@@ -60,7 +60,7 @@ Módulo PURO: sem banco, sem FastAPI, sem I/O, sem relógio (o "hoje" é argumen
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Any, Final, Iterable, Optional, Sequence
@@ -73,6 +73,7 @@ from . import adaptive_energy
 from . import macros as macros_mod
 from . import manual_targets
 from . import neat as neat_mod
+from . import strength_energy
 from . import strategy as strategy_mod
 from .activity_energy import ActivityCorrection
 from .anthropometrics import ActivityLevel, Subject, positive_number
@@ -209,6 +210,9 @@ class PlannedTraining:
 
     minutes: float
     source: str
+    # #643, só no NEAT: densidade mediana das sessões recentes (`strength_energy.recent_density`); None = MET de
+    # referência. Fora do `to_dict` (o NEAT a leva no hash pelo bloco `strength_model` do dia).
+    density: Optional[float] = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"minutes": self.minutes, "source": self.source}
@@ -261,6 +265,9 @@ class DayContext:
     # #606: só no plano NEAT e só HOJE: extra de cardio com passos previsto (`neat.cardio_forecast_kcal`, já sem a dispensa
     # do dia); o motor o descarta se houver sessão real importada. Só no hash quando informado.
     cardio_forecast_kcal: Optional[float] = None
+    # #643: o dia NEAT leva no hash a versão e os fatos do modelo de força. Quem liga é `day_context_for` (plano NEAT =
+    # `steps` informado); fora dele o `to_dict` é o de antes.
+    strength_model: bool = False
 
     @property
     def is_history_forecast(self) -> bool:
@@ -283,6 +290,10 @@ class DayContext:
             extras["planned_training"] = self.planned_training.to_dict()
         if self.steps is not None:
             extras["steps"] = self.steps.to_dict()
+        if self.strength_model:
+            extras["strength_model"] = strength_energy.hash_inputs(
+                self.training_sessions, None if self.planned_training is None else self.planned_training.density
+            )
         if self.kcal_override is not None:
             extras["kcal_override"] = self.kcal_override
         if self.tdee_override_kcal is not None:
@@ -493,11 +504,12 @@ def compute_daily_target(
     # que conta (ADR 0059) substitui o previsto; `day_context_for` já o anulou no segundo caso. O tipo de dia do ciclo
     # (`is_training_day`) segue só pela sessão do app.
     planejado = None if day_context.is_training_day else day_context.planned_training
+    modelo_forca = strength_energy.session_model if eh_neat else None  # #643: força pela densidade só no NEAT
     if dia_de_treino:
         if day_context.training_sessions:
             treino = ee.resolve_sessions_kcal(
                 day_context.training_sessions, subject.weight_kg, ee.met_for_session(day_context.session_kind),
-                tmb_do_desconto,
+                tmb_do_desconto, strength_model=modelo_forca,
             )
         else:
             treino = ee.resolve_training_kcal(
@@ -510,10 +522,15 @@ def compute_daily_target(
     elif planejado is not None:
         # Treino previsto (#385 L95a): entra INTEIRO como gasto estimado (MET × minutos, líquido do repouso como a sessão
         # real), sem virar dia de treino (o ciclo de carbo e as flags da semana não mudam).
+        met_previsto = strength_energy.met_for_density(planejado.density) if eh_neat else ee.met_for_session(None)
         treino = ee.resolve_training_kcal(
-            weight_kg=subject.weight_kg, duration_min=planejado.minutes, met=ee.met_for_session(None),
+            weight_kg=subject.weight_kg, duration_min=planejado.minutes, met=met_previsto,
             bmr_kcal=tmb_do_desconto,
         )
+        if eh_neat and treino.kcal is not None:
+            treino = replace(treino, strength_model=strength_energy.model_block(
+                met_previsto, planejado.minutes, strength_energy.DURATION_SOURCE_PLANNED, planejado.density,
+            ))
     else:
         treino = ee.NO_TRAINING_KCAL
     # Dia de treino sem kcal nem duração: o TDEE sai sem o treino e a limitação
@@ -540,6 +557,7 @@ def compute_daily_target(
         ee.extra_activity_kcal(
             day_context.extra_activities, tmb.kcal, sessions=day_context.training_sessions, credit_step_activities=eh_neat,
             kcal_per_step=entrada_neat.kcal_per_step if entrada_neat is not None else None,
+            strength_weight_kg=subject.weight_kg if eh_neat else None,
         )
         if soma_extras else ee.NO_EXTRA_ACTIVITY_KCAL
     )
@@ -576,7 +594,7 @@ def compute_daily_target(
         if gasto.neat is not None:  # #591: natureza (líquida/bruta) e repouso descontado de cada parcela somada
             gasto = replace(gasto, neat=replace(
                 gasto.neat, activity_parcels=ee.neat_activity_parcels(treino if com_treino else None, extra, previsao_cardio),
-                cardio_forecast_kcal=previsao_cardio,
+                cardio_forecast_kcal=previsao_cardio, strength_model_version=strength_energy.STRENGTH_MODEL_VERSION,
             ))
 
     if day_context.tdee_override_kcal is not None and gasto.kcal is not None:
@@ -756,16 +774,20 @@ LATE_ACTIVITY_MIN_KCAL: Final[float] = 20.0
 def late_activity_kcal(
     day: date, today: date, stored_extra_kcal: Any, activities: Sequence[ee.ExtraActivity], bmr_kcal: Any,
     sessions: Sequence[SessionFacts] = (), credit_step_activities: bool = False, kcal_per_step: Any = None,
+    weight_kg: Any = None, strength_model_version: Optional[str] = None,
 ) -> Optional[float]:
     """kcal de atividade que chegou DEPOIS do congelamento e NÃO entrou na meta (a meta não reabre). Recalcula o extra
     pelo MESMO cálculo e base da meta (`ee.extra_activity_kcal` com a TMB gravada do dia e as sessões dele: líquido do
     repouso, duplicatas e correções) e devolve (atual − gravado) quando ≥ `LATE_ACTIVITY_MIN_KCAL`; None se o dia não
     congelou ou a diferença é ruído/negativa. Só para meta que somou extras (quem chama confere o modo gravado).
-    `credit_step_activities`/`kcal_per_step` (plano NEAT, #603): como na meta, a caminhada/corrida entra pelo extra."""
+    `credit_step_activities`/`kcal_per_step` (plano NEAT, #603): como na meta, a caminhada/corrida entra pelo extra.
+    `strength_model_version` (#643, `ee.stored_strength_model_version` da meta gravada) + `weight_kg`: a força sem vínculo é
+    recalculada pelo MET como o dia foi gravado; sem a versão vale a kcal informada."""
     if not is_target_frozen(day, today):
         return None
     return _late_difference(stored_extra_kcal, ee.extra_activity_kcal(
-        activities, bmr_kcal, sessions=sessions, credit_step_activities=credit_step_activities, kcal_per_step=kcal_per_step).kcal)
+        activities, bmr_kcal, sessions=sessions, credit_step_activities=credit_step_activities, kcal_per_step=kcal_per_step,
+        strength_weight_kg=weight_kg if strength_model_version else None).kcal)
 
 
 def late_adaptive_activity_kcal(
@@ -896,6 +918,11 @@ class SessionFacts:
     start: Optional[datetime] = None
     # Correção manual da atividade do Intervals vinculada (`activity_intervals_link`): ver `ee.SessionKcal.correction`.
     correction: Optional[ActivityCorrection] = None
+    # #643, só o modo NEAT lê: séries executadas, duração da atividade vinculada do relógio e se a kcal foi digitada à
+    # mão (`calories_source.resolve_calories_source` == manual, resolvido por quem lê o banco).
+    sets: tuple[strength_energy.StrengthSet, ...] = ()
+    watch_duration_seconds: Any = None
+    manual_kcal: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         dados: dict[str, Any] = {
@@ -906,7 +933,31 @@ class SessionFacts:
             dados["start"] = self.start.isoformat()
         if self.correction is not None:
             dados["correction"] = self.correction.to_dict()
+        if self.sets:
+            dados["sets"] = [asdict(serie) for serie in self.sets]
+        if positive_number(self.watch_duration_seconds) is not None:
+            dados["watch_duration_seconds"] = positive_number(self.watch_duration_seconds)
+        if self.manual_kcal:
+            dados["manual_kcal"] = True
         return dados
+
+
+def _minutes(seconds: Any) -> Optional[float]:
+    valor = positive_number(seconds)
+    return None if valor is None else valor / SECONDS_PER_MINUTE
+
+
+def session_kcal_of(facts: SessionFacts) -> ee.SessionKcal:
+    """`SessionFacts` -> a sessão do motor de gasto (também a entrada de `strength_energy.recent_density`)."""
+    return ee.SessionKcal(
+        calories_kcal=facts.calories_kcal,
+        duration_min=_minutes(facts.duration_seconds),
+        start=facts.start,
+        correction=facts.correction,
+        sets=tuple(facts.sets),
+        watch_duration_min=_minutes(facts.watch_duration_seconds),
+        manual_kcal=facts.manual_kcal,
+    )
 
 
 def _sum_if_all(values: Sequence[Optional[float]]) -> Optional[float]:
@@ -950,7 +1001,7 @@ def day_context_for(
         return DayContext(
             day=day, is_training_day=False, training_known=False, intervals_in_sync=intervals_in_sync,
             energy_estimate=energy_estimate, energy_history_unavailable=energy_history_unavailable,
-            phase_kind=phase_kind, steps=steps,
+            phase_kind=phase_kind, steps=steps, strength_model=steps is not None,
         )
     extras = tuple(extra_activities)
     if not sessions:
@@ -961,19 +1012,11 @@ def day_context_for(
         return DayContext(
             day=day, extra_activities=extras, intervals_in_sync=intervals_in_sync, energy_estimate=energy_estimate,
             energy_history_unavailable=energy_history_unavailable, phase_kind=phase_kind, planned_training=previsto,
-            steps=steps,
+            steps=steps, strength_model=steps is not None,
         )
     kcal = _sum_if_all([positive_number(sessao.calories_kcal) for sessao in sessions])
     segundos = _sum_if_all([positive_number(sessao.duration_seconds) for sessao in sessions])
-    por_sessao = tuple(
-        ee.SessionKcal(
-            calories_kcal=sessao.calories_kcal,
-            duration_min=None if positive_number(sessao.duration_seconds) is None else positive_number(sessao.duration_seconds) / SECONDS_PER_MINUTE,
-            start=sessao.start,
-            correction=getattr(sessao, "correction", None),
-        )
-        for sessao in sessions
-    )
+    por_sessao = tuple(session_kcal_of(sessao) for sessao in sessions)
     return DayContext(
         day=day,
         is_training_day=True,
@@ -986,6 +1029,7 @@ def day_context_for(
         energy_history_unavailable=energy_history_unavailable,
         phase_kind=phase_kind,
         steps=steps,
+        strength_model=steps is not None,
     )
 
 
