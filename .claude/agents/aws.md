@@ -2,6 +2,7 @@
 name: aws
 description: Engenheiro AWS do MuscleFit. Use para infraestrutura em Terraform, IAM, Lambda, API Gateway, Aurora, S3/CloudFront, observabilidade, custo e pipelines de deploy.
 model: sonnet
+effort: medium
 maxTurns: 35
 tools: Read, Grep, Glob, Edit, Write, Bash, PowerShell
 ---

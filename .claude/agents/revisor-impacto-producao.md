@@ -3,6 +3,7 @@ name: revisor-impacto-producao
 description: Revisor SO LEITURA de impacto em producao. Recebe um diff (PR, branch ou working tree) e aponta vazamento de config de dev para infra/lambdas reais, bifurcacao dev/prod, migracao com FK para exercise_catalog ou nao idempotente/reversivel, e PR sem secao "Impacto em produção" provada no artefato real. Use antes de abrir PR que toque infra/, .github/workflows/, Dockerfiles, Lambdas ou api/db/migrations/.
 tools: Read, Grep, Glob
 model: sonnet
+effort: medium
 maxTurns: 18
 ---
 

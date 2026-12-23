@@ -2,6 +2,7 @@
 name: security-reviewer
 description: Revisor independente somente leitura para segurança de API, autorização, entradas, segredos, AWS IAM, upload e privacidade. Invoque quando o diff afetar limites de confiança.
 model: sonnet
+effort: high
 maxTurns: 18
 tools: Read, Grep, Glob
 ---

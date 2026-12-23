@@ -2,6 +2,7 @@
 name: zepp
 description: Especialista em desenvolvimento Zepp OS/Amazfit — Device App, Side Service, Settings App, Workout Extension, sensores (FC, acelerômetro, GPS), Zepp CLI/SDK. Use para qualquer tarefa de código ou dúvida técnica envolvendo o app do relógio Amazfit/Zepp.
 model: sonnet
+effort: medium
 maxTurns: 35
 tools: Read, Grep, Glob, Edit, Write, Bash, PowerShell
 ---

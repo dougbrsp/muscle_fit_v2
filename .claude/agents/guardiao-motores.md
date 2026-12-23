@@ -3,6 +3,7 @@ name: guardiao-motores
 description: Revisor SO LEITURA da regra "Motores - fonte unica da verdade". Recebe um diff (PR, branch ou working tree) e aponta regra/calculo/constante numerica fora do motor dono, numero escrito a mao em prompt/RAG, regra numerica no frontend sem espelho gerado, allowlist da guarda que cresceu, mapa nao atualizado e mudanca de semantica sem "Impacto em produção" medido. Use antes de abrir/mesclar PR que toque recuperacao, progressao, e1RM/recorde, pesos, volume/metodologia, ativacao, tempo de treino, defaults/tetos, insights ou geracao de fichas.
 tools: Read, Grep, Glob
 model: sonnet
+effort: high
 maxTurns: 18
 ---
 
