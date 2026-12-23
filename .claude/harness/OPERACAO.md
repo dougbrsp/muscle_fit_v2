@@ -35,7 +35,7 @@ flowchart TD
 | Revisores de código, motores, segurança e produção | `sonnet` | Parecer em contexto novo e somente leitura |
 | Especialista ou revisor designado | `opus` por chamada | Contrato transversal, risco alto ou dificuldade técnica comprovada |
 
-Os autores têm até 35 turnos por invocação e revisores até 18. Um retorno parcial não vale como conclusão. Dentro de cada checkout ou worktree, rode uma tarefa de escrita por vez; frentes independentes rodam em paralelo, uma execução do /ship por worktree, cada uma com o próprio estado e o próprio `ship-input`; no máximo três revisores em paralelo por execução. QA escreve só testes atribuídos e o revisor de código examina também esse diff. Se a configuração da organização substituir um modelo ou o alias herdar a versão da família da sessão, veja o modelo em `/tasks`. Preço efetivo e limite de uso dependem do provedor e do plano.
+O limite de turnos de cada agente é o `maxTurns` da definição dele em `.claude/agents/`. Um retorno parcial não vale como conclusão. Dentro de cada checkout ou worktree, rode uma tarefa de escrita por vez; frentes independentes rodam em paralelo, uma execução do /ship por worktree, cada uma com o próprio estado e o próprio `ship-input`; no máximo três revisores em paralelo por execução. QA escreve só testes atribuídos e o revisor de código examina também esse diff. Se a configuração da organização substituir um modelo ou o alias herdar a versão da família da sessão, veja o modelo em `/tasks`. Preço efetivo e limite de uso dependem do provedor e do plano.
 
 ## Contrato dos dados
 
