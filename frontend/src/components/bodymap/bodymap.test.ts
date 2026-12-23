@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BODYMAP_BASE_IMAGES,
+  BODYMAP_LIGHT,
+  bodyMapPaint,
   canonicalSlug,
   colorForLevel,
   intensityLevel,
@@ -132,6 +134,31 @@ describe('tinta (paridade com o compositor Pillow)', () => {
     const rgb01 = color.map((c) => c / 255);
     applyMatrix(values, [lo, lo, lo]).forEach((v, i) => expect(v).toBeCloseTo(rgb01[i] * k0, 4));
     applyMatrix(values, [hi, hi, hi]).forEach((v, i) => expect(v).toBeCloseTo(rgb01[i], 4));
+  });
+});
+
+describe('bodyMapPaint (tema)', () => {
+  it('escuro: valores do compositor, sem intercepto', () => {
+    const dark = bodyMapPaint(false);
+    expect(dark.baseSlope).toBe(BODYMAP_COMPOSITOR.dim);
+    expect(dark.baseIntercept).toBeUndefined();
+    expect(dark.regionOpacity).toBe(0.9);
+    expect(tintMatrixValues([255, 255, 255], dark.tint)).toBe(tintMatrixValues([255, 255, 255]));
+  });
+
+  it('claro: base clareada e tinta com k0/k1 claros, mesmo matiz', () => {
+    const light = bodyMapPaint(true);
+    expect(BODYMAP_LIGHT).toMatchObject({ baseSlope: 0.76, baseIntercept: 0.32, k0: 0.76, k1: 0.4, regionOpacity: 0.85 });
+    expect(light.baseSlope).toBe(BODYMAP_LIGHT.baseSlope);
+    expect(light.baseIntercept).toBe(BODYMAP_LIGHT.baseIntercept);
+    expect(light.regionOpacity).toBe(BODYMAP_LIGHT.regionOpacity);
+    expect(light.tint).toMatchObject({ k0: BODYMAP_LIGHT.k0, k1: BODYMAP_LIGHT.k1 });
+    const color: [number, number, number] = [239, 68, 68];
+    const lo = BODYMAP_COMPOSITOR.lumLo / 255;
+    const dark = applyMatrix(tintMatrixValues(color), [lo, lo, lo]);
+    const lit = applyMatrix(tintMatrixValues(color, light.tint), [lo, lo, lo]);
+    lit.forEach((v, i) => expect(v).toBeGreaterThan(dark[i]));
+    expect(lit[0] / lit[1]).toBeCloseTo(dark[0] / dark[1], 4);
   });
 });
 
