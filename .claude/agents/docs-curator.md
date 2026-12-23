@@ -2,6 +2,7 @@
 name: docs-curator
 description: Documenta ADRs, contratos e contexto técnico persistente com base em código e decisões já verificadas. Use ao alterar arquitetura, fontes da verdade ou interfaces públicas.
 model: haiku
+effort: low
 maxTurns: 35
 tools: Read, Grep, Glob, Edit, Write
 ---

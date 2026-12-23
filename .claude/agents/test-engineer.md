@@ -2,6 +2,7 @@
 name: test-engineer
 description: QA independente; projeta e implementa testes unitários direcionados FastAPI/Vitest, valida edge cases e regressões. Use após implementação ou para TDD em área isolada.
 model: sonnet
+effort: medium
 maxTurns: 35
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---

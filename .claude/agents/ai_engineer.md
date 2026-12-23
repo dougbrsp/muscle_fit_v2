@@ -2,6 +2,7 @@
 name: ai_engineer
 description: Engenheiro de IA do MuscleFit. Use para prompts, RAG, integração com provedores de LLM, evals, servidor MCP e configuração de agentes.
 model: sonnet
+effort: medium
 maxTurns: 35
 tools: Read, Grep, Glob, Edit, Write, Bash, PowerShell
 ---

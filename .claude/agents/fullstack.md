@@ -2,6 +2,7 @@
 name: fullstack
 description: Engenheiro full stack do MuscleFit (Next.js 14/React 18 em `frontend/`, FastAPI/Python 3.12 em `api/`). Use para mudanças pequenas que atravessam backend e frontend; em tarefas separáveis, prefira backend-engineer e frontend-engineer.
 model: sonnet
+effort: medium
 maxTurns: 35
 tools: Read, Grep, Glob, Edit, Write, Bash, PowerShell
 ---
