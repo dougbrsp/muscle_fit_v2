@@ -47,7 +47,7 @@ Regra permanente (decisões do usuário de 2026-09-19, 2026-10-10 e 2026-10-17).
 
 App de treino de musculação com estes componentes:
 - frontend Next.js 14 exportado estático, servido por S3 e CloudFront;
-- API FastAPI em 7 Lambdas de imagem atrás do API Gateway (api-core, engines sem OpenAI, 3 de IA assíncrona, intervals-sync e migrations);
+- API FastAPI em 7 Lambdas de imagem: api-core e engines (sem OpenAI) atrás do API Gateway; 3 de IA assíncrona, intervals-sync e migrations fora dele;
 - Aurora Serverless v2 MySQL acessado pela RDS Data API;
 - motores determinísticos em Python puro (`api/app/domain`, `intelligence`, `generation`, `periodization`).
 

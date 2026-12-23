@@ -2,7 +2,7 @@
 """Gate local da skill /ship — exclusivamente testes de arquivos afetados.
 
 Não executa serviços, Docker Compose, banco MySQL, suites integrais, push ou deploy.
-Recebe testes obrigatórios de `.claude/local-state/verification-targets.json`.
+Recebe em `--targets` o manifesto JSON de testes obrigatórios; no /ship, quem o passa é o `ship.py`.
 Não substitui PR checks nem revisão. Não executa comandos fornecidos em JSON.
 """
 from __future__ import annotations
