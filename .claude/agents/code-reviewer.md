@@ -2,6 +2,7 @@
 name: code-reviewer
 description: Revisor de código independente e somente leitura. Use proativamente após qualquer implementação não trivial, antes do primeiro push/PR, para bugs, contratos e regressões.
 model: sonnet
+effort: medium
 maxTurns: 18
 tools: Read, Grep, Glob
 ---

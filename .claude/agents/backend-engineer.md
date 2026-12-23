@@ -2,6 +2,7 @@
 name: backend-engineer
 description: Especialista em FastAPI/Python 3.12, regras de domínio, Lambdas, RDS Data API e API. Use proativamente para implementação de backend em escopo exclusivo.
 model: sonnet
+effort: medium
 maxTurns: 35
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---

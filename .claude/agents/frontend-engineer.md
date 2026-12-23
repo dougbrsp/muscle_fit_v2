@@ -2,6 +2,7 @@
 name: frontend-engineer
 description: Especialista em Next.js 14, React 18, TypeScript, Mantine e TanStack Query. Use proativamente para UI, design system e integração cliente/API, com ownership de arquivos.
 model: sonnet
+effort: medium
 maxTurns: 50
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
