@@ -93,7 +93,10 @@ describe('TrainingKcalRow: gasto do dia com cardio e caminhadas', () => {
     expect(host.textContent).not.toMatch(/fator|embutido|somado à parte/i);
   });
 
-  it('dia misto: mostra o usado pelo motor e que é parcialmente estimado', async () => {
+  it.each([
+    ['Rótulo da API', ' (Rótulo da API).'],
+    [undefined, '.'],
+  ])('dia misto: mostra o usado pelo motor e o partial_label da API (%s)', async (partial_label, fim) => {
     const valor = (kcal: number | null) => ({ kcal, kcal_nature: null, nature: null, quality: null, limitations: [] }) as never;
     await montar({
       ...BASE,
@@ -104,11 +107,11 @@ describe('TrainingKcalRow: gasto do dia com cardio e caminhadas', () => {
         used: valor(880),
         sides: [],
         partial: true,
+        partial_label,
       },
     });
     const texto = (host.querySelector('[data-testid="treino-parcial"]')?.textContent ?? '').replace(/ /g, ' ');
-    expect(texto).toContain('Usado pelo motor: 880 kcal');
-    expect(texto).toContain('estimado pela duração');
+    expect(texto).toBe(`Usado pelo motor: 880 kcal${fim}`);
   });
 
   it('atividade tardia: mostra o rótulo do backend; sem a chave não aparece', async () => {
@@ -236,6 +239,35 @@ describe('TrainingKcalRow: gasto do dia com cardio e caminhadas', () => {
     const usado = (host.querySelector('[data-testid="treino-usado-liquido"]')?.textContent ?? '').replace(/ /g, ' ');
     expect(usado).toContain('354 kcal');
     expect(usado).toContain('líquido do repouso da sessão');
+  });
+
+  it('modelo de força (#643): mostra o rótulo da API na comparação e no item sem vínculo; sem o bloco, nada', async () => {
+    const modelo = (label: string) => ({ model_version: 'v1', met: 3.6, density: 0.5, minutes: 90, duration_source: 'session', watch_kcal: 600, label });
+    const valor = { kcal: 400, kcal_nature: 'met', nature: null, quality: null, limitations: [] };
+    const dia = (comModelo: boolean): DayTraining => ({
+      ...BASE,
+      sessions: [sessao],
+      training_block: { gross_kcal: 500, resting_discount_kcal: 100, kcal: 400 },
+      comparison: { reported: valor, estimated: valor, used: valor, sides: [], ...(comModelo ? { strength_model: modelo('Rótulo da sessão') } : {}) },
+      extra_activity: {
+        kcal: 200,
+        kcal_nature: 'met',
+        items: [
+          { kind: 'strength', calories_kcal: 200, label: 'Força avulsa', ...(comModelo ? { strength_model: modelo('Rótulo do item') } : {}) },
+        ],
+      },
+    });
+    const ler = (id: string) => host.querySelector(`[data-testid="${id}"]`)?.textContent;
+    await montar(dia(true));
+    expect(ler('treino-modelo-forca')).toBe('Rótulo da sessão');
+    expect(host.querySelector('[data-testid="extra-item"] [data-testid="extra-modelo-forca"]')?.textContent).toBe('Rótulo do item');
+    expect(ler('treino-desconto')).toContain('Treino: bruto');
+    await act(async () => root!.unmount());
+    root = null;
+    await montar(dia(false));
+    expect(ler('treino-modelo-forca')).toBeUndefined();
+    expect(ler('extra-modelo-forca')).toBeUndefined();
+    expect(ler('treino-desconto')).toContain('Treino: bruto');
   });
 
   it('NEAT: sessão com passos mostra líquido, crédito e extra com os rótulos da API (cadência real e estimada)', async () => {

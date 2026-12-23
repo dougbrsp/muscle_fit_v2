@@ -260,7 +260,11 @@ def test_coeficiente_declarado_liquido():
 
 
 def test_parcela_liquida_sem_desconto():
-    meta = _neat()  # kcal informada da sessão: ativa (ADR 0016), entra inteira
+    # #643: a informada só vence o modelo de força quando digitada à mão; aí segue ativa (ADR 0016), entra inteira
+    contexto = _ctx(is_training_day=True, training_sessions=(dataclasses.replace(SESSAO, manual_kcal=True),),
+                    training_kcal_reported=380.0, training_duration_min=60.0, extra_activities=(CAMINHADA, BIKE),
+                    steps=neat.StepsInput(10000.0, "day"))
+    meta = dt.compute_daily_target(SUJEITO, _settings("neat_steps").plan_params(), contexto)
     forca = _parcela(meta, ee.BREAKDOWN_STRENGTH)
     assert forca == {"code": "training", "energy_nature": "net", "gross_kcal": 380.0, "resting_discount_kcal": 0.0,
                      "kcal": 380.0, "rest_not_discounted": False}

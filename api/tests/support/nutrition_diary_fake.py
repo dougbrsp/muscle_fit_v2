@@ -71,11 +71,13 @@ class FakeDiaryDB(FakeNutritionDB):
         return portion_id
 
     def add_activity(self, user_id: int, day: date, kcal: Optional[float], seconds: Optional[int] = 3600, *,
-                     source: Optional[str] = None, intervals_kcal: Optional[float] = None, name: str = "Treino A") -> int:
+                     source: Optional[str] = None, intervals_kcal: Optional[float] = None, name: str = "Treino A",
+                     intervals_activity_id: Optional[int] = None) -> int:
         activity_id = self._novo_id()
         self.activities.append(
             {"id": activity_id, "user_id": user_id, "local_date": day, "session_status": "done", "name": name,
-             "calories_kcal": _dec(kcal), "calories_source": source, "duration_seconds": seconds, "started_at": None}
+             "calories_kcal": _dec(kcal), "calories_source": source, "duration_seconds": seconds, "started_at": None,
+             "intervals_activity_id": intervals_activity_id}
         )
         if intervals_kcal is not None:
             self.links[activity_id] = _dec(intervals_kcal)

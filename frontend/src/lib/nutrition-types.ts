@@ -1011,6 +1011,17 @@ export type TrainingSession = {
 /** Uma natureza da kcal do treino na ordem da prioridade do motor, com o valor e se é a usada. */
 export type TrainingKcalSide = { kcal_nature: NutritionCode; value: TrainingKcalValue; is_used: boolean };
 
+/** Modelo de força por densidade do treino (#643, só em dia NEAT gravado com ele); `label` pronto do backend. */
+export type StrengthModel = {
+  model_version: string;
+  met: number;
+  density: number | null;
+  minutes: number;
+  duration_source: string;
+  watch_kcal: number | null;
+  label: string;
+};
+
 /** Cardio, caminhada e outras atividades do Intervals (fora do treino de força) somadas ao gasto do dia; pronto do motor. */
 export type DayExtraActivity = {
   kcal: number;
@@ -1031,6 +1042,8 @@ export type DayExtraActivityItem = {
   excluded_reason?: string | null;
   activity_id?: number | string | null;
   calorie_mode?: string | null;
+  /** Só em força importada sem vínculo com treino do app, estimada pelo modelo (#643). */
+  strength_model?: StrengthModel;
   /** Só presente quando uma correção manual foi aplicada. */
   correction?: { action: string; energy_kind?: string | null } | null;
   /** Só no modo NEAT, em cardio que gera passos (#603): `net_kcal` da linha é o `extra_kcal`. */
@@ -1074,6 +1087,10 @@ export type DayTraining = {
     sides: TrainingKcalSide[];
     /** Dia misto (sessão informada + sessão sem kcal): o usado é a soma por sessão e nenhum lado sozinho. */
     partial?: boolean;
+    /** Explicação pronta do dia misto, só com `partial`; ausente em resposta antiga. */
+    partial_label?: string;
+    /** Modelo que gerou o lado estimado (#643); o do relógio vira referência. */
+    strength_model?: StrengthModel;
   } | null;
   /** Como o gasto do dia foi montado (`classic`, `auto_synced`, `auto_fallback`) e o aviso do motor, quando há. */
   tdee_basis?: string;

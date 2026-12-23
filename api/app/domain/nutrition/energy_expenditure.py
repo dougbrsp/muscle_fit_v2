@@ -44,6 +44,11 @@ limitação `LIMIT_REST_NOT_DISCOUNTED`. A kcal INFORMADA (do Intervals ou do tr
 explícito/automático segue `DEFAULT_TDEE_CALORIE_MODE` = ATIVA (ADR 0016: o relógio já separou o repouso; o plano só
 guarda `watch_calorie_mode` no adaptativo).
 
+Modo NEAT (#643): o gasto de força sai do MET pela densidade (dono `strength_energy`, injetado em `strength_model`),
+e a kcal do relógio vira referência. Precedência por sessão: digitada à mão > modelo > relógio (só sem duração ou peso).
+Força do Intervals sem vínculo com treino do app: MET de referência × duração (`strength_weight_kg`). Fora do NEAT
+nada disso é passado e o resultado é o de sempre.
+
 Módulo PURO: sem banco, sem FastAPI, sem I/O.
 """
 
@@ -53,12 +58,17 @@ import math
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Final, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Final, Mapping, Optional
 
 from . import activity_energy, adaptive_energy, neat
 from ...intervals_activity_kind import STRENGTH as STRENGTH_ACTIVITY_KIND  # classe do dono (módulo puro)
 from ..data_nature import DataNature, DataQuality  # vocabulário comum (dono: domain/data_nature.py)
 from .anthropometrics import ACTIVITY_FACTORS, NON_EXERCISE_ACTIVITY_FACTORS, ActivityLevel, non_negative_number, positive_number
+
+if TYPE_CHECKING:  # `strength_energy` importa as constantes daqui: o modelo chega por parâmetro (sem ciclo)
+    from .strength_energy import SessionModel, StrengthSet
+
+StrengthModel = Callable[["SessionKcal"], Optional["SessionModel"]]
 
 # --- Compendium of Physical Activities 2024 (códigos de condicionamento) -----
 MET_STRENGTH_VIGOROUS: Final[float] = 6.0  # 02050
@@ -173,6 +183,19 @@ _ITEM_ID_PREFIX: Final[str] = "item:"
 _NO_START_EPOCH: Final[datetime] = datetime(1970, 1, 1)
 
 
+def _partial_day_label() -> str:
+    from . import labels  # tardio: `labels` importa este módulo
+
+    return labels.TRAINING_PARTIAL_DAY_LABEL
+
+
+def _strength_model_public(model: Mapping[str, Any]) -> dict[str, Any]:
+    """Bloco do modelo de força para a tela, com o texto pronto."""
+    from . import labels  # tardio: `labels` importa este módulo
+
+    return {**model, "label": labels.strength_model_label(model)}
+
+
 @dataclass(frozen=True)
 class ExtraActivity:
     """Uma atividade do Intervals do dia que NÃO é a sessão do app (sem vínculo): classe (do dono da classificação, só
@@ -235,6 +258,8 @@ class ExtraLine:
     correction: Optional[activity_energy.ActivityCorrection] = None
     # #603: só no modo NEAT e em cardio que gera passos; `net_kcal` aí já é o EXTRA (o que somou).
     step_session: Optional[neat.StepSession] = None
+    # #643, só no NEAT: força sem vínculo estimada pelo MET de referência (o informado fica de referência).
+    strength_model: Optional[Mapping[str, Any]] = None
 
     def to_dict(self) -> dict[str, Any]:
         dados = {
@@ -250,6 +275,8 @@ class ExtraLine:
                 activity_net_kcal=self.step_session.net_kcal, steps_credit_kcal=self.step_session.credit_kcal,
                 steps=self.step_session.steps, steps_estimated=self.step_session.estimated, extra_kcal=self.step_session.extra_kcal,
             )
+        if self.strength_model is not None:
+            dados["strength_model"] = _strength_model_public(self.strength_model)
         if self.calorie_mode is not None:
             dados["calorie_mode"] = self.calorie_mode
         if self.correction is not None:
@@ -308,7 +335,7 @@ def _session_activities(sessions: Any) -> list[activity_energy.RawActivity]:
 
 def extra_activity_kcal(
     activities: Any = (), bmr_kcal: Any = None, calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE, sessions: Any = (),
-    credit_step_activities: bool = False, kcal_per_step: Any = None,
+    credit_step_activities: bool = False, kcal_per_step: Any = None, strength_weight_kg: Any = None,
 ) -> ExtraActivityKcal:
     """Soma a kcal de TODA atividade do Intervals recebida (qualquer tipo), LÍQUIDA do repouso da janela de cada uma
     (mesma regra do treino: `_net_kcal`). Usa a normalização e a deduplicação do dono (`activity_energy`):
@@ -319,7 +346,9 @@ def extra_activity_kcal(
     - possível duplicata entre atividades do Intervals: CONTA e avisa (`LIMIT_POSSIBLE_DOUBLE_COUNT`);
     - sem duração: entra como está, com `LIMIT_REST_NOT_DISCOUNTED`;
     - `credit_step_activities` (modo NEAT, #603): o cardio que gera passos (`neat.step_session`) soma só o EXTRA = líquido
-      menos o crédito de passos (passos × `kcal_per_step`), nunca negativo nem acima do líquido; sem duração entra integral.
+      menos o crédito de passos (passos × `kcal_per_step`), nunca negativo nem acima do líquido; sem duração entra integral;
+    - `strength_weight_kg` (modo NEAT, #643): a FORÇA que passou pelos filtros acima troca a kcal informada pela do MET de
+      referência × duração, líquida do repouso (modelo de força: `strength_energy`); sem duração, vale a informada.
     Correção manual do usuário (`ExtraActivity.correction`, casada pelo `activity_id`) entra ANTES de normalizar e
     deduplicar pela regra do dono (`activity_energy.apply_activity_corrections`) e prevalece sobre `calorie_mode`:
     `exclude` não soma (`EXCLUDED_BY_USER`); `reclassify` troca o modo daquela atividade (bruta desconta o repouso, ativa
@@ -353,6 +382,7 @@ def extra_activity_kcal(
     sem_desconto = False
     possivel = False
     sem_kcal = False
+    modelada = False
     for i, item in enumerate(itens):
         atividade = por_id[ids[i]]
         modo, correcao = cruas[i].calorie_mode, cruas[i].correction
@@ -372,7 +402,17 @@ def extra_activity_kcal(
             linhas.append(ExtraLine(item, gross_kcal=informada, excluded_reason=EXCLUDED_DUPLICATE, correction=correcao))
             continue
         possivel = possivel or bool(atividade.possible_duplicate_of)
-        kcal, desconto, faltou = _net_kcal(informada, modo, item.duration_min, bmr_kcal)
+        base, modelo = informada, None
+        if strength_weight_kg is not None and str(item.kind) == STRENGTH_ACTIVITY_KIND:
+            estimada = training_kcal_met(strength_weight_kg, item.duration_min, DEFAULT_STRENGTH_MET)
+            if estimada is not None:
+                from . import strength_energy  # tardio: ele importa este módulo
+
+                base, modo, modelada = estimada, MET_KCAL_CALORIE_MODE, True
+                modelo = strength_energy.model_block(
+                    DEFAULT_STRENGTH_MET, item.duration_min, strength_energy.DURATION_SOURCE_WATCH, watch_kcal=informada,
+                )
+        kcal, desconto, faltou = _net_kcal(base, modo, item.duration_min, bmr_kcal)
         passos = None
         if credit_step_activities:
             minutos = positive_number(item.moving_seconds)
@@ -380,7 +420,7 @@ def extra_activity_kcal(
                 item.sport_type, item.label, item.average_cadence,
                 item.duration_min if minutos is None else minutos / activity_energy.SECONDS_PER_MINUTE, kcal, kcal_per_step,
             )
-        bruto_item = informada
+        bruto_item = base
         if passos is not None:
             kcal = passos.extra_kcal
             bruto_item = kcal + desconto  # o crédito de passos não é repouso: o bruto é o que somou mais o desconto
@@ -388,8 +428,9 @@ def extra_activity_kcal(
         bruto += bruto_item
         sem_desconto = sem_desconto or faltou
         linhas.append(ExtraLine(
-            item, gross_kcal=informada, resting_discount_kcal=desconto, net_kcal=kcal,
+            item, gross_kcal=base, resting_discount_kcal=desconto, net_kcal=kcal,
             calorie_mode=activity_energy.normalize_calorie_mode(modo).value, correction=correcao, step_session=passos,
+            strength_model=modelo,
         ))
     limitacoes = (
         *((LIMIT_ACTIVITY_WITHOUT_KCAL,) if sem_kcal else ()),
@@ -400,7 +441,7 @@ def extra_activity_kcal(
     return ExtraActivityKcal(
         kcal=liquido,
         items=itens,
-        kcal_nature=EXTRA_ACTIVITY_KCAL_NATURE if contou else None,
+        kcal_nature=(TrainingKcalNature.MET if modelada else EXTRA_ACTIVITY_KCAL_NATURE) if contou else None,
         gross_kcal=bruto,
         resting_discount_kcal=bruto - liquido,
         limitations=limitacoes,
@@ -544,6 +585,8 @@ class TrainingKcal:
     # Fora da igualdade: a comparação de valores continua sobre kcal/natureza/qualidade/limitações.
     gross_kcal: Optional[float] = field(default=None, compare=False)
     resting_discount_kcal: float = field(default=0.0, compare=False)
+    # #643, só no NEAT: resumo do modelo de força do dia (vai para a parcela gravada); fora do `to_dict`/`block`.
+    strength_model: Optional[Mapping[str, Any]] = field(default=None, compare=False)
 
     def block(self) -> dict[str, Any]:
         """Bloco do treino de força para a tela: `kcal` = líquido usado, `gross_kcal` = bruto usado e
@@ -617,6 +660,12 @@ class SessionKcal:
     # A sessão tem atividade vinculada do Intervals (#364): só lida por `app_only_provisional`; fora do `to_dict`
     # (o hash do dia e o `inputs_json` não mudam).
     intervals_linked: bool = False
+    # #643, só lidos pelo modelo de força (NEAT). Fora do `to_dict`: o hash dos outros modos não muda (o do NEAT os leva por
+    # `strength_energy.hash_inputs`). `watch_duration_min` = duração da atividade vinculada; `manual_kcal` = digitada à mão
+    # (`domain/calories_source`).
+    sets: tuple["StrengthSet", ...] = ()
+    watch_duration_min: Any = None
+    manual_kcal: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         dados: dict[str, Any] = {"calories_kcal": positive_number(self.calories_kcal), "duration_min": positive_number(self.duration_min)}
@@ -635,10 +684,14 @@ class _SessionPart:
     kcal: float
     gross_kcal: float
     rest_missing: bool = False
+    # #643: o modelo de força usado nesta sessão e a kcal informada que ficou só de referência.
+    model: Optional["SessionModel"] = None
+    watch_kcal: Optional[float] = None
 
 
 def _session_parts(
-    sessions: Any, weight_kg: Any, met: Any, bmr_kcal: Any = None, calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE
+    sessions: Any, weight_kg: Any, met: Any, bmr_kcal: Any = None, calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE,
+    strength_model: Optional[StrengthModel] = None,
 ) -> list[_SessionPart]:
     """kcal de cada sessão que tem como entrar, LÍQUIDA do repouso da janela dela (`_net_kcal`): a informada onde houver
     (no `calorie_mode` do relógio); MET (sempre bruta) só da duração da sem kcal; a sem kcal e sem duração (ou sem peso
@@ -646,6 +699,14 @@ def _session_parts(
     partes: list[_SessionPart] = []
     for sessao in sessions:
         informada = positive_number(sessao.calories_kcal)
+        manual = getattr(sessao, "manual_kcal", False) and informada is not None
+        modelo = None if strength_model is None or manual else strength_model(sessao)
+        if modelo is not None:
+            estimada = training_kcal_met(weight_kg, modelo.minutes, modelo.met)
+            if estimada is not None:
+                liquida, _, faltou = _net_kcal(estimada, MET_KCAL_CALORIE_MODE, modelo.minutes, bmr_kcal)
+                partes.append(_SessionPart(TrainingKcalNature.MET, liquida, estimada, faltou, modelo, informada))
+                continue
         if informada is not None:
             modo = activity_energy.reclassified_calorie_mode(getattr(sessao, "correction", None)) or calorie_mode
             liquida, _, faltou = _net_kcal(informada, modo, sessao.duration_min, bmr_kcal)
@@ -658,16 +719,42 @@ def _session_parts(
     return partes
 
 
+def _strength_summary(partes: list[_SessionPart]) -> Optional[dict[str, Any]]:
+    """#643: o modelo de força do dia somado (MET ponderado pelos minutos); None sem sessão estimada por ele."""
+    usadas = [parte for parte in partes if parte.model is not None]
+    if not usadas:
+        return None
+    from . import strength_energy  # tardio: ele importa este módulo
+
+    modelos = [parte.model for parte in usadas]
+    minutos = sum(m.minutes for m in modelos)
+    com_series = [m for m in modelos if m.execution_seconds is not None]
+    origens = {m.duration_source for m in modelos}
+    relogio = [parte.watch_kcal for parte in usadas if parte.watch_kcal is not None]
+    return strength_energy.model_block(
+        sum(m.met * m.minutes for m in modelos) / minutos,
+        minutos,
+        origens.pop() if len(origens) == 1 else strength_energy.DURATION_SOURCE_MIXED,
+        None if not com_series else (
+            sum(m.execution_seconds for m in com_series)
+            / (sum(m.minutes for m in com_series) * activity_energy.SECONDS_PER_MINUTE)
+        ),
+        float(sum(relogio)) if relogio else None,
+    )
+
+
 def resolve_sessions_kcal(
     sessions: Any = (), weight_kg: Any = None, met: Any = None, bmr_kcal: Any = None,
-    calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE,
+    calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE, strength_model: Optional[StrengthModel] = None,
 ) -> TrainingKcal:
     """kcal do treino do dia SOMANDO POR SESSÃO (prioridade `TRAINING_KCAL_NATURE_PRIORITY` em cada uma). Todas
     informadas: `reported`. Nenhuma informada: `met` (MET das durações). Mistas: a soma, natureza `met` (estimada) e a
     limitação `LIMIT_TRAINING_PARTIALLY_ESTIMATED`; o dia só é `reported` se tudo for informado. Nada utilizável:
-    `NO_TRAINING_KCAL`. A kcal de cada sessão é LÍQUIDA do repouso da janela (`bmr_kcal`; ver o topo do módulo)."""
+    `NO_TRAINING_KCAL`. A kcal de cada sessão é LÍQUIDA do repouso da janela (`bmr_kcal`; ver o topo do módulo).
+    `strength_model` (modo NEAT, #643): a sessão estimada por ele é `met`, com o resumo em `strength_model`."""
     sessoes = tuple(sessions)
-    partes = _session_parts(sessoes, weight_kg, met, bmr_kcal, calorie_mode)
+    partes = _session_parts(sessoes, weight_kg, met, bmr_kcal, calorie_mode, strength_model)
+    resumo = _strength_summary(partes)
     if not partes:
         return NO_TRAINING_KCAL
     total = float(sum(parte.kcal for parte in partes))
@@ -675,7 +762,7 @@ def resolve_sessions_kcal(
     sem_desconto = (LIMIT_REST_NOT_DISCOUNTED,) if any(parte.rest_missing for parte in partes) else ()
     # O dia é "parcialmente estimado" pelas SESSÕES (não pelo que deu para somar): há sessão sem kcal informada junto de
     # uma informada, ou alguma sessão ficou de fora da soma (sem kcal e sem duração/peso).
-    informadas = sum(1 for sessao in sessoes if positive_number(sessao.calories_kcal) is not None)
+    informadas = sum(1 for parte in partes if parte.nature == TrainingKcalNature.REPORTED)
     todas_informadas = informadas == len(sessoes)
     ficou_de_fora = len(partes) < len(sessoes)
     if todas_informadas:
@@ -691,9 +778,11 @@ def resolve_sessions_kcal(
             limitations=(LIMIT_TRAINING_PARTIALLY_ESTIMATED, *sem_desconto),
             gross_kcal=bruto,
             resting_discount_kcal=bruto - total,
+            strength_model=resumo,
         )
     return replace(
         _training_kcal_of(natureza, total),
+        strength_model=resumo,
         limitations=sem_desconto,
         gross_kcal=bruto,
         resting_discount_kcal=bruto - total,
@@ -782,7 +871,9 @@ class TrainingKcalComparison:
         return tuple((natureza, valores[natureza]) for natureza in TRAINING_KCAL_NATURE_PRIORITY)
 
     def to_dict(self) -> dict[str, Any]:
+        modelo = self.used.strength_model
         return {
+            **({"strength_model": _strength_model_public(modelo)} if modelo is not None else {}),
             "reported": self.reported.to_dict(),
             "estimated": self.estimated.to_dict(),
             "used": self.used.to_dict(),
@@ -790,6 +881,7 @@ class TrainingKcalComparison:
             # (modo que não desconta, sem TMB ou sem duração) líquido == bruto e `resting_discount_kcal` == 0.
             "used_net_kcal": self.used.kcal,
             "partial": self.partial,
+            **({"partial_label": _partial_day_label()} if self.partial else {}),
             # Lista pronta para a tela: código da natureza, valor e se é a usada pela prioridade.
             "sides": [
                 {
@@ -804,20 +896,25 @@ class TrainingKcalComparison:
 
 def compare_sessions_kcal(
     sessions: Any = (), weight_kg: Any = None, met: Any = None, bmr_kcal: Any = None,
-    calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE,
+    calorie_mode: Any = DEFAULT_TDEE_CALORIE_MODE, strength_model: Optional[StrengthModel] = None,
 ) -> TrainingKcalComparison:
     """As duas naturezas do dia por sessão e a usada (`resolve_sessions_kcal`): informada = soma das kcal informadas;
     estimada = MET das durações de todas as sessões; usada = a soma por sessão (mista = parcialmente estimada), LÍQUIDA
-    do repouso (`bmr_kcal`); informada e estimada ficam brutas, para comparar com o que o relógio mostra."""
+    do repouso (`bmr_kcal`); informada e estimada ficam brutas, para comparar com o que o relógio mostra.
+    `strength_model` (modo NEAT, #643): a estimada e a usada saem do modelo (a informada segue a do relógio)."""
     sessoes = tuple(sessions)
     informadas = [positive_number(s.calories_kcal) for s in sessoes]
     informadas = [kcal for kcal in informadas if kcal is not None]
-    estimadas = [training_kcal_met(weight_kg, s.duration_min, met) for s in sessoes]
+    modelos = [(s, None if strength_model is None else strength_model(s)) for s in sessoes]
+    estimadas = [
+        training_kcal_met(weight_kg, s.duration_min, met) if m is None else training_kcal_met(weight_kg, m.minutes, m.met)
+        for s, m in modelos
+    ]
     estimadas = [kcal for kcal in estimadas if kcal is not None]
     return TrainingKcalComparison(
         reported=_training_kcal_of(TrainingKcalNature.REPORTED, float(sum(informadas)) if informadas else None),
         estimated=_training_kcal_of(TrainingKcalNature.MET, float(sum(estimadas)) if estimadas else None),
-        used=resolve_sessions_kcal(sessoes, weight_kg, met, bmr_kcal, calorie_mode),
+        used=resolve_sessions_kcal(sessoes, weight_kg, met, bmr_kcal, calorie_mode, strength_model),
     )
 
 
@@ -911,6 +1008,9 @@ class NeatParts:
     # #606: extra de cardio com passos PREVISTO para hoje (`neat.cardio_forecast_kcal`), já dentro do total; None = sem
     # previsão (só então fora do to_dict: os dias NEAT sem previsão ficam como antes).
     cardio_forecast_kcal: Optional[float] = None
+    # #643: regra da força com que o dia foi calculado (`strength_energy.STRENGTH_MODEL_VERSION`), mesmo sem parcela de
+    # treino (dia só com força sem vínculo); None = gravado antes do modelo.
+    strength_model_version: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         dados = {
@@ -922,6 +1022,8 @@ class NeatParts:
         }
         if self.cardio_forecast_kcal is not None:
             dados["cardio_forecast_kcal"] = self.cardio_forecast_kcal
+        if self.strength_model_version is not None:
+            dados["strength_model_version"] = self.strength_model_version
         return dados
 
 
@@ -945,13 +1047,14 @@ def neat_activity_parcels(
     """#591: natureza (líquida/bruta) e repouso descontado de cada parcela de atividade somada no modo NEAT. A kcal já
     chega LÍQUIDA de `resolve_*_kcal`/`extra_activity_kcal` (desconto TMB/1440 × minutos de `_net_kcal`): a MET é bruta
     (`MET_KCAL_CALORIE_MODE`); a informada segue o modo do relógio (ADR 0016: ativa por padrão; `reclassify` a torna
-    bruta). Parcela sem kcal não entra."""
+    bruta). Parcela sem kcal não entra. A de treino estimada pelo modelo de força (#643) leva versão, MET, densidade,
+    minutos, origem da duração e a kcal do relógio."""
     parcelas: list[dict[str, Any]] = []
     if training is not None and training.kcal is not None:
         parcelas.append(_activity_parcel(
             BREAKDOWN_STRENGTH, training.kcal, training.gross_kcal if training.gross_kcal is not None else training.kcal,
             training.resting_discount_kcal, LIMIT_REST_NOT_DISCOUNTED in training.limitations,
-        ))
+        ) | dict(training.strength_model or {}))
     if extra is not None and extra.kcal_nature is not None:
         parcelas.append(_activity_parcel(
             BREAKDOWN_EXTRAS, extra.kcal, extra.gross_kcal if extra.gross_kcal is not None else extra.kcal,
@@ -1270,6 +1373,8 @@ class BreakdownPart:
     # #591, só no modo NEAT: `net`/`gross` (`neat.ENERGY_NATURE_*`) e o repouso descontado da parcela; fora dele `None`.
     energy_nature: Optional[str] = None
     resting_discount_kcal: Optional[float] = None
+    # #643: o modelo de força que estimou a parcela (a tela mostra o texto pronto); None = não se aplica.
+    strength_model: Optional[Mapping[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -1392,10 +1497,16 @@ def _neat_breakdown(tdee_result: "TdeeResult", extra_kcal: Any, extra_items: Any
         desconto = (non_negative_number(itens[n].get("resting_discount_kcal")) or 0.0) if n < len(itens) else 0.0
         sem_repouso = not desconto and not agregado.get("resting_discount_kcal")
         bruta = desconto > 0 or (sem_repouso and agregado.get("energy_nature") == neat.ENERGY_NATURE_GROSS)
-        return {"energy_nature": neat.ENERGY_NATURE_GROSS if bruta else neat.ENERGY_NATURE_NET, "resting_discount_kcal": desconto}
+        return {
+            "energy_nature": neat.ENERGY_NATURE_GROSS if bruta else neat.ENERGY_NATURE_NET, "resting_discount_kcal": desconto,
+            "strength_model": itens[n].get("strength_model") if n < len(itens) else None,
+        }
 
     partes = [
-        replace(p, energy_nature=n.get("energy_nature"), resting_discount_kcal=n.get("resting_discount_kcal"))
+        replace(
+            p, energy_nature=n.get("energy_nature"), resting_discount_kcal=n.get("resting_discount_kcal"),
+            strength_model=n.get("strength_model") or (n if "met" in n else None),
+        )
         if (n := _por_item(p.code)) else p
         for p in partes
     ]
@@ -1414,6 +1525,13 @@ def _stored_number(value: Any) -> Optional[float]:
 
 def _stored_adjustment_state(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and value in _ADJUSTMENT_STATES else None
+
+
+def stored_strength_model_version(tdee: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """#643: versão do modelo de força com que a meta foi gravada (`inputs_json.tdee`); None = regra anterior."""
+    gravado = (tdee or {}).get("neat")
+    versao = gravado.get("strength_model_version") if isinstance(gravado, Mapping) else None
+    return versao if isinstance(versao, str) else None
 
 
 def tdee_result_from_stored(tdee: Mapping[str, Any]) -> Optional[TdeeResult]:
@@ -1465,6 +1583,7 @@ def tdee_result_from_stored(tdee: Mapping[str, Any]) -> Optional[TdeeResult]:
                 p for p in neat_gravado.get("activity_parcels") or () if isinstance(p, Mapping)
             ),
             cardio_forecast_kcal=_stored_number(neat_gravado.get("cardio_forecast_kcal")),
+            strength_model_version=stored_strength_model_version(tdee),
         )
     return TdeeResult(
         neat=partes_neat,

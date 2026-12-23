@@ -46,6 +46,10 @@ class FakeNutritionDB:
         self.composition: list[dict[str, Any]] = []
         self.measurements: list[dict[str, Any]] = []
         self.activities: list[dict[str, Any]] = []
+        # #643 (só o NEAT lê): séries por atividade, kcal do link do Intervals e (decorrido, movimento) do relógio vinculado.
+        self.sets: list[dict[str, Any]] = []
+        self.links: dict[int, Decimal] = {}
+        self.watch: dict[int, tuple[Optional[int], Optional[int]]] = {}
         # `intervals_activities` do aluno (vinculadas ou não); a consulta do serviço simula o LEFT JOIN de
         # `activity_intervals_link` (`l.id IS NULL`): a vinculada sai da lista por AQUI, não por omissão à mão.
         self.intervals_extras: list[dict[str, Any]] = []
@@ -94,12 +98,20 @@ class FakeNutritionDB:
         )
 
     def add_session(self, user_id: int, day: date, kcal: Optional[float], seconds: Optional[int] = 3600,
-                    started_at: Optional[datetime] = None) -> None:
+                    started_at: Optional[datetime] = None) -> int:
+        activity_id = 10_000 + len(self.activities)
         self.activities.append(
-            {"user_id": user_id, "local_date": day, "session_status": "done",
+            {"id": activity_id, "user_id": user_id, "local_date": day, "session_status": "done",
              "calories_kcal": Decimal(str(kcal)) if kcal is not None else None, "duration_seconds": seconds,
              "started_at": started_at}
         )
+        return activity_id
+
+    def add_sets(self, activity_id: int, quantas: int, reps: Optional[int] = 10, movement: Optional[str] = None,
+                 pending: bool = False) -> None:
+        self.sets.extend({"activity_id": activity_id, "reps": reps, "duration_seconds": None, "measure": "reps",
+                          "reps_left": None, "reps_right": None, "movement": movement, "reps_pending": int(pending)}
+                         for _ in range(quantas))
 
     def add_intervals_activity(self, user_id: int, day: date, sport_type: str, kcal: Optional[float],
                                name: Optional[str] = None, linked: bool = False, elapsed: Optional[int] = None,
@@ -391,6 +403,24 @@ class FakeCursor:
             colunas = ("local_date", "calories_kcal", "duration_seconds", "started_at")
             return self._result([{c: r.get(c) for c in colunas} for r in db.activities
                                  if r["user_id"] == p[0] and r["session_status"] == "done" and p[1] <= r["local_date"] <= p[2]])
+        if sql == svc.NEAT_SESSIONS_SQL:
+            colunas = ("id", "local_date", "calories_kcal", "calories_source", "duration_seconds", "started_at")
+            linhas = []
+            for r in db.activities:
+                if r["user_id"] == p[0] and r["session_status"] == "done" and p[1] <= r["local_date"] <= p[2]:
+                    decorrido, movimento = db.watch.get(r.get("id"), (None, None))
+                    linhas.append({**{c: r.get(c) for c in colunas}, "intervals_calories_kcal": db.links.get(r.get("id")),
+                                   "intervals_activity_id": r.get("intervals_activity_id"), "elapsed_time_seconds": decorrido,
+                                   "moving_time_seconds": movimento})
+            return self._result(sorted(linhas, key=lambda r: (r["local_date"], r["id"] or 0)))
+        if sql == svc.NEAT_SETS_SQL:
+            ids = {r.get("id") for r in db.activities
+                   if r["user_id"] == p[0] and r["session_status"] == "done" and p[1] <= r["local_date"] <= p[2]}
+            return self._result([dict(s) for s in db.sets if s["activity_id"] in ids and not s["reps_pending"]])
+        if sql == svc._STORED_WEIGHT_SQL:
+            alvo = db.targets.get((p[0], p[1]))
+            peso = (((alvo or {}).get("inputs_json") or {}).get("subject") or {}).get("weight_kg")
+            return self._result([{"weight_json": json.dumps(peso) if peso is not None else None}] if alvo else [])
         if sql == svc.INTERVALS_CONNECTION_SQL:
             return self._result([{"intervals_athlete_id": "i1" if db.intervals_connected else None,
                                   "intervals_api_key_encrypted": "k" if db.intervals_connected else None}])
