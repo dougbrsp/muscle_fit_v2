@@ -105,6 +105,7 @@ from . import (  # noqa: F401  (reexport dos módulos do pacote)
     phases,
     plan,
     strategy,
+    strength_energy,
     subject,
     weekly_budget,
     weight_trend,

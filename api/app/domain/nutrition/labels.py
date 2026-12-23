@@ -43,6 +43,7 @@ from . import phases as phases_mod
 from . import plan as plan_mod
 from . import plan_suggestion as ps_mod
 from . import recipe as recipe_mod
+from . import strength_energy as strength_energy_mod
 from . import strategy as strategy_mod
 from . import weekly_budget as wb_mod
 from . import weekly_checkin as wc_mod
@@ -394,6 +395,26 @@ def late_activity_public(kcal: Any) -> Any:
     return {"kcal": kcal, "label": f"Atividade que não entrou na meta deste dia: +{kcal:.0f} kcal"}
 
 
+# #643: força pela densidade (dono do número: `strength_energy`; só formatação aqui).
+STRENGTH_MODEL_PART_LABEL: Final[str] = "Treino de força estimado (sem o repouso da sessão)"
+# Dia com sessão informada e estimada juntas (`TrainingKcalComparison.partial`), em qualquer modo de gasto.
+TRAINING_PARTIAL_DAY_LABEL: Final[str] = "informado em parte das sessões e estimado nas demais"
+
+
+def strength_model_label(model: Mapping[str, Any]) -> str:
+    """"Estimado pela densidade do treino: MET 3,5, 90 min. O relógio informou 600 kcal (referência)."."""
+    previsto = model.get("duration_source") == strength_energy_mod.DURATION_SOURCE_PLANNED
+    if model.get("density") is None:
+        origem = "Previsto pelo MET de referência" if previsto else "Estimado pelo MET de referência"
+    else:
+        origem = "Previsto pela densidade dos treinos recentes" if previsto else "Estimado pela densidade do treino"
+    met = f"{model['met']:.1f}".replace(".", ",")
+    texto = f"{origem}: MET {met}, {model['minutes']:.0f} min."
+    if model.get("watch_kcal") is not None:
+        texto += f" O relógio informou {model['watch_kcal']:.0f} kcal (referência)."
+    return texto
+
+
 def tdee_breakdown_public(breakdown: Any, forecast_label: Optional[str] = None) -> Any:
     """Composição do gasto pronta para a tela (`None` se o motor não montou): o motor entrega códigos e kcal; aqui só
     entram os rótulos pt-BR. `forecast_label` (#622, `history_forecast_label`) substitui o rótulo genérico da parcela de previsão."""
@@ -412,6 +433,11 @@ def tdee_breakdown_public(breakdown: Any, forecast_label: Optional[str] = None) 
         publica = {"code": parte.code, "label": rotulo, "kcal": parte.kcal}
         if parte.code in TDEE_BREAKDOWN_ESTIMATED_PARTS:
             publica["estimated"] = True
+        if parte.strength_model is not None:  # #643: só no modo NEAT
+            if parte.code == ee_mod.BREAKDOWN_STRENGTH:
+                publica["label"] = STRENGTH_MODEL_PART_LABEL
+            publica["estimated"] = True
+            publica["detail_label"] = strength_model_label(parte.strength_model)
         if parte.energy_nature is not None:  # #591: só no modo NEAT
             publica["energy_nature"] = parte.energy_nature
             publica["energy_nature_label"] = ENERGY_NATURE_LABELS[parte.energy_nature]
@@ -717,7 +743,12 @@ def neat_label(parts: Any) -> Optional[str]:
             detalhe = f"{parcela.get('gross_kcal') or 0:.0f} kcal − {parcela.get('resting_discount_kcal') or 0:.0f} kcal de repouso"
         else:
             detalhe = "sem desconto"
+        estimada = parcela.get("met") is not None  # #643: força pela densidade
+        if estimada:
+            rotulo = STRENGTH_MODEL_PART_LABEL
         texto += f"; {rotulo}: {parcela.get('kcal') or 0:.0f} kcal ({natureza}, {detalhe})"
+        if estimada:
+            texto += f". {strength_model_label(parcela)}"
     return texto
 
 
@@ -1078,7 +1109,7 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "O modo automático precisa do nível de atividade no seu perfil: é com ele que o gasto é estimado quando o "
         "Intervals não está sincronizado. Preencha o nível no perfil e salve o plano de novo."
     ),
-    ee_mod.LIMIT_TRAINING_PARTIALLY_ESTIMATED: "Treino parcialmente estimado: há sessão sem kcal, estimada pela duração.",
+    ee_mod.LIMIT_TRAINING_PARTIALLY_ESTIMATED: "Treino parcialmente estimado: há sessão com a kcal estimada.",
     ee_mod.LIMIT_POSSIBLE_DOUBLE_COUNT: (
         "Possível treino em duplicidade (início e duração parecidos): os dois entraram no gasto; exclua um se for o mesmo."
     ),

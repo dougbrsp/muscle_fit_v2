@@ -41,12 +41,14 @@ import logging
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, Iterable, Optional, Sequence
+from typing import Any, Callable, Iterable, Optional, Sequence
 
 from .body_measurements_schema import has_body_measurements_table
+from .domain.calories_source import CALORIES_SOURCE_MANUAL, resolve_calories_source
 from .domain.nutrition import ENGINE_VERSION, compute_daily_target
 from .domain.nutrition import neat as neat_mod
 from .domain.nutrition import phases as phases_mod
+from .domain.nutrition import strength_energy
 from .domain.nutrition import weekly_balance as weekly_balance_mod
 from .domain.session_status import SESSION_STATUS_DONE
 from .domain.nutrition import labels as nutrition_labels
@@ -78,6 +80,7 @@ from .domain.nutrition.daily_target import (
     diary_target_action,
     diary_window,
     is_target_frozen,
+    session_kcal_of,
     was_backfilled,
 )
 from .domain.nutrition.plan import (
@@ -112,6 +115,7 @@ from .nutrition_phase_periods import load_phase_periods
 from .nutrition_planned_training import load_planned_training, load_template_slots
 from .steps import load_daily_steps
 from .nutrition_schema import CARDIO_FORECAST_DISMISSALS_TABLE, has_cardio_forecast_dismissals_table
+from .set_types import sql_set_confirmed
 from .nutrition_schema import _has_column, _has_tables, has_plan_energy_columns, has_plan_policy_column, has_plan_refeed_column
 
 logger = logging.getLogger(__name__)
@@ -209,6 +213,10 @@ _TARGETS_SQL = (
 )
 # Gasto gravado pelo motor na meta do dia (`inputs_json.tdee`): a composição do dia relê isto, nada se recalcula.
 # #622: na MESMA consulta, o gasto previsto pelo histórico (#598, `day_context.tdee_override_kcal`) e o marcador da previsão.
+_STORED_WEIGHT_SQL = (
+    f"SELECT JSON_EXTRACT(inputs_json, '$.subject.weight_kg') AS weight_json FROM {TARGETS_TABLE} "
+    "WHERE user_id = %s AND local_date = %s"
+)
 _STORED_TDEE_SQL = (
     "SELECT JSON_EXTRACT(inputs_json, '$.tdee') AS tdee_json, "
     "JSON_EXTRACT(inputs_json, '$.day_context.tdee_override_kcal') AS tdee_override_json, "
@@ -260,6 +268,28 @@ DONE_SESSION_STATUS = SESSION_STATUS_DONE  # reexportado: `nutrition_days` impor
 # `intervals_activity_id`: a atividade do Intervals vinculada à sessão (no máximo uma: `activity_intervals_link` é único
 # por `activity_id`), para a correção manual dela valer na kcal da sessão.
 _SESSIONS_SQL = APP_SESSIONS_SQL  # o mesmo texto serve ao provisório do gasto adaptativo (#364): um critério só
+# #643, só plano NEAT: os fatos do modelo de força (dono `strength_energy`). A primeira SUBSTITUI `_SESSIONS_SQL` (mesmo
+# critério de sessão concluída, com id, origem da kcal e relógio vinculado); a segunda traz as séries CONFIRMADAS.
+NEAT_SESSIONS_SQL = (
+    "SELECT a.id, a.local_date, a.calories_kcal, a.calories_source, a.duration_seconds, a.started_at, "
+    "l.intervals_activity_id, l.calories_kcal AS intervals_calories_kcal, ia.elapsed_time_seconds, ia.moving_time_seconds "
+    "FROM activities a "
+    "LEFT JOIN activity_intervals_link l ON l.activity_id = a.id AND l.user_id = a.user_id "
+    "LEFT JOIN intervals_activities ia ON ia.id = l.intervals_activity_id AND ia.user_id = a.user_id "
+    f"WHERE a.user_id = %s AND a.session_status = '{DONE_SESSION_STATUS}' AND a.local_date BETWEEN %s AND %s "
+    "ORDER BY a.local_date, a.id"
+)
+# shortcut: sem paginação; a janela NEAT tem ~5 semanas (~1 mil séries) e o teto de 1 MiB da Data API fica perto de 5 mil.
+NEAT_SETS_SQL = (
+    "SELECT e.activity_id, es.reps, es.duration_seconds, es.measure, es.reps_left, es.reps_right, ec.movement "
+    "FROM activities a "
+    "JOIN exercises e ON e.activity_id = a.id "
+    f"JOIN exercise_sets es ON es.exercise_id = e.id AND {sql_set_confirmed('es.reps_pending')} "
+    "LEFT JOIN exercise_legacy_id_map elm ON elm.old_exercise_id = e.mapping_id "
+    "LEFT JOIN exercise_catalog ec ON ec.id = COALESCE(elm.canonical_exercise_id, e.mapping_id) "
+    f"WHERE a.user_id = %s AND a.session_status = '{DONE_SESSION_STATUS}' AND a.local_date BETWEEN %s AND %s "
+    "ORDER BY e.activity_id, es.id"
+)
 
 
 # Atividades do Intervals do dia que NÃO são o treino de `activities` (sem vínculo `activity_intervals_link`: a
@@ -506,6 +536,10 @@ class UserInputs:
     model_weekdays: Optional[frozenset[int]] = None
     model_minutes: dict[int, float] = field(default_factory=dict)  # minutos planejados por dia da semana (0 = segunda)
     model_failed: bool = False  # a LEITURA do Modelo levantou (diferente de "Modelo sem dias")
+    # #643: plano NEAT em jogo: `sessions` traz séries, relógio e kcal manual; `strength_density` é a densidade das sessões
+    # recentes para o treino previsto (dono `strength_energy.recent_density`).
+    strength_loaded: bool = False
+    strength_density: Optional[float] = None
     # #606: plano NEAT com hoje na janela: as 4 semanas da previsão do cardio foram lidas (sem isso, nenhuma previsão) e os
     # dias em que o usuário dispensou a previsão.
     cardio_history_loaded: bool = False
@@ -545,6 +579,52 @@ def load_phase_inputs(cur: Any, user_id: int, published: Optional[PublishedPlans
     )
 
 
+def _no_correction(_activity_id: Any) -> Optional[ActivityCorrection]:
+    return None
+
+
+def correction_lookup(cur: Any, user_id: int) -> Callable[[Any], Optional[ActivityCorrection]]:
+    """Correções manuais do aluno (Lote G), por id da atividade do Intervals. 1 SELECT, mais a sonda de schema do
+    `load_corrections`."""
+    correcoes = {c.activity_id: c for c in corrections_of(load_corrections(cur, int(user_id)))}
+    return lambda activity_id: None if activity_id is None else correcoes.get(str(activity_id))
+
+
+def load_sessions(
+    cur: Any, user_id: int, date_from: date, date_to: date, *, strength_facts: bool = False,
+    correction_of: Callable[[Any], Optional[ActivityCorrection]] = _no_correction,
+) -> dict[date, list[SessionFacts]]:
+    """Sessões concluídas por dia. `strength_facts` (plano NEAT, #643): +1 SELECT com as séries (só havendo sessão)."""
+    params = (int(user_id), date_from, date_to)
+    cur.execute(NEAT_SESSIONS_SQL if strength_facts else _SESSIONS_SQL, params)
+    linhas = list(cur.fetchall() or [])
+    series: dict[Any, list[strength_energy.StrengthSet]] = {}
+    if strength_facts and linhas:
+        cur.execute(NEAT_SETS_SQL, params)
+        for serie in cur.fetchall() or []:
+            series.setdefault(serie.get("activity_id"), []).append(strength_energy.StrengthSet(
+                reps=serie.get("reps"), duration_seconds=serie.get("duration_seconds"), movement=serie.get("movement"),
+                measure=serie.get("measure"), reps_left=serie.get("reps_left"), reps_right=serie.get("reps_right"),
+            ))
+    sessoes: dict[date, list[SessionFacts]] = {}
+    for row in linhas:
+        dia = _as_date(row.get("local_date"))
+        if dia is None:
+            continue
+        origem = resolve_calories_source(
+            calories_kcal=row.get("calories_kcal"), stored_source=row.get("calories_source"),
+            intervals_calories_kcal=row.get("intervals_calories_kcal"),
+        )
+        sessoes.setdefault(dia, []).append(SessionFacts(
+            calories_kcal=_float(row.get("calories_kcal")), duration_seconds=row.get("duration_seconds"),
+            start=_as_datetime(row.get("started_at")), correction=correction_of(row.get("intervals_activity_id")),
+            sets=tuple(series.get(row.get("id"), ())),
+            watch_duration_seconds=activity_duration_seconds(row.get("elapsed_time_seconds"), row.get("moving_time_seconds")),
+            manual_kcal=origem == CALORIES_SOURCE_MANUAL,
+        ))
+    return sessoes
+
+
 def load_user_inputs(
     cur: Any, user_id: int, date_from: date, date_to: date, today: date, plans: Iterable[PlanSettings] = (),
     published: Optional[PublishedPlans] = None,
@@ -563,6 +643,10 @@ def load_user_inputs(
     previsao_cardio = date_from <= today <= date_to and any(plano.is_neat for plano in plans)
     if previsao_cardio:
         date_from = min(date_from, today - timedelta(weeks=neat_mod.CARDIO_FORECAST_HISTORY_WEEKS))
+    # #643: o treino previsto (hoje, ou os dias a vir do #598) usa a densidade das sessões recentes, só no NEAT.
+    neat = any(plano.is_neat for plano in plans)
+    if neat and date_to >= today and (date_from <= today or equilibrio):
+        date_from = min(date_from, strength_energy.recent_density_start(today))
     cur.execute(_PROFILE_SQL, (uid,))
     perfil = _decimal_free(cur.fetchone() or {})
 
@@ -600,27 +684,17 @@ def load_user_inputs(
     fim_sessoes = min(date_to, today)
     # Correções manuais do usuário (Lote G, mesmo carregador da sombra), por id da atividade do Intervals; quem as aplica
     # é o motor (`extra_activity_kcal` e a kcal da sessão vinculada). Só nos modos que somam a kcal do Intervals.
-    correcoes = (
-        {c.activity_id: c for c in corrections_of(load_corrections(cur, uid))}
-        if com_extras and fim_sessoes >= date_from else {}
+    _correcao = correction_lookup(cur, uid) if com_extras and fim_sessoes >= date_from else _no_correction
+
+    sessoes = (
+        load_sessions(cur, uid, date_from, fim_sessoes, strength_facts=neat, correction_of=_correcao)
+        if fim_sessoes >= date_from else {}
     )
-
-    def _correcao(activity_id: Any) -> Optional[ActivityCorrection]:
-        return None if activity_id is None else correcoes.get(str(activity_id))
-
-    sessoes: dict[date, list[SessionFacts]] = {}
-    if fim_sessoes >= date_from:
-        cur.execute(_SESSIONS_SQL, (uid, date_from, fim_sessoes))
-        for row in cur.fetchall() or []:
-            dia = _as_date(row.get("local_date"))
-            if dia is not None:
-                sessoes.setdefault(dia, []).append(
-                    SessionFacts(
-                        calories_kcal=_float(row.get("calories_kcal")), duration_seconds=row.get("duration_seconds"),
-                        start=_as_datetime(row.get("started_at")),
-                        correction=_correcao(row.get("intervals_activity_id")),
-                    )
-                )
+    densidade = None
+    if neat:
+        densidade = strength_energy.recent_density(
+            {dia: [session_kcal_of(fatos) for fatos in do_dia] for dia, do_dia in sessoes.items()}, today
+        )
     extras: dict[date, list[ExtraActivity]] = {}
     if com_extras and fim_sessoes >= date_from:
         cur.execute(EXTRA_ACTIVITIES_SQL, (uid, date_from, fim_sessoes))
@@ -658,6 +732,8 @@ def load_user_inputs(
     previsto = None
     if date_from <= today <= date_to and any(p.sums_extra_activities or p.is_adaptive for p in planos):
         previsto = load_planned_training(cur, uid, today)
+        if previsto is not None:
+            previsto = replace(previsto, density=densidade)
     guardadas: dict[date, float] = {}
     if equilibrio and inicio_semana < today:
         cur.execute(_STORED_KCAL_SQL, (uid, inicio_semana, min(today, week_days(inicio_semana)[-1] + timedelta(days=1))))
@@ -681,6 +757,8 @@ def load_user_inputs(
         model_minutes=minutos_modelo,
         model_failed=modelo_falhou,
         planned_training=previsto,
+        strength_loaded=neat,
+        strength_density=densidade,
         series=series,
         sessions=sessoes,
         extra_activities=extras,
@@ -808,7 +886,9 @@ def _forecast_comp(
     if previsao.source == weekly_balance_mod.FORECAST_HISTORY:
         contexto = replace(contexto, tdee_override_kcal=previsao.tdee_kcal)
     elif previsao.source == weekly_balance_mod.FORECAST_PLANNED:  # o previsto do motor pelos minutos do slot ("Vou treinar hoje")
-        contexto = replace(contexto, planned_training=PlannedTraining(previsao.planned_minutes, weekly_balance_mod.FORECAST_PLANNED_TRAINING_SOURCE))
+        contexto = replace(contexto, planned_training=PlannedTraining(
+            previsao.planned_minutes, weekly_balance_mod.FORECAST_PLANNED_TRAINING_SOURCE, inputs.strength_density
+        ))
     if contexto is comp.context:
         return comp
     meta = compute_daily_target(comp.subject.subject, settings.plan_params(comp.subject.ffm_age_days), contexto, scale_bmr=comp.subject.scale_bmr_kcal)
@@ -1199,6 +1279,12 @@ def read_stored_tdee(cur: Any, user_id: int, day: date) -> Optional[dict[str, An
     return read_stored_energy(cur, user_id, day).tdee
 
 
+def read_stored_weight(cur: Any, user_id: int, day: date) -> Optional[float]:
+    """Peso com que a meta do dia foi calculada (`inputs_json.subject.weight_kg`). 1 SELECT."""
+    cur.execute(_STORED_WEIGHT_SQL, (int(user_id), day))
+    return _float(_json_value((cur.fetchone() or {}).get("weight_json")))
+
+
 def history_key_for_day(cur: Any, user_id: int, day: date) -> Optional[tuple[str, str]]:
     """(`watch_calorie_mode`, fórmula da TMB) do plano que VALE no dia (motor: `plan_in_force`), a MESMA chave do histórico
     da meta (`energy_key`); plano não adaptativo usa o modo padrão do dono. `None` sem plano em vigor. 1 SELECT."""
@@ -1259,6 +1345,7 @@ def ensure_daily_targets(
                 or not entradas.covers(planos_dos_dias)
                 or (any(p.weekly_balance_active for p in planos_dos_dias) and not entradas.balance_loaded)
                 or (needs_phase_inputs(planos_dos_dias) and entradas.phase_inputs is None)
+                or (any(p.is_neat for p in planos_dos_dias) and not entradas.strength_loaded)
             ):
                 entradas = load_user_inputs(cur, user_id, dias[0][0], dias[-1][0], hoje, planos_dos_dias, planos)
             for dia, plano_id, settings in dias:

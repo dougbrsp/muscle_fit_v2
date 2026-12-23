@@ -186,6 +186,11 @@ export function TrainingKcalRow({ training, date, cardioForecastDismissed, userI
                     {`${training.labels.step_session.activity_net} ${formatKcal(item.step_session.activity_net_kcal)} − ${training.labels.step_session.steps_credit} ${formatKcal(item.step_session.steps_credit_kcal)} (${training.labels.step_session.steps} ${formatWithUnit(item.step_session.steps, '', 0).trim()}${item.step_session.steps_estimated ? ` · ${training.labels.step_session.steps_estimated}` : ''}) = ${training.labels.step_session.extra} ${formatKcal(item.step_session.extra_kcal)}`}
                   </Text>
                 )}
+                {item.strength_model && (
+                  <Text size="xs" c="dimmed" data-testid="extra-modelo-forca">
+                    {item.strength_model.label}
+                  </Text>
+                )}
                 {excluida && (
                   <Text size="xs" c="dimmed" data-testid="extra-excluida">
                     {`não somada: ${training.labels?.excluded_reasons?.[item.excluded_reason!] ?? item.excluded_reason}`}
@@ -244,9 +249,14 @@ export function TrainingKcalRow({ training, date, cardioForecastDismissed, userI
             ))}
           </Group>
         )}
+        {training.comparison?.strength_model && (
+          <Text size="xs" c="dimmed" data-testid="treino-modelo-forca">
+            {training.comparison.strength_model.label}
+          </Text>
+        )}
         {training.comparison?.partial && (
           <Text size="sm" c="var(--mf-ink-2)" data-testid="treino-parcial">
-            {`Usado pelo motor: ${formatKcal(training.comparison.used_net_kcal ?? training.comparison.used.kcal)} (informado onde houve kcal e estimado pela duração nas sessões sem kcal).`}
+            {`Usado pelo motor: ${formatKcal(training.comparison.used_net_kcal ?? training.comparison.used.kcal)}${training.comparison.partial_label ? ` (${training.comparison.partial_label})` : ''}.`}
           </Text>
         )}
       </Stack>
