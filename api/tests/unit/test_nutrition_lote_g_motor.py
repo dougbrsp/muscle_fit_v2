@@ -180,7 +180,9 @@ def test_window_report_traz_adaptive_ou_none():
 
 def test_rotulos_novos_no_json_do_frontend():
     rot = export_for_frontend()["adaptive_energy_labels"]
-    assert set(rot["completeness_source"]) == {adp.COMPLETENESS_SOURCE_INTAKE_RULE, adp.COMPLETENESS_SOURCE_MANUAL_CLOSE}
+    assert set(rot["completeness_source"]) == {
+        adp.COMPLETENESS_SOURCE_INTAKE_RULE, adp.COMPLETENESS_SOURCE_MANUAL_CLOSE, adp.COMPLETENESS_SOURCE_AUTO_CLOSE,
+    }
     assert set(rot["activity_correction_action"]) == set(ae.CORRECTION_ACTIONS)
     assert set(rot["activity_correction_energy_kind"]) == set(ae.CORRECTION_ENERGY_KINDS)
     assert set(rot["report_adaptive_basis"]) == {adp.REPORT_BASIS_ADAPTIVE, adp.REPORT_BASIS_BOOTSTRAP}
