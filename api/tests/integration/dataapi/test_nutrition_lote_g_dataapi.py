@@ -224,6 +224,5 @@ def test_rotina_na_data_api_dry_run_e_falha_de_passo_nao_deixam_escrita(aluno_ro
     monkeypatch.setattr(adj, "close_day", fecha_e_quebra)
     relatorio = rodar()
     assert [(f.step, f.reason_code) for f in relatorio.failures] == [("close_day", "RuntimeError")]
-    fechamentos, _, checkins = estado()
-    assert not fechamentos and len(checkins) == 1  # o passo que falhou não deixa resto; o seguinte grava
-
+    assert relatorio.checkins_created == 0
+    assert estado() == antes  # o passo que falhou não deixa resto e os seguintes não rodam

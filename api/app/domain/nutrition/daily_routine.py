@@ -2,7 +2,16 @@
 
 Duas execuções por dia, no horário de São Paulo (o agendamento é da infraestrutura): a noturna (00:01) faz todos os
 passos, na ordem de `RoutineStep`; a de recuperação (05:45) só sincroniza o Intervals (é o sync que confirma o dia anterior) e completa o check-in; NÃO
-fecha dia, para não refechar o que o usuário reabriu de madrugada, nem recalcula metas. Não cria regra de fechamento, meta, vigência ou check-in: consome os donos
+fecha dia, para não refechar o que o usuário reabriu de madrugada, nem recalcula metas.
+
+A falha de um passo encerra os passos seguintes DAQUELE usuário naquela execução (o check-in não sai depois de um
+fechamento ou recálculo que falhou); os outros usuários seguem. A invocação termina em erro e a repetição recomeça do
+primeiro passo (passos idempotentes). Se todas as tentativas falharem: no fechamento, o dia anterior fica aberto e o
+check-in da de recuperação sai com ele aberto; no recálculo, o dia já ficou fechado e o check-in da de recuperação sai
+sem o recálculo das metas feito pela rotina. Abrir o app antes dela também gera o check-in, como sempre. A falha do sync
+do Intervals não impede os demais passos.
+
+Não cria regra de fechamento, meta, vigência ou check-in: consome os donos
 (`adaptive_energy.CLOSE_SOURCE_AUTO`, `daily_target`, `plan.plan_in_force`, `weekly_checkin`).
 
 Módulo PURO: sem banco, sem FastAPI, sem I/O, sem relógio. `today` é o "hoje" do USUÁRIO, resolvido por quem chama

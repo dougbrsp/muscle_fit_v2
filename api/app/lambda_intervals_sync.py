@@ -24,7 +24,8 @@ Evento (todos os campos opcionais):
 - `run`    `nightly` ou `catch_up` (ausente = `catch_up`): so `nightly`
   explicito fecha dia. `user_ids` e `dry_run` valem tambem para a rotina.
 
-Campo desconhecido ou `user_ids` que nao seja lista de inteiros e recusado
+Evento nulo vale como `{}`. Evento que nao seja objeto, campo desconhecido, `days` que nao seja
+inteiro ou `user_ids` que nao seja lista de inteiros e recusado
 antes de qualquer escrita (um `dry_run` digitado errado nao pode gravar).
 
 Falha do Intervals para um usuario NAO falha a invocacao: vai para `failures`
@@ -78,12 +79,9 @@ def _user_ids(raw):
 
 
 def _days(raw):
-    if raw is None:
-        return None
-    try:
-        return int(raw)
-    except (TypeError, ValueError) as exc:
-        raise IntervalsSyncEventError(f"days invalido: {raw!r} (esperado inteiro)") from exc
+    if raw is not None and type(raw) is not int:  # sem `bool`, fracao truncada ou texto convertido
+        raise IntervalsSyncEventError(f"days invalido: {raw!r} (esperado inteiro)")
+    return raw
 
 
 def _dry_run(raw) -> bool:
@@ -114,7 +112,9 @@ def handler(event, context) -> dict:
     logging.getLogger().setLevel(logging.INFO)
     _guard_backend_in_lambda()
 
-    payload = event if isinstance(event, dict) else {}
+    payload = {} if event is None else event
+    if not isinstance(payload, dict):
+        raise IntervalsSyncEventError(f"evento invalido: {event!r} (esperado objeto)")
     unknown = set(payload) - _EVENT_KEYS
     if unknown:
         raise IntervalsSyncEventError(f"campo desconhecido no evento: {', '.join(sorted(map(str, unknown)))}")
