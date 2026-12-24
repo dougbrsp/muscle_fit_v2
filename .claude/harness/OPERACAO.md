@@ -37,6 +37,8 @@ flowchart TD
 
 O limite de turnos de cada agente é o `maxTurns` da definição dele em `.claude/agents/`. O esforço também fica na definição, no campo `effort`; o `tech-lead` não tem o campo e segue o esforço da sessão. O Tech Lead pede `effort: high` na chamada quando a tarefa envolver regra ou semântica de motor, migração ou SQL, autenticação, RBAC ou IAM, hooks e scripts do harness, ou bug sem causa clara. Um retorno parcial não vale como conclusão. Dentro de cada checkout ou worktree, rode uma tarefa de escrita por vez; frentes independentes rodam em paralelo, uma execução do /ship por worktree, cada uma com o próprio estado e o próprio `ship-input`; no máximo três revisores em paralelo por execução. QA escreve só testes atribuídos e o revisor de código examina também esse diff. Se a configuração da organização substituir um modelo ou o alias herdar a versão da família da sessão, veja o modelo em `/tasks`. Preço efetivo e limite de uso dependem do provedor e do plano.
 
+**Chrome.** Os limites de uso do Claude in Chrome estão em `.claude/agents/tech-lead.md`. O acesso vale em sessão nova, com o Chrome ligado (`/chrome` ou `claude --chrome`) e a extensão conectada; pelo `lead.py`, a opção `--strict-mcp-config` não impede o Chrome (medido com `--chrome`). A barreira técnica é a permissão por site na extensão: libere só o que for usar.
+
 ## Contrato dos dados
 
 Mantenha entradas JSON em `.claude/local-state/ship-input/`. O diretório `ship/` guarda estado, logs, recibos e diff congelado. Ambos ficam fora dos commits. Sempre execute o script a partir da raiz do checkout. Os exemplos abaixo são estruturais.
