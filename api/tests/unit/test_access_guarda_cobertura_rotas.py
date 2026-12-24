@@ -165,6 +165,9 @@ ROTAS_NOVAS_DISPENSA_CARDIO: dict[str, tuple[str, str]] = {
     "DELETE /nutrition/days/{local_date}/cardio-forecast-dismissal": ("nutricao.diario", "excluir"),
 }
 
+# #643: divergencia entre o gasto estimado e o da balanca (`app.nutrition_expenditure_check`), mesma permissao do plano.
+ROTA_NOVA_DIVERGENCIA_GASTO = "GET /nutrition/expenditure-check"
+
 # #417 lote 3: leituras do treino ao vivo (`app.workout_sessions`), mesma permissao do `GET .../deload`.
 ROTAS_NOVAS_TREINO_AO_VIVO: dict[str, tuple[str, str]] = {
     "GET /workout-sessions/active": ("treino.modo_treino", "ver"),
@@ -241,6 +244,7 @@ ROTAS_NOVAS_POS_RETRATO: dict[str, tuple[str, str]] = {
     **ROTAS_NOVAS_DISPENSA_CARDIO,  # #606
     **ROTAS_NOVAS_FATSECRET,  # #618
     **ROTAS_NOVAS_FALA,  # #626
+    ROTA_NOVA_DIVERGENCIA_GASTO: ("nutricao.plano", "ver"),  # #643
 }
 
 
@@ -694,10 +698,11 @@ def test_divida_real_tem_teto_0_e_nao_contem_as_rotas_convertidas():
     # #606: + 2 rotas da dispensa da previsao do cardio: 410 e 439.
     # #618: + 2 rotas da FatSecret: 412 e 441.
     # #626: + 3 rotas da fala do Modo Treino: 415 e 444.
-    assert len(com_permissao) == 415
+    # #643: + GET /nutrition/expenditure-check (nutricao.plano/ver): 416 e 445.
+    assert len(com_permissao) == 416
     assert set(ROTAS_NOVAS_POS_RETRATO) <= com_permissao
     assert not com_permissao & set(divida["rotas"])
-    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 444
+    assert len(divida["rotas"]) + len(allowlist["publicas"]) + len(allowlist["so_autenticacao"]) + len(com_permissao) == 445
     assert not com_permissao & {item["rota"] for item in allowlist["publicas"] + allowlist["so_autenticacao"]}
 
 
@@ -712,13 +717,13 @@ def test_com_divida_zerada_toda_rota_viva_esta_em_exatamente_uma_das_tres_catego
     publicas = {item["rota"] for item in allowlist["publicas"]}
     so_autenticacao = {item["rota"] for item in allowlist["so_autenticacao"]}
     assert so_autenticacao == SO_AUTENTICACAO_APROVADAS
-    assert len(publicas) == 14 and len(so_autenticacao) == 15 and len(com_permissao) == 415
+    assert len(publicas) == 14 and len(so_autenticacao) == 15 and len(com_permissao) == 416
     assert not (com_permissao & publicas) and not (com_permissao & so_autenticacao) and not (publicas & so_autenticacao)
     sem_categoria = set(vivas) - com_permissao - publicas - so_autenticacao
     assert sem_categoria == set(), sorted(sem_categoria)
     # e nenhuma categoria lista rota que nao existe mais
     assert (publicas | so_autenticacao) <= set(vivas)
-    assert len(vivas) == 444  # #626: + 3 da fala; #618: + 2 da FatSecret; #606: + 2 da dispensa do cardio; #519: + ciclos da redundancia; #421: + reinicio da progressao; #444: + barcode; #467: + duplicar; #453: + import; #483: + semanas da rotacao
+    assert len(vivas) == 445  # #643: + divergencia do gasto; #626: + 3 da fala; #618: + 2 da FatSecret; #606: + 2 da dispensa do cardio; #519: + ciclos da redundancia; #421: + reinicio da progressao; #444: + barcode; #467: + duplicar; #453: + import; #483: + semanas da rotacao
 
 
 def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_admin_grupos():
@@ -738,7 +743,7 @@ def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_adm
                 vivas[chave] = declared_permissions(route)
     # 14 de access_admin + 2 de treino (#164, #179) + 1 de academia (#188) + 1 de alimentos (#195)  + 1 de registro (#216) + 1 de exclusao de alimento (#140) + 7 de receitas (#286) + 6 de perfis de resistencia (#288)
     # + 3 de periodos de refeed/diet break (#385 L93c2)
-    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 5 + 2 + 2 + 3  # +3 do #626, +2 do #618, +2 do #606, +5 do #590, +1 do #519, +1 do #396, +2 do #417, +1 do #421, +1 do #444, +1 do #467, +1 do #453, +1 do #483
+    assert len(ROTAS_NOVAS_POS_RETRATO) == 14 + 2 + 1 + 1 + 1 + 1 + 7 + 7 + 1 + 1 + 1 + 3 + 2 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 5 + 2 + 2 + 3 + 1  # +1 do #643, +3 do #626, +2 do #618, +2 do #606, +5 do #590, +1 do #519, +1 do #396, +2 do #417, +1 do #421, +1 do #444, +1 do #467, +1 do #453, +1 do #483
     esperadas = set(ROTAS_NOVAS_POS_RETRATO) - {
         ROTA_NOVA_TREINO, ROTA_NOVA_TREINO_EQUIP, ROTA_NOVA_ACADEMIA_FABRICANTE, ROTA_NOVA_ALIMENTOS_LISTA,
         ROTA_NOVA_REGISTRO_EXERCICIO, ROTA_NOVA_ALIMENTOS_EXCLUIR, *ROTAS_NOVAS_RECEITAS,
@@ -747,7 +752,7 @@ def test_rotas_novas_pos_retrato_sao_exatamente_as_vivas_de_access_admin_com_adm
         *ROTAS_NOVAS_TREINO_AO_VIVO, ROTA_NOVA_PAINEL_SEM_PROGRESSAO, ROTA_NOVA_REINICIO_PROGRESSAO,
         ROTA_NOVA_ALIMENTOS_BARCODE, ROTA_NOVA_DUPLICAR_EXERCICIO, ROTA_NOVA_IMPORTAR_EXERCICIO,
         ROTA_NOVA_SEMANAS_ROTACAO, ROTA_NOVA_CICLOS_REDUNDANCIA, *ROTAS_NOVAS_PASSOS, *ROTAS_NOVAS_DISPENSA_CARDIO, *ROTAS_NOVAS_FATSECRET,
-        *ROTAS_NOVAS_FALA,
+        *ROTAS_NOVAS_FALA, ROTA_NOVA_DIVERGENCIA_GASTO,
     }
     assert set(vivas) == esperadas, sorted(set(vivas) ^ esperadas)
     acao_por_metodo = {"GET": "ver", "POST": "editar", "PUT": "editar", "PATCH": "editar", "DELETE": "excluir"}

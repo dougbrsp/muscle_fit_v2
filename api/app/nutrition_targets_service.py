@@ -279,7 +279,8 @@ NEAT_SESSIONS_SQL = (
     f"WHERE a.user_id = %s AND a.session_status = '{DONE_SESSION_STATUS}' AND a.local_date BETWEEN %s AND %s "
     "ORDER BY a.local_date, a.id"
 )
-# shortcut: sem paginação; a janela NEAT tem ~5 semanas (~1 mil séries) e o teto de 1 MiB da Data API fica perto de 5 mil.
+# shortcut: sem paginação; a janela NEAT mais larga (com o equilíbrio semanal) chega a 9 semanas, com cerca de 1,6 mil
+# séries medidas em produção em 23/12/2026, e o teto de 1 MiB da Data API é estimado em cerca de 5 mil; paginar perto dele.
 NEAT_SETS_SQL = (
     "SELECT e.activity_id, es.reps, es.duration_seconds, es.measure, es.reps_left, es.reps_right, ec.movement "
     "FROM activities a "

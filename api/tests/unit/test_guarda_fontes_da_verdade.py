@@ -1190,6 +1190,18 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts"}),
     ),
     Padrao(
+        chave="divergencia_gasto",
+        regra="janelas, margem, autocorrelação ou versão da divergência do gasto redefinidas fora do dono (#643)",
+        regex=re.compile(
+            r"""\b(?:CHECK_WINDOWS_DAYS|CHECK_MARGIN_Z|MAX_RESIDUAL_AUTOCORRELATION|RESIDUAL_AUTOCORRELATION_FLOOR"""
+            r"""|EXPENDITURE_CHECK_VERSION)\s*(?::[^=\n]+)?=\s*[\d("'{\[]"""
+            r"""|["'`]expenditure-check-v\d"""
+        ),
+        donos=("api/app/domain/nutrition/expenditure_check.py",),
+        inventario="NUTRICAO-643-E2",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="indicadores_corporais",
         regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
         regex=re.compile(
@@ -2996,6 +3008,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "equilibrio_semanal": {},  # #598 (19/12/2026): dono novo, nasce vazia
     "neat_previsao_cardio": {},  # #606 (20/12/2026): nasce vazia
     "forca_densidade_neat": {},  # #643 (23/12/2026): dono novo, nasce vazia
+    "divergencia_gasto": {},  # #643 E2a: dono novo, nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3932,6 +3945,13 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
          'if versao == "strength-density-v1":'),
         ("strength_energy.PAUSE_MET", "if met <= PAUSE_MET:", "version=STRENGTH_MODEL_VERSION", "modelo.version == PAUSE_MET",
          "dias=strength_energy.RECENT_DENSITY_WINDOW_DAYS"),
+    ),
+    "divergencia_gasto": (
+        ("CHECK_WINDOWS_DAYS: Final[tuple[int, int]] = (14, 28)", "const CHECK_MARGIN_Z = 1.96;",
+         "MAX_RESIDUAL_AUTOCORRELATION = 0.9", "RESIDUAL_AUTOCORRELATION_FLOOR: float = 0.5",
+         'EXPENDITURE_CHECK_VERSION: Final[str] = "v2"', 'if versao == "expenditure-check-v1":'),
+        ("expenditure_check.CHECK_WINDOWS_DAYS", "if x <= CHECK_MARGIN_Z:", "version=EXPENDITURE_CHECK_VERSION",
+         "snap.version == EXPENDITURE_CHECK_VERSION", "teto=ec.MAX_RESIDUAL_AUTOCORRELATION"),
     ),
     "neat_kcal_por_passo": (
         ("KCAL_PER_STEP_MIN: Final[float] = 0.0050", "const KCAL_PER_STEP_MAX = 0.1;", "STRIDE_HEIGHT_RATIO = 0.415",

@@ -49,11 +49,12 @@ Ou seja, o relógio mede bem o esforço cardíaco e pouco o trabalho muscular da
 
 ## Impacto em produção
 
-Medido em 23/12/2026 (leitura): 1 plano publicado no modo NEAT, os demais idênticos; a conta com a regra anterior reproduziu as metas gravadas; numa semana medida, gasto em média 123 kcal/dia menor; metas não congeladas de 88 a 344 kcal menores, porque o equilíbrio semanal concentra a diferença nos dias restantes. Por isso, promover na virada da semana. Sem migração e sem Terraform.
+Medido em 23/12/2026 (leitura): 1 plano publicado no modo NEAT, os demais idênticos; a conta com a regra anterior reproduziu as metas gravadas; numa semana medida, gasto em média 123 kcal/dia menor; metas não congeladas de 88 a 344 kcal menores, porque o equilíbrio semanal concentra a diferença nos dias restantes. Por isso, promover na virada da semana. O texto do aviso de dia parcialmente estimado mudou em todos os modos; números e hash dos outros modos são idênticos. Sem migração e sem Terraform.
 
 ## Limites conhecidos
 
 - Correção manual de atividade feita antes do congelamento entra na meta, mas o cartão do treino de um dia já congelado mostra o valor sem a correção, só em sessão que não usa o modelo (comportamento anterior, mantido).
+- Em dia já congelado, o cartão do treino recalcula com o estado atual. Vínculo do relógio feito depois, série editada ou pesagem retroativa podem fazê-lo divergir da parcela gravada na meta. É só exibição.
 - Série ainda não confirmada (`reps_pending`) fica fora da densidade.
 - Pausa a 2,0 MET, pausa de referência de 90 s, faixa de 8 a 15 reps e janela de 28 dias: premissas de desenho, sem fonte.
 - Sessão sem vínculo de relógio e sessão esquecida aberta ainda inflam o gasto, porque a duração do app é a usada nesse caso.
@@ -70,3 +71,5 @@ Medido em 23/12/2026 (leitura): 1 plano publicado no modo NEAT, os demais idênt
 Reverter o código. As metas não congeladas são refeitas na leitura seguinte. Sem migração de banco.
 
 O rollback é assimétrico. Dias NEAT congelados sob a regra nova mantêm a kcal nova. O código revertido recalcula a força sem vínculo pela kcal do relógio e pode mostrar, nesses dias, um aviso falso de "atividade que não entrou na meta". É só exibição; as metas seguem legíveis e congeladas.
+
+Depois de reverter, o cartão de comparação dos dias congelados na regra nova volta a mostrar a kcal do relógio, que pode diferir da meta gravada. É só exibição.

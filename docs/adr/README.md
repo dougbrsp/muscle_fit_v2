@@ -107,5 +107,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0085](0085-equilibrio-semanal-plano-nutricional.md) | Equilíbrio semanal do plano alimentar (#598): a meta da semana (soma dos alvos diários) é distribuída por `alvo médio + 0,5 × (gasto do dia − gasto médio)`, com piso (padrão TMB) e teto opcional redistribuídos e dias passados congelados; chave por plano `weekly_balance` (migração 146), ligada só em rascunho novo; dono `nutrition/weekly_balance.py`. |
 | [0086](0086-fala-modo-treino-elevenlabs.md) | Fala do Modo Treino via ElevenLabs (issue #626) | Aceita | 2026-12-21 |
 | [0087](0087-gasto-de-forca-por-densidade-no-neat.md) | Gasto de força por densidade no modo NEAT: MET pela densidade da sessão, kcal do relógio como referência (issue #643, E1) | Aceita | 2026-12-23 |
+| [0088](0088-divergencia-gasto-estimado-implicito.md) | Divergência entre gasto estimado e gasto implícito em 14 e 28 dias, com margem de 95% e snapshot no check-in semanal, só leitura (issue #643, E2a) | Aceita | 2026-12-23 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

@@ -186,6 +186,9 @@ class FakeConn:
     def cursor(self) -> "FakeCursor":
         return FakeCursor(self.db)
 
+    def commit(self) -> None:
+        """Sem transação real no fake: a rota do #643 só a encerra para soltar o `FOR SHARE`."""
+
     def __enter__(self) -> "FakeConn":
         self._snapshot = (copy.deepcopy(self.db.plans), copy.deepcopy(self.db.targets))
         return self

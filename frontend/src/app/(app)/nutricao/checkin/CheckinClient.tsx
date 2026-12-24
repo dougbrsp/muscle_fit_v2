@@ -6,11 +6,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 import { CheckinReview } from '@/components/nutrition/CheckinReview';
+import { ExpenditureCheckCard } from '@/components/nutrition/ExpenditureCheckCard';
 import { NutritionLimitations } from '@/components/nutrition/NutritionLimitations';
 import { NutritionSubnav } from '@/components/nutrition/NutritionSubnav';
 import { apiFetch } from '@/lib/api';
 import type { SessionUser } from '@/lib/auth';
-import { nutritionErrorInfo } from '@/lib/nutrition-api';
+import { nutritionErrorInfo, refreshExpenditureCheck } from '@/lib/nutrition-api';
 import { acceptCheckin, checkinKeys, declineCheckin, fetchCheckin } from '@/lib/nutrition-checkin';
 import { targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import { usePresentationSlot } from '@/lib/presentation-slots';
@@ -39,6 +40,7 @@ export function CheckinClient() {
   });
 
   const depois = async () => {
+    refreshExpenditureCheck(qc);
     await Promise.all([
       qc.invalidateQueries({ queryKey: checkinKeys.all }),
       ...targetsChangedKeys().map((queryKey) => qc.invalidateQueries({ queryKey })),
@@ -125,6 +127,7 @@ export function CheckinClient() {
           onDecline={() => recusar.mutate(checkin.id)}
         />
       )}
+      {currentUserQuery.isSuccess && <ExpenditureCheckCard userId={null} />}
     </Stack>
   );
 }
