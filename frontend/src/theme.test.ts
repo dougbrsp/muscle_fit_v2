@@ -251,6 +251,22 @@ describe('globals.css do claro', () => {
     expect(css).toMatch(/\.mf-button:focus-visible,[^{]*\.mf-input:focus-visible\s*\{[^}]*var\(--mf-ring-focus\)/);
   });
 
+  it('segmentado: rótulo ativo AA sobre a pílula, medida ou não (#652)', () => {
+    const decl = (selector: string, prop: string) => {
+      const esc = `[data-mantine-color-scheme='light'] ${selector}`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const body = css.match(new RegExp(`${esc}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+      return body.match(new RegExp(`(?:^|;)\\s*${prop}: var\\((--mf-[\\w-]+)\\)`))?.[1] as keyof typeof MF_VARS_LIGHT;
+    };
+    const label = '.mf-segmented .mantine-SegmentedControl-label[data-active]';
+    const ink = MF_VARS_LIGHT[decl(label, 'color')];
+    expect(ink).toBeDefined();
+    for (const pill of ['.mf-segmented-indicator', `${label}::before`]) {
+      const bg = MF_VARS_LIGHT[decl(pill, 'background-color')];
+      expect(bg).toBeDefined();
+      expect(ratio(ink, bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('toda regra nova é escopada ao claro (ou @media/@supports)', () => {
     const allowed = [/^(html|body)$/, /^\*$/, /^\.brand-gradient-text$/, /^html:root$/];
     // seletores de nível superior: texto antes de cada "{" em profundidade 0 ou dentro de @media/@supports

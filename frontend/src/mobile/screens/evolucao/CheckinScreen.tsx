@@ -323,7 +323,7 @@ function Escala({
                 borderRadius: 10,
                 border: `1px solid ${on ? 'var(--mf-accent)' : 'var(--m-sep)'}`,
                 background: on ? 'var(--mf-accent)' : 'transparent',
-                color: on ? '#fff' : 'var(--mf-ink)',
+                color: on ? 'var(--mf-on-accent)' : 'var(--mf-ink)',
                 font: 'inherit',
                 fontSize: 17,
                 fontWeight: 600,
