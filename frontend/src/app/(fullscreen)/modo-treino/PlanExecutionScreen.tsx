@@ -3467,6 +3467,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           dispatch={intensiveDispatch}
           musclePrimary={current.planExercise.muscle_primary ?? null}
           nextSetNumber={nextIntensiveSetNumber(intensiveBlock, intensiveServerSets)}
+          previousSession={previousSessionSetsQuery.isSuccess ? previousSessionSetsQuery.data : null}
           onRetry={handleIntensiveRetry}
           onCorrect={handleIntensiveCorrect}
           onFinish={handleIntensiveFinish}

@@ -111,7 +111,6 @@ export function PlanoDetalheScreen() {
     onSuccess: (plan) => {
       qc.invalidateQueries({ queryKey: ['workout-plans'] });
       qc.invalidateQueries({ queryKey: ['workout-plan', planId] });
-      qc.invalidateQueries({ queryKey: ['plan-muscle-map', planId] });
       setExercises(plan.exercises || []);
     },
   });
@@ -172,7 +171,6 @@ export function PlanoDetalheScreen() {
       ),
     );
     qc.invalidateQueries({ queryKey: ['workout-plan', planId] });
-    qc.invalidateQueries({ queryKey: ['plan-muscle-map', planId] });
   }
 
   function handleSave() {
@@ -344,9 +342,9 @@ export function PlanoDetalheScreen() {
             </Alert>
           ) : null}
 
-          <ListGroup title="Mapa muscular (app do relógio)">
+          <ListGroup title="Mapa muscular">
             <ListBlock>
-              <PlanMuscleMap planId={planId} />
+              <PlanMuscleMap exercises={plan.exercises} />
             </ListBlock>
           </ListGroup>
 

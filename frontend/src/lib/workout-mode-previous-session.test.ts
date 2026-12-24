@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildPreviousSessionRestView,
   formatCurrentGroupFatigueLine,
   formatPreviousSessionRecordLines,
   formatPreviousSessionSets,
@@ -292,5 +293,38 @@ describe('previousSessionLabels', () => {
     const labels = previousSessionLabels(false);
     expect(labels.lead).toBe('Treino anterior (qualquer equipamento):');
     expect(labels.emptyText).toBe('Ainda não há execução comparável');
+  });
+});
+
+describe('buildPreviousSessionRestView (#661)', () => {
+  it('data sem fuso, séries de trabalho em ordem, RPE opcional, sem fadiga, e total', () => {
+    const view = buildPreviousSessionRestView(
+      response([
+        set({ set_number: 3, reps: 8, rpe: null }),
+        set({ set_number: 1, set_type: 'warmup' }),
+        set({ set_number: 2, rpe: 9.5, group_fatigue: { band_label: 'Fatigado' } as PreviousSessionSet['group_fatigue'] }),
+      ]),
+      'kg',
+    );
+    expect(view).toEqual({
+      date: '20/09/2026',
+      entries: [
+        { position: 1, text: '10 x 70kg@RPE9,5' },
+        { position: 2, text: '8 x 70kg' },
+      ],
+      totalReps: 18,
+    });
+  });
+
+  it('converte para lb e omite o total sem série por repetições', () => {
+    expect(buildPreviousSessionRestView(response([set({ set_number: 1 })]), 'lb')?.entries[0].text).toBe('10 x 154,3lb@RPE9');
+    const timed = set({ set_number: 1, reps: null, measure: 'duration', duration_seconds: 58, measure_text: '58 s' });
+    expect(buildPreviousSessionRestView(response([timed]), 'kg')?.totalReps).toBeNull();
+  });
+
+  it('sem sessão anterior ou sem série de trabalho devolve null', () => {
+    expect(buildPreviousSessionRestView({ item: null }, 'kg')).toBeNull();
+    expect(buildPreviousSessionRestView(undefined, 'kg')).toBeNull();
+    expect(buildPreviousSessionRestView(response([set({ set_number: 1, set_type: 'warmup' })]), 'kg')).toBeNull();
   });
 });

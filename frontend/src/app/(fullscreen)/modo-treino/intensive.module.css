@@ -444,3 +444,46 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* #661: sessão anterior no descanso do GVT (compacta, 2 colunas) */
+.previous {
+  border-top: 1px solid var(--wm-border);
+  padding-top: 8px;
+  min-width: 0;
+}
+
+.previousTitle {
+  margin: 0 0 4px;
+  color: var(--wm-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.previousList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 2;
+  column-gap: 6px;
+}
+
+.previousSet {
+  break-inside: avoid;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  padding: 0 4px;
+  color: var(--wm-text);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.previousSet[aria-current='true'] {
+  background: var(--wm-raised);
+  border-color: var(--wm-orange);
+  font-weight: 800;
+}
+
+.previousNumber {
+  color: var(--wm-text-muted);
+}

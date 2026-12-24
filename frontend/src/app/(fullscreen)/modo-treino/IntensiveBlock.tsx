@@ -4,6 +4,7 @@ import { IconArrowsExchange, IconPlayerSkipForward, IconPlayerStop, IconTarget }
 import type { ReactNode } from 'react';
 import { FORM_PRACTICE_LABEL, showFormPracticeAction } from '@/lib/form-practice';
 import type { WeightUnit } from '@/lib/weight-units';
+import type { LastSessionSetsResponse } from '@/lib/workout-mode-types';
 import {
   type IntensiveBlockState,
   type IntensiveEvent,
@@ -29,6 +30,8 @@ export type IntensiveBlockProps = {
   /** `set_number` físico da próxima série: `nextIntensiveSetNumber(state, serverSets)`. */
   nextSetNumber: number;
   weightUnit: WeightUnit;
+  /** Sessão anterior do exercício, mostrada no descanso (só GVT). */
+  previousSession?: LastSessionSetsResponse | null;
   loadIncrementKg: number | null | undefined;
   loadSuffix?: string | null;
   /** Linha "Próximo exercício" antes do rodapé da série. */
@@ -65,6 +68,7 @@ export function IntensiveBlock({
   musclePrimary,
   nextSetNumber,
   weightUnit,
+  previousSession = null,
   loadIncrementKg,
   loadSuffix = null,
   nextExerciseLine = null,
@@ -179,6 +183,7 @@ export function IntensiveBlock({
           profile={profile}
           musclePrimary={musclePrimary}
           weightUnit={weightUnit}
+          previousSession={previousSession}
           adjustSlot={adjust}
           iconActions={[...swapAction, endAction]}
           onRestAdjusted={(endsAt, totalSeconds) => dispatch({ type: 'REST_ADJUSTED', endsAt, totalSeconds })}

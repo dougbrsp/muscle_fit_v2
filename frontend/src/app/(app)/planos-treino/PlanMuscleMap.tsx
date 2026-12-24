@@ -1,33 +1,30 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { Center, Text } from '@mantine/core';
 import { IconVectorTriangle } from '@tabler/icons-react';
-import { fetchPlanMuscleMapUrl } from '@/lib/plan-muscle-map';
+import { useChartScheme } from '@/components/charts/chartTheme';
+import { MuscleBodyMapLazy as MuscleBodyMap } from '@/components/MuscleBodyMapLazy';
+import { buildPlanMuscleMapItems } from '@/lib/plan-muscle-map';
+import { muscleMapColors, muscleMapLegend } from '@/lib/workout-mode-types';
+import type { WorkoutPlanExercise } from '@/lib/workout-plans-types';
 
 type Props = {
-  planId: number;
+  /** Exercícios da ficha SALVA (não os do formulário em edição). */
+  exercises: WorkoutPlanExercise[] | undefined;
 };
 
 /**
- * Mapa muscular (frente + costas) de um plano salvo — mesma imagem exibida
- * no app do relógio Zepp (`GET /workout-plans/{id}/muscle-map.png`,
- * autenticada via blob, ver `src/lib/plan-muscle-map.ts`). Só disponível
- * para planos já persistidos (precisa de `plan_id`) — não aparece no
- * rascunho ainda não salvo.
+ * Mapa muscular (frente + costas) de uma ficha salva: o mesmo `MuscleBodyMap`
+ * do Modo Treino, com a legenda Principal/Secundário.
  */
-export function PlanMuscleMap({ planId }: Props) {
-  const mapQuery = useQuery({
-    queryKey: ['plan-muscle-map', planId],
-    queryFn: () => fetchPlanMuscleMapUrl(planId),
-    staleTime: Infinity,
-  });
+export function PlanMuscleMap({ exercises }: Props) {
+  const scheme = useChartScheme();
+  const items = useMemo(() => buildPlanMuscleMapItems(exercises ?? []), [exercises]);
+  const colors = useMemo(() => muscleMapColors(scheme), [scheme]);
+  const legend = useMemo(() => muscleMapLegend(scheme), [scheme]);
 
-  if (mapQuery.isLoading) {
-    return null;
-  }
-
-  if (!mapQuery.data) {
+  if (items.length === 0) {
     return (
       <Center style={{ flexDirection: 'column', gap: 8, minHeight: 160 }}>
         <IconVectorTriangle size={32} color="var(--mf-ink-2)" />
@@ -38,11 +35,5 @@ export function PlanMuscleMap({ planId }: Props) {
     );
   }
 
-  return (
-    <img
-      src={mapQuery.data}
-      alt="Mapa muscular da ficha"
-      style={{ maxWidth: '100%', height: 'auto', display: 'block', margin: '0 auto' }}
-    />
-  );
+  return <MuscleBodyMap items={items} colors={colors} legend={legend} />;
 }

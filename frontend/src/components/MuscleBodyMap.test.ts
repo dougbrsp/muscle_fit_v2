@@ -1,5 +1,5 @@
 import { MantineProvider } from '@mantine/core';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -45,8 +45,8 @@ function render(
   props: Props,
   groupToSlugs: Record<string, string[]> | null = GROUP_TO_SLUGS,
   scheme: 'dark' | 'light' = 'dark',
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ): string {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (groupToSlugs) client.setQueryData(MUSCLE_GROUP_BODY_MAP_QUERY_KEY, groupToSlugs);
   return renderToStaticMarkup(
     createElement(
@@ -270,5 +270,49 @@ describe('MuscleBodyMap (casos de borda)', () => {
     const html = render({ items: buildMuscleMapItems('Peitoral', null), colors: MUSCLE_MAP_COLORS, legend }, null);
     expect(html).not.toContain('data-bodymap-view');
     expect(html).toContain('mantine-Loader-root');
+  });
+});
+
+describe('MuscleBodyMap (falha no GET grupo -> slugs)', () => {
+  const props = { items: buildMuscleMapItems('Peitoral', null), colors: MUSCLE_MAP_COLORS, legend: MUSCLE_MAP_LEGEND };
+
+  async function renderAfterError(cached: Record<string, string[]> | null): Promise<string> {
+    // retryOnMount: false mantém o estado de erro no render estático (no navegador ele tentaria de novo).
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryOnMount: false } } });
+    if (cached) client.setQueryData(MUSCLE_GROUP_BODY_MAP_QUERY_KEY, cached);
+    await client.prefetchQuery({
+      queryKey: MUSCLE_GROUP_BODY_MAP_QUERY_KEY,
+      queryFn: () => Promise.reject(new Error('403')),
+      staleTime: 0,
+    });
+    expect(client.getQueryState(MUSCLE_GROUP_BODY_MAP_QUERY_KEY)?.status).toBe('error');
+    return render(props, null, 'dark', client);
+  }
+
+  it('sem cache: aviso com papel de status, sem figura nem legenda', async () => {
+    const html = await renderAfterError(null);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('Mapa muscular indisponível.');
+    expect(html).not.toContain('data-bodymap-view');
+    expect(html).not.toContain('Principal');
+  });
+
+  it('sem rede e sem cache (consulta pausada): mostra o aviso', () => {
+    onlineManager.setOnline(false);
+    try {
+      const html = render(props, null);
+      expect(html).toContain('Mapa muscular indisponível.');
+      expect(html).not.toContain('data-bodymap-view');
+      expect(html).not.toContain('Principal');
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('com cache e refetch falho: o mapa continua', async () => {
+    const html = await renderAfterError(GROUP_TO_SLUGS);
+    expect(layers(view(html, 'front'))).toEqual({ '#ef4444': 'chest' });
+    expect(html).toContain('Principal');
+    expect(html).not.toContain('Mapa muscular indisponível.');
   });
 });

@@ -277,6 +277,7 @@ const FIXTURES: Record<string, unknown> = {
   'GET /nutrition/foods/label-photo/usage': { feature: 'label_photo', limit: 5, used: 0, remaining: 5, allowed: true },
   'PUT /exercises/logs/11': { ok: true },
   'PUT /workout-plans/1': PLAN_DETAIL,
+  'GET /analytics/muscle-group-body-map': { items: [{ muscle_group: 'Peitoral', slugs: ['chest'] }] },
   'GET /users': {
     items: [
       { id: 1, username: 'ana', full_name: 'Ana Teste', email: 'ana@example.com', role: 'admin', is_active: true, has_photo: false, birth_date: null, sex: null },
@@ -296,15 +297,6 @@ export async function installTelasFixtures(page: Page) {
   await page.route(`${MOCK_API_ORIGIN}/**`, async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
-    if (url.pathname.endsWith('/muscle-map.png')) {
-      await route.fulfill({
-        status: 200,
-        headers: { 'access-control-allow-origin': req.headers()['origin'] ?? '*', 'access-control-allow-credentials': 'true' },
-        contentType: 'image/png',
-        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'),
-      });
-      return;
-    }
     const fixture = FIXTURES[`${req.method()} ${url.pathname}`];
     if (fixture === undefined || req.method() === 'OPTIONS') {
       await route.fallback();

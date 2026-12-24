@@ -5,6 +5,7 @@ import {
   intensiveBlockLabel,
   intensivePrescribedTarget,
   intensiveRestRecord,
+  intensiveShowsPreviousSession,
   intensiveStepLabel,
   intensiveStretchMessage,
   intensiveTapAllowed,
@@ -13,6 +14,8 @@ import {
   type IntensiveSetRecord,
 } from '@/lib/workout-mode-intensive';
 import type { WeightUnit } from '@/lib/weight-units';
+import { buildPreviousSessionRestView, type PreviousSessionRestView } from '@/lib/workout-mode-previous-session';
+import type { LastSessionSetsResponse } from '@/lib/workout-mode-types';
 import { RPE_TARGET_SCALE } from '@/lib/workout-plan-template-form';
 import { DragNumberField } from './DragNumberField';
 import { RestTimerHero } from './RestTimer';
@@ -161,12 +164,34 @@ export function IntensivePrescribedTarget({ profile }: { profile: Pick<Intensive
   );
 }
 
+/** Séries de trabalho da sessão anterior, sempre abertas; `current` = posição da próxima série. */
+function PreviousSessionSets({ view, current }: { view: PreviousSessionRestView; current: number }) {
+  return (
+    <section className={styles.previous} aria-labelledby="intensive-previous-title" data-testid="intensive-previous-session">
+      <h3 id="intensive-previous-title" className={styles.previousTitle}>
+        Treino anterior
+        {view.date && ` · ${view.date}`}
+        {view.totalReps != null && ` · ${view.totalReps} reps`}
+      </h3>
+      <ol className={styles.previousList}>
+        {view.entries.map((entry) => (
+          <li key={entry.position} className={styles.previousSet} aria-current={entry.position === current ? 'true' : undefined}>
+            <span className={styles.previousNumber}>{entry.position}ª</span> {entry.text}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 type Props = {
   state: IntensiveBlockState;
   profile: IntensiveProfile;
   /** `planExercise.muscle_primary` (rótulo legível) para a mensagem de alongamento. */
   musclePrimary: string | null;
   weightUnit: WeightUnit;
+  /** Resposta de `last-session-sets`, só quando a consulta deu certo. */
+  previousSession?: LastSessionSetsResponse | null;
   /** Ajuste da carga das próximas séries (não mexe no cronômetro). */
   adjustSlot?: ReactNode;
   iconActions?: WorkoutIconAction[];
@@ -193,6 +218,7 @@ export function IntensiveRest({
   profile,
   musclePrimary,
   weightUnit,
+  previousSession = null,
   adjustSlot = null,
   iconActions = [],
   onRestAdjusted,
@@ -208,6 +234,7 @@ export function IntensiveRest({
   if (!rest) return null;
   const stretch = intensiveStretchMessage(profile, musclePrimary);
   const restKey = rest.key;
+  const previous = intensiveShowsPreviousSession(profile) ? buildPreviousSessionRestView(previousSession, weightUnit) : null;
   return (
     <IntensiveTapGuard state={state}>
       <IntensiveSyncNotice records={state.records} onRetry={onRetry} correctionError={correctionError} />
@@ -235,6 +262,7 @@ export function IntensiveRest({
           )}
           {record && <IntensiveRecordFields record={record} onChange={(patch) => onUpdateRecord(record.clientKey, patch)} />}
           <IntensivePrescribedTarget profile={profile} />
+          {previous && <PreviousSessionSets view={previous} current={state.currentSet} />}
           {adjustSlot}
         </section>
       </RestTimerHero>
