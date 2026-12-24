@@ -170,6 +170,7 @@ class ShadowRows:
     # Lote G (migração 108): dias fechados à mão e correções de atividade; vazios sem as tabelas (regra anterior). O
     # significado de cada um é do motor (`adaptive_energy`, `activity_energy.ActivityCorrection`).
     closed_days: frozenset[date] = frozenset()
+    closure_sources: dict[date, Optional[str]] = field(default_factory=dict)  # 149: como gravado, por dia fechado
     corrections: tuple[activity_mod.ActivityCorrection, ...] = ()
     # Sessões concluídas do app nos dias do provisório (#364), por dia local; vazio = nenhuma.
     app_sessions: dict[date, tuple[ee_mod.SessionKcal, ...]] = field(default_factory=dict)
@@ -310,11 +311,13 @@ def load_shadow_rows(
     cur.execute(APP_SESSIONS_SQL, (uid, today - timedelta(days=adaptive_mod.ACTIVITY_PROVISIONAL_MAX_AGE_DAYS), today))
     sessoes_app = app_sessions_of(cur.fetchall() or [])
     tabelas_108 = _adjustment_tables_available(cur)  # UMA detecção por carga, para fechamentos e correções
+    fechamentos = load_closures(cur, uid, first_day, today, tabelas_108)
     return ShadowRows(
         app_sessions=sessoes_app,
         meals=refeicoes, target_bmr=tmbs, activities=atividades, last_sync_at=ultimo, first_activity_day=primeiro,
         sync_runs=load_sync_runs(cur, uid, first_day),
-        closed_days=frozenset(load_closures(cur, uid, first_day, today, tabelas_108)),
+        closed_days=frozenset(fechamentos),
+        closure_sources={dia: fechamento.source for dia, fechamento in fechamentos.items()},
         corrections=corrections_of(load_corrections(cur, uid, tabelas_108)),
         target_kcal=metas, plans=refs, plan_strategies=estrategias, phase_patterns=padroes,
     )
@@ -473,6 +476,7 @@ def compute_history(
                 active_kcal=resumo.active_kcal,
                 activity_confirmed=resumo.confirmed,
                 manually_closed=fechado,
+                closure_source=rows.closure_sources.get(dia),
                 strategy=None if plano is None else rows.plan_strategies.get(plano.plan_id),
                 kcal_target=rows.target_kcal.get(dia),
                 plan_id=None if plano is None else plano.plan_id,

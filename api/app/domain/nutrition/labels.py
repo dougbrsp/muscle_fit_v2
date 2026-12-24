@@ -622,11 +622,23 @@ DAY_CONFIRMATION_SOURCE_LABELS: Final[Mapping[str, str]] = {
     activity_mod.DAY_CONFIRMATION_SOURCE_LAST_SYNC: "Confirmado pela última sincronização (dia anterior ao registro de execuções)",
 }
 
-# Fechamento do dia e correção de atividades (Lote G).
+# Fechamento do dia e correção de atividades (Lote G). Quem fechou o dia (#643) rotula o bloco `closure` do diário.
+CLOSURE_SOURCE_LABELS: Final[Mapping[str, str]] = {
+    adaptive_energy_mod.CLOSE_SOURCE_MANUAL: "Fechado por você",
+    adaptive_energy_mod.CLOSE_SOURCE_AUTO: "Fechado automaticamente",
+}
 COMPLETENESS_SOURCE_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.COMPLETENESS_SOURCE_INTAKE_RULE: "Completo pela regra",
-    adaptive_energy_mod.COMPLETENESS_SOURCE_MANUAL_CLOSE: "Fechado por você",
+    adaptive_energy_mod.COMPLETENESS_SOURCE_MANUAL_CLOSE: CLOSURE_SOURCE_LABELS[adaptive_energy_mod.CLOSE_SOURCE_MANUAL],
+    adaptive_energy_mod.COMPLETENESS_SOURCE_AUTO_CLOSE: CLOSURE_SOURCE_LABELS[adaptive_energy_mod.CLOSE_SOURCE_AUTO],
 }
+
+
+def closure_source_label(stored: Any) -> str:
+    """Texto pronto do bloco `closure` de um dia FECHADO, pela origem gravada (`adaptive_energy.close_source`)."""
+    return CLOSURE_SOURCE_LABELS[adaptive_energy_mod.close_source(stored)]
+
+
 REPORT_ADAPTIVE_BASIS_LABELS: Final[Mapping[str, str]] = {
     adaptive_energy_mod.REPORT_BASIS_ADAPTIVE: "Gasto adaptativo (aprendido com ingestão e peso)",
     adaptive_energy_mod.REPORT_BASIS_BOOTSTRAP: "Estimativa inicial (ainda sem gasto adaptativo)",

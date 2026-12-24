@@ -294,6 +294,26 @@ describe('DayClosureControl', () => {
     expect(api.reopenNutritionDay).toHaveBeenCalledWith('2026-11-05');
   });
 
+  const selos = () => Array.from(host.querySelectorAll('[data-testid="fechar-dia-origem"]'), (e) => e.textContent);
+
+  it.each([
+    ['auto', 'Fechado automaticamente', null],
+    ['manual', 'Fechado por você', null],
+    ['auto', 'Fechado automaticamente', 'auto_close'],
+    ['manual', 'Fechado por você', 'manual_close'],
+  ])('fechado (%s, completude %s / %s): um selo só, com o rótulo do backend, e reabre', async (source, label, completenessSource) => {
+    await montarFechar({ closure: { closed: true, closed_at: '2026-11-06T03:01:00', source, source_label: label }, completenessSource });
+    expect(selos()).toEqual([label]);
+    expect(botao()?.textContent).toBe('Reabrir o dia');
+  });
+
+  it('aberto: botão, texto auxiliar e nenhum selo', async () => {
+    await montarFechar({ closure: { closed: false, closed_at: null, source: null, source_label: null } });
+    expect(botao()?.textContent).toBe('Fechei o dia');
+    expect(host.textContent).toContain('Fechar o dia o conta como completo para o gasto adaptativo');
+    expect(selos()).toEqual([]);
+  });
+
   it('completo pela regra; dia futuro sem botão', async () => {
     await montarFechar({ completenessSource: 'intake_rule' });
     expect(host.querySelector('[data-testid="fechar-dia-origem"]')?.textContent?.toLowerCase()).toContain('completo pela regra');

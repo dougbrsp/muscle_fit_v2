@@ -14,6 +14,7 @@ Módulos (um dono por regra):
 - `energy_density`: Hall 2008 / Forbes (kcal por kg de variação de peso).
 - `expenditure_check`: divergência entre o gasto estimado pelo plano e o indicado pela
   ingestão e pela balança, com margem de 95% (#643; só leitura).
+- `daily_routine`: passos da rotina diária, dia a fechar, janela de recálculo e elegibilidade (#643).
 - `strategy`: cutting / bulking / manutenção, faixas, defaults, alvo calórico.
 - `macros`: Atwater, fibra, divisão em gramas, proteína por refeição.
 - `carb_cycling`: distribuição semanal do carbo com média preservada; dias
@@ -88,6 +89,7 @@ from . import (  # noqa: F401  (reexport dos módulos do pacote)
     body_composition,
     carb_cycling,
     catalog,
+    daily_routine,
     daily_target,
     diary,
     energy_density,
@@ -280,6 +282,9 @@ def export_for_frontend() -> dict[str, Any]:
         "adaptive_codes": {
             "completeness_source_manual_close": adaptive_energy.COMPLETENESS_SOURCE_MANUAL_CLOSE,
             "completeness_source_intake_rule": adaptive_energy.COMPLETENESS_SOURCE_INTAKE_RULE,
+            "completeness_source_auto_close": adaptive_energy.COMPLETENESS_SOURCE_AUTO_CLOSE,
+            "close_source_manual": adaptive_energy.CLOSE_SOURCE_MANUAL,
+            "close_source_auto": adaptive_energy.CLOSE_SOURCE_AUTO,
             "correction_action_exclude": activity_energy.CORRECTION_ACTION_EXCLUDE,
             "correction_action_reclassify": activity_energy.CORRECTION_ACTION_RECLASSIFY,
             "correction_energy_kind_active": activity_energy.CalorieMode.ACTIVE.value,

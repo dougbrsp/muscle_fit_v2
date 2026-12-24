@@ -73,7 +73,7 @@ def test_fechar_e_reabrir_devolve_o_dia_atualizado_e_e_idempotente(db):  # noqa:
     _historico(db)
     _plano_adaptativo_publicado(db, "gross", DESDE)
     admin = _client()
-    assert _dia(admin, ONTEM).json()["closure"] == {"closed": False, "closed_at": None}
+    assert _dia(admin, ONTEM).json()["closure"] == {"closed": False, "closed_at": None, "source": None, "source_label": None}
     fechado = _fechar(admin, ONTEM)
     assert fechado.status_code == 200, fechado.text
     corpo = fechado.json()
@@ -82,7 +82,7 @@ def test_fechar_e_reabrir_devolve_o_dia_atualizado_e_e_idempotente(db):  # noqa:
     assert _fechar(admin, ONTEM).json()["closure"]["closed_at"] == primeiro  # refechar mantém o carimbo
     assert len(db.closures) == 1
     aberto = _reabrir(admin, ONTEM)
-    assert aberto.status_code == 200 and aberto.json()["closure"] == {"closed": False, "closed_at": None}
+    assert aberto.status_code == 200 and aberto.json()["closure"] == {"closed": False, "closed_at": None, "source": None, "source_label": None}
     assert _reabrir(admin, ONTEM).status_code == 200 and db.closures == {}  # reabrir de novo é no-op
 
 
@@ -120,6 +120,17 @@ def test_dia_fechado_completa_o_dia_abaixo_dos_70_da_tmb_e_reabrir_volta_a_regra
     assert fechado["completeness_source_label"] == nutrition_labels.COMPLETENESS_SOURCE_LABELS[adaptive.COMPLETENESS_SOURCE_MANUAL_CLOSE]
     reaberto = _reabrir(admin, ONTEM).json()
     assert reaberto["completeness_source"] is None
+
+
+def test_fechamento_da_rotina_chega_ao_motor_como_auto_close(db):  # noqa: F811 - fixture do pytest importada
+    _historico(db)
+    _ingestao_do_dia(db, ONTEM, 600.0)
+    _plano_adaptativo_publicado(db, "gross", DESDE)
+    db.closures[(ALUNO, ONTEM)] = datetime(2026, 11, 5, 3, 1)
+    db.closure_sources[(ALUNO, ONTEM)] = adaptive.CLOSE_SOURCE_AUTO
+    corpo = _dia(_client(), ONTEM).json()
+    assert corpo["completeness_source"] == adaptive.COMPLETENESS_SOURCE_AUTO_CLOSE
+    assert corpo["closure"]["source"] == adaptive.CLOSE_SOURCE_AUTO
 
 
 def test_dia_completo_pela_regra_expoe_a_origem_da_regra(db):  # noqa: F811 - fixture do pytest importada
@@ -252,7 +263,7 @@ def test_sem_a_108_o_diario_e_o_historico_seguem_sem_fechamento_nem_correcao(db)
     resposta = _dia(_client(), ONTEM)
     assert resposta.status_code == 200, resposta.text
     corpo = resposta.json()
-    assert corpo["closure"] == {"closed": False, "closed_at": None}
+    assert corpo["closure"] == {"closed": False, "closed_at": None, "source": None, "source_label": None}
     assert corpo["energy_detail"]["activities"]["counted_activities"] == 1
     linhas = energy_svc.load_shadow_rows(db.conn().cursor(), ALUNO, energy_svc.horizon_days(HOJE)[0], HOJE)
     assert linhas.closed_days == frozenset() and linhas.corrections == ()

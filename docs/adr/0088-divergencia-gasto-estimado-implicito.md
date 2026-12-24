@@ -34,7 +34,7 @@ Restrições reais:
 - O check-in semanal grava um **snapshot imutável** em `inputs_json.expenditure_check` (`nutrition_checkins.py`, linha 386), com a versão do quadro, a versão do modelo de força (quando o modo é NEAT) e a base do estimador com a versão do algoritmo. O histórico mostra o valor da época, não o recalculado.
 - Sem migração e sem Terraform: a chave nova entra no JSON que já existe.
 - Check-in anterior a esta entrega fica sem snapshot, sem reconstrução.
-- No modo automático, vale a sincronia do momento da geração: um sync atrasado na primeira abertura do check-in grava o snapshot daquela semana sem dados, sem nova tentativa.
+- No modo automático, vale a sincronia do momento da geração: um sync atrasado na primeira abertura do check-in grava o snapshot daquela semana sem dados, sem nova tentativa. Desde a ADR 0089, o check-in também é gerado pela rotina das 00:01, sem abrir o app; a geração não depende mais só da abertura.
 - Se a pesagem que abre um novo patamar cair em dia de fase (refeed, pausa) ou no assentamento seguinte, o salto não é reconhecido e entra na inclinação, como no estimador adaptativo.
 - A seleção dos dados é do dono (`check_days`, `_window`): ingestão só de dia completo; pesagem fora da curva, de dia de fase (refeed, pausa) e anterior ao último degrau de patamar do peso ficam fora.
 - Com degrau, a conta usa só o trecho posterior ao degrau; o quadro diz quantos dias usou (`used_days`) e sai marcado como impreciso. Trecho com menos de 14 dias sai sem dados.
@@ -47,7 +47,7 @@ Restrições reais:
 ## Trade-offs
 
 - Ganha-se a divergência visível e uma base gravada para a calibração do E3, sem tabela nova.
-- Paga-se com uma rota a mais que faz dezenas de consultas, carregada à parte da tela principal, e com a primeira geração do check-in na semana passando de 13 para 30 com cache quente (medido em teste).
+- Paga-se com uma rota a mais que faz dezenas de consultas, carregada à parte da tela principal, e com a primeira geração do check-in na semana passando de 13 para 31 consultas com cache quente (medido em teste).
 - Duas premissas sem fonte: o piso 0,5 e o teto 0,9 da autocorrelação dos resíduos.
 - O quadro só mede consistência entre registro e balança. Não valida o registro.
 
@@ -56,7 +56,7 @@ Restrições reais:
 - Nova rota `GET /nutrition/expenditure-check`, somente leitura, protegida pela permissão `nutricao.plano` (`ver`).
 - Histórico do check-in passa a ter `expenditure_check` com o snapshot da época; `snapshot_public` devolve os textos e o rótulo de data.
 - A calibração (E3) lerá o snapshot gravado, não o recalculado.
-- Próximos passos: rotina diária das 00:01 (E2b) e calibração com trava de confiança (E3).
+- Próximos passos: rotina diária das 00:01 (E2b, [ADR 0089](0089-rotina-diaria-fechamento-e-checkin.md), já no código) e calibração com trava de confiança (E3).
 
 ## Limites
 
@@ -65,6 +65,9 @@ Restrições reais:
 - No modo NEAT, dia passado sem nenhum passo registrado fica sem estimado, e a janela pode sair sem dados suficientes.
 - Criar um período de refeed ou recalcular metas só atualiza o quadro ao reabrir a tela.
 - Check-in anterior a esta entrega não tem snapshot e não é reconstruído.
+- O quadro não trata os eventos do plano (troca de estratégia ou de meta) como o estimador adaptativo trata (`adaptive_energy`, ADR 0043). O corte do trecho só usa o degrau de patamar do peso. Assim, uma variação pequena de água logo depois de uma troca pode entrar no implícito.
+- A janela mostrada no histórico (a mais longa que tiver dados) é escolhida na tela (`frontend/src/lib/nutrition-checkin.ts`, `expenditureHistoryLine`), não no dono; o snapshot grava as duas janelas.
+- O snapshot gerado pela rotina das 00:01 (ADR 0089) pode sair antes de o dia anterior ser confirmado pelo Intervals (folga de 5 h). Com o estimado usando a atividade do relógio, o implícito dessa semana pode ficar sem a confirmação do último dia.
 - Se o cálculo falhar na geração do check-in, o snapshot daquela semana fica nulo, sem nova tentativa (`load_check` devolve sem quadro e `_insert_checkin` grava `null`).
 - O implícito daqui pode diferir do gasto observado mostrado no check-in e no dashboard, que recebem a série de peso sem esses filtros.
 - O quadro exige `nutricao.plano:ver` na rota `GET /nutrition/expenditure-check`, inclusive na tela do check-in. O snapshot vem no `GET /checkin` sob `nutricao.checkin:ver`.
@@ -73,7 +76,7 @@ Restrições reais:
 
 Só exibição: nenhuma meta muda. Sem migração e sem Terraform. O check-in semanal passa a gravar uma chave nova em `inputs_json`; os demais campos seguem iguais.
 
-Medido em 23/12/2026 (leitura): 1 usuário vê o quadro; a janela de 14 dias ficou dentro da margem e a de 28 sem dados, por faltarem dias com passos; nenhuma meta muda. A rota faz 57 consultas a frio e 43 com cache quente, cerca de metade delas sondas de esquema que as outras telas de nutrição também fazem. A primeira geração do check-in na semana passou de 13 para 30 com cache quente (medido em teste).
+Medido em 23/12/2026 (leitura): 1 usuário vê o quadro; a janela de 14 dias ficou dentro da margem e a de 28 sem dados, por faltarem dias com passos; nenhuma meta muda. A rota faz 57 consultas a frio e 43 com cache quente, cerca de metade delas sondas de esquema que as outras telas de nutrição também fazem. A primeira geração do check-in na semana passou de 13 para 31 consultas com cache quente (medido em teste).
 
 ## Rollback
 

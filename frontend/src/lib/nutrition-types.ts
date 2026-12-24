@@ -1234,8 +1234,8 @@ export type NutritionDay = {
   completeness_source?: string | null;
 };
 
-/** `closure` do dia: fechado manualmente ("Fechei o dia") e quando. */
-export type DayClosure = { closed: boolean; closed_at: string | null };
+/** `closure` do dia: se está fechado, quando e por quem (rótulo pronto do backend; ausente em API antiga). */
+export type DayClosure = { closed: boolean; closed_at: string | null; source?: string | null; source_label?: string | null };
 
 /** Corpo de `PUT /nutrition/days/{date}` (`NutritionDayIn`): substitui a linha do dia. */
 export type DayLogPayload = { notes: string | null };

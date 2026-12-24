@@ -146,3 +146,15 @@ def test_todo_entrypoint_chama_configure_logging(arquivo):
     """Todo entrypoint de Lambda (e o app local, que e o mesmo main.py)
     passa pela configuracao central."""
     assert "configure_logging()" in (APP_DIR / arquivo).read_text(encoding="utf-8")
+
+
+def test_eventos_da_rotina_diaria_saem_no_log():
+    from app import nutrition_daily_routine as rotina
+
+    with _raiz_isolado():
+        buf = io.StringIO()
+        configure_logging(stream=buf)
+
+        log_event(rotina.EVENT_STEP_FAILED, user_id=1, step="close_day", reason_code="RuntimeError")
+
+        assert json.loads(_linhas(buf)[0])["event"] == "nutrition_routine.step_failed"

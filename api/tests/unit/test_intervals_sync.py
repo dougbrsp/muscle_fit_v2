@@ -646,7 +646,17 @@ def test_janela_default_e_30_dias_e_valor_invalido_nao_quebra(monkeypatch):
     assert sync.sync_days(0) == 30
 
 
-def test_handler_repassa_o_evento_e_devolve_o_relatorio(monkeypatch):
+@pytest.fixture
+def sem_rotina(monkeypatch):
+    """A rotina diaria (#643) tem testes proprios; aqui so o sync interessa."""
+    from app import nutrition_daily_routine as rotina
+
+    monkeypatch.setattr(
+        rotina, "run_routine", lambda run, **kwargs: rotina.RoutineReport(run=run.value, dry_run=kwargs["dry_run"])
+    )
+
+
+def test_handler_repassa_o_evento_e_devolve_o_relatorio(monkeypatch, sem_rotina):
     capturado = {}
 
     def fake_sync_users(user_ids=None, *, days=None, dry_run=False):
@@ -660,7 +670,7 @@ def test_handler_repassa_o_evento_e_devolve_o_relatorio(monkeypatch):
     assert out["status"] == "ok" and out["days"] == 7
 
 
-def test_handler_sem_evento_roda_para_todos(monkeypatch):
+def test_handler_sem_evento_roda_para_todos(monkeypatch, sem_rotina):
     capturado = {}
 
     def fake_sync_users(user_ids=None, *, days=None, dry_run=False):

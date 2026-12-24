@@ -15,8 +15,8 @@ export function completenessText(source: string | null | undefined): string | nu
 }
 
 /**
- * "Fechei o dia" / "Reabrir o dia" do diário e a origem da completude do dia. Só aparece para dias até hoje
- * (comparação de datas ISO, apenas para esconder o botão); a validação final é do backend, e o rótulo vem pronto dele.
+ * "Fechei o dia" / "Reabrir o dia" do diário e um selo: quem fechou o dia ou, se aberto, a origem da completude. O botão
+ * só aparece para dias até hoje (comparação de datas ISO); a validação final é do backend, e o rótulo vem pronto dele.
  */
 export function DayClosureControl({
   date,
@@ -38,19 +38,19 @@ export function DayClosureControl({
     onSuccess: () =>
       Promise.all([qc.invalidateQueries({ queryKey: diaryKeys.all }), qc.invalidateQueries({ queryKey: dashboardKeys.all })]),
   });
-  const origem = completenessText(completenessSource);
+  // Dia fechado: quem fechou. API antiga (sem `source_label`) cai na origem da completude.
+  const quemFechou = fechado ? closure?.source_label : null;
+  const origem = quemFechou || completenessText(completenessSource);
+  const cor = quemFechou
+    ? closure?.source === ADAPTIVE_CODES.closeSourceAuto ? 'gray' : 'mf'
+    : completenessSource === ADAPTIVE_CODES.manualClose ? 'mf' : 'green';
   const podeFechar = today !== null && date <= today;
   if (!podeFechar && !origem) return null;
   return (
     <Stack gap="xs" data-testid="fechar-dia">
       <Group gap="xs" wrap="wrap">
         {origem && (
-          <Badge
-            size="sm"
-            variant="light"
-            color={completenessSource === ADAPTIVE_CODES.manualClose ? 'mf' : 'green'}
-            data-testid="fechar-dia-origem"
-          >
+          <Badge size="sm" variant="light" color={cor} data-testid="fechar-dia-origem">
             {origem}
           </Badge>
         )}

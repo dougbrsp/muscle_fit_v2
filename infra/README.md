@@ -134,6 +134,14 @@ de despertador, mas com 600 s o efeito dura só 10 min e **não garante mais o p
 acesso do dia** (o usuário já acessa a partir de 08 h UTC, antes do cron; aceito em 2026-10-08). **Leia o bloco de comentário
 sobre o horário antes de mexer nele** — ele tem dois propósitos.
 
+A mesma função tem um segundo agendamento, `musclefit-nutrition-daily-routine`, às **00:01 de São Paulo**
+(`nutrition_daily_routine_schedule_expression`, 03:01 UTC), com o evento `{"run": "nightly"}`: sincroniza, fecha o
+dia anterior no diário, recalcula as metas abertas e gera o check-in semanal (#643). A das 05:45 manda `{}`:
+sincroniza e só completa check-in pendente. O evento da Lambda só aceita `days`, `user_ids`, `dry_run` e
+`run`; campo desconhecido é recusado antes de gravar, e só `run: "nightly"` fecha dia. A execução noturna acorda o Aurora uma vez a mais por noite
+(~US$ 0,70/mês, estimativa: 30 noites × 11 min × 0,5 ACU × US$ 0,25/ACU-h). `intervals_sync_enabled = false` desliga **as duas** regras, por PR; para desligar só a
+noturna, reverter por PR os três recursos dela (regra, alvo e permissão).
+
 **Como reverter (voltar ao comportamento anterior):**
 
 1. Em `infra/variables.tf`, trocar o default de `min_acu` de `0` para `0.5`.
