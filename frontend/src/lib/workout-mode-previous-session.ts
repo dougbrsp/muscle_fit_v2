@@ -18,6 +18,7 @@
 // repetido aqui de propósito (defesa em profundidade para clientes antigos /
 // resposta em cache de uma versão anterior do endpoint).
 
+import { formatLocalDate } from './exercise-briefing';
 import { formatSetMeasureText, isRepBased } from './set-measures';
 import { DISPLAY_DECIMALS, fromKg, normalizeWeightUnit, WEIGHT_UNIT_LABEL, type WeightUnit } from './weight-units';
 import {
@@ -30,6 +31,7 @@ import { sidesSuffix } from './set-sides';
 // O seletor mora em `workout-mode-previous-session-sets.ts` (módulo puro,
 // exportado pelo núcleo do Modo Treino, PR B3 da Evolução ZEPP); reexportado
 // aqui para os consumidores de sempre.
+import { selectPreviousSessionWorkingSets } from './workout-mode-previous-session-sets';
 export { selectPreviousSessionWorkingSets } from './workout-mode-previous-session-sets';
 
 /** Número em pt-BR, vírgula decimal, sem zeros à direita nem separador de milhar. */
@@ -79,14 +81,42 @@ export function formatPreviousSessionSets(
   unit: WeightUnit,
 ): PreviousSessionSetEntry[] {
   return sets.map((set, index) => {
-    const rpe = formatRpe(set.rpe);
     // M79: rótulo da fadiga do grupo antes da série (pronto do backend).
     const fatigue = set.group_fatigue?.band_label;
     const text =
-      `${index + 1}ª série - ${formatSetBody(set, unit)}${rpe ? `@RPE${rpe}` : ''}${sidesSuffix(set)}` +
+      `${index + 1}ª série - ${formatSetText(set, unit)}` +
       (fatigue ? ` - ${fatigue}` : '');
     return { position: index + 1, text };
   });
+}
+
+/** Série sem número nem fadiga: "10 x 30kg@RPE9" + lados (RPE ausente é omitido). */
+function formatSetText(set: PreviousSessionSet, unit: WeightUnit): string {
+  const rpe = formatRpe(set.rpe);
+  return `${formatSetBody(set, unit)}${rpe ? `@RPE${rpe}` : ''}${sidesSuffix(set)}`;
+}
+
+export type PreviousSessionRestView = {
+  /** "20/09/2026"; `null` se o backend não mandar data legível. */
+  date: string | null;
+  entries: PreviousSessionSetEntry[];
+  /** Soma de exibição das séries por repetições; `null` sem nenhuma. */
+  totalReps: number | null;
+};
+
+/** Sessão anterior no descanso do GVT (#661), sem o rótulo de fadiga; `null` sem série de trabalho. */
+export function buildPreviousSessionRestView(
+  response: LastSessionSetsResponse | undefined | null,
+  unit: WeightUnit,
+): PreviousSessionRestView | null {
+  const sets = selectPreviousSessionWorkingSets(response);
+  if (sets.length === 0) return null;
+  const repSets = sets.filter((set) => isRepBased(set.measure) && set.reps != null);
+  return {
+    date: formatLocalDate(response?.item?.local_date),
+    entries: sets.map((set, index) => ({ position: index + 1, text: formatSetText(set, unit) })),
+    totalReps: repSets.length > 0 ? repSets.reduce((total, set) => total + Number(set.reps), 0) : null,
+  };
 }
 
 /**

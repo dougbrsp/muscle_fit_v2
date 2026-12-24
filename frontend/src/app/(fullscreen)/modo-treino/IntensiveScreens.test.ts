@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { MantineProvider } from '@mantine/core';
-import { act, createElement, useReducer, type Dispatch } from 'react';
+import { act, createElement, useReducer, useState, type Dispatch } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FALLBACK_ADVANCED_TECHNIQUES } from '@/lib/advanced-techniques';
@@ -15,6 +15,7 @@ import {
 } from '@/lib/workout-mode-intensive';
 import { theme } from '@/theme';
 import { RPE_TARGET_SCALE } from '@/lib/workout-plan-template-form';
+import type { LastSessionSetsResponse } from '@/lib/workout-mode-types';
 import { IntensiveBlock, type IntensiveBlockProps } from './IntensiveBlock';
 import { MIN_REPS_INPUT } from './IntensiveRest';
 
@@ -38,7 +39,11 @@ function profileOf(code: 'fst7' | 'gvt', sets = 7): IntensiveProfile {
 let root: Root | null = null;
 let host: HTMLElement;
 let events: IntensiveEvent[];
-let api: { state: IntensiveBlockState; dispatch: Dispatch<IntensiveEvent> };
+let api: {
+  state: IntensiveBlockState;
+  dispatch: Dispatch<IntensiveEvent>;
+  setHistory: (value: LastSessionSetsResponse) => void;
+};
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -77,7 +82,8 @@ async function mount(profile: IntensiveProfile, extra: Partial<IntensiveBlockPro
       events.push(event);
       raw(event);
     };
-    api = { state, dispatch };
+    const [previousSession, setHistory] = useState<LastSessionSetsResponse | null>(extra.previousSession ?? null);
+    api = { state, dispatch, setHistory };
     return createElement(
       MantineProvider,
       { theme },
@@ -97,6 +103,7 @@ async function mount(profile: IntensiveProfile, extra: Partial<IntensiveBlockPro
         onFinish: () => {},
         onSkipExercise: () => {},
         ...extra,
+        previousSession,
       }),
     );
   }
@@ -259,6 +266,79 @@ describe('IntensiveBlock — descanso (#366)', () => {
     });
     expect(byTestId('intensive-review')).not.toBeNull();
     expect(byTestId('intensive-review-row-2')?.textContent).toContain('RPE 10');
+  });
+});
+
+describe('IntensiveBlock — sessão anterior no descanso (#661)', () => {
+  const history = (count: number): LastSessionSetsResponse => ({
+    item: {
+      activity_id: 1,
+      local_date: '2026-10-17',
+      sets: Array.from({ length: count }, (_, i) => ({ set_number: i + 1, reps: 10, weight_kg: 40, rpe: 9 })),
+    },
+  });
+  async function toRest(code: 'fst7' | 'gvt', previousSession: LastSessionSetsResponse | null) {
+    // nextSetNumber físico deslocado (aquecimentos): o destaque não pode segui-lo.
+    await mount(profileOf(code, 10), { previousSession, nextSetNumber: 4 });
+    await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
+    await tap(byTestId('intensive-start-rest'));
+  }
+  const panel = () => byTestId('intensive-previous-session');
+
+  it('GVT: data, total, séries na ordem e a próxima a executar destacada', async () => {
+    await toRest('gvt', history(10));
+    expect(panel()?.querySelector('h3')?.textContent).toBe('Treino anterior · 17/10/2026 · 100 reps');
+    expect(panel()?.querySelectorAll('li')).toHaveLength(10);
+    const current = panel()?.querySelectorAll('[aria-current="true"]');
+    expect(current).toHaveLength(1);
+    expect(current?.[0].textContent).toBe('2ª 10 x 40kg@RPE9');
+  });
+
+  it('GVT: a lista fica dentro do card, depois de Repetições e RPE', async () => {
+    await toRest('gvt', history(10));
+    const fields = byTestId('intensive-record-fields')!;
+    expect(byTestId('intensive-rest-panel')?.contains(panel())).toBe(true);
+    expect(fields.compareDocumentPosition(panel()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('GVT: sessão anterior com menos séries não destaca nenhuma', async () => {
+    await toRest('gvt', history(1));
+    expect(panel()).not.toBeNull();
+    expect(panel()?.querySelector('[aria-current]')).toBeNull();
+  });
+
+  it('sem histórico não renderiza nada; FST-7 também não', async () => {
+    await toRest('gvt', null);
+    expect(panel()).toBeNull();
+    await act(async () => api.setHistory({ item: null }));
+    expect(panel()).toBeNull();
+    await act(async () => root?.unmount());
+    host.remove();
+    await toRest('fst7', history(10));
+    expect(panel()).toBeNull();
+  });
+
+  it('histórico chegando no meio do descanso não mexe no cronômetro, no foco nem na edição', async () => {
+    await toRest('gvt', null);
+    await advance(10_000);
+    const reps = $('[role="spinbutton"][aria-label="Repetições"]')!;
+    await act(async () => {
+      reps.focus();
+      reps.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    });
+    const edited = reps.getAttribute('aria-valuenow');
+    expect(edited).toBe('13');
+    expect(byTestId('rest-clock')?.textContent).toMatch(/0?0:20/);
+    const eventCount = events.length;
+    await act(async () => api.setHistory(history(10)));
+    expect(panel()).not.toBeNull();
+    expect($('[role="spinbutton"][aria-label="Repetições"]')).toBe(reps);
+    expect(document.activeElement).toBe(reps);
+    expect(reps.getAttribute('aria-valuenow')).toBe(edited);
+    expect(byTestId('rest-clock')?.textContent).toMatch(/0?0:20/);
+    expect(events).toHaveLength(eventCount);
+    await advance(5_000);
+    expect(byTestId('rest-clock')?.textContent).toMatch(/0?0:15/);
   });
 });
 

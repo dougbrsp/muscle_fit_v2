@@ -274,6 +274,11 @@ export function intensiveStretchMessage(
   return getAdvancedTechniqueStretchMessage(profile.techniqueCode, musclePrimary);
 }
 
+/** #661: a sessão anterior aparece no descanso entre séries só no GVT. */
+export function intensiveShowsPreviousSession(profile: Pick<IntensiveProfile, 'techniqueCode'>): boolean {
+  return profile.techniqueCode === 'gvt';
+}
+
 /** Alvo PRESCRITO (identificado à parte do registro): alvo de reps do item e RPE-alvo do protocolo. */
 export function intensivePrescribedTarget(profile: Pick<IntensiveProfile, 'repsTarget' | 'targetRpe'>): {
   repsTarget: string | null;
