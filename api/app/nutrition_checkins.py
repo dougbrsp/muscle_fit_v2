@@ -3,7 +3,8 @@
 Rotas (prefixo `/nutrition`). O usuário vê e responde o PRÓPRIO check-in; admin e PT, o de qualquer aluno (como no
 plano); usuário comum nunca alcança o de outro (403 por `user_id`, 404 por id).
 - `GET  /checkin?user_id=`                  o check-in da semana FECHADA mais recente que já venceu (gerado aqui,
-                                            ao abrir o app, se ainda não existe: D8) ou o motivo de não haver; é a
+                                            pela rotina diária (`nutrition_daily_routine`, #643)
+                                            ou ao abrir o app, se ainda não existe: D8) ou o motivo de não haver; é a
                                             leitura leve da home: com a linha gravada são 2 SELECTs
 - `GET  /checkins?user_id=&limit=`          histórico
 - `POST /checkins/{id}/accept`              publica uma NOVA versão do plano com as metas propostas (o mesmo
@@ -34,6 +35,7 @@ from .db import get_conn
 from .db_helpers import connect_or_503
 from .domain.nutrition import ENGINE_VERSION
 from .domain.nutrition import dashboard as dash
+from .domain.nutrition import expenditure_check as check_mod
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition import weekly_checkin as wc
 from .domain.nutrition.plan import plan_in_force
@@ -44,6 +46,7 @@ from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
 from .nutrition_dashboard import MEAL_TOTALS_SQL, MUSCLE_WINDOW_SQL
 from .nutrition_energy_service import energy_key, horizon_days, load_history
+from .nutrition_expenditure_check import load_check
 from .nutrition_meals import day_totals
 from .nutrition_plans import _CURRENT_FOR_UPDATE_SQL, PUBLISHED, TABLE as PLANS_TABLE, _fetch_plan, insert_draft, publish_draft
 from .nutrition_schema import (
@@ -58,6 +61,7 @@ from .nutrition_schema import (
     require_plan_energy_columns,
 )
 from .nutrition_targets_service import (
+    PublishedPlans,
     load_published_plans,
     load_user_inputs,
     read_targets,
@@ -213,6 +217,9 @@ def checkin_public(row: dict[str, Any], today: date, *, detail: bool = True) -> 
                 "prescribed_weekly_deficit_kcal", "target_weekly_deficit_kcal", "executed_weekly_deficit_kcal",
             )
         }
+    # #643: o retrato do dia da geração (check-in anterior ou em que não se aplica: None)
+    divergencia = entradas.get("expenditure_check")
+    publico["expenditure_check"] = None if divergencia is None else check_mod.snapshot_public(divergencia)
     return publico
 
 
@@ -236,7 +243,7 @@ def _read_weekday(cur: Any, aluno: int) -> Optional[int]:
 
 
 # ---------------------------------------------------------------------------
-# Geração (ao abrir o app) e expiração
+# Geração (rotina diária ou ao abrir o app) e expiração
 # ---------------------------------------------------------------------------
 
 
@@ -369,12 +376,17 @@ def _change_items(settings: Any, changes: dict[str, Any]) -> list[dict[str, Any]
 
 
 def _insert_checkin(
-    cur: Any, aluno: int, week_start: date, due: date, hoje: date, plan_id: int, settings: Any, inputs: wc.CheckinInputs
+    cur: Any, aluno: int, week_start: date, due: date, hoje: date, plan_id: int, settings: Any, inputs: wc.CheckinInputs,
+    published: Optional[PublishedPlans] = None,
 ) -> None:
     resultado = wc.evaluate_week(inputs)
     proposta = resultado.proposal
     expira = wc.proposal_expires_at(hoje) if proposta is not None else None
+    divergencia = load_check(cur, aluno, hoje, published)
     congelado = {
+        "expenditure_check": (
+            None if divergencia.check is None else check_mod.snapshot(divergencia.check, hoje, divergencia.tdee_mode)
+        ),
         "generated_on": hoje.isoformat(),
         "week_start": week_start.isoformat(),
         "strategy": settings.strategy.value,
@@ -444,14 +456,15 @@ def tables_ready(cur: Any) -> bool:
 
 def ensure_checkin(conn: Any, aluno: int, hoje: date) -> dict[str, Any]:
     """O check-in da semana fechada que já venceu: lê a linha ou, se não existe, avalia e grava UMA vez. Devolve
-    `{weekday, due_date, week_start, row, none_reason}`. Se já existe um check-in de semana IGUAL OU MAIS NOVA que a do
+    `{weekday, due_date, week_start, row, none_reason, created}` (`created`: esta chamada gerou e tentou gravar, mesmo que outra tenha inserido antes e o INSERT vire no-op; o contador da rotina é de geração). Se já existe um check-in de semana IGUAL OU MAIS NOVA que a do
     calendário (o usuário trocou o dia), devolve esse, nunca volta a uma semana antiga. Sem plano publicado, ou sem
     plano que já valesse na semana avaliada, `row` é None e `none_reason` diz por quê."""
     with conn.cursor() as cur:
         dia_escolhido = _read_weekday(cur, aluno)
         vencimento = wc.due_day(hoje, wc.DEFAULT_CHECKIN_WEEKDAY if dia_escolhido is None else dia_escolhido)
         semana = wc.closed_week_start(vencimento)
-        base = {"weekday": dia_escolhido, "due_date": vencimento, "week_start": semana, "row": None, "none_reason": None}
+        base = {"weekday": dia_escolhido, "due_date": vencimento, "week_start": semana, "row": None, "none_reason": None,
+                "created": False}
         cur.execute(_LATEST_SQL, (aluno,))
         ultimo = cur.fetchone()
         if ultimo and wc.should_reuse_latest(_as_date(ultimo["week_start"]), semana):
@@ -466,9 +479,9 @@ def ensure_checkin(conn: Any, aluno: int, hoje: date) -> dict[str, Any]:
             return {**base, "none_reason": wc.NONE_PLAN_AFTER_WEEK}
         configuracao = planos.settings[ref.plan_id]
         entradas = _build_inputs(cur, aluno, ref.plan_id, configuracao, semana, hoje, planos.settings)
-        _insert_checkin(cur, aluno, semana, vencimento, hoje, ref.plan_id, configuracao, entradas)
+        _insert_checkin(cur, aluno, semana, vencimento, hoje, ref.plan_id, configuracao, entradas, planos)
         cur.execute(_BY_WEEK_SHARE_SQL, (aluno, semana))
-        return {**base, "row": cur.fetchone()}
+        return {**base, "row": cur.fetchone(), "created": True}
 
 
 # ---------------------------------------------------------------------------

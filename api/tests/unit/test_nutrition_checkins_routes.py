@@ -561,7 +561,8 @@ def test_chamadas_ao_banco_da_leitura_leve_da_primeira_geracao_e_do_aceite(db):
     assert cliente.post(f"/nutrition/checkins/{ck_id}/accept").status_code == 200
     aceite = db.statements
     print(f"STATEMENTS geracao={geracao} leitura_leve={leve} aceite={aceite}")
-    assert leve <= 10 and geracao <= 30 and aceite <= 60
+    # #643: o retrato da divergência só custa na geração (uma vez por semana): 13 -> 35 a frio, 31 com os caches de schema.
+    assert leve == 4 and geracao <= 35 and aceite <= 60
 
 
 def test_aceite_da_manutencao_faz_a_meta_de_hoje_cair_abaixo_do_gasto(db):

@@ -32,6 +32,7 @@ from app.domain.nutrition import external_sources as _ext
 from app.domain.nutrition import label_photo as _lp
 from app.domain.nutrition import phases as _phases
 from app.domain.nutrition import plan_suggestion as _ps
+from app.domain.nutrition import expenditure_check as _check
 from app.domain.nutrition import macros as _macros
 from app.domain.nutrition import manual_targets as _mt
 from app.domain.nutrition import diary as _diary
@@ -249,7 +250,7 @@ _PREFIXADOS = {
 
 def _codigos_do_motor() -> set[str]:
     codigos: set[str] = set()
-    for modulo in (_bmr, _bc, _cc, _dt, _ee, _macros, _mt, _plan, _st, _cat, _ext, _mm, _wb, _diary, _ai, _lp, _ps):
+    for modulo in (_bmr, _bc, _cc, _dt, _ee, _macros, _mt, _plan, _st, _cat, _ext, _mm, _wb, _diary, _ai, _lp, _ps, _check):
         for nome, valor in vars(modulo).items():
             if nome.startswith(("LIMIT_", "CLAMP_", "ERR_", "WARN_")) and isinstance(valor, str):
                 codigos.add(valor)

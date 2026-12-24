@@ -140,6 +140,25 @@ def model_block(
     }
 
 
+def day_block(models: Sequence[SessionModel], watch_kcals: Iterable[Optional[float]] = ()) -> dict[str, Any]:
+    """Modelo do dia (`model_block`) das sessões modeladas (`models` não vazio): MET ponderado pelos minutos, densidade
+    só das sessões com séries, kcal do relógio somada."""
+    minutos = sum(m.minutes for m in models)
+    com_series = [m for m in models if m.execution_seconds is not None]
+    origens = {m.duration_source for m in models}
+    relogio = [kcal for kcal in watch_kcals if kcal is not None]
+    return model_block(
+        sum(m.met * m.minutes for m in models) / minutos,
+        minutos,
+        origens.pop() if len(origens) == 1 else DURATION_SOURCE_MIXED,
+        None if not com_series else (
+            sum(m.execution_seconds for m in com_series)
+            / (sum(m.minutes for m in com_series) * SECONDS_PER_MINUTE)
+        ),
+        float(sum(relogio)) if relogio else None,
+    )
+
+
 def recent_density_start(today: date) -> date:
     """Primeiro dia da janela de `recent_density` (quem lê o banco começa daqui)."""
     return today - timedelta(days=RECENT_DENSITY_WINDOW_DAYS)
@@ -183,6 +202,7 @@ __all__ = [
     "STRENGTH_MODEL_VERSION",
     "SessionModel",
     "StrengthSet",
+    "day_block",
     "execution_seconds",
     "hash_inputs",
     "met_for_density",

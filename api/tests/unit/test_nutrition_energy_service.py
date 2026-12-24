@@ -167,7 +167,7 @@ def test_usa_so_as_linhas_do_aluno_alvo(db):
 def _sem_registro_do_sync(consultas: list[str]) -> list[str]:
     """Tira as consultas da 107 e da 108 (tabelas, schema, execuções do sync, fechamentos e correções): o núcleo não muda."""
     return [c for c in consultas if c != svc_energy.SYNC_RUNS_SQL and "information_schema" not in c
-            and c != _CURRENT_SCHEMA_SQL and c not in (adj.CLOSURES_SQL, adj.CORRECTIONS_SQL)
+            and c != _CURRENT_SCHEMA_SQL and c not in (adj.CLOSURES_WITH_SOURCE_SQL, adj.CORRECTIONS_SQL)
             and c not in _PLANOS_SQL and c != phase_mod.ACTIVE_SQL]
 
 
@@ -187,7 +187,7 @@ def test_sem_atividade_importada_o_dia_nao_e_confirmado_e_so_ha_quatro_selects(d
     assert consultas.count(svc_energy.APP_SESSIONS_SQL) == 1
     assert sum(1 for c in consultas if c == svc_energy.SYNC_RUNS_SQL) == 1
     # Lote G (108): 1 SELECT de fechamentos e 1 de correções por carga do histórico
-    assert [consultas.count(adj.CLOSURES_SQL), consultas.count(adj.CORRECTIONS_SQL)] == [1, 1]
+    assert [consultas.count(adj.CLOSURES_WITH_SOURCE_SQL), consultas.count(adj.CORRECTIONS_SQL)] == [1, 1]
     assert sum(consultas.count(s) for s in _PLANOS_SQL) == 1  # eventos do v4: planos publicados, 1 SELECT
     assert consultas.count(phase_mod.ACTIVE_SQL) == 1  # L93c2: períodos com data, 1 SELECT (a fase reusa os planos)
     assert all(not d["confirmed"] for d in bloco["days"])

@@ -4,8 +4,17 @@ import { Alert, Badge, Card, Stack, Table, Text, Title } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
+import { Fragment } from 'react';
 import { nutritionErrorInfo } from '@/lib/nutrition-api';
-import { checkinKeys, fetchCheckinHistory, formatAdjustment, verdictTone, weekRangeLabel, type Checkin } from '@/lib/nutrition-checkin';
+import {
+  checkinKeys,
+  expenditureHistoryLine,
+  fetchCheckinHistory,
+  formatAdjustment,
+  verdictTone,
+  weekRangeLabel,
+  type Checkin,
+} from '@/lib/nutrition-checkin';
 
 /** Tabela do histórico (apresentação pura do que `GET /nutrition/checkins` devolve). */
 export function CheckinHistoryTable({ items }: { items: readonly Checkin[] }) {
@@ -28,18 +37,32 @@ export function CheckinHistoryTable({ items }: { items: readonly Checkin[] }) {
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {items.map((item) => (
-            <Table.Tr key={item.id}>
-              <Table.Td>{weekRangeLabel(item)}</Table.Td>
-              <Table.Td>
-                <Badge color={verdictTone(item.verdict)} variant="light">
-                  {item.verdict_label}
-                </Badge>
-              </Table.Td>
-              <Table.Td>{formatAdjustment(item.adjustment_kcal) ?? 'sem mudança'}</Table.Td>
-              <Table.Td>{item.status_label}</Table.Td>
-            </Table.Tr>
-          ))}
+          {items.map((item) => {
+            const gasto = expenditureHistoryLine(item);
+            return (
+              <Fragment key={item.id}>
+                <Table.Tr style={gasto ? { borderBottom: 0 } : undefined}>
+                  <Table.Td>{weekRangeLabel(item)}</Table.Td>
+                  <Table.Td>
+                    <Badge color={verdictTone(item.verdict)} variant="light">
+                      {item.verdict_label}
+                    </Badge>
+                  </Table.Td>
+                  <Table.Td>{formatAdjustment(item.adjustment_kcal) ?? 'sem mudança'}</Table.Td>
+                  <Table.Td>{item.status_label}</Table.Td>
+                </Table.Tr>
+                {gasto && (
+                  <Table.Tr>
+                    <Table.Td colSpan={4} pt={0}>
+                      <Text size="xs" c="var(--mf-ink-2)">
+                        {gasto.sentence} {gasto.recorded}
+                      </Text>
+                    </Table.Td>
+                  </Table.Tr>
+                )}
+              </Fragment>
+            );
+          })}
         </Table.Tbody>
       </Table>
     </Table.ScrollContainer>

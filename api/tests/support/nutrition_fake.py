@@ -67,6 +67,9 @@ class FakeNutritionDB:
         self.closures: dict[tuple[int, date], datetime] = {}
         self.corrections: dict[tuple[int, str], dict[str, Any]] = {}
         self.adjustment_tables = True
+        # Origem do fechamento (149): paralelo a `closures` (sem entrada = o DEFAULT 'manual' do banco).
+        self.closure_sources: dict[tuple[int, date], str] = {}
+        self.closure_source_column = True
         # As colunas da 106 existem neste banco? (False simula o código novo sobre o schema antigo.)
         self.plan_energy_columns = True
         self.plan_policy_column = True  # 123: o teste a tira para simular o código novo sem a migração
@@ -186,6 +189,9 @@ class FakeConn:
     def cursor(self) -> "FakeCursor":
         return FakeCursor(self.db)
 
+    def commit(self) -> None:
+        """Sem transação real no fake: a rota do #643 só a encerra para soltar o `FOR SHARE`."""
+
     def __enter__(self) -> "FakeConn":
         self._snapshot = (copy.deepcopy(self.db.plans), copy.deepcopy(self.db.targets))
         return self
@@ -256,16 +262,23 @@ class FakeCursor:
 
     def _adjustments(self, sql: str, p: tuple[Any, ...]) -> None:
         db = self.db
-        if sql == adj.CLOSURES_SQL:
-            return self._result([{"day": d, "closed_at": t} for (uid, d), t in sorted(db.closures.items(), key=lambda i: i[0][1])
-                                 if uid == p[0] and p[1] <= d <= p[2]])
+        if sql in (adj.CLOSURES_SQL, adj.CLOSURES_WITH_SOURCE_SQL):
+            com_origem = sql == adj.CLOSURES_WITH_SOURCE_SQL
+            return self._result([
+                {"day": d, "closed_at": t, **({"source": db.closure_sources.get((uid, d), "manual")} if com_origem else {})}
+                for (uid, d), t in sorted(db.closures.items(), key=lambda i: i[0][1])
+                if uid == p[0] and p[1] <= d <= p[2]
+            ])
         if sql == adj.CLOSURE_ONE_SQL:
             return self._result([{"day": p[1], "closed_at": db.closures[(p[0], p[1])]}] if (p[0], p[1]) in db.closures else [])
-        if sql == adj.CLOSE_SQL:
+        if sql in (adj.CLOSE_SQL, adj.CLOSE_WITH_SOURCE_SQL):
+            if (p[0], p[1]) not in db.closures and sql == adj.CLOSE_WITH_SOURCE_SQL:
+                db.closure_sources[(p[0], p[1])] = p[2]
             db.closures.setdefault((p[0], p[1]), db.now)  # ON DUPLICATE KEY ... closed_at = closed_at
             db.writes.append(f"close {p[1].isoformat()}")
         elif sql == adj.REOPEN_SQL:
             db.closures.pop((p[0], p[1]), None)
+            db.closure_sources.pop((p[0], p[1]), None)
             db.writes.append(f"reopen {p[1].isoformat()}")
         elif sql == adj.CORRECTIONS_SQL:
             return self._result([{"activity_id": a, "action": c["action"], "energy_kind": c["energy_kind"]}
@@ -319,6 +332,8 @@ class FakeCursor:
                 presente = db.plan_policy_column
             elif p[1:] == (schema_mod.PLAN_REFEED_COLUMN,):
                 presente = db.has_refeed_column
+            elif p == (schema_mod.DAY_CLOSURES_TABLE, schema_mod.CLOSURE_SOURCE_COLUMN):
+                presente = db.closure_source_column
             else:
                 presente = db.plan_energy_columns
             return self._result([{"n": 1 if presente else 0}])
@@ -326,7 +341,10 @@ class FakeCursor:
             return self._result([{"n": 1 if db.sync_runs_table else 0}])
         if sql == schema_mod.tables_sql(2) and p == schema_mod.ADJUSTMENT_TABLES:  # tabelas da 108
             return self._result([{"n": 2 if db.adjustment_tables else 0}])
-        if sql in (adj.CLOSURES_SQL, adj.CLOSURE_ONE_SQL, adj.CLOSE_SQL, adj.REOPEN_SQL, adj.CORRECTIONS_SQL,
+        if sql in (adj.CLOSURES_WITH_SOURCE_SQL, adj.CLOSE_WITH_SOURCE_SQL) and not db.closure_source_column:
+            raise AssertionError("SQL cita nutrition_day_closures.source sem a coluna da 149")
+        if sql in (adj.CLOSURES_WITH_SOURCE_SQL, adj.CLOSE_WITH_SOURCE_SQL,
+                   adj.CLOSURES_SQL, adj.CLOSURE_ONE_SQL, adj.CLOSE_SQL, adj.REOPEN_SQL, adj.CORRECTIONS_SQL,
                    adj.UPSERT_CORRECTION_SQL, adj.CLEAR_CORRECTION_SQL):
             if not db.adjustment_tables:
                 raise AssertionError("SQL da 108 sem as tabelas (a guarda deveria ter impedido)")

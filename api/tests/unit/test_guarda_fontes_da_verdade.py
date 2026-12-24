@@ -1190,6 +1190,18 @@ PADROES: tuple[Padrao, ...] = (
         linguagens=frozenset({"py", "ts"}),
     ),
     Padrao(
+        chave="divergencia_gasto",
+        regra="janelas, margem, autocorrelação ou versão da divergência do gasto redefinidas fora do dono (#643)",
+        regex=re.compile(
+            r"""\b(?:CHECK_WINDOWS_DAYS|CHECK_MARGIN_Z|MAX_RESIDUAL_AUTOCORRELATION|RESIDUAL_AUTOCORRELATION_FLOOR"""
+            r"""|EXPENDITURE_CHECK_VERSION)\s*(?::[^=\n]+)?=\s*[\d("'{\[]"""
+            r"""|["'`]expenditure-check-v\d"""
+        ),
+        donos=("api/app/domain/nutrition/expenditure_check.py",),
+        inventario="NUTRICAO-643-E2",
+        linguagens=frozenset({"py", "ts"}),
+    ),
+    Padrao(
         chave="indicadores_corporais",
         regra="parâmetros dos indicadores RCQ/%G Marinha redefinidos fora do dono (#572: média das 4 anteriores, variação brusca 2,0 cm em 3 dias)",
         regex=re.compile(
@@ -2468,16 +2480,30 @@ PADROES: tuple[Padrao, ...] = (
     ),
     Padrao(
         chave="fechamento_dia_correcao_atividade",
-        regra="códigos da origem da completude do dia (`intake_rule`/`manual_close`), da correção manual de atividade "
-        "(`exclude`/`reclassify`) ou da base do gasto no relatório (`adaptive`/`bootstrap`) redefinidos fora do dono",
+        regra="códigos da origem da completude do dia (`intake_rule`/`manual_close`/`auto_close`), da origem do "
+        "fechamento (`manual`/`auto`), da correção manual de atividade (`exclude`/`reclassify`) ou da base do gasto no "
+        "relatório (`adaptive`/`bootstrap`) redefinidos fora do dono",
         # 2026-11-06 (nutrição adaptativa, lote G, §99): donos `adaptive_energy` (completude, base do relatório) e
         # `activity_energy` (correção). Serviço e rotas só gravam/leem e entregam ao motor; a tela lê os rótulos do JSON.
         regex=re.compile(
             r"\bCOMPLETENESS_SOURCE_\w+\s*(?::[^=\n]+)?=\s*[\"']"
+            r"|\bCLOSE_SOURCE_\w+\s*(?::[^=\n]+)?=\s*[\"']"
             r"|\bCORRECTION_ACTION_\w+\s*(?::[^=\n]+)?=\s*[\"']"
             r"|\bREPORT_BASIS_\w+\s*(?::[^=\n]+)?=\s*[\"']"
         ),
         donos=("api/app/domain/nutrition/adaptive_energy.py", "api/app/domain/nutrition/activity_energy.py"),
+        inventario="NUT-ADAPT (§99)",
+    ),
+    Padrao(
+        chave="rotina_diaria_nutricao",
+        regra="passos da rotina diária de nutrição, quais passos cada execução faz (`RUN_STEPS`), a execução padrão (`DEFAULT_RUN`), o dia a fechar ou a "
+        "janela de recálculo redefinidos fora do dono; a Lambda e o serviço só executam o que o dono devolve",
+        # #643 E2b (nasce vazia). `steps_for`, `day_to_close` e `routine_target_window` são consumidos, nunca redefinidos.
+        regex=re.compile(
+            r"\bclass\s+Routine(?:Step|Run)\b|\b(?:RUN_STEPS|DEFAULT_RUN)\s*(?::[^=\n]+)?=(?!=)"
+            r"|\bdef\s+(?:steps_for|day_to_close|routine_target_window)\b"
+        ),
+        donos=("api/app/domain/nutrition/daily_routine.py",),
         inventario="NUT-ADAPT (§99)",
     ),
     Padrao(
@@ -2996,6 +3022,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "equilibrio_semanal": {},  # #598 (19/12/2026): dono novo, nasce vazia
     "neat_previsao_cardio": {},  # #606 (20/12/2026): nasce vazia
     "forca_densidade_neat": {},  # #643 (23/12/2026): dono novo, nasce vazia
+    "divergencia_gasto": {},  # #643 E2a: dono novo, nasce vazia
     "indicadores_corporais": {},  # #572 (18/12/2026): dono novo, nasce vazia
     "pausa_dieta": {},
     "teto_periodo_fase": {},
@@ -3046,6 +3073,7 @@ ALLOWLIST: dict[str, dict[str, int]] = {
     "fontes_externas_alimentos": {},  # NUT-L3B (2026-10-17): nasce vazia (rota e cliente consomem o dono)
     "kj_kcal": {},  # NUT-L3B (2026-10-17, revisão do guardião): nasce vazia (só `meal_math` converte)
     "bom_para_paralelo": {},  # BOM-PARA (2026-10-17): nasce vazia (a tela só formata `ready_at`)
+    "rotina_diaria_nutricao": {},  # #643 E2b: nasce vazia
     "diario_nutricao": {},  # NUT-L4 (2026-10-17): nasce vazia (rotas e tela importam do dono / leem o JSON)
     "favoritos_nutricao": {},  # NUT-N3 (2026-11-02): nasce vazia (rota importa o dono; a tela lê `max_items` da API)
     "dashboard_nutricao": {},  # NUT-N5 (2026-11-02): nasce vazia (a rota importa o dono; a tela só exibe)
@@ -3933,6 +3961,13 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("strength_energy.PAUSE_MET", "if met <= PAUSE_MET:", "version=STRENGTH_MODEL_VERSION", "modelo.version == PAUSE_MET",
          "dias=strength_energy.RECENT_DENSITY_WINDOW_DAYS"),
     ),
+    "divergencia_gasto": (
+        ("CHECK_WINDOWS_DAYS: Final[tuple[int, int]] = (14, 28)", "const CHECK_MARGIN_Z = 1.96;",
+         "MAX_RESIDUAL_AUTOCORRELATION = 0.9", "RESIDUAL_AUTOCORRELATION_FLOOR: float = 0.5",
+         'EXPENDITURE_CHECK_VERSION: Final[str] = "v2"', 'if versao == "expenditure-check-v1":'),
+        ("expenditure_check.CHECK_WINDOWS_DAYS", "if x <= CHECK_MARGIN_Z:", "version=EXPENDITURE_CHECK_VERSION",
+         "snap.version == EXPENDITURE_CHECK_VERSION", "teto=ec.MAX_RESIDUAL_AUTOCORRELATION"),
+    ),
     "neat_kcal_por_passo": (
         ("KCAL_PER_STEP_MIN: Final[float] = 0.0050", "const KCAL_PER_STEP_MAX = 0.1;", "STRIDE_HEIGHT_RATIO = 0.415",
          "NEAT_KCAL_PER_KG_PER_KM: float = 0.5",
@@ -4326,10 +4361,18 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "fechamento_dia_correcao_atividade": (
         ('COMPLETENESS_SOURCE_MANUAL_CLOSE: Final[str] = "manual_close"', "COMPLETENESS_SOURCE_INTAKE_RULE = 'intake_rule'",
+         'CLOSE_SOURCE_AUTO: Final[str] = "auto"',
          'CORRECTION_ACTION_EXCLUDE: Final[str] = "exclude"', 'REPORT_BASIS_BOOTSTRAP: Final[str] = "bootstrap"'),
         ("adaptive_energy_mod.COMPLETENESS_SOURCE_MANUAL_CLOSE: \"Fechado por você\",",
          "activity_mod.CORRECTION_ACTION_EXCLUDE: \"Excluída\",",
          "origem = adaptive_mod.COMPLETENESS_SOURCE_INTAKE_RULE", "if acao == activity_energy.CORRECTION_ACTION_RECLASSIFY:"),
+    ),
+    "rotina_diaria_nutricao": (
+        ("class RoutineStep(str, Enum):", "RUN_STEPS: Final[Mapping[RoutineRun, tuple]] = {",
+         "def day_to_close(today):",
+         "DEFAULT_RUN: Final[RoutineRun] = RoutineRun.NIGHTLY"),
+        ("daily_routine.steps_for(run)", "daily_routine.RUN_STEPS[run]", "if RUN_STEPS == esperado:",
+         "dia = day_to_close(today)", "DEFAULT_RUNS_LIMIT = 50", "DEFAULT_RUN_STEPS_PER_MIN: Final[float] = 170.0"),
     ),
     "modo_adaptativo_literal": (
         ('tdee_mode = "adaptive_balance"', "if modo === 'adaptive_balance'", "{'tdee_mode': 'adaptive_balance'}"),

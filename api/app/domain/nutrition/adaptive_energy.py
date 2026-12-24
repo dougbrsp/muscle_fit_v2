@@ -18,7 +18,8 @@ Regras (todas as constantes abaixo são nomeadas; nada é escrito na conta):
   `OUT_OF_PLAN` e `OPEN_TODAY` contam como MISSING (a sombra não classifica o
   que o dashboard não classifica).
   Fechamento manual (Lote G, "Fechei o dia"): COMPLEMENTA a regra. Dia fechado com registro e energia conhecida é
-  COMPLETE sem exigir a fração da TMB; `completeness_source` diz a origem (`intake_rule` ou `manual_close`).
+  COMPLETE sem exigir a fração da TMB; `completeness_source` diz a origem (`intake_rule`, `manual_close` ou
+  `auto_close`). O fechamento da rotina diária (`auto`, #643) tem o mesmo efeito do manual; só a origem muda.
 - Janela válida (v3): dias COMPLETE suficientes no período alinhado ao segmento de peso
   (`QUALITY_INTAKE_COMPLETE_DAYS_RAMP`/cobertura mínima `MIN_INTAKE_COVERAGE_SHARE` em cada metade da ampliada),
   peso suficiente (`weight_trend.assess_window`), inclinação plausível
@@ -278,9 +279,15 @@ QUALITY_SLOPE_PRECISION = "quality_slope_precision"
 QUALITY_WINDOW_STABILITY = "quality_window_stability"
 
 # Origem da completude do dia (Lote G; rótulos em `labels.py`, grupo `completeness_source`): a regra da ingestão
-# (>= `COMPLETE_MIN_INTAKE_BMR_SHARE` da TMB) ou o fechamento manual do dia ("Fechei o dia"). Dia não completo = None.
+# (>= `COMPLETE_MIN_INTAKE_BMR_SHARE` da TMB) ou o fechamento do dia, pelo usuário ou pela rotina. Dia não completo = None.
 COMPLETENESS_SOURCE_INTAKE_RULE: Final[str] = "intake_rule"
 COMPLETENESS_SOURCE_MANUAL_CLOSE: Final[str] = "manual_close"
+COMPLETENESS_SOURCE_AUTO_CLOSE: Final[str] = "auto_close"
+
+# Quem fechou o dia (#643 E2b), como gravado em `nutrition_day_closures.source`: o usuário ("Fechei o dia") ou a rotina
+# diária (`daily_routine`). Lido sempre por `close_source`.
+CLOSE_SOURCE_MANUAL: Final[str] = "manual"
+CLOSE_SOURCE_AUTO: Final[str] = "auto"
 
 # Base do gasto no resumo do relatório (Lote G): com gasto adaptativo aprendido ou só a estimativa inicial por fórmula.
 REPORT_BASIS_ADAPTIVE: Final[str] = "adaptive"
@@ -349,13 +356,14 @@ class DayInput:
     fat_mass_kg: Optional[float] = None
     active_kcal: Optional[float] = None
     activity_confirmed: Optional[bool] = None
-    manually_closed: bool = False  # "Fechei o dia" (migração 108): o dia fechado conta como completo
+    manually_closed: bool = False  # dia FECHADO (migração 108), por qualquer origem: conta como completo
     strategy: Optional[str] = None  # estratégia do plano no dia (eventos, v4); None = desconhecida
     kcal_target: Optional[float] = None  # meta de kcal do dia (eventos, v4); None = desconhecida
     plan_id: Optional[int] = None  # plano vigente no dia (eventos, v4); None = desconhecido
     phase_kind: Optional[PhaseKind] = None  # fase do dia (`phases.phase_kind_for_day`, v5); None = dia comum
     # (minuto do dia local, `weigh_context`) de cada pesagem, na ordem de `weights_kg` (v5.2); vazio = sem contexto.
     weigh_contexts: tuple[tuple[Optional[int], Optional[str]], ...] = ()
+    closure_source: Optional[str] = None  # `CLOSE_SOURCE_*` do fechamento (None = manual); só vale com o dia fechado
 
 
 @dataclass(frozen=True)
@@ -413,10 +421,11 @@ class IntakeCoverage:
     partial: int
     missing: int
     worst_half_share: float
+    complete_auto_close: int = 0
 
     @property
     def complete(self) -> int:
-        return self.complete_intake_rule + self.complete_manual_close
+        return self.complete_intake_rule + self.complete_manual_close + self.complete_auto_close
 
     @property
     def share(self) -> float:
@@ -429,6 +438,8 @@ class IntakeCoverage:
             "complete": self.complete,
             "complete_intake_rule": self.complete_intake_rule,
             "complete_manual_close": self.complete_manual_close,
+            # Só quando há: sem fechamento automático o retrato gravado fica idêntico ao anterior.
+            **({"complete_auto_close": self.complete_auto_close} if self.complete_auto_close else {}),
             "partial": self.partial,
             "missing": self.missing,
             "share": _pub_opt(self.share, digits),
@@ -547,6 +558,11 @@ class AdaptiveEnergyState:
     def manually_closed_days(self) -> int:
         """Dias da janela escolhida que contam como completos POR causa do fechamento manual."""
         return sum(1 for w in self.selected_window if w.completeness_source == COMPLETENESS_SOURCE_MANUAL_CLOSE)
+
+    @property
+    def auto_closed_days(self) -> int:
+        """Dias da janela escolhida que contam como completos POR causa do fechamento automático."""
+        return sum(1 for w in self.selected_window if w.completeness_source == COMPLETENESS_SOURCE_AUTO_CLOSE)
 
     @property
     def estimate_age_days(self) -> Optional[int]:
@@ -681,17 +697,25 @@ def shadow_day_state(
     return DayState.LOGGED if (is_complete or manually_closed) else DayState.INCOMPLETE
 
 
+def close_source(stored: Any) -> str:
+    """Origem de um fechamento gravado: ausente ou desconhecida = `manual` (os fechamentos antigos são todos manuais)."""
+    return CLOSE_SOURCE_AUTO if stored == CLOSE_SOURCE_AUTO else CLOSE_SOURCE_MANUAL
+
+
 def classify_day_with_source(
-    day_state: DayState, intake_kcal: Any, bmr_kcal: Any, manually_closed: bool = False
+    day_state: DayState, intake_kcal: Any, bmr_kcal: Any, manually_closed: bool = False, closure_source: Any = None
 ) -> tuple[DayStatus, Optional[str]]:
     """Status do dia e origem da completude (`COMPLETENESS_SOURCE_*`; None se não é COMPLETE).
 
     Sem fechamento: COMPLETE só para dia LOGGED com ingestão >= fração da TMB (decisão D3), origem `intake_rule`.
-    Fechamento manual (Lote G): dia com registro (LOGGED ou INCOMPLETE) e ingestão de energia conhecida é COMPLETE
-    sem exigir a fração da TMB, origem `manual_close` (vale também quando a regra já o completaria: a origem diz o que
-    o usuário fez, e reabrir o dia volta à regra). Sem ingestão conhecida, o fechamento não completa o dia."""
+    Fechamento (Lote G): dia com registro (LOGGED ou INCOMPLETE) e ingestão de energia conhecida é COMPLETE sem exigir
+    a fração da TMB, origem `manual_close` ou, se a rotina fechou (`closure_source`, #643), `auto_close` (vale também
+    quando a regra já o completaria: a origem diz quem fechou, e reabrir o dia volta à regra). `manually_closed` é
+    "o dia está fechado"; sem ingestão conhecida, o fechamento não completa o dia."""
     ingestao = non_negative_number(intake_kcal)
     if manually_closed and day_state in (DayState.LOGGED, DayState.INCOMPLETE) and ingestao is not None:
+        if close_source(closure_source) == CLOSE_SOURCE_AUTO:
+            return DayStatus.COMPLETE, COMPLETENESS_SOURCE_AUTO_CLOSE
         return DayStatus.COMPLETE, COMPLETENESS_SOURCE_MANUAL_CLOSE
     if day_state is DayState.INCOMPLETE:
         return DayStatus.PARTIAL, None
@@ -888,11 +912,13 @@ def _evaluate_window(
     metade = len(alinhado) // 2
     pior_metade = min(_complete_share(alinhado[:metade]), _complete_share(alinhado[metade:])) if metade else 0.0
     manuais = sum(1 for w in completos if w.completeness_source == COMPLETENESS_SOURCE_MANUAL_CLOSE)
+    automaticos = sum(1 for w in completos if w.completeness_source == COMPLETENESS_SOURCE_AUTO_CLOSE)
     cobertura = IntakeCoverage(
         window_days=len(days),
         aligned_days=len(alinhado),
-        complete_intake_rule=len(completos) - manuais,
+        complete_intake_rule=len(completos) - manuais - automaticos,
         complete_manual_close=manuais,
+        complete_auto_close=automaticos,
         partial=sum(1 for w in alinhado if w.status is DayStatus.PARTIAL),
         missing=sum(1 for w in alinhado if w.status is DayStatus.MISSING),
         worst_half_share=pior_metade,
@@ -966,7 +992,9 @@ def _advance(prev: Optional[AdaptiveEnergyState], entry: DayInput) -> AdaptiveEn
     estado_peso, ponto = trend_step(
         prev.trend if prev else TrendState(), entry.day, entry.weights_kg, entry.weigh_contexts
     )
-    status, origem_completude = classify_day_with_source(entry.day_state, entry.intake_kcal, tmb, entry.manually_closed)
+    status, origem_completude = classify_day_with_source(
+        entry.day_state, entry.intake_kcal, tmb, entry.manually_closed, entry.closure_source
+    )
     ativas = _confirmed_activity(entry)
     flags: list[str] = []
 

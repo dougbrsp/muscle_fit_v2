@@ -16,6 +16,7 @@ import type {
   DayLogPayload,
   DayLogResponse,
   BarcodeLookupResponse,
+  ExpenditureCheckResponse,
   ExternalFoodResponse,
   FavoriteCreatePayload,
   FavoriteDefaultPayload,
@@ -77,7 +78,35 @@ export const nutritionKeys = {
     ['nutrition-plans', userId, { includeArchived }] as const,
   preview: (planId: number) => ['nutrition-plan-preview', planId] as const,
   myPlan: ['nutrition-my-plan'] as const,
+  /** Prefixo próprio: a rota é lenta e não pode segurar quem faz `await` das invalidações de metas, diário ou painel. */
+  expenditureCheckAll: ['nutrition-expenditure-check'] as const,
+  expenditureCheck: (userId: number | null) => [...nutritionKeys.expenditureCheckAll, userId ?? 'me'] as const,
 };
+
+/** Gasto estimado × balança (#643); sem `userId`, o do próprio usuário. Rota lenta: query própria. */
+export function fetchExpenditureCheck(userId: number | null): Promise<ExpenditureCheckResponse> {
+  const query = userId == null ? '' : `?user_id=${encodeURIComponent(String(userId))}`;
+  return apiFetch<ExpenditureCheckResponse>(`/nutrition/expenditure-check${query}`);
+}
+
+/** Refeições e fechamento do dia mudam em outras telas: refaz a cada montagem, com o cache na tela. */
+export function expenditureCheckQuery(userId: number | null) {
+  return {
+    queryKey: nutritionKeys.expenditureCheck(userId),
+    queryFn: () => fetchExpenditureCheck(userId),
+    retry: false as const,
+    refetchOnMount: 'always' as const,
+  };
+}
+
+/**
+ * Refaz o quadro sem ninguém esperar. Cancela antes: na primeira busca (sem dado) o `invalidate` sozinho
+ * reaproveitaria o pedido em andamento, anterior à mudança.
+ */
+export function refreshExpenditureCheck(queryClient: QueryClient): void {
+  const queryKey = nutritionKeys.expenditureCheckAll;
+  void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }));
+}
 
 /** Planos do aluno; sem `userId`, os do próprio usuário (D2: cada um opera o seu plano). */
 export function fetchNutritionPlans(

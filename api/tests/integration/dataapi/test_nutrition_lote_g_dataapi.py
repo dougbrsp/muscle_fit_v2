@@ -23,11 +23,18 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app import db as app_db
 from app import migrate as m
+from app import nutrition_adjustments as adj
+from app import nutrition_daily_routine as rotina
+from app import nutrition_targets_service as svc
 from app import nutrition_days, nutrition_meals, nutrition_plans  # noqa: F401 - use_backend troca o backend de módulos já importados
 from app.body_measurements_schema import reset_body_measurements_table_cache
+from app.domain.nutrition.adaptive_energy import CLOSE_SOURCE_AUTO
+from app.domain.nutrition.daily_target import TargetWindow
 from app.nutrition_schema import reset_nutrition_tables_cache
 from app.security import Identity, get_current_identity
+from tests.integration.test_nutrition_expenditure_check_643 import HOJE as HOJE_ROTINA, aluno as aluno_rotina  # noqa: F401  (fixture)
 from tests.support.dataapi_backend import BACKENDS, use_backend
 from tests.support.relogio_usuario import hoje_do_usuario
 
@@ -151,6 +158,8 @@ def test_fechar_reabrir_e_corrigir_nos_dois_backends(usuarios, raw, monkeypatch,
         fechado = cliente.put(f"/nutrition/days/{ONTEM.isoformat()}/close")
         assert fechado.status_code == 200, (backend, fechado.text)
         assert fechado.json()["closure"]["closed"] is True and fechado.json()["closure"]["closed_at"], backend
+        assert fechado.json()["closure"]["source"] == "manual" and fechado.json()["closure"]["source_label"], backend
+        assert _linhas(raw, "SELECT source FROM nutrition_day_closures WHERE user_id = %s", (aluno,))[0]["source"] == "manual"
         primeira = _linhas(raw, "SELECT closed_at FROM nutrition_day_closures WHERE user_id = %s", (aluno,))
         assert cliente.put(f"/nutrition/days/{ONTEM.isoformat()}/close").status_code == 200, backend
         segunda = _linhas(raw, "SELECT closed_at FROM nutrition_day_closures WHERE user_id = %s", (aluno,))
@@ -158,8 +167,13 @@ def test_fechar_reabrir_e_corrigir_nos_dois_backends(usuarios, raw, monkeypatch,
         futuro = cliente.put(f"/nutrition/days/{(HOJE + _dt.timedelta(days=1)).isoformat()}/close")
         assert futuro.status_code == 422, backend
         reaberto = cliente.delete(f"/nutrition/days/{ONTEM.isoformat()}/close")
-        assert reaberto.status_code == 200 and reaberto.json()["closure"] == {"closed": False, "closed_at": None}, backend
+        assert reaberto.status_code == 200 and reaberto.json()["closure"] == {"closed": False, "closed_at": None, "source": None, "source_label": None}, backend
         assert not _linhas(raw, "SELECT 1 FROM nutrition_day_closures WHERE user_id = %s", (aluno,)), backend
+        with app_db.transaction() as conn, conn.cursor() as cur:  # fechamento da rotina (149); `app_db` segue o backend
+            adj.close_day(cur, aluno, ONTEM, source=CLOSE_SOURCE_AUTO)
+        refechado = cliente.put(f"/nutrition/days/{ONTEM.isoformat()}/close")  # o manual não troca a origem
+        assert refechado.status_code == 200 and refechado.json()["closure"]["source"] == CLOSE_SOURCE_AUTO, backend
+        assert cliente.delete(f"/nutrition/days/{ONTEM.isoformat()}/close").status_code == 200, backend
 
         negada = cliente.put(f"/nutrition/activities/{alheia}/correction", json={"action": "exclude"})
         assert negada.status_code == 404, (backend, negada.text)
@@ -177,3 +191,38 @@ def test_fechar_reabrir_e_corrigir_nos_dois_backends(usuarios, raw, monkeypatch,
         assert not _linhas(raw, "SELECT 1 FROM activity_energy_corrections"), backend
         resultados[backend] = (fechado.json()["closure"]["closed"], futuro.status_code, negada.status_code, len(linhas))
     assert resultados["pymysql"] == resultados["data-api"]
+
+
+def test_rotina_na_data_api_dry_run_e_falha_de_passo_nao_deixam_escrita(aluno_rotina, raw, dataapi_db, monkeypatch):  # noqa: F811
+    """#643: a transação da Data API acaba no primeiro `commit`/`rollback` da conexão; o resto iria em autocommit."""
+    aluno = aluno_rotina
+    reset_nutrition_tables_cache()
+    amanha = HOJE_ROTINA + _dt.timedelta(days=1)
+    with app_db.transaction() as conn:
+        svc.ensure_daily_targets(conn, aluno, TargetWindow(HOJE_ROTINA, amanha, amanha), today=HOJE_ROTINA)
+
+    def estado():
+        return [
+            _linhas(raw, f"SELECT * FROM {tabela} WHERE user_id = %s ORDER BY 1, 2", (aluno,))
+            for tabela in ("nutrition_day_closures", "nutrition_daily_targets", "nutrition_checkins")
+        ]
+
+    def rodar(**kwargs):
+        return rotina.run_routine("nightly", user_ids=[aluno], today_for=lambda conn, uid: HOJE_ROTINA, **kwargs)
+
+    antes = estado()
+    ensaio = rodar(dry_run=True)
+    assert ensaio.failures == [] and ensaio.checkins_created == 1
+    assert estado() == antes
+
+    original = adj.close_day
+
+    def fecha_e_quebra(cur, user_id, day, source):
+        original(cur, user_id, day, source)
+        raise RuntimeError("falha depois de escrever")
+
+    monkeypatch.setattr(adj, "close_day", fecha_e_quebra)
+    relatorio = rodar()
+    assert [(f.step, f.reason_code) for f in relatorio.failures] == [("close_day", "RuntimeError")]
+    assert relatorio.checkins_created == 0
+    assert estado() == antes  # o passo que falhou não deixa resto e os seguintes não rodam

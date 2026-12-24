@@ -404,13 +404,14 @@ def extra_activity_kcal(
         possivel = possivel or bool(atividade.possible_duplicate_of)
         base, modelo = informada, None
         if strength_weight_kg is not None and str(item.kind) == STRENGTH_ACTIVITY_KIND:
-            estimada = training_kcal_met(strength_weight_kg, item.duration_min, DEFAULT_STRENGTH_MET)
-            if estimada is not None:
-                from . import strength_energy  # tardio: ele importa este módulo
+            from . import strength_energy  # tardio: ele importa este módulo
 
+            met_sem_series = strength_energy.met_for_density(None)
+            estimada = training_kcal_met(strength_weight_kg, item.duration_min, met_sem_series)
+            if estimada is not None:
                 base, modo, modelada = estimada, MET_KCAL_CALORIE_MODE, True
                 modelo = strength_energy.model_block(
-                    DEFAULT_STRENGTH_MET, item.duration_min, strength_energy.DURATION_SOURCE_WATCH, watch_kcal=informada,
+                    met_sem_series, item.duration_min, strength_energy.DURATION_SOURCE_WATCH, watch_kcal=informada,
                 )
         kcal, desconto, faltou = _net_kcal(base, modo, item.duration_min, bmr_kcal)
         passos = None
@@ -726,21 +727,7 @@ def _strength_summary(partes: list[_SessionPart]) -> Optional[dict[str, Any]]:
         return None
     from . import strength_energy  # tardio: ele importa este módulo
 
-    modelos = [parte.model for parte in usadas]
-    minutos = sum(m.minutes for m in modelos)
-    com_series = [m for m in modelos if m.execution_seconds is not None]
-    origens = {m.duration_source for m in modelos}
-    relogio = [parte.watch_kcal for parte in usadas if parte.watch_kcal is not None]
-    return strength_energy.model_block(
-        sum(m.met * m.minutes for m in modelos) / minutos,
-        minutos,
-        origens.pop() if len(origens) == 1 else strength_energy.DURATION_SOURCE_MIXED,
-        None if not com_series else (
-            sum(m.execution_seconds for m in com_series)
-            / (sum(m.minutes for m in com_series) * activity_energy.SECONDS_PER_MINUTE)
-        ),
-        float(sum(relogio)) if relogio else None,
-    )
+    return strength_energy.day_block([parte.model for parte in usadas], [parte.watch_kcal for parte in usadas])
 
 
 def resolve_sessions_kcal(

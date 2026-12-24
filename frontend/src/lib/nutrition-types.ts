@@ -311,9 +311,55 @@ export type NutritionNeatParts = {
 
 export type NutritionTdeeBreakdown = {
   /** `energy_nature_label` e `resting_discount_kcal` só no modo NEAT (#591). */
-  parts: Array<{ code: string; label: string; kcal: number; energy_nature_label?: string; resting_discount_kcal?: number | null }>;
+  parts: Array<{ code: string; label: string; kcal: number; energy_nature_label?: string; resting_discount_kcal?: number | null; detail_label?: string | null }>;
   notes: Array<{ code: string; label: string }>;
   total_kcal: number;
+};
+
+/**
+ * Gasto estimado × balança (#643, dono: `domain/nutrition/expenditure_check`): números e textos prontos;
+ * sem dados, os números vêm `null` e `sentence` explica.
+ */
+export type ExpenditureCheckWindow = {
+  window_days: number;
+  /** Dias que entraram na conta; ausente em retrato antigo. */
+  used_days?: number;
+  status: 'within_margin' | 'estimate_above' | 'estimate_below' | 'insufficient_data';
+  estimated_kcal: number | null;
+  implied_kcal: number | null;
+  divergence_kcal: number | null;
+  margin_kcal: number | null;
+  imprecise: boolean;
+  limitations: Array<{ code: string; label: string }>;
+  status_label: string;
+  /** Período que entrou na conta, pronto para o cabeçalho. */
+  title: string;
+  sentence: string;
+  imprecise_label: string | null;
+};
+
+export type ExpenditureCheckData = {
+  windows: ExpenditureCheckWindow[];
+  shadow_base: {
+    kcal: number | null;
+    confidence_level: string | null;
+    last_update_day: string | null;
+    algorithm_version: string | null;
+    confidence_level_label: string | null;
+    sentence: string;
+  };
+};
+
+/** Retrato gravado no check-in: o valor daquela data. */
+export type ExpenditureCheckSnapshot = ExpenditureCheckData & { recorded_label: string };
+
+/** `GET /nutrition/expenditure-check`. `applicable` falso = não mostrar nada. */
+export type ExpenditureCheckResponse = {
+  user: { id: number; username: string; full_name: string | null };
+  today: string;
+  applicable: boolean;
+  check: ExpenditureCheckData | null;
+  unavailable_label: string | null;
 };
 
 /** Meta de hoje com o detalhe de cada etapa do motor (preview). */
@@ -1188,8 +1234,8 @@ export type NutritionDay = {
   completeness_source?: string | null;
 };
 
-/** `closure` do dia: fechado manualmente ("Fechei o dia") e quando. */
-export type DayClosure = { closed: boolean; closed_at: string | null };
+/** `closure` do dia: se está fechado, quando e por quem (rótulo pronto do backend; ausente em API antiga). */
+export type DayClosure = { closed: boolean; closed_at: string | null; source?: string | null; source_label?: string | null };
 
 /** Corpo de `PUT /nutrition/days/{date}` (`NutritionDayIn`): substitui a linha do dia. */
 export type DayLogPayload = { notes: string | null };

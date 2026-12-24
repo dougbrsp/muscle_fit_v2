@@ -8,6 +8,11 @@
 # (`activity_intervals_link`, migracao 039). Handler:
 # `app.lambda_intervals_sync.handler` (`api/app/intervals_sync.py`).
 #
+# Depois do sync, a mesma funcao roda a rotina diaria de nutricao (#643,
+# `api/app/nutrition_daily_routine.py`), para todo usuario ativo com plano em
+# vigor: as 00:01 de Sao Paulo fecha o dia anterior, recalcula as metas abertas
+# e gera o check-in semanal; as 05:45 so completa check-in pendente.
+#
 # POR QUE UMA LAMBDA AGENDADA, E NAO UM BOTAO: ate esta entrega a
 # sincronizacao so acontecia se alguem abrisse `/intervals-icu` e clicasse
 # "Sincronizar" - ou seja, o dado de FC do treino dependia de o usuario
@@ -26,8 +31,9 @@
 # a chave de API de CADA usuario (`app/crypto_utils.py`). A chave em claro so
 # existe em memoria durante a chamada HTTP; nao e logada nem devolvida.
 #
-# CUSTO: uma invocacao por dia, com uma chamada HTTP por usuario configurado.
-# Nada de varredura da base.
+# CUSTO: duas invocacoes por dia, cada uma com uma chamada HTTP por usuario
+# configurado. A das 00:01 acorda o Aurora uma vez a mais por noite (execucao +
+# `seconds_until_auto_pause` de cauda ligado).
 
 variable "intervals_sync_schedule_expression" {
   description = "Quando o sync do Intervals.icu roda (EventBridge). Default: 08:45 UTC = 05:45 BRT. ATENCAO: este horario tem DOIS propositos - ver o bloco de comentario acima do recurso da regra antes de mexer."
@@ -35,8 +41,14 @@ variable "intervals_sync_schedule_expression" {
   default     = "cron(45 8 * * ? *)"
 }
 
+variable "nutrition_daily_routine_schedule_expression" {
+  description = "Quando a rotina diaria de nutricao roda (EventBridge, UTC). Default: 03:01 UTC = 00:01 em Sao Paulo (sem horario de verao desde 2019). Antes da meia-noite local, fecharia o dia errado."
+  type        = string
+  default     = "cron(1 3 * * ? *)"
+}
+
 variable "intervals_sync_enabled" {
-  description = "Liga/desliga o agendamento sem destruir a funcao. `false` mantem a Lambda (invocavel a mao para troubleshooting) e desabilita a regra."
+  description = "Liga/desliga os dois agendamentos (sync das 05:45 e rotina das 00:01) sem destruir a funcao. `false` mantem a Lambda (invocavel a mao para troubleshooting) e desabilita as regras."
   type        = bool
   default     = true
 }
@@ -129,8 +141,11 @@ resource "aws_lambda_function" "musclefit_intervals_sync" {
 
   # Uma chamada HTTP ao Intervals.icu por usuario (timeout de 30 s no cliente)
   # + upsert do periodo. 300 s cobre com folga a base atual e ainda da margem
-  # para o Aurora retomar. Falha de um usuario nao consome o tempo dos outros:
-  # cada um tem sua propria transacao e seu proprio try/except.
+  # para o Aurora retomar. Falha de um usuario nao derruba os outros: cada um
+  # tem sua propria transacao e seu proprio try/except. O tempo, porem, e um so:
+  # a rotina de nutricao (#643) roda na mesma invocacao, para todo usuario ativo
+  # com plano em vigor.
+  # Medido na imagem real (512 MB, 0,3 vCPU): importar a rotina leva ~17 s (8,8 s so o sync) e usa 81 MB.
   timeout     = 300
   memory_size = 512
   # Teto por funcao (AWS-01); valores e justificativa em variables.tf.
@@ -166,7 +181,7 @@ resource "aws_lambda_function" "musclefit_intervals_sync" {
 }
 
 # ---------------------------------------------------------------------------
-# Agendamento (EventBridge). Primeira regra agendada do projeto.
+# Agendamento (EventBridge): sync das 05:45 e, no fim do arquivo, rotina das 00:01.
 #
 # `aws_cloudwatch_event_rule` (EventBridge Rules) e nao `aws_scheduler_schedule`
 # (EventBridge Scheduler): o Scheduler exigiria uma role propria so para
@@ -198,7 +213,8 @@ resource "aws_lambda_function" "musclefit_intervals_sync" {
 #   - Atrasar para depois das 06:00: o despertador toca tarde, e o usuario
 #     esbarra na retomada.
 #   - Desligar a regra (`intervals_sync_enabled = false`): alem de parar a
-#     sincronizacao, devolve a espera de retomada ao primeiro acesso do dia.
+#     sincronizacao, devolve a espera de retomada ao primeiro acesso do dia e
+#     desliga tambem a rotina das 00:01.
 #
 # Se o usuario mudar o horario de treino, mova este cron junto - ele deve
 # cair ~15 min antes do primeiro acesso tipico.
@@ -230,8 +246,8 @@ resource "aws_cloudwatch_event_target" "musclefit_intervals_sync_daily" {
 
   # Evento vazio de proposito: sem `user_ids` o job roda para TODOS os
   # usuarios com Intervals configurado, e `days` vem de INTERVALS_SYNC_DAYS.
-  # Os campos do evento existem para troubleshooting (invocacao pontual), nao
-  # para o agendamento.
+  # Sem `run`, o handler faz `catch_up`: sincroniza e so completa check-in
+  # pendente, sem fechar dia. Os demais campos existem para troubleshooting.
   input = jsonencode({})
 }
 
@@ -241,4 +257,43 @@ resource "aws_lambda_permission" "musclefit_intervals_sync_events" {
   function_name = aws_lambda_function.musclefit_intervals_sync.function_name
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.musclefit_intervals_sync_daily.arn
+}
+
+# ---------------------------------------------------------------------------
+# Rotina diaria de nutricao (#643): mesma funcao, segunda regra.
+#
+# HORARIO: 00:01 de Sao Paulo. O fechamento e o check-in valem no dia escolhido
+# pelo usuario; antes da meia-noite fecharia o dia errado.
+#
+# FALHA: a funcao termina com erro e a AWS repete ate 2 vezes (padrao da
+# invocacao assincrona; ver lambda_async_invoke_config.tf). Os passos sao
+# idempotentes. O alarme musclefit-intervals-sync-errors avisa.
+# ---------------------------------------------------------------------------
+
+resource "aws_cloudwatch_event_rule" "musclefit_nutrition_daily_routine" {
+  name                = "musclefit-nutrition-daily-routine"
+  description         = "Rotina diaria de nutricao as 00:01 de Sao Paulo: sync, fechamento do dia anterior, metas e check-in."
+  schedule_expression = var.nutrition_daily_routine_schedule_expression
+  state               = var.intervals_sync_enabled ? "ENABLED" : "DISABLED"
+
+  tags = {
+    Name = "musclefit-nutrition-daily-routine"
+  }
+}
+
+resource "aws_cloudwatch_event_target" "musclefit_nutrition_daily_routine" {
+  rule      = aws_cloudwatch_event_rule.musclefit_nutrition_daily_routine.name
+  target_id = "musclefit-intervals-sync"
+  arn       = aws_lambda_function.musclefit_intervals_sync.arn
+
+  # Explicito: so `nightly` fecha dia; evento sem `run` nunca fecha.
+  input = jsonencode({ run = "nightly" })
+}
+
+resource "aws_lambda_permission" "musclefit_nutrition_daily_routine_events" {
+  statement_id  = "AllowExecutionFromEventBridgeNightly"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.musclefit_intervals_sync.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.musclefit_nutrition_daily_routine.arn
 }

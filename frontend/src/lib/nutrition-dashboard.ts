@@ -329,6 +329,7 @@ const ADAPTIVE_CODES_JSON = (motorConstants.nutrition as unknown as { adaptive_c
 export const ADAPTIVE_CODES = {
   manualClose: ADAPTIVE_CODES_JSON.completeness_source_manual_close,
   intakeRule: ADAPTIVE_CODES_JSON.completeness_source_intake_rule,
+  closeSourceAuto: ADAPTIVE_CODES_JSON.close_source_auto,
   exclude: ADAPTIVE_CODES_JSON.correction_action_exclude,
   reclassify: ADAPTIVE_CODES_JSON.correction_action_reclassify,
   kindActive: ADAPTIVE_CODES_JSON.correction_energy_kind_active,

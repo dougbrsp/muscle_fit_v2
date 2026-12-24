@@ -405,6 +405,15 @@ def has_cardio_forecast_dismissals_table(cursor: Any) -> bool:
     return _has_tables(cursor, CARDIO_FORECAST_DISMISSALS_TABLES)
 
 
+# Quem fechou o dia (149, #643): sem a coluna todo fechamento é manual.
+CLOSURE_SOURCE_COLUMN = "source"
+
+
+def has_closure_source_column(cursor: Any) -> bool:
+    """A coluna `nutrition_day_closures.source` (149) existe NESTE schema? Sem DDL; cache só do positivo."""
+    return _has_column(cursor, DAY_CLOSURES_TABLE, CLOSURE_SOURCE_COLUMN)
+
+
 def has_adjustment_tables(cursor: Any) -> bool:
     """Fechamento do dia e correção de atividades (108) existem NESTE schema? Sem DDL; cache só do positivo."""
     return _has_tables(cursor, ADJUSTMENT_TABLES)
@@ -478,6 +487,8 @@ __all__ = [
     "DAY_CLOSURES_TABLE",
     "adjustment_tables_missing_error",
     "has_adjustment_tables",
+    "has_closure_source_column",
+    "CLOSURE_SOURCE_COLUMN",
     "require_adjustment_tables",
     "SYNC_RUNS_MIGRATION",
     "SYNC_RUNS_TABLE",

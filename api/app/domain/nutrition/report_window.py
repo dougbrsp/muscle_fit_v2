@@ -27,6 +27,7 @@ from typing import Any, Final, Mapping, Optional, Sequence
 
 from . import labels as nutrition_labels
 from .adaptive_energy import (
+    COMPLETENESS_SOURCE_AUTO_CLOSE,
     COMPLETENESS_SOURCE_MANUAL_CLOSE,
     AdaptiveEnergyState,
     DayStatus,
@@ -128,7 +129,8 @@ def adaptive_report_summary(days: Sequence[date], states: Sequence[AdaptiveEnerg
       `confidence` e `confidence_level` vêm do ÚLTIMO estado da janela do relatório;
     - `confidence_avg`: média da confiança dos dias com estado;
     - `complete_days`: dias do relatório COMPLETE (regra ou fechamento); `manually_closed_days`: os que são completos
-      pelo fechamento manual (`completeness_source` = `manual_close`); `days_with_state`: base dessas contagens."""
+      pelo fechamento manual (`completeness_source` = `manual_close`); `auto_closed_days`: os completos pelo fechamento
+      automático (`auto_close`, #643); `days_with_state`: base dessas contagens."""
     por_dia = {estado.day: estado for estado in states}
     do_relatorio = [por_dia[d] for d in days if d in por_dia]
     if not do_relatorio:
@@ -152,6 +154,7 @@ def adaptive_report_summary(days: Sequence[date], states: Sequence[AdaptiveEnerg
         "days_with_state": len(do_relatorio),
         "complete_days": sum(1 for w in ultimos_dias if w.status is DayStatus.COMPLETE),
         "manually_closed_days": sum(1 for w in ultimos_dias if w.completeness_source == COMPLETENESS_SOURCE_MANUAL_CLOSE),
+        "auto_closed_days": sum(1 for w in ultimos_dias if w.completeness_source == COMPLETENESS_SOURCE_AUTO_CLOSE),
         "activity_adjustment_kcal": publico["activity_adjustment"],
         "activity_average_kcal": publico["average_activity_calories"],
     }

@@ -1067,6 +1067,8 @@ def _nutrition_basis(bases: Mapping[str, Any]) -> str:
 def _nutrition_adaptive(adaptive: Mapping[str, Any]) -> str:
     """Bloco do gasto adaptativo (Lote G): só apresenta o resumo PRONTO de `report_window.adaptive_report_summary`."""
     com_estado = adaptive.get("days_with_state")
+    automaticos = adaptive.get("auto_closed_days")
+    trecho_automaticos = f"; {fmt_int(automaticos)} fechado(s) automaticamente" if automaticos else ""
     return "\n".join(
         [
             f"- **Base do gasto adaptativo:** {adaptive.get('base_source_label') or TRACO}"
@@ -1075,7 +1077,8 @@ def _nutrition_adaptive(adaptive: Mapping[str, Any]) -> str:
             f" ({fmt_pct(adaptive.get('confidence'))} no fim do período;"
             f" média {fmt_pct(adaptive.get('confidence_avg'))} em {fmt_int(com_estado)} dia(s))",
             f"- **Dias completos:** {fmt_int(adaptive.get('complete_days'))} de {fmt_int(com_estado)} dia(s) com estado;"
-            f" {fmt_int(adaptive.get('manually_closed_days'))} fechado(s) manualmente (\"Fechei o dia\")",
+            f" {fmt_int(adaptive.get('manually_closed_days'))} fechado(s) manualmente (\"Fechei o dia\")"
+            f"{trecho_automaticos}",
             f"- **Ajuste pela atividade:** {fmt_signed(adaptive.get('activity_adjustment_kcal'), 0, 'kcal/dia')}"
             f" (média de atividade {fmt_unit(adaptive.get('activity_average_kcal'), 'kcal', 0)})",
             *_nutrition_adaptive_explanation(adaptive.get("explanation")),
