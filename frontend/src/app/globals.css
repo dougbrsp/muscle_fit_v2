@@ -138,6 +138,16 @@ body {
   border-radius: 999px;
   box-shadow: var(--mf-shadow-sm);
 }
+/* #652: com `color`, o Mantine põe rótulo branco (--sc-label-color inline), ilegível na pílula branca. */
+[data-mantine-color-scheme='light'] .mf-segmented .mantine-SegmentedControl-label[data-active] {
+  color: var(--mf-ink);
+}
+/* Antes de o indicador ser medido, a pílula é o ::before do rótulo (com --sc-color): mesma superfície. */
+[data-mantine-color-scheme='light'] .mf-segmented .mantine-SegmentedControl-label[data-active]::before {
+  background-color: var(--mf-surface);
+  border-radius: 999px;
+  box-shadow: var(--mf-shadow-sm);
+}
 
 /* Aba ativa: peso 600 além da cor. */
 [data-mantine-color-scheme='light'] .mf-tab[data-active] {
