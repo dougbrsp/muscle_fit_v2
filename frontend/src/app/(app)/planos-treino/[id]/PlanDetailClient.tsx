@@ -23,7 +23,7 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import { IconAlertTriangle, IconArrowLeft, IconDeviceWatch, IconHeartbeat, IconSparkles, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowLeft, IconBodyScan, IconHeartbeat, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { preloadMarkdown } from '@/components/LazyMarkdown';
 import { CardioRecommendationPanel } from '@/components/cardio/CardioRecommendationPanel';
 import { apiFetch } from '@/lib/api';
@@ -145,7 +145,6 @@ export function PlanDetailClient() {
     onSuccess: (plan) => {
       qc.invalidateQueries({ queryKey: ['workout-plans'] });
       qc.invalidateQueries({ queryKey: ['workout-plan', planId] });
-      qc.invalidateQueries({ queryKey: ['plan-muscle-map', planId] });
       setExercises(plan.exercises || []);
     },
   });
@@ -224,7 +223,6 @@ export function PlanDetailClient() {
       ),
     );
     qc.invalidateQueries({ queryKey: ['workout-plan', planId] });
-    qc.invalidateQueries({ queryKey: ['plan-muscle-map', planId] });
   }
 
   function handleSave() {
@@ -468,12 +466,12 @@ export function PlanDetailClient() {
 
       <Paper withBorder radius="lg" p="lg" style={{ background: 'var(--mf-card)', borderColor: 'var(--mf-hairline)' }}>
         <Group mb="sm">
-          <IconDeviceWatch size={20} color="var(--mf-ink-2)" />
+          <IconBodyScan size={20} color="var(--mf-ink-2)" />
           <Title order={3} c="var(--mf-ink)">
-            Mapa muscular (app do relógio)
+            Mapa muscular
           </Title>
         </Group>
-        <PlanMuscleMap planId={planId} />
+        <PlanMuscleMap exercises={planQuery.data.exercises} />
       </Paper>
 
       <Modal opened={deleteOpened} onClose={closeDelete} title="Confirmar exclusão" centered>

@@ -79,6 +79,14 @@ export function MuscleBodyMap({
   if (groupToSlugsQuery.isLoading) {
     return <Loader size="sm" color="mf" />;
   }
+  // Sem o grupo -> slugs, o corpo sem destaque pareceria uma ficha sem músculos.
+  if (!groupToSlugs) {
+    return (
+      <Text role="status" ta="center" size="xs" c="var(--mf-ink-2)">
+        Mapa muscular indisponível.
+      </Text>
+    );
+  }
 
   const selected = regions.find((region) => region.slug === selectedSlug);
 
