@@ -297,3 +297,14 @@ def test_meta_antiga_sem_os_campos_e_lida_e_a_versao_decide_a_atividade_tardia()
 
     assert tardia(meta.extra_activity.kcal, se.STRENGTH_MODEL_VERSION) is None  # mesma régua: nada tardio
     assert tardia(0.0, None) == pytest.approx(500.0)  # dia gravado sem o modelo: a kcal informada
+
+
+def test_duas_sessoes_modeladas_no_dia_somam_no_resumo():
+    com_series = ee.SessionKcal(calories_kcal=600.0, watch_duration_min=60.0, sets=_series(24))
+    sem_nada = ee.SessionKcal(duration_min=30.0)  # sem séries e sem relógio
+    primeira, segunda = se.session_model(com_series), se.session_model(sem_nada)
+    resumo = ee.resolve_sessions_kcal([com_series, sem_nada], PESO, strength_model=se.session_model).strength_model
+    assert resumo["met"] == pytest.approx((primeira.met * 60 + segunda.met * 30) / 90)
+    assert (resumo["minutes"], resumo["duration_source"]) == (90.0, se.DURATION_SOURCE_MIXED)
+    assert resumo["density"] == pytest.approx(primeira.density)  # só a sessão com séries
+    assert resumo["watch_kcal"] == 600.0

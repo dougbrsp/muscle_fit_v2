@@ -7,7 +7,7 @@
 
 import { apiFetch } from './api';
 import { formatKcal, shareToPercent } from './nutrition-format';
-import type { NutritionLimitation } from './nutrition-types';
+import type { ExpenditureCheckSnapshot, NutritionLimitation } from './nutrition-types';
 
 /** Veredito do motor (`weekly_checkin.CheckinVerdict`). */
 export type CheckinVerdict = 'on_track' | 'slow' | 'fast' | 'above_band' | 'below_band' | 'inconclusive' | 'goal_reached';
@@ -97,6 +97,8 @@ export type Checkin = {
   reason_items: NutritionLimitation[];
   proposal: CheckinProposal | null;
   engine_version: string | null;
+  /** Gasto estimado × balança no dia da geração (#643); `null`/ausente em check-in antigo. */
+  expenditure_check?: ExpenditureCheckSnapshot | null;
   source_plan_id: number | null;
   generated_plan_id: number | null;
   responded_at: string | null;
@@ -231,4 +233,13 @@ export function shortDay(isoDate: string | null | undefined): string {
 /** `26/10 a 01/11`. */
 export function weekRangeLabel(checkin: Pick<Checkin, 'week_start' | 'week_end'>): string {
   return `${shortDay(checkin.week_start)} a ${shortDay(checkin.week_end)}`;
+}
+
+/** Linha do histórico: a frase (e o aviso de imprecisão) da janela de mais dias entre as que têm dados, e de quando são os valores; sem nenhuma, nada. */
+export function expenditureHistoryLine(checkin: Pick<Checkin, 'expenditure_check'>): { sentence: string; recorded: string } | null {
+  const bloco = checkin.expenditure_check;
+  const janela = bloco?.windows.filter((j) => j.status !== 'insufficient_data').sort((a, b) => b.window_days - a.window_days)[0];
+  return bloco && janela
+    ? { sentence: [janela.sentence, janela.imprecise_label].filter(Boolean).join(' '), recorded: bloco.recorded_label }
+    : null;
 }

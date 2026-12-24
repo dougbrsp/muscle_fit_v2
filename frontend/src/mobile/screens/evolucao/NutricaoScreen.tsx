@@ -18,7 +18,14 @@ import {
 import { apiFetch } from '@/lib/api';
 import type { SessionUser } from '@/lib/auth';
 import { fmtDate, fmtDecimal, fmtInt } from '@/lib/dashboard-format';
-import { checkinKeys, fetchCheckinHistory, formatAdjustment, verdictTone, weekRangeLabel } from '@/lib/nutrition-checkin';
+import {
+  checkinKeys,
+  expenditureHistoryLine,
+  fetchCheckinHistory,
+  formatAdjustment,
+  verdictTone,
+  weekRangeLabel,
+} from '@/lib/nutrition-checkin';
 import { nutritionErrorInfo } from '@/lib/nutrition-api';
 import { PROJECTION_STATUS_OPTIONS, STRATEGY_OPTIONS } from '@/lib/nutrition-constants';
 import {
@@ -400,7 +407,7 @@ function Adaptativo({ data }: { data: NutritionDashboard }) {
   );
 }
 
-function Checkins() {
+export function Checkins() {
   const online = useOnlineStatus();
   const query = useQuery({ queryKey: checkinKeys.history(), queryFn: () => fetchCheckinHistory(), retry: false });
   return (
@@ -419,13 +426,28 @@ function Checkins() {
         errorTitle="Não foi possível carregar o histórico de check-ins"
         emptyTitle="Nenhum check-in ainda"
         emptyDescription="O primeiro aparece depois da primeira semana fechada com o plano publicado."
-        renderItem={(c) => (
-          <ListRow
-            title={weekRangeLabel(c)}
-            subtitle={`${formatAdjustment(c.adjustment_kcal) ?? 'sem mudança'} · ${c.status_label}`}
-            trailing={<Badge color={verdictTone(c.verdict)} variant="light">{c.verdict_label}</Badge>}
-          />
-        )}
+        renderItem={(c) => {
+          const gasto = expenditureHistoryLine(c);
+          const resumo = `${formatAdjustment(c.adjustment_kcal) ?? 'sem mudança'} · ${c.status_label}`;
+          return (
+            <ListRow
+              title={weekRangeLabel(c)}
+              subtitle={
+                gasto ? (
+                  <>
+                    {resumo}
+                    <span style={{ display: 'block' }}>
+                      {gasto.sentence} {gasto.recorded}
+                    </span>
+                  </>
+                ) : (
+                  resumo
+                )
+              }
+              trailing={<Badge color={verdictTone(c.verdict)} variant="light">{c.verdict_label}</Badge>}
+            />
+          );
+        }}
       />
     </>
   );

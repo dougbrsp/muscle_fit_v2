@@ -5,6 +5,7 @@ import { IconAlertTriangle, IconPlus } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { CheckinDayField } from '@/components/nutrition/CheckinDayField';
+import { ExpenditureCheckCard } from '@/components/nutrition/ExpenditureCheckCard';
 import { MyPlanView } from '@/components/nutrition/MyPlanView';
 import { NutritionLimitations } from '@/components/nutrition/NutritionLimitations';
 import { NutritionSubnav } from '@/components/nutrition/NutritionSubnav';
@@ -25,6 +26,7 @@ import {
   nutritionErrorInfo,
   nutritionKeys,
   planPreviewQuery,
+  refreshExpenditureCheck,
 } from '@/lib/nutrition-api';
 import { targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import type { NutritionLimitation, NutritionPlan, NutritionPlanSaved } from '@/lib/nutrition-types';
@@ -105,6 +107,7 @@ function PlanManager({
     setSelectedId(plan.id);
     setWarnings(plan.warnings ?? []);
     setNotice('Rascunho salvo. Confira o preview antes de publicar.');
+    refreshExpenditureCheck(qc);
     await qc.invalidateQueries({ queryKey: nutritionKeys.preview(plan.id) });
     await qc.invalidateQueries({ queryKey: nutritionKeys.plans(plan.user_id) });
   }
@@ -237,6 +240,7 @@ function PlanManager({
               setSelectedId(result.plan.id);
               setWarnings([]);
               setNotice(`Plano publicado. ${result.targets.length} meta(s) diária(s) calculada(s) a partir de hoje.`);
+              refreshExpenditureCheck(qc);
               await qc.invalidateQueries({ queryKey: nutritionKeys.plans(result.plan.user_id) });
               // O plano em vigor e o diário já lidos mostram as metas antigas: força a releitura.
               await Promise.all(targetsChangedKeys().map((queryKey) => qc.invalidateQueries({ queryKey })));
@@ -244,6 +248,9 @@ function PlanManager({
           />
         </Stack>
       )}
+
+      {/* No fim: carrega à parte (rota lenta) e não empurra o resto quando chega ou não se aplica. */}
+      {userId !== null && <ExpenditureCheckCard userId={userId} />}
     </Stack>
   );
 }

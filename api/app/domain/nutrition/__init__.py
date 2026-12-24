@@ -12,6 +12,8 @@ Módulos (um dono por regra):
 - `energy_expenditure`: kcal do treino (informada > MET; sem Keytel, D-K), TDEE.
 - `body_composition`: %G Marinha dos EUA (forma métrica em cm), MLG, FFMI, cintura/altura, peso-alvo.
 - `energy_density`: Hall 2008 / Forbes (kcal por kg de variação de peso).
+- `expenditure_check`: divergência entre o gasto estimado pelo plano e o indicado pela
+  ingestão e pela balança, com margem de 95% (#643; só leitura).
 - `strategy`: cutting / bulking / manutenção, faixas, defaults, alvo calórico.
 - `macros`: Atwater, fibra, divisão em gramas, proteína por refeição.
 - `carb_cycling`: distribuição semanal do carbo com média preservada; dias
@@ -90,6 +92,7 @@ from . import (  # noqa: F401  (reexport dos módulos do pacote)
     diary,
     energy_density,
     energy_expenditure,
+    expenditure_check,
     external_sources,
     food_text,
     label_photo,

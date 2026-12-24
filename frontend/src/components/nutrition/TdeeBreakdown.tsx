@@ -24,7 +24,14 @@ export function TdeeBreakdownLines({ breakdown }: { breakdown: NutritionTdeeBrea
   return (
     <Stack gap={4} data-testid="gasto-composicao-linhas">
       {breakdown.parts.map((parte) => (
-        <Line key={parte.code} label={parte.label} value={formatKcal(parte.kcal)} />
+        <div key={parte.code}>
+          <Line label={parte.label} value={formatKcal(parte.kcal)} />
+          {parte.detail_label && (
+            <Text size="xs" c="dimmed" data-testid="gasto-detalhe">
+              {parte.detail_label}
+            </Text>
+          )}
+        </div>
       ))}
       {breakdown.notes.map((nota) => (
         <Text key={nota.code} size="xs" c="dimmed" data-testid="gasto-nota">

@@ -30,6 +30,7 @@ from . import daily_target as dt_mod
 from . import dashboard as dash_mod
 from . import diary as diary_mod
 from . import energy_expenditure as ee_mod
+from . import expenditure_check as check_mod
 from . import external_sources as ext_mod
 from . import favorites as fav_mod
 from . import label_photo as lp_mod
@@ -1509,6 +1510,9 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "Há dia(s) com refeição registrada e sem meta calculada (a meta nasce ao abrir o diário do dia): "
         "ficam fora da aderência."
     ),
+    check_mod.LIMIT_TOO_FEW_ESTIMATED_DAYS: "Poucos dias com gasto estimado pelo app no período.",
+    check_mod.LIMIT_WINDOW_NOT_FILLED: "Ainda não há dias fechados suficientes para esta janela.",
+    check_mod.LIMIT_NO_VARIATION: "Pouca variação nos dados para calcular a margem de erro.",
     atdee_mod.LIMIT_WINDOW_TOO_SHORT: (
         f"Período curto para o gasto observado (mínimo de {atdee_mod.MIN_WINDOW_DAYS} dias)."
     ),
@@ -1855,6 +1859,93 @@ def projection_observed_source_label(kind: Any, window_days: Any) -> str:
     if kind == phases_mod.CURVE_SOURCE_SCREEN_PERIOD:
         return "ritmo do período selecionado na tela"
     return f"ritmo da janela passada de {window_days} dias" if window_days else "ritmo da janela passada"
+
+
+# #643 E2a: divergência entre o gasto estimado e o indicado pela balança (números: `expenditure_check`).
+EXPENDITURE_CHECK_STATUS_LABELS: Final[Mapping[check_mod.CheckStatus, str]] = {
+    check_mod.CheckStatus.INSUFFICIENT_DATA: "Sem dados para calibrar",
+    check_mod.CheckStatus.WITHIN_MARGIN: "Dentro da margem de erro",
+    check_mod.CheckStatus.ESTIMATE_ABOVE: "Estimativa do app acima do indicado pela balança",
+    check_mod.CheckStatus.ESTIMATE_BELOW: "Estimativa do app abaixo do indicado pela balança",
+}
+_EXPENDITURE_CHECK_VERDICTS: Final[Mapping[check_mod.CheckStatus, str]] = {
+    check_mod.CheckStatus.WITHIN_MARGIN: "A diferença está dentro da margem de erro.",
+    check_mod.CheckStatus.ESTIMATE_ABOVE: "A estimativa do app está acima do que a balança indica, além da margem de erro.",
+    check_mod.CheckStatus.ESTIMATE_BELOW: "A estimativa do app está abaixo do que a balança indica, além da margem de erro.",
+}
+_EXPENDITURE_CHECK_NUMBERS: Final[tuple[str, ...]] = ("estimated_kcal", "implied_kcal", "divergence_kcal", "margin_kcal")
+
+
+def _thousands(value: float) -> str:
+    return f"{value:,.0f}".replace(",", ".")
+
+
+def _last_days_title(days: Optional[int]) -> str:
+    if not days:
+        return "Período"
+    return "Último dia" if days == 1 else f"Últimos {days} dias"
+
+
+def expenditure_check_window(window: Mapping[str, Any]) -> dict[str, Any]:
+    """Janela com os textos. Aceita snapshot gravado: sem status conhecido ou sem número, é "sem dados"."""
+    numeros = {chave: window.get(chave) for chave in _EXPENDITURE_CHECK_NUMBERS}
+    status = next((s for s in _EXPENDITURE_CHECK_VERDICTS if s.value == window.get("status")), None)
+    if status is None or None in numeros.values():
+        status, numeros = check_mod.CheckStatus.INSUFFICIENT_DATA, dict.fromkeys(numeros)
+    dias = window.get("window_days")
+    periodo = f"nos últimos {dias} dias" if dias else "no período"
+    titulo = _last_days_title(dias)
+    usados = window.get("used_days")  # ausente em retrato antigo; 0 = janela não preenchida
+    cortada = bool(usados and dias and usados < dias)
+    trecho = f"no{'' if usados == 1 else 's'} {_last_days_title(usados).lower()}, desde a mudança de patamar do peso" if cortada else periodo
+    titulo_trecho = _last_days_title(usados) if cortada else titulo
+    motivos = limitation_items(window.get("limitations"))
+    calculada = status != check_mod.CheckStatus.INSUFFICIENT_DATA
+    if calculada:
+        frase = (
+            f"{trecho[0].upper()}{trecho[1:]}, o app estimou {_thousands(numeros['estimated_kcal'])} kcal/dia, e a "
+            f"balança indica {_thousands(numeros['implied_kcal'])} (± {_thousands(numeros['margin_kcal'])}). "
+            f"{_EXPENDITURE_CHECK_VERDICTS[status]}"
+        )
+    elif cortada and any(m["code"] == atdee_mod.LIMIT_WINDOW_TOO_SHORT for m in motivos):
+        titulo_trecho = titulo  # a frase fala da janela inteira; o título acompanha
+        frase = (
+            f"Sem dados para calibrar {periodo}. O peso mudou de patamar há poucos dias, e o trecho desde a mudança "
+            "ainda é curto para comparar."
+        )
+    else:
+        frase = " ".join([f"Sem dados para calibrar {trecho}.", *(m["label"] for m in motivos)])
+    imprecisa = calculada and bool(window.get("imprecise"))
+    return {
+        **window,
+        **numeros,
+        "status": status.value,
+        "status_label": EXPENDITURE_CHECK_STATUS_LABELS[status],
+        "title": titulo_trecho,
+        "sentence": frase,
+        "imprecise_label": "Janela curta: a leitura é imprecisa." if imprecisa else None,
+        "limitations": motivos,
+    }
+
+
+def expenditure_check_shadow_base(base: Mapping[str, Any]) -> dict[str, Any]:
+    nivel = CONFIDENCE_LEVEL_LABELS.get(base.get("confidence_level"))
+    kcal, dia = base.get("kcal"), base.get("last_update_day")
+    if kcal is None:
+        frase = "O estimador adaptativo ainda não tem um valor para comparar."
+    else:
+        detalhes = [f"confiança {nivel.lower()}"] if nivel else []
+        detalhes.append(f"atualizado em {_date_pt(dia)}" if dia else "ainda sem atualização pelos seus dados")
+        frase = (
+            f"Estimador adaptativo, só como referência: {_thousands(kcal)} kcal/dia ({', '.join(detalhes)}). "
+            "Este quadro não altera a sua meta."
+        )
+    return {**base, "confidence_level_label": nivel, "sentence": frase}
+
+
+def expenditure_check_recorded_label(generated_on: Optional[str]) -> str:
+    quando = f"em {_date_pt(generated_on)}" if generated_on else "no check-in"
+    return f"Valores registrados {quando}; o cálculo de hoje pode ser diferente."
 
 
 WEEKLY_BALANCE_MEAN_EXPENDITURE_LABEL = "Gasto médio dos dias em aberto"  # #598: rótulo do gasto médio da prévia semanal

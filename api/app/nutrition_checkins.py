@@ -34,6 +34,7 @@ from .db import get_conn
 from .db_helpers import connect_or_503
 from .domain.nutrition import ENGINE_VERSION
 from .domain.nutrition import dashboard as dash
+from .domain.nutrition import expenditure_check as check_mod
 from .domain.nutrition import labels as nutrition_labels
 from .domain.nutrition import weekly_checkin as wc
 from .domain.nutrition.plan import plan_in_force
@@ -44,6 +45,7 @@ from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
 from .nutrition_dashboard import MEAL_TOTALS_SQL, MUSCLE_WINDOW_SQL
 from .nutrition_energy_service import energy_key, horizon_days, load_history
+from .nutrition_expenditure_check import load_check
 from .nutrition_meals import day_totals
 from .nutrition_plans import _CURRENT_FOR_UPDATE_SQL, PUBLISHED, TABLE as PLANS_TABLE, _fetch_plan, insert_draft, publish_draft
 from .nutrition_schema import (
@@ -58,6 +60,7 @@ from .nutrition_schema import (
     require_plan_energy_columns,
 )
 from .nutrition_targets_service import (
+    PublishedPlans,
     load_published_plans,
     load_user_inputs,
     read_targets,
@@ -213,6 +216,9 @@ def checkin_public(row: dict[str, Any], today: date, *, detail: bool = True) -> 
                 "prescribed_weekly_deficit_kcal", "target_weekly_deficit_kcal", "executed_weekly_deficit_kcal",
             )
         }
+    # #643: o retrato do dia da geração (check-in anterior ou em que não se aplica: None)
+    divergencia = entradas.get("expenditure_check")
+    publico["expenditure_check"] = None if divergencia is None else check_mod.snapshot_public(divergencia)
     return publico
 
 
@@ -369,12 +375,17 @@ def _change_items(settings: Any, changes: dict[str, Any]) -> list[dict[str, Any]
 
 
 def _insert_checkin(
-    cur: Any, aluno: int, week_start: date, due: date, hoje: date, plan_id: int, settings: Any, inputs: wc.CheckinInputs
+    cur: Any, aluno: int, week_start: date, due: date, hoje: date, plan_id: int, settings: Any, inputs: wc.CheckinInputs,
+    published: Optional[PublishedPlans] = None,
 ) -> None:
     resultado = wc.evaluate_week(inputs)
     proposta = resultado.proposal
     expira = wc.proposal_expires_at(hoje) if proposta is not None else None
+    divergencia = load_check(cur, aluno, hoje, published)
     congelado = {
+        "expenditure_check": (
+            None if divergencia.check is None else check_mod.snapshot(divergencia.check, hoje, divergencia.tdee_mode)
+        ),
         "generated_on": hoje.isoformat(),
         "week_start": week_start.isoformat(),
         "strategy": settings.strategy.value,
@@ -466,7 +477,7 @@ def ensure_checkin(conn: Any, aluno: int, hoje: date) -> dict[str, Any]:
             return {**base, "none_reason": wc.NONE_PLAN_AFTER_WEEK}
         configuracao = planos.settings[ref.plan_id]
         entradas = _build_inputs(cur, aluno, ref.plan_id, configuracao, semana, hoje, planos.settings)
-        _insert_checkin(cur, aluno, semana, vencimento, hoje, ref.plan_id, configuracao, entradas)
+        _insert_checkin(cur, aluno, semana, vencimento, hoje, ref.plan_id, configuracao, entradas, planos)
         cur.execute(_BY_WEEK_SHARE_SQL, (aluno, semana))
         return {**base, "row": cur.fetchone()}
 
