@@ -6,7 +6,8 @@ check-in são dos donos que as rotas já usam. O passo do Intervals fica no hand
 
 Uma conexão por unidade de trabalho (a elegibilidade e cada passo): na Data API a transação só abre no construtor da
 conexão, e depois de `commit`/`rollback` ela grava em autocommit. Um commit por passo: a falha de um passo não desfaz os
-anteriores nem impede os seguintes ou os outros usuários, e a repetição é idempotente. `dry_run` executa e dá rollback em cada passo (um passo não enxerga o que o anterior faria).
+anteriores nem impede os outros usuários, mas encerra os passos seguintes daquele usuário (regra de `daily_routine`), e a
+repetição é idempotente. `dry_run` executa e dá rollback em cada passo (um passo não enxerga o que o anterior faria).
 Log só com id do usuário, passo e TIPO do erro, nunca a mensagem da exceção.
 """
 
@@ -75,13 +76,13 @@ def _default_conn_factory() -> Any:
     return get_conn()
 
 
-def _close_day(conn: Any, user_id: int, today: date, report: RoutineReport) -> bool:
+def _close_day(conn: Any, user_id: int, today: date) -> bool:
     with conn.cursor() as cur:
         adjustments.close_day(cur, user_id, day_to_close(today), source=CLOSE_SOURCE_AUTO)
     return True
 
 
-def _recompute_targets(conn: Any, user_id: int, today: date, report: RoutineReport) -> bool:
+def _recompute_targets(conn: Any, user_id: int, today: date) -> bool:
     with conn.cursor() as cur:
         ultimo = targets.last_target_date(cur, user_id)
     janela = routine_target_window(today, ultimo)
@@ -91,16 +92,14 @@ def _recompute_targets(conn: Any, user_id: int, today: date, report: RoutineRepo
     return True
 
 
-def _weekly_checkin(conn: Any, user_id: int, today: date, report: RoutineReport) -> bool:
+def _weekly_checkin(conn: Any, user_id: int, today: date) -> bool:
     with conn.cursor() as cur:
         if not checkins.tables_ready(cur):
             return False
-    criado = checkins.ensure_checkin(conn, user_id, today)["created"]
-    report.checkins_created += int(criado)
-    return criado
+    return checkins.ensure_checkin(conn, user_id, today)["created"]
 
 
-_STEPS: dict[RoutineStep, Callable[[Any, int, date, RoutineReport], bool]] = {
+_STEPS: dict[RoutineStep, Callable[[Any, int, date], bool]] = {
     RoutineStep.CLOSE_DAY: _close_day,
     RoutineStep.RECOMPUTE_TARGETS: _recompute_targets,
     RoutineStep.WEEKLY_CHECKIN: _weekly_checkin,
@@ -137,7 +136,8 @@ def _candidates(factory: Callable[[], Any], user_ids: Optional[Sequence[int]]) -
             cur.execute(CANDIDATES_SQL, (targets.PUBLISHED,))
             ids = [int(row["id"]) for row in cur.fetchall() or []]
     finally:
-        conn.close()
+        with suppress(Exception):  # a lista já foi lida (ou o erro da leitura é o que vale)
+            conn.close()
     if user_ids:
         pedidos = {int(value) for value in user_ids}
         ids = [value for value in ids if value in pedidos]
@@ -162,12 +162,13 @@ def _run_user(
     for step in steps:
         try:
             with _unit_of_work(factory, commit=not report.dry_run) as conn:
-                feito = _STEPS[step](conn, user_id, hoje, report)
-        except Exception as exc:  # noqa: BLE001 - um passo não derruba os seguintes
+                feito = _STEPS[step](conn, user_id, hoje)
+        except Exception as exc:  # noqa: BLE001 - os outros usuários seguem
             _fail(report, user_id, step.value, exc)
-            continue
-        if feito:
+            return
+        if feito:  # já depois do commit (no `dry_run`, do rollback)
             report.steps_done[step.value] = report.steps_done.get(step.value, 0) + 1
+            report.checkins_created += int(step is RoutineStep.WEEKLY_CHECKIN)
 
 
 def run_routine(

@@ -132,9 +132,14 @@ def test_sem_plano_vigente_ou_inativo_fica_de_fora(banco):
     assert _rodar(banco).users_eligible == 0 and banco.closures == {}
 
 
-def test_falha_de_um_passo_nao_impede_os_seguintes_nem_os_outros_usuarios(banco, monkeypatch, caplog):
+def _com_outro(banco):
     banco.users[OUTRO] = {"id": OUTRO, "username": "outro"}
     banco.add_plan(OUTRO, status="published", effective_from=HOJE - timedelta(days=40), published_at=datetime(2026, 9, 1))
+
+
+def test_falha_no_fechamento_encerra_so_aquele_usuario_e_a_repeticao_completa(banco, monkeypatch, caplog):
+    _com_outro(banco)
+    antes = copy.deepcopy(banco.targets)
     original = adj.close_day
 
     def quebra_o_aluno(cur, user_id, day, source):
@@ -143,17 +148,96 @@ def test_falha_de_um_passo_nao_impede_os_seguintes_nem_os_outros_usuarios(banco,
             raise RuntimeError("segredo-do-banco")
 
     monkeypatch.setattr(adj, "close_day", quebra_o_aluno)
+    rodados = []
+    for step, passo in list(rotina._STEPS.items()):
+        monkeypatch.setitem(rotina._STEPS, step, lambda *a, s=step, p=passo: rodados.append((a[1], s.value)) or p(*a))
     with caplog.at_level(logging.INFO, logger="musclefit.events"):
         relatorio = _rodar(banco)
 
+    assert ALUNO < OUTRO  # o que falha é atendido antes
     assert [(f.user_id, f.step, f.reason_code) for f in relatorio.failures] == [(ALUNO, "close_day", "RuntimeError")]
-    assert list(banco.closures) == [(OUTRO, ONTEM)]  # rollback do aluno; o outro segue
-    assert relatorio.steps_done["recompute_targets"] >= 1 and relatorio.checkins_created >= 1
-    assert ALUNO in {linha["user_id"] for linha in banco.checkins.values()}  # o passo seguinte do mesmo usuário grava
+    assert rodados == [(ALUNO, "close_day"), *[(OUTRO, passo) for passo in (*NOITE_COMUM, "weekly_checkin")]]
+    assert list(banco.closures) == [(OUTRO, ONTEM)]
+    assert {k: v for k, v in banco.targets.items() if k in antes} == antes
+    assert [linha["user_id"] for linha in banco.checkins.values()] == [OUTRO]
+    assert relatorio.steps_done["close_day"] == 1 and relatorio.checkins_created == 1
     assert "nutrition_routine.step_failed" in caplog.text and "segredo-do-banco" not in caplog.text
 
+    monkeypatch.setattr(adj, "close_day", original)
+    repeticao = _rodar(banco)
+    assert repeticao.failures == [] and repeticao.checkins_created == 1
+    assert sorted(banco.closures) == [(ALUNO, ONTEM), (OUTRO, ONTEM)]
+    assert sorted(linha["user_id"] for linha in banco.checkins.values()) == [ALUNO, OUTRO]
 
-def test_falha_ao_abrir_a_conexao_de_um_passo_nao_derruba_os_outros(banco):
+
+def test_falha_no_recalculo_mantem_o_fechamento_e_nao_gera_o_checkin(banco, monkeypatch):
+    def quebra(*args, **kwargs):
+        raise RuntimeError("falha")
+
+    monkeypatch.setattr(svc, "ensure_daily_targets", quebra)
+    relatorio = _rodar(banco)
+    assert [f.step for f in relatorio.failures] == ["recompute_targets"]
+    assert list(banco.closures) == [(ALUNO, ONTEM)] and banco.checkins == {} and relatorio.checkins_created == 0
+
+
+def test_commit_que_falha_restaura_o_estado_e_nao_conta_o_checkin(banco):
+    antes = {nome: copy.deepcopy(getattr(banco, nome)) for nome in _ESTADO}
+    abertas = []
+
+    class _SemCommit(_Conn):
+        def commit(self):
+            raise ConnectionError("commit")
+
+    def factory():
+        abertas.append(None)
+        return (_SemCommit if len(abertas) == 3 else _Conn)(banco)  # candidatos, elegibilidade, `weekly_checkin`
+
+    relatorio = rotina.run_routine("catch_up", conn_factory=factory, today_for=lambda conn, uid: HOJE)
+    assert [(f.step, f.reason_code) for f in relatorio.failures] == [("weekly_checkin", "ConnectionError")]
+    assert relatorio.checkins_created == 0 and relatorio.steps_done == {}
+    assert {nome: getattr(banco, nome) for nome in _ESTADO} == antes
+
+
+def test_catch_up_depois_de_noturnas_que_falharam_gera_o_checkin(banco, monkeypatch):
+    def quebra(*args, **kwargs):
+        raise RuntimeError("falha")
+
+    monkeypatch.setattr(adj, "close_day", quebra)
+    for _ in range(3):  # a original e as 2 repetições da AWS
+        assert _rodar(banco).failures
+    assert banco.checkins == {}
+    relatorio = _rodar(banco, "catch_up")
+    assert relatorio.failures == [] and relatorio.checkins_created == 1 and banco.closures == {}
+
+
+def test_erro_ao_fechar_a_conexao_dos_candidatos_nao_derruba_a_rotina(banco):
+    abertas = []
+
+    class _CloseQuebra(_Conn):
+        def close(self):
+            raise ConnectionError("close")
+
+    def factory():
+        abertas.append(None)
+        return (_CloseQuebra if len(abertas) == 1 else _Conn)(banco)
+
+    relatorio = rotina.run_routine("nightly", conn_factory=factory, today_for=lambda conn, uid: HOJE)
+    assert relatorio.failures == [] and relatorio.checkins_created == 1
+
+
+def test_erro_de_leitura_dos_candidatos_nao_e_trocado_pelo_do_close(banco):
+    class _LeituraEClose(_Conn):
+        def cursor(self):
+            raise RuntimeError("leitura")
+
+        def close(self):
+            raise ConnectionError("close")
+
+    with pytest.raises(RuntimeError, match="leitura"):
+        rotina.run_routine("nightly", conn_factory=lambda: _LeituraEClose(banco))
+
+
+def test_falha_ao_abrir_a_conexao_de_um_passo_encerra_os_seguintes(banco):
     abertas = []
 
     def factory():
@@ -164,7 +248,7 @@ def test_falha_ao_abrir_a_conexao_de_um_passo_nao_derruba_os_outros(banco):
 
     relatorio = rotina.run_routine("nightly", conn_factory=factory, today_for=lambda conn, uid: HOJE)
     assert [(f.step, f.reason_code) for f in relatorio.failures] == [("close_day", "ConnectionError")]
-    assert banco.closures == {} and len(banco.checkins) == 1 and relatorio.checkins_created == 1
+    assert banco.closures == {} and banco.checkins == {} and relatorio.checkins_created == 0
 
 
 def test_cada_usuario_usa_o_proprio_hoje(banco):
@@ -189,7 +273,7 @@ def test_leitura_sem_a_coluna_149_mantem_os_fechamentos_como_manuais(banco, capl
     assert (ALUNO, HOJE) in banco.closures
     relatorio = _rodar(banco)
     assert [f.reason_code for f in relatorio.failures] == ["ClosureSourceColumnMissing"]
-    assert relatorio.checkins_created == 1
+    assert relatorio.checkins_created == 0 and banco.checkins == {}
 
 
 def test_closure_da_rota_do_dia_traz_origem_e_rotulo(banco):
@@ -219,7 +303,7 @@ def _handler(monkeypatch, *, sync_erro=None, falhas=()):
 
 @pytest.mark.parametrize(
     ("evento", "execucao"),
-    [({}, ("catch_up", None, False)), ({"run": "nightly", "user_ids": [2], "dry_run": True}, ("nightly", [2], True))],
+    [({}, ("catch_up", None, False)), (None, ("catch_up", None, False)), ({"run": "nightly", "user_ids": [2], "dry_run": True}, ("nightly", [2], True))],
 )
 def test_handler_escolhe_a_execucao_e_sincroniza_antes(monkeypatch, evento, execucao):
     chamadas = _handler(monkeypatch)
@@ -252,6 +336,12 @@ def test_handler_termina_com_erro_quando_um_passo_falha_ou_o_sync_nao_lista(monk
         {"run": "nightly", "user_ids": [True]},
         {"run": "nightly", "user_ids": [2.5]},
         {"run": "nightly", "user_ids": ["12"]},
+        {"run": "nightly", "days": True},
+        {"run": "nightly", "days": 7.5},
+        {"run": "nightly", "days": "7"},
+        [],
+        ["nightly"],
+        "nightly",
     ],
 )
 def test_handler_recusa_evento_ambiguo_antes_de_qualquer_escrita(monkeypatch, evento):
