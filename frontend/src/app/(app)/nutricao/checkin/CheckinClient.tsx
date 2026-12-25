@@ -7,12 +7,13 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { CheckinReview } from '@/components/nutrition/CheckinReview';
 import { ExpenditureCheckCard } from '@/components/nutrition/ExpenditureCheckCard';
+import { MacroHeatmap } from '@/components/nutrition/MacroHeatmap';
 import { NutritionLimitations } from '@/components/nutrition/NutritionLimitations';
 import { NutritionSubnav } from '@/components/nutrition/NutritionSubnav';
 import { apiFetch } from '@/lib/api';
 import type { SessionUser } from '@/lib/auth';
 import { nutritionErrorInfo, refreshExpenditureCheck } from '@/lib/nutrition-api';
-import { acceptCheckin, checkinKeys, declineCheckin, fetchCheckin } from '@/lib/nutrition-checkin';
+import { acceptCheckin, checkinKeys, checkinReviewQuery, declineCheckin } from '@/lib/nutrition-checkin';
 import { targetsChangedKeys } from '@/lib/nutrition-plan-form';
 import { usePresentationSlot } from '@/lib/presentation-slots';
 
@@ -33,8 +34,7 @@ export function CheckinClient() {
   const currentUserQuery = useQuery({ queryKey: ['current-user'], queryFn: fetchCurrentUser, staleTime: 60_000, retry: false });
 
   const consulta = useQuery({
-    queryKey: checkinKeys.current(),
-    queryFn: () => fetchCheckin(),
+    ...checkinReviewQuery,
     enabled: currentUserQuery.isSuccess,
     retry: false,
   });
@@ -127,6 +127,7 @@ export function CheckinClient() {
           onDecline={() => recusar.mutate(checkin.id)}
         />
       )}
+      <MacroHeatmap heatmap={consulta.data?.macro_heatmap} />
       {currentUserQuery.isSuccess && <ExpenditureCheckCard userId={null} />}
     </Stack>
   );

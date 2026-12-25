@@ -6,6 +6,7 @@ plano); usuário comum nunca alcança o de outro (403 por `user_id`, 404 por id)
                                             pela rotina diária (`nutrition_daily_routine`, #643)
                                             ou ao abrir o app, se ainda não existe: D8) ou o motivo de não haver; é a
                                             leitura leve da home: com a linha gravada são 2 SELECTs
+                                            (`include_macro_heatmap=true` acrescenta o `macro_heatmap`, +2 SELECTs, #669)
 - `GET  /checkins?user_id=&limit=`          histórico
 - `POST /checkins/{id}/accept`              publica uma NOVA versão do plano com as metas propostas (o mesmo
                                             caminho de `POST /plans/{id}/publish`); repetir é idempotente; proposta
@@ -41,7 +42,7 @@ from .domain.nutrition import weekly_checkin as wc
 from .domain.nutrition.plan import plan_in_force
 from .domain.nutrition.subject import resolve_subject
 from .domain.steps import STEPS_AVG_WINDOW_DAYS
-from .domain.nutrition.weekly_budget import intake_macros, target_macros
+from .domain.nutrition.weekly_budget import intake_macros, macro_heatmap, target_macros
 from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
 from .nutrition_dashboard import MEAL_TOTALS_SQL, MUSCLE_WINDOW_SQL
@@ -247,6 +248,29 @@ def _read_weekday(cur: Any, aluno: int) -> Optional[int]:
 # ---------------------------------------------------------------------------
 
 
+def _row_target(linha: Optional[dict[str, Any]]) -> Any:
+    """Linha de meta gravada como `MacroTargets` (`None` sem meta)."""
+    if linha is None:
+        return None
+    return target_macros(_num(linha.get("kcal_target")), _num(linha.get("protein_g")), _num(linha.get("carbs_g")),
+                         _num(linha.get("fat_g")), _num(linha.get("fiber_g")))
+
+
+def _read_days(cur: Any, aluno: int, dias: tuple[date, ...]) -> tuple[dict[Optional[date], dict[str, Any]], list[Any]]:
+    """Metas gravadas por dia e o total das refeições de cada um dos `dias`."""
+    metas = {_as_date(linha["local_date"]): linha for linha in read_targets(cur, aluno, dias[0], dias[-1])}
+    cur.execute(MEAL_TOTALS_SQL, (aluno, dias[0], dias[-1]))
+    refeicoes = list(cur.fetchall() or [])
+    return metas, [day_totals(grupo) for grupo in dash.group_by_day(dias, ((_as_date(r["local_date"]), r) for r in refeicoes))]
+
+
+def _macro_heatmap(cur: Any, aluno: int, due: date) -> Optional[dict[str, Any]]:
+    """#669: recalculado na leitura (nada é gravado); a janela e as faixas são dos motores."""
+    dias = wc.trailing_week_dates(due)
+    metas, totais = _read_days(cur, aluno, dias)
+    return nutrition_labels.macro_heatmap_public(macro_heatmap(dias, [_row_target(metas.get(dia)) for dia in dias], totais))
+
+
 def _build_inputs(
     cur: Any, aluno: int, plan_id: int, settings: Any, week_start: date, hoje: date, plan_settings: Optional[dict[int, Any]] = None
 ) -> wc.CheckinInputs:
@@ -256,15 +280,10 @@ def _build_inputs(
     # do gasto nem o automático o Intervals (o check-in lê o gasto gravado nas metas).
     entradas = load_user_inputs(cur, aluno, dias[0], hoje, hoje)
     fim = dias[-1]
-    metas = {
-        _as_date(linha["local_date"]): linha for linha in read_targets(cur, aluno, dias[0], fim)
-    }
-    cur.execute(MEAL_TOTALS_SQL, (aluno, dias[0], fim))
-    refeicoes = list(cur.fetchall() or [])
+    metas, totais = _read_days(cur, aluno, dias)
     cur.execute(MUSCLE_WINDOW_SQL, (aluno, dias[0], fim))
     musculos = list(cur.fetchall() or [])
     series = entradas.series
-    totais = [day_totals(grupo) for grupo in dash.group_by_day(dias, ((_as_date(r["local_date"]), r) for r in refeicoes))]
     pesos = dash.last_by_day(dias, ((r.local_date, r.number) for r in series.weight))
     gorduras = dash.positive_series(dash.last_by_day(dias, ((r.local_date, r.value) for r in series.bioimpedance_body_fat)))
     massas = dash.positive_series(
@@ -273,12 +292,7 @@ def _build_inputs(
     lista: list[wc.CheckinDay] = []
     for i, dia in enumerate(dias):
         linha = metas.get(dia)
-        alvo = (
-            None
-            if linha is None
-            else target_macros(_num(linha.get("kcal_target")), _num(linha.get("protein_g")), _num(linha.get("carbs_g")),
-                               _num(linha.get("fat_g")), _num(linha.get("fiber_g")))
-        )
+        alvo = _row_target(linha)
         id_dia = None if linha is None or linha.get("plan_id") is None else int(linha["plan_id"])
         config_dia = (plan_settings or {}).get(id_dia) if id_dia != plan_id else settings
         lista.append(
@@ -493,6 +507,7 @@ def ensure_checkin(conn: Any, aluno: int, hoje: date) -> dict[str, Any]:
 def get_checkin(
     request: Request,
     user_id: Optional[int] = Query(default=None),
+    include_macro_heatmap: bool = Query(default=False),
     identity: Identity = Depends(require_permission("nutricao.checkin", "ver")),
 ):
     """Sem as tabelas do check-in (o código novo atende antes da migração 103) a leitura responde 200 com
@@ -505,8 +520,12 @@ def get_checkin(
             pronto = tables_ready(cur)
             usuario = fetch_target_user(cur, aluno)
         hoje = _today_for(conn, aluno)
+        mapa_de_calor = None
         if pronto:
             achado = ensure_checkin(conn, aluno, hoje)
+            if include_macro_heatmap:  # sob demanda (#669): o card da página inicial não paga essas leituras
+                with conn.cursor() as cur:
+                    mapa_de_calor = _macro_heatmap(cur, aluno, achado["due_date"])
         else:
             vencimento = wc.due_day(hoje)
             achado = {
@@ -523,6 +542,7 @@ def get_checkin(
         "week_start": achado["week_start"].isoformat(),
         "week_end": wc.week_end(achado["week_start"]).isoformat(),
         "checkin": None if linha is None else checkin_public(linha, hoje),
+        "macro_heatmap": mapa_de_calor,
         "none_items": nutrition_labels.limitation_items([achado["none_reason"]] if achado["none_reason"] else []),
     }
 

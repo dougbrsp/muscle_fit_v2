@@ -114,6 +114,46 @@ export type CheckinWeekdayOption = { value: number; label: string };
 
 export type CheckinSettings = { weekday: number; weekday_label: string; is_default: boolean };
 
+export type MacroStatus = 'on_target' | 'near' | 'off';
+export type MacroDirection = 'below' | 'above';
+export type MacroDayState = 'logged' | 'no_meal' | 'incomplete' | 'no_target';
+
+/** `percent` já vem arredondado sem contradizer a faixa; `share` só desenha a barra. Ausente em backend antigo. */
+export type MacroHeatmapExtreme = { share: number; percent?: number | null; local_date: string };
+
+export type MacroHeatmapNutrient = {
+  field: string;
+  label: string;
+  short_label: string;
+  rule_text: string;
+  average: { share: number | null; percent?: number | null; status: MacroStatus | null; direction: MacroDirection | null; days: number };
+  min: MacroHeatmapExtreme | null;
+  max: MacroHeatmapExtreme | null;
+  /** Dias fora da média, com o texto pronto. */
+  excluded?: { state: MacroDayState; days: number; label: string }[];
+};
+
+export type MacroHeatmapCell = {
+  field: string;
+  share: number | null;
+  percent?: number | null;
+  target: number | null;
+  intake: number | null;
+  status: MacroStatus | null;
+  direction: MacroDirection | null;
+  state: MacroDayState;
+  state_label: string | null;
+};
+
+/** Mapa de calor dos 7 dias antes do check-in (#669): faixas, médias e textos prontos do motor. */
+export type MacroHeatmapData = {
+  date_from: string;
+  date_to: string;
+  nutrients: MacroHeatmapNutrient[];
+  days: { local_date: string; state: MacroDayState; state_label: string | null; cells: MacroHeatmapCell[] }[];
+  legend: { status: MacroStatus; label: string }[];
+};
+
 export type CheckinResponse = {
   user: { id: number; username: string; full_name: string | null };
   today: string;
@@ -125,6 +165,8 @@ export type CheckinResponse = {
   checkin: Checkin | null;
   /** Por que não há check-in (sem plano, plano mais novo que a semana). */
   none_items: NutritionLimitation[];
+  /** Só com `include_macro_heatmap=true`; ausente em backend antigo. */
+  macro_heatmap?: MacroHeatmapData | null;
 };
 
 export type CheckinHistoryResponse = {
@@ -146,6 +188,8 @@ export type CheckinDeclineResponse = { checkin: Checkin; already_declined: boole
 export const checkinKeys = {
   all: ['nutrition-checkin'] as const,
   current: () => ['nutrition-checkin', 'current'] as const,
+  /** Tela do check-in (com o mapa de calor): cache próprio, fora do `current()` do card. */
+  review: () => ['nutrition-checkin', 'review'] as const,
   history: () => ['nutrition-checkin', 'history'] as const,
   settings: (userId: number | null) => ['nutrition-checkin', 'settings', userId ?? 'me'] as const,
 };
@@ -155,9 +199,17 @@ function withUser(path: string, userId: number | null): string {
 }
 
 /** Check-in e histórico são SEMPRE do usuário logado (sem `user_id`). */
-export function fetchCheckin(): Promise<CheckinResponse> {
-  return apiFetch<CheckinResponse>('/nutrition/checkin');
+export function fetchCheckin(options?: { macroHeatmap?: boolean }): Promise<CheckinResponse> {
+  return apiFetch<CheckinResponse>(options?.macroHeatmap ? '/nutrition/checkin?include_macro_heatmap=true' : '/nutrition/checkin');
 }
+
+/** Consulta da tela `/nutricao/checkin`: a única que pede o mapa de calor. */
+export const checkinReviewQuery = {
+  queryKey: checkinKeys.review(),
+  queryFn: () => fetchCheckin({ macroHeatmap: true }),
+  // O mapa é recalculado na leitura e editar uma refeição não invalida `checkinKeys`.
+  staleTime: 0,
+};
 
 export function fetchCheckinHistory(): Promise<CheckinHistoryResponse> {
   return apiFetch<CheckinHistoryResponse>('/nutrition/checkins');

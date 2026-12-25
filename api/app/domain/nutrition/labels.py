@@ -1045,6 +1045,70 @@ def _decimal(value: float) -> str:
     return f"{value:g}".replace(".", ",")
 
 
+# Mapa de calor do check-in (#669): faixas, estados e a regra de cada nutriente.
+MACRO_BAND_LABELS: Final[Mapping[str, str]] = {wb_mod.BAND_ON_TARGET: "No alvo", wb_mod.BAND_NEAR: "Perto", wb_mod.BAND_OFF: "Longe"}
+MACRO_CELL_STATE_LABELS: Final[Mapping[str, str]] = {
+    wb_mod.CELL_NO_MEAL: "Sem refeição",
+    wb_mod.CELL_INCOMPLETE: "Total incompleto",
+    wb_mod.CELL_NO_TARGET: "Sem meta",
+}
+
+
+# Cabeçalho das colunas em tela estreita (360 px).
+MACRO_SHORT_LABELS: Final[Mapping[str, str]] = {
+    wb_mod.ENERGY_FIELD: "kcal",
+    wb_mod.PROTEIN_FIELD: "Prot.",
+    wb_mod.CARB_FIELD: "Carb.",
+    wb_mod.FAT_FIELD: "Gord.",
+    wb_mod.FIBER_FIELD: "Fibra",
+}
+
+
+# Dias fora da média: o que vem depois de "1 dia" / "N dias".
+MACRO_EXCLUDED_LABELS: Final[Mapping[str, str]] = {
+    wb_mod.CELL_INCOMPLETE: "com total incompleto: há alimento com dado faltando no cadastro",
+    wb_mod.CELL_NO_MEAL: "sem refeição",
+    wb_mod.CELL_NO_TARGET: "sem meta",
+}
+
+
+def macro_excluded_text(state: str, days: int) -> str:
+    return f"{days} {'dia' if days == 1 else 'dias'} {MACRO_EXCLUDED_LABELS[state]}"
+
+
+def macro_rule_text(field: str) -> str:
+    no_alvo, perto = wb_mod.band_limits(field)
+    if field in wb_mod.MINIMUM_ONLY_FIELDS:
+        return f"No alvo a partir de {_percent(no_alvo)} da meta; perto a partir de {_percent(perto)}."
+    return f"No alvo até {_percent(no_alvo)} para mais ou para menos; perto até {_percent(perto)}."
+
+
+def macro_heatmap_public(heatmap: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """O retorno de `weekly_budget.macro_heatmap` com os rótulos, o texto da regra e a legenda."""
+    if heatmap is None:
+        return None
+    nomes = {campo.code: campo.label for campo in RDC429_FIELDS}
+
+    def estado(item: dict[str, Any]) -> dict[str, Any]:
+        return {**item, "state_label": MACRO_CELL_STATE_LABELS.get(item["state"])}
+
+    return {
+        **heatmap,
+        "nutrients": [
+            {
+                **n,
+                "label": nomes[n["field"]],
+                "short_label": MACRO_SHORT_LABELS[n["field"]],
+                "rule_text": macro_rule_text(n["field"]),
+                "excluded": [{**e, "label": macro_excluded_text(e["state"], e["days"])} for e in n["excluded"]],
+            }
+            for n in heatmap["nutrients"]
+        ],
+        "days": [{**estado(dia), "cells": [estado(c) for c in dia["cells"]]} for dia in heatmap["days"]],
+        "legend": [{"status": faixa, "label": MACRO_BAND_LABELS[faixa]} for faixa in wb_mod.BANDS],
+    }
+
+
 # Código de limitação/clamp/erro -> texto exibido. Número no texto vem do dono.
 LIMITATION_LABELS: Final[Mapping[str, str]] = {
     # Receita (L37): erros e limitações do motor; os três `recipe_ingredient_*` são da rota (`nutrition_recipes`).

@@ -1177,6 +1177,12 @@ def due_day(today: date, weekday: int = DEFAULT_CHECKIN_WEEKDAY) -> date:
     return today - timedelta(days=(today.weekday() - weekday) % DAYS_PER_WEEK)
 
 
+def trailing_week_dates(due: date) -> tuple[date, ...]:
+    """Os 7 dias que terminam na véspera de `due` (mapa de calor, #669): não é a semana segunda a domingo quando o
+    check-in é em outro dia."""
+    return tuple(due - timedelta(days=DAYS_PER_WEEK - i) for i in range(DAYS_PER_WEEK))
+
+
 def closed_week_start(due: date) -> date:
     """Segunda-feira da semana FECHADA que o check-in de `due` avalia: a semana anterior à semana de `due`."""
     return due - timedelta(days=due.weekday() + DAYS_PER_WEEK)
