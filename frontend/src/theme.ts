@@ -2,6 +2,7 @@ import {
   createTheme,
   virtualColor,
   type CSSVariablesResolver,
+  type ListProps,
   type MantineColorsTuple,
 } from '@mantine/core';
 
@@ -363,7 +364,7 @@ function isPrimaryFilled(props: { variant?: string; color?: string }): boolean {
 }
 
 // `components`: só ganham classes `mf-*`; as regras delas vivem em
-// `globals.css` escopadas ao claro, então o escuro não muda.
+// `globals.css` escopadas ao claro, então o escuro não muda. Exceção: `List`, nos dois esquemas.
 export const theme = createTheme({
   primaryColor: 'mf',
   primaryShade: { light: 7, dark: 8 },
@@ -403,5 +404,14 @@ export const theme = createTheme({
     Badge: { classNames: { root: 'mf-badge' } },
     Tooltip: { classNames: { tooltip: 'mf-tooltip' } },
     Notification: { classNames: { root: 'mf-notification' } },
+    // #670: o `li` é `nowrap` e o wrapper `inline-flex` chegava a 100% ao lado do marcador, cortando o texto.
+    // O padding no fim do `li` reserva o marcador sem movê-lo, e a caixa do texto não passa do `li`.
+    // shortcut: texto que caberia por pouco em uma linha pode passar a duas; `ol` com 1000+ itens pede mais.
+    List: {
+      styles: (_theme: unknown, props: ListProps) => {
+        if (props.listStyleType === 'none' || props.icon) return {};
+        return { item: { paddingInlineEnd: props.type === 'ordered' ? '2.75em' : '1.43em' } };
+      },
+    },
   },
 });
