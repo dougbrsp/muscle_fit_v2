@@ -21,6 +21,11 @@ Diário (Lote L4, mapa §52):
   e ingestão / meta (`share`), só com meta e ingestão COMPLETA daquele
   nutriente; e o balanço energético ingestão − gasto (TDEE da meta).
 - `week_report` reúne orçamento, banco e aderência da semana do diário.
+- Mapa de calor do check-in (#669, `macro_heatmap`): por dia e nutriente, a fração
+  da meta com a faixa (no alvo / perto / longe) e o resumo da janela. Os limites
+  são comparados em kcal/g. A janela é de quem chama (`weekly_checkin.trailing_week_dates`).
+  Meta zero não dá fração: fica fora da média aqui, mas continua contada em
+  `weekly_adherence`.
 
 Módulo PURO: sem banco, sem FastAPI, sem I/O.
 """
@@ -29,6 +34,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any, Final, Optional, Sequence
 
 from .anthropometrics import non_negative_number, positive_number
@@ -42,6 +48,14 @@ MAX_WEEKLY_BANK_SHARE: Final[float] = 0.05
 ADHERENCE_KCAL_TOLERANCE_SHARE: Final[float] = 0.05
 ADHERENCE_PROTEIN_MIN_SHARE: Final[float] = 0.90
 MIN_LOGGED_DAYS_FOR_WEEK: Final[int] = 5
+# Faixas do mapa de calor (#669): defaults de desenho, sem fonte bibliográfica. O "no alvo" das kcal é
+# `ADHERENCE_KCAL_TOLERANCE_SHARE` e o da proteína é `ADHERENCE_PROTEIN_MIN_SHARE`.
+# Os dois abaixo só coincidem no valor com o banco diário e o mínimo de proteína: são conceitos separados.
+MACRO_BAND_KCAL_NEAR_SHARE: Final[float] = 0.10
+MACRO_BAND_FIBER_ON_TARGET_SHARE: Final[float] = 0.90
+MACRO_BAND_CARB_FAT_ON_TARGET_SHARE: Final[float] = 0.10
+MACRO_BAND_CARB_FAT_NEAR_SHARE: Final[float] = 0.20
+MACRO_BAND_MINIMUM_NEAR_SHARE: Final[float] = 0.80
 
 CLAMP_DAILY_CARRYOVER = "max_daily_carryover_share"
 CLAMP_WEEKLY_BANK = "max_weekly_bank_share"
@@ -500,3 +514,177 @@ def week_progress(
         days=tuple(linhas),
         limitations=tuple(limitacoes),
     )
+
+
+# ---------------------------------------------------------------------------
+# Mapa de calor do check-in (#669): fração da meta por dia e nutriente
+# ---------------------------------------------------------------------------
+
+BAND_ON_TARGET = "on_target"
+BAND_NEAR = "near"
+BAND_OFF = "off"
+BANDS: Final[tuple[str, ...]] = (BAND_ON_TARGET, BAND_NEAR, BAND_OFF)
+DIRECTION_BELOW = "below"
+DIRECTION_ABOVE = "above"
+CELL_LOGGED = "logged"
+CELL_NO_MEAL = "no_meal"
+CELL_INCOMPLETE = "incomplete"
+CELL_NO_TARGET = "no_target"
+
+# Só mínimo: passar da meta continua no alvo.
+MINIMUM_ONLY_FIELDS: Final[tuple[str, ...]] = (PROTEIN_FIELD, FIBER_FIELD)
+
+
+def band_limits(field: str) -> tuple[float, float]:
+    """(limite do "no alvo", limite do "perto"): fração mínima da meta nos `MINIMUM_ONLY_FIELDS`, tolerância para
+    os dois lados nos demais."""
+    if field == ENERGY_FIELD:
+        return ADHERENCE_KCAL_TOLERANCE_SHARE, MACRO_BAND_KCAL_NEAR_SHARE
+    if field == PROTEIN_FIELD:
+        return ADHERENCE_PROTEIN_MIN_SHARE, MACRO_BAND_MINIMUM_NEAR_SHARE
+    if field == FIBER_FIELD:
+        return MACRO_BAND_FIBER_ON_TARGET_SHARE, MACRO_BAND_MINIMUM_NEAR_SHARE
+    if field in (CARB_FIELD, FAT_FIELD):
+        return MACRO_BAND_CARB_FAT_ON_TARGET_SHARE, MACRO_BAND_CARB_FAT_NEAR_SHARE
+    raise KeyError(field)
+
+
+def _ate(valor: float, limite: float) -> bool:
+    """`valor <= limite` em kcal/g. A diferença é arredondada a 6 casas porque o produto da fração pela meta traz
+    ruído de ponto flutuante (ex.: 1,05 × meta) e o valor exatamente no limite cairia na faixa errada."""
+    return round(valor - limite, 6) <= 0
+
+
+def macro_band(field: str, intake: float, target: float) -> tuple[str, Optional[str]]:
+    """(faixa, direção) da ingestão contra a meta (> 0) do nutriente; direção só fora do alvo."""
+    no_alvo, perto = band_limits(field)
+    if field in MINIMUM_ONLY_FIELDS:
+        if _ate(no_alvo * target, intake):
+            return BAND_ON_TARGET, None
+        return (BAND_NEAR if _ate(perto * target, intake) else BAND_OFF), DIRECTION_BELOW
+    desvio = abs(intake - target)
+    if _ate(desvio, no_alvo * target):
+        return BAND_ON_TARGET, None
+    faixa = BAND_NEAR if _ate(desvio, perto * target) else BAND_OFF
+    return faixa, DIRECTION_BELOW if intake < target else DIRECTION_ABOVE
+
+
+def display_percent(share: float, direction: Optional[str], step: str = "1") -> float:
+    """Percentual para exibir sem contradizer a faixa: no alvo (sem direção), arredondamento comum; fora, para LONGE
+    da meta. O `round(…, 6)` tira o ruído do ponto flutuante. `step`: "1" (inteiro) ou "0.1"."""
+    modo = {None: ROUND_HALF_UP, DIRECTION_BELOW: ROUND_FLOOR, DIRECTION_ABOVE: ROUND_CEILING}[direction]
+    valor = Decimal(repr(round(share * 100, 6))).quantize(Decimal(step), rounding=modo)
+    return int(valor) if step == "1" else float(valor)
+
+
+@dataclass(frozen=True)
+class HeatmapCell:
+    field: str
+    state: str
+    target: Optional[float]
+    intake: Optional[float] = None
+    share: Optional[float] = None
+    status: Optional[str] = None
+    direction: Optional[str] = None
+    percent: Optional[float] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "field": self.field,
+            "share": self.share,
+            "percent": self.percent,
+            "target": self.target,
+            "intake": self.intake,
+            "status": self.status,
+            "direction": self.direction,
+            "state": self.state,
+        }
+
+
+@dataclass(frozen=True)
+class HeatmapDay:
+    local_date: date
+    state: str
+    cells: tuple[HeatmapCell, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "local_date": self.local_date.isoformat(),
+            "state": self.state,
+            "cells": [celula.to_dict() for celula in self.cells],
+        }
+
+
+def _heatmap_day(dia: date, target: Optional[MacroTargets], totals: Optional[NutritionTotals]) -> HeatmapDay:
+    """Estado do dia pela regra da aderência; a fibra tem completude própria."""
+    meta_do_dia = target if target is not None and target.computable else None
+    if meta_do_dia is None:
+        estado = CELL_NO_TARGET
+    elif totals is None:
+        estado = CELL_NO_MEAL
+    elif intake_macros(totals) is None:
+        estado = CELL_INCOMPLETE
+    else:
+        estado = CELL_LOGGED
+    celulas: list[HeatmapCell] = []
+    for linha in day_balance(meta_do_dia, totals).rows:
+        meta = linha.target if linha.target is not None and linha.target > 0 else None
+        if estado != CELL_LOGGED:
+            celulas.append(HeatmapCell(linha.field, estado, meta))
+        elif meta is None:
+            celulas.append(HeatmapCell(linha.field, CELL_NO_TARGET, None))
+        elif linha.share is None:  # só a fibra chega aqui: os outros quatro já são completos num dia registrado
+            celulas.append(HeatmapCell(linha.field, CELL_INCOMPLETE, meta))
+        else:
+            faixa, direcao = macro_band(linha.field, linha.intake, meta)  # type: ignore[arg-type]
+            percentual = display_percent(linha.share, direcao)
+            celulas.append(
+                HeatmapCell(linha.field, CELL_LOGGED, meta, linha.intake, linha.share, faixa, direcao, percentual)
+            )
+    return HeatmapDay(local_date=dia, state=estado, cells=tuple(celulas))
+
+
+def _heatmap_summary(field: str, days: Sequence[HeatmapDay]) -> dict[str, Any]:
+    """Média = Σ ingestão / Σ meta dos dias válidos do nutriente (como `weekly_adherence`), a faixa dela, os extremos e
+    quantos dias ficaram fora por estado."""
+    validas = [(dia.local_date, c) for dia in days for c in dia.cells if c.field == field and c.share is not None]
+    media: dict[str, Any] = {"share": None, "percent": None, "status": None, "direction": None, "days": len(validas)}
+    estados = [c.state for dia in days for c in dia.cells if c.field == field]
+    fora = [
+        {"state": estado, "days": estados.count(estado)}
+        for estado in (CELL_INCOMPLETE, CELL_NO_MEAL, CELL_NO_TARGET)
+        if estado in estados
+    ]
+    if not validas:
+        return {"field": field, "average": media, "min": None, "max": None, "excluded": fora}
+    ingestao = sum(c.intake for _, c in validas)  # type: ignore[misc]
+    meta = sum(c.target for _, c in validas)  # type: ignore[misc]
+    media["share"] = ingestao / meta
+    media["status"], media["direction"] = macro_band(field, ingestao, meta)
+    media["percent"] = display_percent(media["share"], media["direction"], "0.1")
+    extremos = {
+        chave: {"share": celula.share, "percent": celula.percent, "local_date": dia.isoformat()}
+        for chave, (dia, celula) in (
+            ("min", min(validas, key=lambda par: par[1].share)),  # type: ignore[arg-type, return-value]
+            ("max", max(validas, key=lambda par: par[1].share)),  # type: ignore[arg-type, return-value]
+        )
+    }
+    return {"field": field, "average": media, **extremos, "excluded": fora}
+
+
+def macro_heatmap(
+    days: Sequence[date],
+    day_targets: Sequence[Optional[MacroTargets]],
+    day_totals: Sequence[Optional[NutritionTotals]],
+) -> Optional[dict[str, Any]]:
+    """O mapa de calor dos dias pedidos (só códigos; os textos são de `labels`). `None` sem nenhum dia com meta nem
+    com refeição."""
+    if not any(t is not None and t.computable for t in day_targets) and all(t is None for t in day_totals):
+        return None
+    dias = [_heatmap_day(*item) for item in zip(days, day_targets, day_totals)]
+    return {
+        "date_from": days[0].isoformat(),
+        "date_to": days[-1].isoformat(),
+        "nutrients": [_heatmap_summary(campo, dias) for campo, _ in BALANCE_FIELDS],
+        "days": [dia.to_dict() for dia in dias],
+    }
