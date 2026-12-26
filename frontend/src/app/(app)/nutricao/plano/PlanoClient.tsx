@@ -148,8 +148,8 @@ function PlanManager({
           ))}
       </Group>
 
-      {userId !== null && <CheckinDayField key={userId} userId={userId} />}
-      {userId !== null && <PhasePeriodsCard key={userId} userId={userId} />}
+      {userId !== null && <CheckinDayField key={`checkin-${userId}`} userId={userId} />}
+      {userId !== null && <PhasePeriodsCard key={`periodos-${userId}`} userId={userId} />}
 
       {notice && (
         <Text size="sm" c="green">
