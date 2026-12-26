@@ -82,6 +82,33 @@ describe('MacroHeatmap', () => {
     expect(h).toContain('<span aria-hidden="true">–</span>');
     expect(h).not.toContain('95%');
   });
+  it('fibra mínima: "≥" na célula, na média e nos extremos, texto falado, texto da API e explicação', () => {
+    const fibra: MacroHeatmapData['nutrients'][number] = {
+      ...DATA.nutrients[1],
+      average: { share: 0.4, percent: 40, status: 'off', direction: 'below', days: 2, intake_complete: false },
+      min: { share: 0, percent: 0, local_date: '2026-12-21', intake_complete: false },
+      max: { share: 1.02, percent: 103, local_date: '2026-12-22', intake_complete: false },
+      incomplete_days: 1,
+      incomplete_text: '1 dia com alimento sem fibra informada: o valor é o mínimo',
+      excluded: [],
+    };
+    const minima = cell('fiber_g', { share: 0, percent: 0, status: 'off', direction: 'below', intake_complete: false });
+    const h = html({ ...DATA, nutrients: [DATA.nutrients[0], fibra], days: [{ ...DATA.days[0], cells: [DATA.days[0].cells[0], minima] }] });
+    expect(h).toContain('<span aria-hidden="true">≥0%<span');
+    expect(h).toContain('Fibra alimentar, no mínimo 0% da meta, incompleto, longe, abaixo');
+    expect(h).toContain('<span aria-hidden="true">≥ 40%<span');
+    expect(h).toContain('Média de Fibra alimentar, no mínimo 40% da meta, incompleto, longe, abaixo');
+    const dito = (rotulo: string) => `${rotulo} <span aria-hidden="true">≥ </span><span[^>]*VisuallyHidden[^>]*>no mínimo </span>`;
+    expect(h).toMatch(new RegExp(`${dito('Menor')}0% \\(21/12\\) · ${dito('Maior')}103% \\(22/12\\)`));
+    expect(h).toContain('1 dia com alimento sem fibra informada: o valor é o mínimo');
+    expect(h).toContain('≥ valor mínimo: há alimento sem o dado');
+    expect(h).toContain('Proteínas, 82% da meta');
+  });
+  it('tudo completo ou sem o campo (backend antigo): sem "≥" nem explicação', () => {
+    const h = html(DATA);
+    expect(h).not.toContain('≥');
+    expect(h).not.toContain('no mínimo');
+  });
   it('null ou ausente (backend antigo) não renderiza nada', () => {
     expect(html(null)).not.toContain('Macros da semana');
     expect(html(undefined)).not.toContain('Macros da semana');

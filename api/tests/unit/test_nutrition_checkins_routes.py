@@ -683,6 +683,23 @@ def test_o_mapa_de_calor_cobre_os_7_dias_ate_a_vespera_do_check_in(db):
     assert de_novo == corpo
 
 
+def test_o_mapa_de_calor_marca_a_fibra_incompleta_como_minimo(db):
+    _publicar(db)
+    _semana_completa(db, dias_com_refeicao=3)  # o alimento da semente não informa fibra
+    mapa = _ler_com_mapa().json()["macro_heatmap"]
+    fibra = mapa["days"][0]["cells"][-1]
+    assert (fibra["field"], fibra["state"], fibra["state_label"]) == ("fiber_g", "logged", None)
+    assert (fibra["intake"], fibra["share"], fibra["percent"], fibra["intake_complete"]) == (0.0, 0.0, 0, False)
+    resumo = mapa["nutrients"][-1]
+    assert resumo["average"]["intake_complete"] is False and resumo["average"]["percent"] == 0.0
+    assert resumo["min"]["intake_complete"] is False and resumo["max"]["intake_complete"] is False
+    assert resumo["incomplete_days"] == 3
+    assert resumo["incomplete_text"] == "3 dias com alimento sem fibra informada: o valor é o mínimo"
+    assert [e["state"] for e in resumo["excluded"]] == ["no_meal"]
+    kcal = mapa["nutrients"][0]
+    assert (kcal["incomplete_days"], kcal["incomplete_text"], kcal["average"]["intake_complete"]) == (0, None, True)
+
+
 def test_o_mapa_de_calor_acompanha_o_dia_escolhido(db):
     _publicar(db)
     _semana_completa(db)
