@@ -220,9 +220,10 @@ def cardio_forecast_kcal(history_extras: Any) -> Optional[float]:
     return mediana if mediana > 0 else None
 
 
-def cardio_forecast_applies(day: date, today: date, dismissed: bool) -> bool:
-    """A previsão só vale HOJE e sem dispensa do usuário naquele dia (passado e futuro ficam sem ela)."""
-    return day == today and not dismissed
+def cardio_forecast_applies(day: date, today: date, dismissed: bool, maintenance_day: bool = False) -> bool:
+    """A previsão só vale HOJE e sem dispensa do usuário naquele dia (passado e futuro ficam sem ela).
+    `maintenance_day` (#673): dia de fase de manutenção não tem previsão, antes nem depois do treino."""
+    return day == today and not dismissed and not maintenance_day
 
 
 def cardio_forecast_day_extra(extra_lines: Any, kcal_per_step: Any) -> float:

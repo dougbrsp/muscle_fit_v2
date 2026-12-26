@@ -243,7 +243,7 @@ def test_falha_na_leitura_do_modelo_tem_sinal_proprio_e_rotulo(monkeypatch, capl
 
     monkeypatch.setattr(svc, "load_template_slots", quebra)
     with caplog.at_level("WARNING"):
-        assert svc._model_weekdays(1) == (None, {}, True)
+        assert svc._model_weekdays(1) == (None, {}, True, None)
     assert any(r.exc_info for r in caplog.records)
     entradas = replace(_entradas_modelo(dias_modelo=None), model_failed=True)
     comp = svc.compute_day(entradas, _settings(weekly_balance=True), SEMANA[1], SEMANA[0])
@@ -255,9 +255,9 @@ def test_falha_na_leitura_do_modelo_tem_sinal_proprio_e_rotulo(monkeypatch, capl
 
 def test_modelo_sem_dias_via_leitura_ok_nao_marca_falha(monkeypatch):
     monkeypatch.setattr(svc, "load_template_slots", lambda uid: [(None, True, 30.0)])
-    assert svc._model_weekdays(1) == (None, {}, False)
+    assert svc._model_weekdays(1) == (None, {}, False, None)
     monkeypatch.setattr(svc, "load_template_slots", lambda uid: [(1, True, 30.0), (3, False, 0.0)])
-    assert svc._model_weekdays(1) == (frozenset({0}), {0: 30.0, 1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0, 5: 0.0, 6: 0.0}, False)
+    assert svc._model_weekdays(1) == (frozenset({0}), {0: 30.0, 1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0, 5: 0.0, 6: 0.0}, False, None)
 
 
 def test_residuo_de_arredondamento_respeita_piso_e_teto():

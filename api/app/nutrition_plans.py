@@ -581,6 +581,8 @@ def _target_detail(comp: DayComputation, today: date) -> dict[str, Any]:
             tdee_breakdown(meta.tdee, meta.extra_activity.kcal, meta.tdee_basis, meta.extra_activity.to_dict()["items"],
                            history_forecast=comp.context.is_history_forecast),
             _history_forecast_label(comp),
+            comp.forecast.phase_off if comp.forecast is not None else None,  # #673
+            comp.forecast.source if comp.forecast is not None else None,
         ),
         "training": meta.training_kcal.to_dict(),
         "kcal_target": alvo,

@@ -58,7 +58,7 @@ import math
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Callable, Final, Mapping, Optional
+from typing import Any, Callable, Final, Iterable, Mapping, Optional, TYPE_CHECKING
 
 from . import activity_energy, adaptive_energy, neat
 from ...intervals_activity_kind import STRENGTH as STRENGTH_ACTIVITY_KIND  # classe do dono (módulo puro)
@@ -198,11 +198,10 @@ def _strength_model_public(model: Mapping[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class ExtraActivity:
-    """Uma atividade do Intervals do dia que NÃO é a sessão do app (sem vínculo): classe (do dono da classificação, só
-    para exibição), kcal informada (pode faltar), o rótulo para a tela (nome ou tipo) e, para a deduplicação do dono
+    """Uma atividade do Intervals do dia que NÃO é a sessão do app (sem vínculo): classe (do dono da classificação), kcal informada (pode faltar), o rótulo para a tela (nome ou tipo) e, para a deduplicação do dono
     (`activity_energy.deduplicate`), o id, o id externo e o início (todos opcionais)."""
 
-    kind: str  # tipo para exibição (classe do dono da classificação); não decide o que soma
+    kind: str  # classe do dono da classificação; não decide o que soma (só o modelo de força e `has_counted_strength`)
     calories_kcal: Any = None
     label: Optional[str] = None
     # Duração em segundos (decorrido, com o movimento de reserva: `activity_energy.activity_duration_seconds`); sem ela
@@ -448,6 +447,11 @@ def extra_activity_kcal(
         limitations=limitacoes,
         lines=tuple(linhas),
     )
+
+
+def has_counted_strength(lines: Iterable[ExtraLine]) -> bool:
+    """#673: há atividade importada de FORÇA que somou no dia (linhas de `extra_activity_kcal`)?"""
+    return any(linha.excluded_reason is None and str(linha.item.kind) == STRENGTH_ACTIVITY_KIND for linha in lines)
 
 
 def activity_total_kcal(training_kcal: Any, extra_kcal: Any) -> Optional[float]:
