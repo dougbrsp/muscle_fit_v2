@@ -20,6 +20,7 @@ from fastapi import HTTPException
 
 from .domain.nutrition import daily_target as dt
 from .domain.nutrition import labels as nutrition_labels
+from .domain.nutrition.weekly_balance import sheet_minutes_by_date
 from .nutrition_schema import tables_sql
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,11 @@ UPSERT_SQL = (
     "source = VALUES(source), cancelled_at = NULL"
 )
 CANCEL_SQL = f"UPDATE {TABLE} SET cancelled_at = CURRENT_TIMESTAMP WHERE user_id = %s AND local_date = %s AND cancelled_at IS NULL"
+# #673: fichas ainda não executadas do período (qual conta: `weekly_balance.sheet_minutes_by_date`).
+SHEETS_SQL = (
+    "SELECT id, plan_date, template_id, template_slot_sequence FROM workout_plans "
+    "WHERE user_id = %s AND status = %s AND plan_date BETWEEN %s AND %s"
+)
 
 _table_present = False  # cache só do positivo: a tabela não some depois da 129; antes dela, cada chamada relê
 
@@ -114,14 +120,40 @@ def template_slots_of(template: Mapping[str, Any]) -> list[tuple[Optional[int], 
     ]
 
 
+class ModelSlots(list):
+    """`template_slots_of` do Modelo ativo, com o que a ficha do dia lê (#673): o id do Modelo e os slots
+    `(sequência, é treino, minutos)`."""
+
+    def __init__(self, template: Mapping[str, Any], template_id: int) -> None:
+        super().__init__(template_slots_of(template))
+        self.template_id = int(template_id)
+        self.sheet_slots = [
+            (slot.get("sequence"), treino, minutos)
+            for slot, (_, treino, minutos) in zip(template.get("slots") or [], self)
+        ]
+
+
+def load_sheet_minutes(cur: Any, user_id: int, date_from: date, date_to: date, model: ModelSlots) -> dict[date, float]:
+    """#673: lê as fichas não executadas (`workout_plans.plan_date`) e devolve os minutos por data do dono
+    (`weekly_balance.sheet_minutes_by_date`). Falha de leitura: aviso no log e nenhuma ficha."""
+    from .workout_plan_edit_rules import PLANNED_PLAN_STATUS
+
+    try:
+        cur.execute(SHEETS_SQL, (int(user_id), PLANNED_PLAN_STATUS, date_from, date_to))
+        return sheet_minutes_by_date(cur.fetchall() or [], model.template_id, model.sheet_slots)
+    except Exception:  # noqa: BLE001 - isolamento deliberado: a meta nunca cai por causa da leitura da ficha
+        logger.warning("nutrition.day_sheets_failed user_id=%s", user_id, exc_info=True)
+        return {}
+
+
 def load_template_slots(user_id: int) -> Optional[list[tuple[Optional[int], bool, float]]]:
-    """Slots do Modelo ativo do aluno (equilíbrio semanal, #598); None = sem Modelo atribuído."""
+    """Slots do Modelo ativo do aluno (equilíbrio semanal, #598; `ModelSlots`); None = sem Modelo atribuído."""
     from .template_assignments import resolve_active_template_id
     from .workout_plan_templates_engine import get_template_if_assigned
 
     template_id = resolve_active_template_id(user_id)
     template = get_template_if_assigned(template_id, user_id) if template_id is not None else None
-    return None if template is None else template_slots_of(template)
+    return None if template is None else ModelSlots(template, template_id)
 
 
 class PlannedTrainingUnavailable(Exception):
@@ -225,6 +257,7 @@ def record_on_session_start(user_id: int, local_date: date) -> None:
 
 
 __all__ = [
-    "PlannedTrainingUnavailable", "cancel", "has_table", "load_planned_training", "read_active", "record",
+    "ModelSlots", "PlannedTrainingUnavailable", "cancel", "has_table", "load_planned_training", "load_sheet_minutes",
+    "read_active", "record",
     "record_on_session_start", "require_table", "reset_table_cache", "resolve_suggestion", "suggestion_public",
 ]

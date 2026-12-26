@@ -58,6 +58,9 @@ def test_formula_com_previsto_soma_o_kcal_do_retrato_e_avisa():
     ).kcal
     assert esperado > 0 and meta.tdee.kcal - base.tdee.kcal == pytest.approx(esperado, abs=1)
     assert dt.LIMIT_TRAINING_PLANNED in _codigos_meta(meta) and dt.LIMIT_TRAINING_PLANNED not in _codigos_meta(base)
+    assert labels.limitation_label(dt.LIMIT_TRAINING_PLANNED) == (
+        "Treino previsto: o gasto do dia já conta o treino marcado ou programado; o realizado o substitui."
+    )
 
 
 def test_sessao_do_app_concluida_apaga_o_previsto():

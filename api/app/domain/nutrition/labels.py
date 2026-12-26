@@ -416,9 +416,41 @@ def strength_model_label(model: Mapping[str, Any]) -> str:
     return texto
 
 
-def tdee_breakdown_public(breakdown: Any, forecast_label: Optional[str] = None) -> Any:
+# #673: a fase de manutenção desligou uma previsão do dia: aviso na composição do gasto.
+FORECAST_OFF_NOTE_CODE: Final[str] = "forecast_off_phase"
+FORECAST_OFF_PHASE_REASONS: Final[Mapping[str, str]] = {
+    PhaseKind.REFEED.value: "refeed programado",
+    PhaseKind.DIET_BREAK.value: "pausa de dieta programada",
+    PhaseKind.MAINTENANCE.value: "fase de manutenção programada",
+}
+
+
+def forecast_off_label(phase: str, base: ee_mod.BreakdownBase, source: Optional[str] = None) -> Optional[str]:
+    """#673: texto do aviso, pelo que o gasto conta em cada modo (passos só no NEAT; o adaptativo, o automático sem
+    sincronização e o plano sem equilíbrio, `FORECAST_CARDIO_OFF`, não somam a ficha). None = fase sem rótulo."""
+    motivo = FORECAST_OFF_PHASE_REASONS.get(phase)
+    if motivo is None:
+        return None
+    com_ficha = 'o treino só com ficha para o dia, marcado em "Vou treinar hoje" ou depois de registrado'
+    if source == wbal_mod.FORECAST_CARDIO_OFF:
+        conta = 'a TMB, os passos e o treino só depois de registrado ou marcado em "Vou treinar hoje"'
+    elif base == ee_mod.BreakdownBase.BMR:
+        conta = f"a TMB, os passos e {com_ficha}"
+    elif base in (ee_mod.BreakdownBase.ADAPTIVE, ee_mod.BreakdownBase.ADAPTIVE_BOOTSTRAP):
+        conta = 'a estimativa adaptativa e o treino só depois de registrado ou marcado em "Vou treinar hoje"'
+    elif base == ee_mod.BreakdownBase.AUTO_FALLBACK:  # o treino já está no fator: nada a somar
+        conta = "o fator de atividade, que já inclui o treino; a ficha do dia não soma"
+    else:
+        conta = f"a base do dia e {com_ficha}"
+    return f"Previsão pelo histórico: desligada ({motivo}). O gasto conta {conta}."
+
+
+def tdee_breakdown_public(
+    breakdown: Any, forecast_label: Optional[str] = None, phase_off: Optional[str] = None, forecast_source: Optional[str] = None
+) -> Any:
     """Composição do gasto pronta para a tela (`None` se o motor não montou): o motor entrega códigos e kcal; aqui só
-    entram os rótulos pt-BR. `forecast_label` (#622, `history_forecast_label`) substitui o rótulo genérico da parcela de previsão."""
+    entram os rótulos pt-BR. `forecast_label` (#622, `history_forecast_label`) substitui o rótulo genérico da parcela de previsão;
+    `phase_off` e `forecast_source` (#673, `Forecast`) acrescentam o aviso de previsão desligada pela fase."""
     if breakdown is None:
         return None
     partes = []
@@ -445,6 +477,9 @@ def tdee_breakdown_public(breakdown: Any, forecast_label: Optional[str] = None) 
             publica["resting_discount_kcal"] = parte.resting_discount_kcal
         partes.append(publica)
     notas = [{"code": codigo, "label": TDEE_BREAKDOWN_NOTE_LABELS[codigo]} for codigo in breakdown.notes]
+    aviso = forecast_off_label(phase_off, breakdown.base, forecast_source) if phase_off else None
+    if aviso:
+        notas.append({"code": FORECAST_OFF_NOTE_CODE, "label": aviso})
     return {"parts": partes, "notes": notas, "total_kcal": breakdown.total_kcal}
 
 
@@ -1195,7 +1230,7 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "Treino ou atividade sem duração: o repouso da sessão não foi descontado e a kcal entrou como veio."
     ),
     dt_mod.LIMIT_TRAINING_UNKNOWN_FUTURE_DAY: "Dia futuro: o treino ainda não aconteceu e não entrou no gasto.",
-    dt_mod.LIMIT_TRAINING_PLANNED: "Treino previsto: o gasto de hoje já conta o treino marcado; o realizado o substitui.",
+    dt_mod.LIMIT_TRAINING_PLANNED: "Treino previsto: o gasto do dia já conta o treino marcado ou programado; o realizado o substitui.",
     dt_mod.LIMIT_TRAINING_PLANNED_HISTORY_SHORT: (
         "Treino previsto sem histórico suficiente de dias de treino: a meta de hoje não subiu."
     ),
