@@ -802,3 +802,16 @@ def test_checkin_neat_sem_passos_devolve_a_limitacao_sem_inventar_gasto():
     entrada = replace(_cenario(cfg, mudanca_kg_semana=-0.8, passos=8000.0), steps=None)
     _, bloqueios = wc._propose(entrada, -100.0, None)
     assert bloqueios == ("neat_steps_missing",)
+
+
+@pytest.mark.parametrize(
+    "vencimento, inicio, fim",
+    [
+        (date(2026, 12, 28), date(2026, 12, 21), date(2026, 12, 27)),  # segunda: a semana seg-dom
+        (date(2026, 12, 24), date(2026, 12, 17), date(2026, 12, 23)),  # quinta: termina na véspera
+        (date(2027, 1, 3), date(2026, 12, 27), date(2027, 1, 2)),  # virada de ano
+    ],
+)
+def test_janela_do_mapa_de_calor_termina_na_vespera_do_check_in(vencimento, inicio, fim):
+    dias = wc.trailing_week_dates(vencimento)
+    assert (dias[0], dias[-1], len(dias)) == (inicio, fim, 7)

@@ -10,6 +10,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.domain.nutrition import carb_cycling as cc
+from app.domain.nutrition import labels
 from app.domain.nutrition import macros as mc
 from app.domain.nutrition import meal_math as mm
 from app.domain.nutrition import strategy as st
@@ -167,10 +168,10 @@ def test_aderencia_sem_registro():
 # ---------------------------------------------------------------------------
 
 
-def _total(kcal=1900.0, proteina=140.0, carbo=200.0, gordura=60.0, incompletos=()) -> mm.NutritionTotals:
+def _total(kcal=1900.0, proteina=140.0, carbo=200.0, gordura=60.0, incompletos=(), fibra=25.0) -> mm.NutritionTotals:
     return mm.NutritionTotals(
         nutrients=mm.Nutrients(energy_kcal=kcal, protein_g=proteina, carbohydrates_g=carbo, total_fat_g=gordura,
-                               fiber_g=25.0, sodium_mg=1500.0),
+                               fiber_g=fibra, sodium_mg=1500.0),
         incomplete_fields=tuple(incompletos),
         nature=mm.MealNature.DERIVED,
         item_count=3,
@@ -238,3 +239,203 @@ def test_relatorio_sem_meta_nem_refeicao():
     assert wb.LIMIT_NO_TARGETS in relatorio.limitations and wb.LIMIT_NO_LOGGED_DAYS in relatorio.limitations
     acima = wb.week_report(dias, [_meta()] * 7, [_total(kcal=1000.0)] * 7)
     assert wb.CLAMP_WEEKLY_BANK in acima.limitations and wb.CLAMP_DAILY_CARRYOVER in acima.limitations
+
+
+# ---------------------------------------------------------------------------
+# Mapa de calor do check-in (#669)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "campo, meta, ingestao, faixa, direcao",
+    [
+        # kcal: 5% e 10%, dos dois lados, no limite exato
+        ("energy_kcal", 2000.0, 2100.0, "on_target", None),
+        ("energy_kcal", 2000.0, 1900.0, "on_target", None),
+        ("energy_kcal", 2000.0, 2101.0, "near", "above"),
+        ("energy_kcal", 2000.0, 1899.0, "near", "below"),
+        ("energy_kcal", 2000.0, 2200.0, "near", "above"),
+        ("energy_kcal", 2000.0, 1800.0, "near", "below"),
+        ("energy_kcal", 2000.0, 2201.0, "off", "above"),
+        ("energy_kcal", 2000.0, 1799.0, "off", "below"),
+        # carboidrato e gordura: 10% e 20%
+        ("carbohydrates_g", 210.0, 231.0, "on_target", None),
+        ("carbohydrates_g", 210.0, 189.0, "on_target", None),
+        ("carbohydrates_g", 210.0, 252.0, "near", "above"),
+        ("carbohydrates_g", 210.0, 168.0, "near", "below"),
+        ("carbohydrates_g", 210.0, 253.0, "off", "above"),
+        ("total_fat_g", 70.0, 77.0, "on_target", None),
+        ("total_fat_g", 70.0, 77.5, "near", "above"),
+        ("total_fat_g", 70.0, 56.0, "near", "below"),
+        ("total_fat_g", 70.0, 55.5, "off", "below"),
+        # proteína e fibra: só mínimo, 90% e 80%
+        ("protein_g", 150.0, 135.0, "on_target", None),
+        ("protein_g", 150.0, 400.0, "on_target", None),
+        ("protein_g", 150.0, 134.9, "near", "below"),
+        ("protein_g", 150.0, 120.0, "near", "below"),
+        ("protein_g", 150.0, 119.9, "off", "below"),
+        ("fiber_g", 30.0, 27.0, "on_target", None),
+        ("fiber_g", 30.0, 24.0, "near", "below"),
+        ("fiber_g", 30.0, 23.9, "off", "below"),
+    ],
+)
+def test_faixa_do_nutriente(campo, meta, ingestao, faixa, direcao):
+    assert wb.macro_band(campo, ingestao, meta) == (faixa, direcao)
+
+
+def _dia_de_calor(meta, total):
+    mapa = wb.macro_heatmap([date(2026, 12, 21)], [meta], [total])
+    dia = mapa["days"][0]
+    return dia["state"], {c["field"]: c for c in dia["cells"]}
+
+
+def _meta_completa(**extra):
+    valores = {"kcal": 2000, "protein_g": 150, "carb_g": 200, "fat_g": 60, "fiber_g": 30, **extra}
+    return wb.target_macros(**valores)
+
+
+def test_estados_do_dia_sem_fracao():
+    for meta, total, estado in (
+        (None, _total(), "no_target"),
+        (_meta_completa(carb_g=None), _total(), "no_target"),
+        (_meta_completa(), None, "no_meal"),
+        (_meta_completa(), _total(incompletos=("total_fat_g",)), "incomplete"),
+    ):
+        obtido, celulas = _dia_de_calor(meta, total) if (meta or total) else (estado, {})
+        assert obtido == estado
+        assert all(c["state"] == estado and c["share"] is None and c["status"] is None for c in celulas.values())
+
+
+def test_fibra_incompleta_ou_meta_zero_so_na_celula():
+    estado, celulas = _dia_de_calor(_meta_completa(), _total(incompletos=("fiber_g",)))
+    assert estado == "logged" and celulas["fiber_g"]["state"] == "incomplete" and celulas["fiber_g"]["share"] is None
+    assert celulas["protein_g"]["state"] == "logged"
+    estado, celulas = _dia_de_calor(_meta_completa(fiber_g=0, carb_g=0), _total())
+    assert estado == "logged"
+    for campo in ("fiber_g", "carbohydrates_g"):
+        assert celulas[campo]["state"] == "no_target" and celulas[campo]["share"] is None
+    _, celulas = _dia_de_calor(_meta_completa(fiber_g=None), _total())
+    assert celulas["fiber_g"]["state"] == "no_target"
+
+
+def test_sem_meta_nem_refeicao_nao_ha_mapa():
+    dias = [date(2026, 12, 21), date(2026, 12, 22)]
+    assert wb.macro_heatmap(dias, [None, None], [None, None]) is None
+    assert wb.macro_heatmap(dias, [None, None], [None, _total()]) is not None
+    assert wb.macro_heatmap(dias, [_meta_completa(), None], [None, None]) is not None
+
+
+def test_resumo_tem_o_mesmo_numero_da_aderencia_e_os_extremos():
+    dias = [date(2026, 12, 21) + timedelta(days=i) for i in range(4)]
+    metas = [_meta_completa(), _meta_completa(kcal=2400), _meta_completa(), _meta_completa()]
+    totais = [_total(1900.0, 140.0), _total(2600.0, 120.0), None, _total(1000.0, incompletos=("protein_g",))]
+    resumo = {n["field"]: n for n in wb.macro_heatmap(dias, metas, totais)["nutrients"]}
+    assert list(resumo) == [campo for campo, _ in wb.BALANCE_FIELDS]
+    aderencia = wb.weekly_adherence(metas, [wb.intake_macros(t) for t in totais])
+    assert resumo["energy_kcal"]["average"]["share"] == aderencia.kcal_share
+    assert resumo["protein_g"]["average"]["share"] == aderencia.protein_share
+    assert resumo["energy_kcal"]["average"]["days"] == aderencia.logged_days == 2
+    assert resumo["energy_kcal"]["min"] == {"share": 0.95, "percent": 95, "local_date": "2026-12-21"}
+    assert resumo["energy_kcal"]["max"]["local_date"] == "2026-12-22"
+    vazio = wb.macro_heatmap(dias[:1], metas[:1], [None])["nutrients"][0]
+    assert vazio["average"] == {"share": None, "percent": None, "status": None, "direction": None, "days": 0}
+    assert vazio["min"] is None and vazio["max"] is None
+
+
+def test_todo_nutriente_do_mapa_de_calor_tem_rotulo_curto():
+    assert list(labels.MACRO_SHORT_LABELS) == [campo for campo, _ in wb.BALANCE_FIELDS]
+
+
+def test_banco_e_proteina_nao_mexem_na_faixa_das_kcal_nem_da_fibra(monkeypatch):
+    monkeypatch.setattr(wb, "MAX_DAILY_CARRYOVER_SHARE", 0.5)
+    monkeypatch.setattr(wb, "ADHERENCE_PROTEIN_MIN_SHARE", 0.5)
+    assert wb.macro_band("energy_kcal", 2201.0, 2000.0) == ("off", "above")
+    assert wb.macro_band("fiber_g", 26.0, 30.0) == ("near", "below")
+    assert "perto até 10%" in labels.macro_rule_text("energy_kcal")
+    assert "a partir de 90%" in labels.macro_rule_text("fiber_g")
+    # controle: cada limite é lido do seu próprio nome
+    assert wb.macro_band("protein_g", 76.0, 150.0) == ("on_target", None)
+    monkeypatch.setattr(wb, "MACRO_BAND_KCAL_NEAR_SHARE", 0.2)
+    monkeypatch.setattr(wb, "MACRO_BAND_FIBER_ON_TARGET_SHARE", 0.85)
+    assert wb.macro_band("energy_kcal", 2201.0, 2000.0) == ("near", "above")
+    assert wb.macro_band("fiber_g", 26.0, 30.0) == ("on_target", None)
+
+
+_TOTAL_DO_CAMPO = {"energy_kcal": "kcal", "protein_g": "proteina", "carbohydrates_g": "carbo", "total_fat_g": "gordura",
+                   "fiber_g": "fibra"}
+
+
+@pytest.mark.parametrize(
+    "campo, meta, ingestao, faixa, celula, media",
+    [
+        ("protein_g", 150, 142.485, "on_target", 95, 95.0),  # 0,94990 no alvo (só mínimo)
+        ("energy_kcal", 2000, 1899.8, "near", 94, 94.9),  # 0,94990
+        ("energy_kcal", 2000, 2100.8, "near", 106, 105.1),  # 1,0504
+        ("protein_g", 150, 134.9, "near", 89, 89.9),
+        ("protein_g", 150, 119.9, "off", 79, 79.9),
+        ("energy_kcal", 2000, 1900.0, "on_target", 95, 95.0),
+        ("energy_kcal", 2000, 2100.0, "on_target", 105, 105.0),
+        ("protein_g", 150, 135.0, "on_target", 90, 90.0),
+        ("protein_g", 150, 120.0, "near", 80, 80.0),
+    ],
+)
+def test_percentual_pronto_para_exibir(campo, meta, ingestao, faixa, celula, media):
+    metas = _meta_completa(kcal=meta) if campo == "energy_kcal" else _meta_completa(protein_g=meta)
+    total = _total(**{_TOTAL_DO_CAMPO[campo]: ingestao})
+    resumo = {n["field"]: n for n in wb.macro_heatmap([date(2026, 12, 21)], [metas], [total])["nutrients"]}[campo]
+    obtida = _dia_de_calor(metas, total)[1][campo]
+    assert (obtida["status"], obtida["percent"]) == (faixa, celula)
+    assert resumo["average"]["percent"] == media
+    assert resumo["min"]["percent"] == resumo["max"]["percent"] == celula
+
+
+def test_percentual_fora_do_alvo_nunca_cai_na_faixa_no_alvo():
+    metas = _meta_completa()
+    for campo, chave in _TOTAL_DO_CAMPO.items():
+        meta = getattr(metas, dict(wb.BALANCE_FIELDS)[campo])
+        no_alvo, _ = wb.band_limits(campo)
+        minimo = campo in wb.MINIMUM_ONLY_FIELDS
+        baixo = round((no_alvo if minimo else 1 - no_alvo) * 100)
+        alto = float("inf") if minimo else round((1 + no_alvo) * 100)
+        for passo in range(500, 1501):  # 50,0% a 150,0% da meta
+            total = _total(**{chave: meta * passo / 1000})
+            resumo = {n["field"]: n for n in wb.macro_heatmap([date(2026, 12, 21)], [metas], [total])["nutrients"]}
+            media = resumo[campo]["average"]
+            for percent in (media["percent"], resumo[campo]["min"]["percent"]):
+                assert (baixo <= percent <= alto) == (media["status"] == "on_target"), (campo, passo, percent)
+
+
+@pytest.mark.parametrize(
+    "totais, campo, esperado",
+    [
+        # inteiro incompleto: nenhum dia entra
+        ([_total(incompletos=("fiber_g",))] * 7, "fiber_g", [("incomplete", 7)]),
+        # parcial: o mesmo nutriente incompleto em alguns dias, com média nos demais
+        ([_total()] * 4 + [_total(incompletos=("fiber_g",))] * 3, "fiber_g", [("incomplete", 3)]),
+        # dias sem refeição
+        ([_total()] * 5 + [None] * 2, "energy_kcal", [("no_meal", 2)]),
+        # misto
+        ([_total(), _total(incompletos=("fiber_g",)), None, None, _total(), _total(), _total()], "fiber_g",
+         [("incomplete", 1), ("no_meal", 2), ("no_target", 1)]),
+        ([_total()] * 7, "protein_g", []),
+    ],
+)
+def test_dias_fora_da_media_por_estado(totais, campo, esperado):
+    dias = [date(2026, 12, 21) + timedelta(days=i) for i in range(7)]
+    metas = [_meta_completa()] * 7
+    if ("no_target", 1) in esperado:
+        metas = metas[:6] + [None]
+    resumo = {n["field"]: n for n in wb.macro_heatmap(dias, metas, totais)["nutrients"]}[campo]
+    assert [(e["state"], e["days"]) for e in resumo["excluded"]] == esperado
+    assert resumo["average"]["days"] + sum(e["days"] for e in resumo["excluded"]) == len(dias)
+
+
+def test_texto_dos_dias_fora_no_singular_e_no_plural():
+    assert labels.macro_excluded_text("incomplete", 7) == (
+        "7 dias com total incompleto: há alimento com dado faltando no cadastro"
+    )
+    assert labels.macro_excluded_text("no_meal", 2) == "2 dias sem refeição"
+    assert labels.macro_excluded_text("no_target", 1) == "1 dia sem meta"
+    mapa = wb.macro_heatmap([date(2026, 12, 21)], [_meta_completa()], [None])
+    publico = labels.macro_heatmap_public(mapa)["nutrients"][0]
+    assert publico["excluded"] == [{"state": "no_meal", "days": 1, "label": "1 dia sem refeição"}]

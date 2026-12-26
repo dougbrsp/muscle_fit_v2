@@ -1567,7 +1567,7 @@ PADROES: tuple[Padrao, ...] = (
         regex=re.compile(
             r"\b(?:MEAL_MAX_ITEMS|ITEM_AMOUNT_MAX|HUNGER_SCALE|WATER_ML_RANGE|DEFAULT_DENSITY_G_PER_ML"
             r"|PER_100G_REFERENCE|ATWATER_TOLERANCE_SHARE|LABEL_SERVING_TOLERANCE_SHARE|MAX_DAILY_CARRYOVER_SHARE"
-            r"|MAX_WEEKLY_BANK_SHARE|ADHERENCE_\w+|MIN_LOGGED_DAYS_FOR_WEEK|TARGET_FREEZE_LAG_DAYS)"
+            r"|MAX_WEEKLY_BANK_SHARE|ADHERENCE_\w+|MACRO_BAND_\w+|MIN_LOGGED_DAYS_FOR_WEEK|TARGET_FREEZE_LAG_DAYS)"
             r"\s*(?::[^=\n]+)?=\s*[\d(\[]"
             # Medidas caseiras reescritas: tabela (`colher_sopa: 15`) ou `GENERIC_PORTIONS = {`.
             r"""|\b(?:colher_(?:sopa|sobremesa|cha)|xicara)["']?\s*:\s*\d"""
@@ -4232,8 +4232,8 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("MEAL_MAX_ITEMS = 30", "const HUNGER_SCALE = [1, 5];", "WATER_ML_RANGE: Final[tuple] = (0.0, 10000.0)",
          "TARGET_FREEZE_LAG_DAYS = 2", "ATWATER_TOLERANCE_SHARE: float = 0.15", "export const PER_100G_REFERENCE = 100;",
          "ADHERENCE_PROTEIN_MIN_SHARE = 0.9", "{ colher_sopa: 15, xicara: 240 }", "'colher_cha': 5,",
-         "GENERIC_PORTIONS = {", "const ITEM_AMOUNT_MAX = 2000;"),
-        ("ITEM_AMOUNT_MAX: Final[float] = PORTION_AMOUNT_MAX", "max={NUTRITION.meal_max_items}",
+         "GENERIC_PORTIONS = {", "const ITEM_AMOUNT_MAX = 2000;", "MACRO_BAND_KCAL_NEAR_SHARE: Final[float] = 0.10"),
+        ("MACRO_BAND_LABELS: Final[Mapping[str, str]] = {", "ITEM_AMOUNT_MAX: Final[float] = PORTION_AMOUNT_MAX", "max={NUTRITION.meal_max_items}",
          "if resolution.amount > ITEM_AMOUNT_MAX:", "GENERIC_PORTIONS.map((p) => p.code)", "unit: 'colher_sopa'",
          "dt_mod.TARGET_FREEZE_LAG_DAYS - 1", "const [WATER_MIN, WATER_MAX] = NUTRITION.water_ml_range;",
          "colher_sopa: GENERIC_PORTIONS[0]"),

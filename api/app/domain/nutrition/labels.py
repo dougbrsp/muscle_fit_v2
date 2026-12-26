@@ -416,9 +416,41 @@ def strength_model_label(model: Mapping[str, Any]) -> str:
     return texto
 
 
-def tdee_breakdown_public(breakdown: Any, forecast_label: Optional[str] = None) -> Any:
+# #673: a fase de manutenção desligou uma previsão do dia: aviso na composição do gasto.
+FORECAST_OFF_NOTE_CODE: Final[str] = "forecast_off_phase"
+FORECAST_OFF_PHASE_REASONS: Final[Mapping[str, str]] = {
+    PhaseKind.REFEED.value: "refeed programado",
+    PhaseKind.DIET_BREAK.value: "pausa de dieta programada",
+    PhaseKind.MAINTENANCE.value: "fase de manutenção programada",
+}
+
+
+def forecast_off_label(phase: str, base: ee_mod.BreakdownBase, source: Optional[str] = None) -> Optional[str]:
+    """#673: texto do aviso, pelo que o gasto conta em cada modo (passos só no NEAT; o adaptativo, o automático sem
+    sincronização e o plano sem equilíbrio, `FORECAST_CARDIO_OFF`, não somam a ficha). None = fase sem rótulo."""
+    motivo = FORECAST_OFF_PHASE_REASONS.get(phase)
+    if motivo is None:
+        return None
+    com_ficha = 'o treino só com ficha para o dia, marcado em "Vou treinar hoje" ou depois de registrado'
+    if source == wbal_mod.FORECAST_CARDIO_OFF:
+        conta = 'a TMB, os passos e o treino só depois de registrado ou marcado em "Vou treinar hoje"'
+    elif base == ee_mod.BreakdownBase.BMR:
+        conta = f"a TMB, os passos e {com_ficha}"
+    elif base in (ee_mod.BreakdownBase.ADAPTIVE, ee_mod.BreakdownBase.ADAPTIVE_BOOTSTRAP):
+        conta = 'a estimativa adaptativa e o treino só depois de registrado ou marcado em "Vou treinar hoje"'
+    elif base == ee_mod.BreakdownBase.AUTO_FALLBACK:  # o treino já está no fator: nada a somar
+        conta = "o fator de atividade, que já inclui o treino; a ficha do dia não soma"
+    else:
+        conta = f"a base do dia e {com_ficha}"
+    return f"Previsão pelo histórico: desligada ({motivo}). O gasto conta {conta}."
+
+
+def tdee_breakdown_public(
+    breakdown: Any, forecast_label: Optional[str] = None, phase_off: Optional[str] = None, forecast_source: Optional[str] = None
+) -> Any:
     """Composição do gasto pronta para a tela (`None` se o motor não montou): o motor entrega códigos e kcal; aqui só
-    entram os rótulos pt-BR. `forecast_label` (#622, `history_forecast_label`) substitui o rótulo genérico da parcela de previsão."""
+    entram os rótulos pt-BR. `forecast_label` (#622, `history_forecast_label`) substitui o rótulo genérico da parcela de previsão;
+    `phase_off` e `forecast_source` (#673, `Forecast`) acrescentam o aviso de previsão desligada pela fase."""
     if breakdown is None:
         return None
     partes = []
@@ -445,6 +477,9 @@ def tdee_breakdown_public(breakdown: Any, forecast_label: Optional[str] = None) 
             publica["resting_discount_kcal"] = parte.resting_discount_kcal
         partes.append(publica)
     notas = [{"code": codigo, "label": TDEE_BREAKDOWN_NOTE_LABELS[codigo]} for codigo in breakdown.notes]
+    aviso = forecast_off_label(phase_off, breakdown.base, forecast_source) if phase_off else None
+    if aviso:
+        notas.append({"code": FORECAST_OFF_NOTE_CODE, "label": aviso})
     return {"parts": partes, "notes": notas, "total_kcal": breakdown.total_kcal}
 
 
@@ -1045,6 +1080,70 @@ def _decimal(value: float) -> str:
     return f"{value:g}".replace(".", ",")
 
 
+# Mapa de calor do check-in (#669): faixas, estados e a regra de cada nutriente.
+MACRO_BAND_LABELS: Final[Mapping[str, str]] = {wb_mod.BAND_ON_TARGET: "No alvo", wb_mod.BAND_NEAR: "Perto", wb_mod.BAND_OFF: "Longe"}
+MACRO_CELL_STATE_LABELS: Final[Mapping[str, str]] = {
+    wb_mod.CELL_NO_MEAL: "Sem refeição",
+    wb_mod.CELL_INCOMPLETE: "Total incompleto",
+    wb_mod.CELL_NO_TARGET: "Sem meta",
+}
+
+
+# Cabeçalho das colunas em tela estreita (360 px).
+MACRO_SHORT_LABELS: Final[Mapping[str, str]] = {
+    wb_mod.ENERGY_FIELD: "kcal",
+    wb_mod.PROTEIN_FIELD: "Prot.",
+    wb_mod.CARB_FIELD: "Carb.",
+    wb_mod.FAT_FIELD: "Gord.",
+    wb_mod.FIBER_FIELD: "Fibra",
+}
+
+
+# Dias fora da média: o que vem depois de "1 dia" / "N dias".
+MACRO_EXCLUDED_LABELS: Final[Mapping[str, str]] = {
+    wb_mod.CELL_INCOMPLETE: "com total incompleto: há alimento com dado faltando no cadastro",
+    wb_mod.CELL_NO_MEAL: "sem refeição",
+    wb_mod.CELL_NO_TARGET: "sem meta",
+}
+
+
+def macro_excluded_text(state: str, days: int) -> str:
+    return f"{days} {'dia' if days == 1 else 'dias'} {MACRO_EXCLUDED_LABELS[state]}"
+
+
+def macro_rule_text(field: str) -> str:
+    no_alvo, perto = wb_mod.band_limits(field)
+    if field in wb_mod.MINIMUM_ONLY_FIELDS:
+        return f"No alvo a partir de {_percent(no_alvo)} da meta; perto a partir de {_percent(perto)}."
+    return f"No alvo até {_percent(no_alvo)} para mais ou para menos; perto até {_percent(perto)}."
+
+
+def macro_heatmap_public(heatmap: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """O retorno de `weekly_budget.macro_heatmap` com os rótulos, o texto da regra e a legenda."""
+    if heatmap is None:
+        return None
+    nomes = {campo.code: campo.label for campo in RDC429_FIELDS}
+
+    def estado(item: dict[str, Any]) -> dict[str, Any]:
+        return {**item, "state_label": MACRO_CELL_STATE_LABELS.get(item["state"])}
+
+    return {
+        **heatmap,
+        "nutrients": [
+            {
+                **n,
+                "label": nomes[n["field"]],
+                "short_label": MACRO_SHORT_LABELS[n["field"]],
+                "rule_text": macro_rule_text(n["field"]),
+                "excluded": [{**e, "label": macro_excluded_text(e["state"], e["days"])} for e in n["excluded"]],
+            }
+            for n in heatmap["nutrients"]
+        ],
+        "days": [{**estado(dia), "cells": [estado(c) for c in dia["cells"]]} for dia in heatmap["days"]],
+        "legend": [{"status": faixa, "label": MACRO_BAND_LABELS[faixa]} for faixa in wb_mod.BANDS],
+    }
+
+
 # Código de limitação/clamp/erro -> texto exibido. Número no texto vem do dono.
 LIMITATION_LABELS: Final[Mapping[str, str]] = {
     # Receita (L37): erros e limitações do motor; os três `recipe_ingredient_*` são da rota (`nutrition_recipes`).
@@ -1131,7 +1230,7 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "Treino ou atividade sem duração: o repouso da sessão não foi descontado e a kcal entrou como veio."
     ),
     dt_mod.LIMIT_TRAINING_UNKNOWN_FUTURE_DAY: "Dia futuro: o treino ainda não aconteceu e não entrou no gasto.",
-    dt_mod.LIMIT_TRAINING_PLANNED: "Treino previsto: o gasto de hoje já conta o treino marcado; o realizado o substitui.",
+    dt_mod.LIMIT_TRAINING_PLANNED: "Treino previsto: o gasto do dia já conta o treino marcado ou programado; o realizado o substitui.",
     dt_mod.LIMIT_TRAINING_PLANNED_HISTORY_SHORT: (
         "Treino previsto sem histórico suficiente de dias de treino: a meta de hoje não subiu."
     ),

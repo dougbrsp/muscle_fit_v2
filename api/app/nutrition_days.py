@@ -333,6 +333,8 @@ def energy_detail(
             detalhe["breakdown"] = nutrition_labels.tdee_breakdown_public(
                 tdee_breakdown_from_stored(gravado, extra, base, itens_extra, history_forecast=previsto),
                 rotulo_previsao,
+                (registro.forecast or {}).get("phase_off"),  # #673: previsão desligada pela fase de manutenção
+                (registro.forecast or {}).get("source"),
             )
     except Exception as erro:  # noqa: BLE001 - seção aditiva: o diário não cai por causa dela
         logger.warning("nutrition.day_breakdown_failed error=%s", type(erro).__name__)

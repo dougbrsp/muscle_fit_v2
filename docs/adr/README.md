@@ -109,5 +109,6 @@ Uma ADR não é reescrita para mudar de decisão. Se a decisão mudar, cria-se u
 | [0087](0087-gasto-de-forca-por-densidade-no-neat.md) | Gasto de força por densidade no modo NEAT: MET pela densidade da sessão, kcal do relógio como referência (issue #643, E1) | Aceita | 2026-12-23 |
 | [0088](0088-divergencia-gasto-estimado-implicito.md) | Divergência entre gasto estimado e gasto implícito em 14 e 28 dias, com margem de 95% e snapshot no check-in semanal, só leitura (issue #643, E2a) | Aceita | 2026-12-23 |
 | [0089](0089-rotina-diaria-fechamento-e-checkin.md) | Rotina diária às 00:01 de São Paulo que sincroniza, fecha o dia anterior, recalcula metas e gera o check-in sem abrir o app, com origem do fechamento (`auto`) na migração 149 (issue #643, E2b) | Aceita | 2026-12-23 |
+| [0090](0090-refeed-sem-previsao-historica.md) | Refeed e pausa sem previsão pelo histórico: em dia de fase de manutenção, sem previsão pelo histórico, sem treino previsto do Modelo e sem cardio previsto; a sessão programada (ficha do dia) soma enquanto o treino está por vir (issue #673) | Aceita | 2026-12-25 |
 
 Documentação operacional da frente mobile: [docs/mobile/README.md](../mobile/README.md). Plano e status: [docs/mobile/MOBILE_IMPLEMENTATION_PLAN.md](../mobile/MOBILE_IMPLEMENTATION_PLAN.md).

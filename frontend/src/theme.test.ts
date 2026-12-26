@@ -2,10 +2,15 @@ import {
   createTheme,
   DEFAULT_THEME,
   defaultCssVariablesResolver,
+  List,
+  MantineProvider,
+  type MantineProviderProps,
   mergeMantineTheme,
   type MantineColorsTuple,
 } from '@mantine/core';
 import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MOBILE_CSS_VARS } from '@/mobile/css-vars';
 import {
@@ -320,5 +325,34 @@ describe('vidro efetivo', () => {
       );
     }
     expect(eff).toHaveLength(3);
+  });
+});
+
+describe('listas', () => {
+  // Contrato de estilo; o layout em si (nada cortado) foi medido no Chromium e no WebKit (#670).
+  const render = (props: object) => {
+    const list = createElement(List, props, createElement(List.Item, null, 'texto longo'));
+    const html = renderToStaticMarkup(createElement(MantineProvider, { theme } as MantineProviderProps, list));
+    // Atributos em qualquer ordem: acha a tag pela classe e lê o `style` dela.
+    const style = (part: string) => {
+      const tag = html.match(new RegExp(`<[^>]*mantine-List-${part}\\b[^>]*>`))![0];
+      return tag.match(/ style="([^"]*)"/)?.[1] ?? '';
+    };
+    return { root: style('root'), item: style('item') };
+  };
+
+  it.each([
+    [{}, '1.43em'],
+    [{ type: 'ordered' }, '2.75em'],
+  ])('reserva o marcador só com padding no fim do li: %o', (props, padding) => {
+    const { root, item } = render(props);
+    expect(item).toBe(`padding-inline-end:${padding}`);
+    expect(root).not.toMatch(/padding-inline-start|list-style-position/);
+  });
+
+  it.each([{ listStyleType: 'none' }, { icon: '*' }])('sem marcador não reserva nada: %o', (props) => {
+    const { root, item } = render(props);
+    expect(root).not.toMatch(/padding-inline-start|list-style-position/);
+    expect(item).toBe('');
   });
 });

@@ -13,13 +13,17 @@ déficit 0 e os dias de corte cumprem o prescrito proporcional. O bloco da seman
 (`with_deficit_breakdown`): prescrito − desconto da fase − Δ do ciclo ≈ déficit das metas (o resíduo vem de dia passado
 gravado ou de corte por piso/teto). Convenção de sinais: déficit positivo = comer abaixo do gasto; `cycle_delta_kcal` =
 kcal que o ciclo de carboidratos somou à semana (positivo = menos déficit).
+
+#673: dia de fase de manutenção, hoje ou a vir, não usa a previsão pelo histórico nem o treino previsto pelo dia da semana
+do Modelo; enquanto o treino está por vir (`forecast_pending`) soma a sessão da FICHA do dia, quando há
+(`maintenance_forecast`).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from typing import Any, Final, Optional, Sequence
+from typing import Any, Final, Iterable, Mapping, Optional, Sequence
 
 from . import energy_density as density_mod
 from . import energy_expenditure as ee
@@ -44,6 +48,8 @@ _MAX_PASSES: Final[int] = DAYS_PER_WEEK + 1
 FORECAST_HISTORY: Final[str] = "history"  # média dos dias correspondentes
 FORECAST_PLANNED: Final[str] = "planned"  # treino sem histórico: previsto do motor pelos minutos do slot
 FORECAST_BASE: Final[str] = "base"  # descanso (ou adaptativo) sem histórico: gasto base do dia
+FORECAST_SHEET: Final[str] = "sheet"  # #673: fase de manutenção: previsto do motor pelos minutos do slot da ficha do dia
+FORECAST_CARDIO_OFF: Final[str] = "cardio_off"  # #673: plano sem equilíbrio: só o cardio previsto saiu; a ficha não entra
 FORECAST_PLANNED_TRAINING_SOURCE: Final[str] = PLANNED_TRAINING_SOURCES[0]  # origem do treino previsto pelos minutos do slot
 # #622: tipo do dia previsto (o do Modelo no dia da semana), exposto no detalhe do dia sem mudar `is_training_day`.
 FORECAST_DAY_TRAINING: Final[str] = "training"
@@ -123,6 +129,13 @@ def needs_forecast(day: date, today: date, trained: bool, model_trains: bool, ha
     return day > today or (day == today and not trained and model_trains and not has_planned_snapshot)
 
 
+def forecast_pending(day: date, today: date, trained: bool, strength_imported: bool) -> bool:
+    """#673: o treino do dia ainda está por vir (alcance da ficha e do aviso)? Dia a vir, ou hoje sem sessão do app
+    concluída (`trained`, o de `needs_forecast`) nem atividade importada de força que conta. Cardio importado soma o próprio
+    gasto e não apaga a ficha."""
+    return day > today or (day == today and not trained and not strength_imported)
+
+
 def planned_minutes_by_weekday(slots: Sequence[tuple[Optional[int], bool, float]]) -> tuple[float, ...]:
     """Minutos planejados por dia da semana (índice 0 = segunda) dos slots `(weekday 1 = seg … 7 = dom | None, é_treino,
     minutos)`; descanso e slot sem dia = 0. Fonte única da soma (também usada na proposta do ciclo, `plan`)."""
@@ -133,6 +146,22 @@ def planned_minutes_by_weekday(slots: Sequence[tuple[Optional[int], bool, float]
     return tuple(carga)
 
 
+def sheet_minutes_by_date(
+    rows: Iterable[Mapping[str, Any]], template_id: int, slots: Iterable[tuple[Optional[int], bool, float]]
+) -> dict[date, float]:
+    """#673: minutos previstos pela ficha, por data. `rows` = fichas lidas (`id`, `plan_date`, `template_id`,
+    `template_slot_sequence`); `slots` = os do Modelo ativo, `(sequência, é treino, minutos)`. Conta só a ficha do Modelo
+    ativo em slot de TREINO com minutos > 0 (descanso com cardio prescrito não é sessão programada, como em
+    `planned_minutes_by_weekday`); entre as que contam na data, vence a de maior id. Ficha que não conta não esconde outra."""
+    minutos = {int(seq): previsto for seq, treino, previsto in slots if seq is not None and treino and previsto > 0}
+    por_data: dict[date, float] = {}
+    for linha in sorted(rows, key=lambda ficha: int(ficha["id"])):
+        seq = linha.get("template_slot_sequence")
+        if linha.get("template_id") == template_id and seq is not None and int(seq) in minutos:
+            por_data[date.fromisoformat(str(linha["plan_date"])[:10])] = minutos[int(seq)]
+    return por_data
+
+
 @dataclass(frozen=True)
 class Forecast:
     source: str
@@ -140,9 +169,13 @@ class Forecast:
     planned_minutes: Optional[float] = None  # só na fonte `planned`
     sample_size: Optional[int] = None  # #622: dias na média, só na fonte `history`
     day_kind: Optional[str] = None  # #622: `FORECAST_DAY_*` do dia previsto, só na fonte `history`
+    phase_off: Optional[str] = None  # #673: fase (`PhaseKind.value`) que desligou uma previsão que teria entrado
 
     def marker(self) -> Optional[dict[str, Any]]:
-        """#622: marcador gravado em `inputs_json.forecast` (fora do hash): só na previsão pelo histórico."""
+        """#622/#673: marcador gravado em `inputs_json.forecast` (fora do hash): na previsão pelo histórico e quando a fase
+        desligou uma previsão."""
+        if self.phase_off:
+            return {"source": self.source, "phase_off": self.phase_off}
         if self.source != FORECAST_HISTORY:
             return None
         return {"source": self.source, "sample_size": self.sample_size, "day_kind": self.day_kind}
@@ -166,6 +199,28 @@ def forecast_expenditure(
     if model_trains and not is_adaptive and planned_minutes > 0:
         return Forecast(FORECAST_PLANNED, planned_minutes=planned_minutes)
     return Forecast(FORECAST_BASE)
+
+
+def maintenance_forecast(
+    replaced: Optional[Forecast], cardio_off: bool, pending: bool, has_planned_snapshot: bool,
+    sheet_minutes: float, is_adaptive: bool, phase: str,
+) -> Forecast:
+    """#673: previsão do dia de fase de manutenção. `replaced` = a que o dia teria sem a fase; `cardio_off` = o dia bruto já
+    perdeu o cardio previsto (`cardio_off_forecast`); `pending` = `forecast_pending`; `sheet_minutes` = slot da ficha (0 = sem ficha). A ficha
+    não soma ao retrato nem vale no adaptativo (o estimador só conhece o retrato). `phase_off` marca o que deixou de entrar."""
+    ficha = pending and not has_planned_snapshot and sheet_minutes > 0 and not is_adaptive
+    desligou = pending and replaced is not None and (
+        replaced.source == FORECAST_HISTORY or (replaced.source == FORECAST_PLANNED and not ficha)
+    )
+    return Forecast(
+        FORECAST_SHEET if ficha else FORECAST_BASE, planned_minutes=sheet_minutes if ficha else None,
+        phase_off=phase if desligou or cardio_off else None,
+    )
+
+
+def cardio_off_forecast(phase: str, weekly_balance_active: bool) -> Forecast:
+    """#673: marcador do dia cujo cardio previsto (#606) a fase de manutenção desligou."""
+    return Forecast(FORECAST_BASE if weekly_balance_active else FORECAST_CARDIO_OFF, phase_off=phase)
 
 
 def forecast_day_kind(model_trains: bool) -> str:

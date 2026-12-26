@@ -638,3 +638,75 @@ def test_percentual_aceite_publica_a_fracao_nova(db):
     novo = _json.loads(gravado) if isinstance(gravado, str) else gravado
     assert novo["calorie_balance"]["share"] == item["after"] and novo["calorie_balance"]["fat_g_per_kg"] == 0.8
     assert db.plans[antigo]["weekly_rate_share"] is None
+
+
+# ---------------------------------------------------------------------------
+# Mapa de calor (#669)
+# ---------------------------------------------------------------------------
+
+
+def _ler_com_mapa():
+    return _client().get("/nutrition/checkin?include_macro_heatmap=true")
+
+
+def test_o_mapa_de_calor_so_e_lido_quando_pedido(db):
+    _publicar(db)
+    _semana_completa(db)
+    _client().get("/nutrition/checkin")  # gera o check-in
+    db.statements = 0
+    assert _client().get("/nutrition/checkin").json()["macro_heatmap"] is None
+    assert db.statements == 4
+    db.statements = 0
+    mapa = _ler_com_mapa().json()["macro_heatmap"]
+    assert db.statements == 6
+    assert len(mapa["days"]) == 7
+    assert [n["short_label"] for n in mapa["nutrients"]] == ["kcal", "Prot.", "Carb.", "Gord.", "Fibra"]
+
+
+def test_o_mapa_de_calor_cobre_os_7_dias_ate_a_vespera_do_check_in(db):
+    _publicar(db)
+    _semana_completa(db, dias_com_refeicao=3)
+    corpo = _ler_com_mapa().json()
+    mapa = corpo["macro_heatmap"]
+    assert (mapa["date_from"], mapa["date_to"]) == ("2026-10-26", "2026-11-01")
+    assert [d["state"] for d in mapa["days"]] == ["logged"] * 3 + ["no_meal"] * 4
+    assert mapa["days"][3]["state_label"] == "Sem refeição" and mapa["days"][0]["state_label"] is None
+    assert [n["field"] for n in mapa["nutrients"]] == ["energy_kcal", "protein_g", "carbohydrates_g", "total_fat_g", "fiber_g"]
+    kcal = mapa["nutrients"][0]
+    assert kcal["label"] == "Valor energético" and kcal["average"]["status"] == "on_target" and kcal["average"]["days"] == 3
+    assert kcal["rule_text"] == "No alvo até 5% para mais ou para menos; perto até 10%."
+    assert mapa["nutrients"][1]["rule_text"] == "No alvo a partir de 90% da meta; perto a partir de 80%."
+    assert mapa["legend"] == [{"status": "on_target", "label": "No alvo"}, {"status": "near", "label": "Perto"},
+                              {"status": "off", "label": "Longe"}]
+    assert db.checkin_inserts == 1
+    de_novo = _ler_com_mapa().json()
+    assert de_novo == corpo
+
+
+def test_o_mapa_de_calor_acompanha_o_dia_escolhido(db):
+    _publicar(db)
+    _semana_completa(db)
+    db.checkin_settings[ALUNO] = 3  # quinta: o vencimento é 29/10
+    corpo = _ler_com_mapa().json()
+    assert corpo["due_date"] == "2026-10-29"
+    assert (corpo["macro_heatmap"]["date_from"], corpo["macro_heatmap"]["date_to"]) == ("2026-10-22", "2026-10-28")
+
+
+def test_o_mapa_de_calor_segue_o_check_in_reaproveitado_apos_trocar_o_dia(db):
+    _publicar(db)
+    _semana_completa(db)
+    _client().get("/nutrition/checkin")  # gerado na segunda, 02/11
+    assert _client().put("/nutrition/checkin/settings", json={"weekday": 3}).status_code == 200
+    db.hoje = date(2026, 11, 6)  # sexta: a quinta de 05/11 avalia a mesma semana
+    corpo = _ler_com_mapa().json()
+    assert corpo["due_date"] == "2026-11-02" and db.checkin_inserts == 1
+    assert (corpo["macro_heatmap"]["date_from"], corpo["macro_heatmap"]["date_to"]) == ("2026-10-26", "2026-11-01")
+
+
+def test_o_mapa_de_calor_e_nulo_sem_dados_ou_sem_as_tabelas(db, monkeypatch):
+    assert _ler_com_mapa().json()["macro_heatmap"] is None
+    _publicar(db)
+    _semana_completa(db)
+    monkeypatch.setattr(ck_mod, "has_checkin_tables", lambda cur: False)
+    corpo = _ler_com_mapa()
+    assert corpo.status_code == 200 and corpo.json()["macro_heatmap"] is None

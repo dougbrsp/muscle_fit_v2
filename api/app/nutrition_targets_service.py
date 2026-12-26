@@ -60,6 +60,7 @@ from .domain.nutrition.energy_expenditure import (
     TdeeBasis,
     activity_total_kcal,
     extra_activity_kcal,
+    has_counted_strength,
     neat_input_for,
     intervals_in_sync,
 )
@@ -112,7 +113,7 @@ from .nutrition_energy_service import (
     load_history,
 )
 from .nutrition_phase_periods import load_phase_periods
-from .nutrition_planned_training import load_planned_training, load_template_slots
+from .nutrition_planned_training import ModelSlots, load_planned_training, load_sheet_minutes, load_template_slots
 from .steps import load_daily_steps
 from .nutrition_schema import CARDIO_FORECAST_DISMISSALS_TABLE, has_cardio_forecast_dismissals_table
 from .set_types import sql_set_confirmed
@@ -537,6 +538,8 @@ class UserInputs:
     model_weekdays: Optional[frozenset[int]] = None
     model_minutes: dict[int, float] = field(default_factory=dict)  # minutos planejados por dia da semana (0 = segunda)
     model_failed: bool = False  # a LEITURA do Modelo levantou (diferente de "Modelo sem dias")
+    # #673: minutos das fichas não executadas do Modelo, por data (só com dia de fase de manutenção de hoje em diante).
+    sheet_minutes: dict[date, float] = field(default_factory=dict)
     # #643: plano NEAT em jogo: `sessions` traz séries, relógio e kcal manual; `strength_density` é a densidade das sessões
     # recentes para o treino previsto (dono `strength_energy.recent_density`).
     strength_loaded: bool = False
@@ -744,7 +747,21 @@ def load_user_inputs(
             kcal = _float(guardado if guardado is not None else row.get("kcal_target"))
             if dia is not None and kcal is not None:
                 guardadas[dia] = kcal
-    dias_modelo, minutos_modelo, modelo_falhou = _model_weekdays(user_id) if equilibrio else (None, {}, False)
+    dias_modelo, minutos_modelo, modelo_falhou, modelo = (
+        _model_weekdays(user_id) if equilibrio else (None, {}, False, None)
+    )
+    fichas: dict[date, float] = {}
+    if modelo is not None:  # #673: a ficha só é lida quando há dia de fase de manutenção de hoje ao fim da janela
+        de_fase = [
+            dia for dia in (today + timedelta(days=i) for i in range((date_to - today).days + 1))
+            if any(
+                plano.weekly_balance_active
+                and maintenance_phase_applies(phases_mod.phase_kind_for(dia, fases), plano.strategy)
+                for plano in planos
+            )
+        ]
+        if de_fase:
+            fichas = load_sheet_minutes(cur, uid, de_fase[0], de_fase[-1], modelo)
     dispensas: frozenset[date] = frozenset()
     if previsao_cardio and has_cardio_forecast_dismissals_table(cur):  # sem a 147: nenhuma dispensa
         cur.execute(CARDIO_FORECAST_DISMISSALS_SQL, (uid, today))
@@ -757,6 +774,7 @@ def load_user_inputs(
         model_weekdays=dias_modelo,
         model_minutes=minutos_modelo,
         model_failed=modelo_falhou,
+        sheet_minutes=fichas,
         planned_training=previsto,
         strength_loaded=neat,
         strength_density=densidade,
@@ -775,19 +793,21 @@ def load_user_inputs(
     )
 
 
-def _model_weekdays(user_id: int) -> tuple[Optional[frozenset[int]], dict[int, float], bool]:
-    """(dias da semana de treino do Modelo ativo, minutos por dia, leitura falhou), pelos donos
+def _model_weekdays(user_id: int) -> tuple[Optional[frozenset[int]], dict[int, float], bool, Optional[ModelSlots]]:
+    """(dias da semana de treino do Modelo ativo, minutos por dia, leitura falhou, slots para a ficha do #673), pelos donos
     (`plan.training_weekdays_from_template`, `weekly_balance.planned_minutes_by_weekday`). Sem Modelo ou sem dia da semana em
-    todos os slots: (None, {}, False) = sem previsão; leitura que levantou: (None, {}, True), sinal próprio."""
+    todos os slots: (None, {}, False) = sem previsão; leitura que levantou: (None, {}, True), sinal próprio. O Modelo sem
+    dia da semana ainda serve à ficha."""
     try:
         slots = load_template_slots(int(user_id))
     except Exception:  # noqa: BLE001 - isolamento deliberado: a meta nunca devolve 500 por causa da leitura do Modelo
         logger.warning("nutrition.model_slots_failed user_id=%s", user_id, exc_info=True)
-        return None, {}, True
+        return None, {}, True, None
+    modelo = slots if isinstance(slots, ModelSlots) else None
     dias = None if slots is None else training_weekdays_from_template(slots)
     if dias is None:
-        return None, {}, False
-    return frozenset(dias), dict(enumerate(weekly_balance_mod.planned_minutes_by_weekday(slots or []))), False
+        return None, {}, False, modelo
+    return frozenset(dias), dict(enumerate(weekly_balance_mod.planned_minutes_by_weekday(slots or []))), False, modelo
 
 
 def _load_energy(
@@ -869,29 +889,41 @@ def _forecast_comp(
     inputs: UserInputs, settings: PlanSettings, comp: DayComputation, today: date
 ) -> DayComputation:
     """Dia a vir (ou hoje ainda sem treino) com treino previsto pelo Modelo: o gasto vem da previsão do dono
-    (`weekly_balance.forecast_expenditure`). Sem Modelo com dias, ou dia já realizado, devolve o dia como está."""
+    (`weekly_balance.forecast_expenditure`). Sem Modelo com dias, ou dia já realizado, devolve o dia como está. No dia de
+    fase de manutenção a previsão dá lugar à da ficha do dia (`weekly_balance.maintenance_forecast`, #673)."""
     dia, dias_modelo = comp.day, inputs.model_weekdays
     treina = dias_modelo is not None and dia.weekday() in dias_modelo
-    if dias_modelo is None or not weekly_balance_mod.needs_forecast(
+    previsao = None
+    if dias_modelo is not None and weekly_balance_mod.needs_forecast(
         dia, today, comp.context.is_training_day, treina, comp.context.planned_training is not None
     ):
+        historico = []
+        for anterior in weekly_balance_mod.history_dates(dia):
+            c = compute_day_raw(inputs, settings, anterior, today)
+            historico.append((anterior, c.context.is_training_day, c.target.tdee.kcal))
+        previsao = weekly_balance_mod.forecast_expenditure(
+            treina, historico, today, settings.is_adaptive, inputs.model_minutes.get(dia.weekday(), 0.0)
+        )
+    if maintenance_phase_applies(comp.context.phase_kind, settings.strategy):
+        pendente = weekly_balance_mod.forecast_pending(
+            dia, today, comp.context.is_training_day, has_counted_strength(comp.target.extra_activity.lines)
+        )
+        previsao = weekly_balance_mod.maintenance_forecast(
+            previsao, comp.forecast is not None, pendente, comp.context.planned_training is not None,
+            inputs.sheet_minutes.get(dia, 0.0), settings.is_adaptive, comp.context.phase_kind.value,
+        )
+    if previsao is None:
         return comp
-    historico = []
-    for anterior in weekly_balance_mod.history_dates(dia):
-        c = compute_day_raw(inputs, settings, anterior, today)
-        historico.append((anterior, c.context.is_training_day, c.target.tdee.kcal))
-    previsao = weekly_balance_mod.forecast_expenditure(
-        treina, historico, today, settings.is_adaptive, inputs.model_minutes.get(dia.weekday(), 0.0)
-    )
     contexto = comp.context
     if previsao.source == weekly_balance_mod.FORECAST_HISTORY:
         contexto = replace(contexto, tdee_override_kcal=previsao.tdee_kcal)
-    elif previsao.source == weekly_balance_mod.FORECAST_PLANNED:  # o previsto do motor pelos minutos do slot ("Vou treinar hoje")
+    elif previsao.source in (weekly_balance_mod.FORECAST_PLANNED, weekly_balance_mod.FORECAST_SHEET):
+        # o previsto do motor pelos minutos do slot ("Vou treinar hoje")
         contexto = replace(contexto, planned_training=PlannedTraining(
             previsao.planned_minutes, weekly_balance_mod.FORECAST_PLANNED_TRAINING_SOURCE, inputs.strength_density
         ))
     if contexto is comp.context:
-        return comp
+        return replace(comp, forecast=previsao) if previsao.phase_off else comp
     meta = compute_daily_target(comp.subject.subject, settings.plan_params(comp.subject.ffm_age_days), contexto, scale_bmr=comp.subject.scale_bmr_kcal)
     return replace(comp, target=meta, context=contexto, forecast=previsao)
 
@@ -1024,12 +1056,20 @@ def _compute_day_raw(
         steps=steps_input_for_day(inputs.steps, day, today) if settings.is_neat else None,
     )
     previsao_cardio = _cardio_forecast_kcal(inputs, settings, day, today, sujeito)
+    desligado = None  # #673: cardio previsto que a fase de manutenção tirou do dia
     if previsao_cardio is not None:
-        contexto = replace(contexto, cardio_forecast_kcal=previsao_cardio)
+        de_fase = maintenance_phase_applies(contexto.phase_kind, settings.strategy)
+        if neat_mod.cardio_forecast_applies(day, today, False, de_fase):
+            contexto = replace(contexto, cardio_forecast_kcal=previsao_cardio)
+        else:
+            desligado = previsao_cardio
     meta = compute_daily_target(
         sujeito.subject, settings.plan_params(sujeito.ffm_age_days), contexto, scale_bmr=sujeito.scale_bmr_kcal
     )
-    return DayComputation(day=day, target=meta, subject=sujeito, context=contexto, settings=settings)
+    previsao = None
+    if desligado is not None and neat_mod.reconciled_cardio_forecast(desligado, meta.extra_activity.lines) is not None:
+        previsao = weekly_balance_mod.cardio_off_forecast(contexto.phase_kind.value, settings.weekly_balance_active)
+    return DayComputation(day=day, target=meta, subject=sujeito, context=contexto, settings=settings, forecast=previsao)
 
 
 def past_training_window(
@@ -1181,7 +1221,10 @@ def _upsert_params(
         "plan": comp.settings.to_dict(),
         "day_context": comp.context.to_dict(),
     }
-    marcador = comp.forecast.marker() if comp.forecast is not None and comp.context.is_history_forecast else None
+    previsao = comp.forecast
+    marcador = (
+        previsao.marker() if previsao is not None and (comp.context.is_history_forecast or previsao.phase_off) else None
+    )
     if marcador is not None:  # #622: fora do hash (`inputs_fingerprint`): só a tela do dia lê
         entradas["forecast"] = marcador
     limitacoes = meta.limitations
