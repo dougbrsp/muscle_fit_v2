@@ -119,16 +119,19 @@ export type MacroDirection = 'below' | 'above';
 export type MacroDayState = 'logged' | 'no_meal' | 'incomplete' | 'no_target';
 
 /** `percent` já vem arredondado sem contradizer a faixa; `share` só desenha a barra. Ausente em backend antigo. */
-export type MacroHeatmapExtreme = { share: number; percent?: number | null; local_date: string };
+export type MacroHeatmapExtreme = { share: number; percent?: number | null; local_date: string; intake_complete?: boolean };
 
 export type MacroHeatmapNutrient = {
   field: string;
   label: string;
   short_label: string;
   rule_text: string;
-  average: { share: number | null; percent?: number | null; status: MacroStatus | null; direction: MacroDirection | null; days: number };
+  average: { share: number | null; percent?: number | null; status: MacroStatus | null; direction: MacroDirection | null; days: number; intake_complete?: boolean | null };
   min: MacroHeatmapExtreme | null;
   max: MacroHeatmapExtreme | null;
+  /** Dias que entraram com valor mínimo (#678) e o texto pronto; ausentes em backend antigo. */
+  incomplete_days?: number;
+  incomplete_text?: string | null;
   /** Dias fora da média, com o texto pronto. */
   excluded?: { state: MacroDayState; days: number; label: string }[];
 };
@@ -143,6 +146,8 @@ export type MacroHeatmapCell = {
   direction: MacroDirection | null;
   state: MacroDayState;
   state_label: string | null;
+  /** Falso: o valor é um mínimo (há alimento sem o dado); `null` sem valor. Ausente em backend antigo. */
+  intake_complete?: boolean | null;
 };
 
 /** Mapa de calor dos 7 dias antes do check-in (#669): faixas, médias e textos prontos do motor. */

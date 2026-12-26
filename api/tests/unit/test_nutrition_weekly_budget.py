@@ -308,14 +308,65 @@ def test_estados_do_dia_sem_fracao():
 
 def test_fibra_incompleta_ou_meta_zero_so_na_celula():
     estado, celulas = _dia_de_calor(_meta_completa(), _total(incompletos=("fiber_g",)))
-    assert estado == "logged" and celulas["fiber_g"]["state"] == "incomplete" and celulas["fiber_g"]["share"] is None
-    assert celulas["protein_g"]["state"] == "logged"
+    fibra = celulas["fiber_g"]  # parte dos itens sem fibra: usa a soma conhecida (25 de 30) e marca (#678)
+    assert estado == fibra["state"] == "logged" and fibra["intake_complete"] is False
+    assert (fibra["intake"], fibra["share"], fibra["percent"]) == (25.0, 25 / 30, 83)
+    assert (fibra["status"], fibra["direction"]) == ("near", "below")
+    completas = _dia_de_calor(_meta_completa(), _total())[1]
+    assert completas["fiber_g"] == {**fibra, "intake_complete": True}  # mesmo número, só a marca muda
+    assert all(c["intake_complete"] for c in completas.values())
+    assert {k: v for k, v in celulas.items() if k != "fiber_g"} == {k: v for k, v in completas.items() if k != "fiber_g"}
     estado, celulas = _dia_de_calor(_meta_completa(fiber_g=0, carb_g=0), _total())
     assert estado == "logged"
     for campo in ("fiber_g", "carbohydrates_g"):
         assert celulas[campo]["state"] == "no_target" and celulas[campo]["share"] is None
     _, celulas = _dia_de_calor(_meta_completa(fiber_g=None), _total())
     assert celulas["fiber_g"]["state"] == "no_target"
+
+
+@pytest.mark.parametrize("incompletos", [("fiber_g",), ()])  # informação faltando x campo não pedido
+def test_fibra_sem_nenhuma_informacao_vale_zero_e_minimo(incompletos):
+    total = _total(fibra=None, incompletos=incompletos)
+    fibra = _dia_de_calor(_meta_completa(), total)[1]["fiber_g"]
+    assert (fibra["state"], fibra["intake"], fibra["share"], fibra["percent"]) == ("logged", 0.0, 0.0, 0)
+    assert (fibra["status"], fibra["direction"], fibra["intake_complete"]) == ("off", "below", False)
+    assert wb.day_balance(_meta_completa(), total).rows[-1].share is None  # o balanço não muda
+
+
+def test_fibra_incompleta_ja_no_alvo():
+    fibra = _dia_de_calor(_meta_completa(), _total(fibra=33.0, incompletos=("fiber_g",)))[1]["fiber_g"]
+    assert (fibra["status"], fibra["direction"], fibra["percent"], fibra["intake_complete"]) == ("on_target", None, 110, False)
+
+
+def test_resumo_da_fibra_com_dias_completos_e_incompletos():
+    dias = [date(2026, 12, 21) + timedelta(days=i) for i in range(4)]
+    totais = [_total(fibra=30.0), _total(fibra=None), _total(fibra=36.0), None]
+    resumo = wb.macro_heatmap(dias, [_meta_completa()] * 4, totais)["nutrients"][-1]
+    media = resumo["average"]
+    assert (media["share"], media["days"], media["intake_complete"]) == (66 / 90, 3, False)
+    assert resumo["min"] == {"share": 0.0, "percent": 0, "local_date": "2026-12-22", "intake_complete": False}
+    # o maior dia é completo, mas o real do dia incompleto pode passar dele
+    assert resumo["max"] == {"share": 1.2, "percent": 120, "local_date": "2026-12-23", "intake_complete": False}
+    assert resumo["incomplete_days"] == 1 and resumo["excluded"] == [{"state": "no_meal", "days": 1}]
+
+
+def test_menor_dia_completo_e_exato_mesmo_com_outro_incompleto():
+    dias = [date(2026, 12, 21), date(2026, 12, 22)]
+    totais = [_total(fibra=15.0), _total(fibra=27.0, incompletos=("fiber_g",))]
+    resumo = wb.macro_heatmap(dias, [_meta_completa()] * 2, totais)["nutrients"][-1]
+    assert resumo["min"]["intake_complete"] is True and resumo["max"]["intake_complete"] is False
+
+
+def test_dia_sem_refeicao_ou_com_macro_incompleto_segue_sem_fibra():
+    for total, estado in ((None, "no_meal"), (_total(fibra=None, incompletos=("total_fat_g", "fiber_g")), "incomplete")):
+        fibra = _dia_de_calor(_meta_completa(), total)[1]["fiber_g"]
+        assert (fibra["state"], fibra["intake"], fibra["share"], fibra["intake_complete"]) == (estado, None, None, None)
+
+
+def test_texto_dos_dias_com_fibra_incompleta():
+    assert labels.macro_incomplete_text(0) is None
+    assert labels.macro_incomplete_text(1) == "1 dia com alimento sem fibra informada: o valor é o mínimo"
+    assert labels.macro_incomplete_text(7) == "7 dias com alimento sem fibra informada: o valor é o mínimo"
 
 
 def test_sem_meta_nem_refeicao_nao_ha_mapa():
@@ -335,10 +386,13 @@ def test_resumo_tem_o_mesmo_numero_da_aderencia_e_os_extremos():
     assert resumo["energy_kcal"]["average"]["share"] == aderencia.kcal_share
     assert resumo["protein_g"]["average"]["share"] == aderencia.protein_share
     assert resumo["energy_kcal"]["average"]["days"] == aderencia.logged_days == 2
-    assert resumo["energy_kcal"]["min"] == {"share": 0.95, "percent": 95, "local_date": "2026-12-21"}
+    assert resumo["energy_kcal"]["min"] == {
+        "share": 0.95, "percent": 95, "local_date": "2026-12-21", "intake_complete": True}
+    assert resumo["energy_kcal"]["incomplete_days"] == 0
     assert resumo["energy_kcal"]["max"]["local_date"] == "2026-12-22"
     vazio = wb.macro_heatmap(dias[:1], metas[:1], [None])["nutrients"][0]
-    assert vazio["average"] == {"share": None, "percent": None, "status": None, "direction": None, "days": 0}
+    assert vazio["average"] == {
+        "share": None, "percent": None, "status": None, "direction": None, "days": 0, "intake_complete": None}
     assert vazio["min"] is None and vazio["max"] is None
 
 
@@ -408,15 +462,15 @@ def test_percentual_fora_do_alvo_nunca_cai_na_faixa_no_alvo():
 @pytest.mark.parametrize(
     "totais, campo, esperado",
     [
-        # inteiro incompleto: nenhum dia entra
-        ([_total(incompletos=("fiber_g",))] * 7, "fiber_g", [("incomplete", 7)]),
-        # parcial: o mesmo nutriente incompleto em alguns dias, com média nos demais
-        ([_total()] * 4 + [_total(incompletos=("fiber_g",))] * 3, "fiber_g", [("incomplete", 3)]),
+        # fibra incompleta entra na média (#678)
+        ([_total(incompletos=("fiber_g",))] * 7, "fiber_g", []),
+        # dia com macro incompleto continua fora, também para a fibra
+        ([_total()] * 4 + [_total(incompletos=("total_fat_g",))] * 3, "fiber_g", [("incomplete", 3)]),
         # dias sem refeição
         ([_total()] * 5 + [None] * 2, "energy_kcal", [("no_meal", 2)]),
         # misto
         ([_total(), _total(incompletos=("fiber_g",)), None, None, _total(), _total(), _total()], "fiber_g",
-         [("incomplete", 1), ("no_meal", 2), ("no_target", 1)]),
+         [("no_meal", 2), ("no_target", 1)]),
         ([_total()] * 7, "protein_g", []),
     ],
 )

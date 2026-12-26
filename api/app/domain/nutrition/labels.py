@@ -1111,6 +1111,13 @@ def macro_excluded_text(state: str, days: int) -> str:
     return f"{days} {'dia' if days == 1 else 'dias'} {MACRO_EXCLUDED_LABELS[state]}"
 
 
+def macro_incomplete_text(days: int) -> Optional[str]:
+    """Dias que entraram com a fibra só como mínimo (#678); `None` sem nenhum."""
+    if not days:
+        return None
+    return f"{days} {'dia' if days == 1 else 'dias'} com alimento sem fibra informada: o valor é o mínimo"
+
+
 def macro_rule_text(field: str) -> str:
     no_alvo, perto = wb_mod.band_limits(field)
     if field in wb_mod.MINIMUM_ONLY_FIELDS:
@@ -1135,6 +1142,7 @@ def macro_heatmap_public(heatmap: Optional[dict[str, Any]]) -> Optional[dict[str
                 "label": nomes[n["field"]],
                 "short_label": MACRO_SHORT_LABELS[n["field"]],
                 "rule_text": macro_rule_text(n["field"]),
+                "incomplete_text": macro_incomplete_text(n["incomplete_days"]),
                 "excluded": [{**e, "label": macro_excluded_text(e["state"], e["days"])} for e in n["excluded"]],
             }
             for n in heatmap["nutrients"]

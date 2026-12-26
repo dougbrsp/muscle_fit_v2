@@ -1,5 +1,5 @@
 import { Box, Card, Group, Stack, Text, Title, VisuallyHidden } from '@mantine/core';
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties } from 'react';
 import { shortDay, type MacroDirection, type MacroHeatmapData, type MacroHeatmapNutrient, type MacroStatus } from '@/lib/nutrition-checkin';
 import { formatShareAsPercent, percentToShare, weekdayShort } from '@/lib/nutrition-format';
 
@@ -32,23 +32,32 @@ const ARROW: Record<MacroDirection, { glyph: string; text: string }> = {
 // Sempre o `percent` da API: arredondar `share` aqui poderia contradizer a faixa.
 const percentText = (percent: number | null | undefined) => (percent == null ? null : formatShareAsPercent(percentToShare(percent)));
 
+// Valor mínimo (há alimento sem o dado): mesma convenção do `formatTotal`. Campo ausente = completo.
+const isMinimum = (v: { percent?: number | null; intake_complete?: boolean | null } | undefined) =>
+  v?.percent != null && v.intake_complete === false;
+
 type ValueProps = {
   name: string;
   percent: number | null | undefined;
   status: MacroStatus | null;
   direction: MacroDirection | null;
   emptyLabel: string | null;
+  minimum: boolean;
+  tight?: boolean;
   legend: MacroHeatmapData['legend'];
 };
 
-function Value({ name, percent, status, direction, emptyLabel, legend }: ValueProps) {
+function Value({ name, percent, status, direction, emptyLabel, minimum, tight, legend }: ValueProps) {
   const seta = direction ? ARROW[direction] : null;
   const faixa = legend.find((l) => l.status === status)?.label.toLocaleLowerCase('pt-BR');
   const texto = percentText(percent);
-  const falado = [name, texto == null ? (emptyLabel ?? 'sem dado') : `${texto} da meta`, faixa, seta?.text].filter(Boolean).join(', ');
+  const meta = minimum ? `no mínimo ${texto} da meta, incompleto` : `${texto} da meta`;
+  const falado = [name, texto == null ? (emptyLabel ?? 'sem dado') : meta, faixa, seta?.text].filter(Boolean).join(', ');
   return (
     <Box data-status={status ?? 'none'} style={{ ...bandStyle(status), borderRadius: 'var(--mantine-radius-xs)', whiteSpace: 'nowrap', textAlign: 'center', padding: '2px 0' }}>
       <span aria-hidden>
+        {/* Sem espaço na célula: a coluna não tem folga em 360 px. */}
+        {minimum && (tight ? '≥' : '≥ ')}
         {texto ?? '–'}
         {seta && <span style={{ fontSize: '0.75em', marginLeft: 2 }}>{seta.glyph}</span>}
       </span>
@@ -65,18 +74,29 @@ function NutrientSummary({ nutrient, legend }: { nutrient: MacroHeatmapNutrient;
   const { average, min, max } = nutrient;
   const visual = average.status ? VISUAL[average.status] : undefined;
   const fora = (nutrient.excluded ?? []).map((e) => e.label);
+  const extremo = (rotulo: string, e: MacroHeatmapNutrient['min']) =>
+    e && (
+      <>
+        {rotulo}{' '}
+        {isMinimum(e) && (
+          <>
+            <span aria-hidden>≥ </span>
+            <VisuallyHidden component="span">no mínimo </VisuallyHidden>
+          </>
+        )}
+        {percentText(e.percent) ?? '–'} ({shortDay(e.local_date)})
+      </>
+    );
   const resumo = (
     average.share == null
       ? fora
       : [
-          min && `Menor ${percentText(min.percent) ?? '–'} (${shortDay(min.local_date)})`,
-          max && `Maior ${percentText(max.percent) ?? '–'} (${shortDay(max.local_date)})`,
+          extremo('Menor', min),
+          extremo('Maior', max),
           `média de ${average.days} ${average.days === 1 ? 'dia' : 'dias'}`,
           ...fora,
         ]
-  )
-    .filter(Boolean)
-    .join(' · ');
+  ).filter(Boolean);
   return (
     <Stack gap={4} data-testid={`macro-${nutrient.field}`}>
       <Group justify="space-between" gap="xs">
@@ -85,7 +105,7 @@ function NutrientSummary({ nutrient, legend }: { nutrient: MacroHeatmapNutrient;
         </Text>
         {average.share != null && (
           <Box fz="sm" fw={700} miw={72} style={{ fontVariantNumeric: 'tabular-nums' }}>
-            <Value name={`Média de ${nutrient.label}`} percent={average.percent} status={average.status} direction={average.direction} emptyLabel={null} legend={legend} />
+            <Value name={`Média de ${nutrient.label}`} percent={average.percent} status={average.status} direction={average.direction} emptyLabel={null} minimum={isMinimum(average)} legend={legend} />
           </Box>
         )}
       </Group>
@@ -95,9 +115,19 @@ function NutrientSummary({ nutrient, legend }: { nutrient: MacroHeatmapNutrient;
           <Box pos="absolute" top={-3} bottom={-3} w={2} style={{ left: barPosition(1), background: 'var(--mf-ink)' }} />
         </Box>
       )}
-      {resumo && (
+      {resumo.length > 0 && (
         <Text size="xs" c="var(--mf-ink-2)">
-          {resumo}
+          {resumo.map((parte, i) => (
+            <Fragment key={i}>
+              {i > 0 && ' · '}
+              {parte}
+            </Fragment>
+          ))}
+        </Text>
+      )}
+      {nutrient.incomplete_text && (
+        <Text size="xs" c="var(--mf-ink-2)">
+          {nutrient.incomplete_text}
         </Text>
       )}
       <Text size="xs" c="var(--mf-ink-2)">
@@ -158,7 +188,7 @@ export function MacroHeatmap({ heatmap }: { heatmap: MacroHeatmapData | null | u
                     const cell = day.cells.find((c) => c.field === n.field);
                     return (
                       <td key={n.field} style={{ padding: 0 }}>
-                        <Value name={n.label} percent={cell?.percent} status={cell?.status ?? null} direction={cell?.direction ?? null} emptyLabel={cell?.state_label ?? null} legend={legend} />
+                        <Value name={n.label} percent={cell?.percent} status={cell?.status ?? null} direction={cell?.direction ?? null} emptyLabel={cell?.state_label ?? null} minimum={isMinimum(cell)} tight legend={legend} />
                       </td>
                     );
                   })
@@ -183,6 +213,11 @@ export function MacroHeatmap({ heatmap }: { heatmap: MacroHeatmapData | null | u
           <Text size="xs" c="var(--mf-ink-2)">
             ▼ faltou · ▲ passou
           </Text>
+          {days.some((d) => d.cells.some(isMinimum)) && (
+            <Text size="xs" c="var(--mf-ink-2)">
+              ≥ valor mínimo: há alimento sem o dado
+            </Text>
+          )}
         </Stack>
         <Stack gap="md">
           {nutrients.map((n) => (
