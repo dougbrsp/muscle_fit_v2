@@ -25,7 +25,8 @@ Diário (Lote L4, mapa §52):
   da meta com a faixa (no alvo / perto / longe) e o resumo da janela. Os limites
   são comparados em kcal/g. A janela é de quem chama (`weekly_checkin.trailing_week_dates`).
   Meta zero não dá fração: fica fora da média aqui, mas continua contada em
-  `weekly_adherence`.
+  `weekly_adherence`. Só neste mapa, a fibra sem informação em algum alimento
+  conta como 0 g e o valor sai marcado como mínimo (`intake_complete` falso, #678).
 
 Módulo PURO: sem banco, sem FastAPI, sem I/O.
 """
@@ -587,6 +588,7 @@ class HeatmapCell:
     status: Optional[str] = None
     direction: Optional[str] = None
     percent: Optional[float] = None
+    intake_complete: Optional[bool] = None  # falso: `intake` é um mínimo (só a fibra, #678); `None` sem valor
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -598,6 +600,7 @@ class HeatmapCell:
             "status": self.status,
             "direction": self.direction,
             "state": self.state,
+            "intake_complete": self.intake_complete,
         }
 
 
@@ -616,7 +619,8 @@ class HeatmapDay:
 
 
 def _heatmap_day(dia: date, target: Optional[MacroTargets], totals: Optional[NutritionTotals]) -> HeatmapDay:
-    """Estado do dia pela regra da aderência; a fibra tem completude própria."""
+    """Estado do dia pela regra da aderência. Num dia registrado, a fibra incompleta usa a soma conhecida (0 sem
+    nenhuma informação) e marca a célula (#678)."""
     meta_do_dia = target if target is not None and target.computable else None
     if meta_do_dia is None:
         estado = CELL_NO_TARGET
@@ -633,22 +637,29 @@ def _heatmap_day(dia: date, target: Optional[MacroTargets], totals: Optional[Nut
             celulas.append(HeatmapCell(linha.field, estado, meta))
         elif meta is None:
             celulas.append(HeatmapCell(linha.field, CELL_NO_TARGET, None))
-        elif linha.share is None:  # só a fibra chega aqui: os outros quatro já são completos num dia registrado
-            celulas.append(HeatmapCell(linha.field, CELL_INCOMPLETE, meta))
         else:
-            faixa, direcao = macro_band(linha.field, linha.intake, meta)  # type: ignore[arg-type]
-            percentual = display_percent(linha.share, direcao)
+            # Só a fibra chega incompleta: os outros quatro já são completos num dia registrado.
+            ingestao = 0.0 if linha.intake is None else linha.intake
+            fracao = ingestao / meta if linha.share is None else linha.share
+            faixa, direcao = macro_band(linha.field, ingestao, meta)
+            percentual = display_percent(fracao, direcao)
             celulas.append(
-                HeatmapCell(linha.field, CELL_LOGGED, meta, linha.intake, linha.share, faixa, direcao, percentual)
+                HeatmapCell(
+                    linha.field, CELL_LOGGED, meta, ingestao, fracao, faixa, direcao, percentual, linha.intake_complete
+                )
             )
     return HeatmapDay(local_date=dia, state=estado, cells=tuple(celulas))
 
 
 def _heatmap_summary(field: str, days: Sequence[HeatmapDay]) -> dict[str, Any]:
-    """Média = Σ ingestão / Σ meta dos dias válidos do nutriente (como `weekly_adherence`), a faixa dela, os extremos e
-    quantos dias ficaram fora por estado."""
+    """Média = Σ ingestão / Σ meta dos dias válidos do nutriente (como `weekly_adherence`), a faixa dela, os extremos,
+    quantos dias entraram com valor mínimo e quantos ficaram fora por estado. `intake_complete` da média é `None`
+    sem nenhum dia. No `max` só é verdadeiro sem nenhum dia incompleto (o real deles pode passar do maior); o `min`
+    leva a marca do próprio dia, porque um menor completo é exato."""
     validas = [(dia.local_date, c) for dia in days for c in dia.cells if c.field == field and c.share is not None]
+    incompletos = sum(not c.intake_complete for _, c in validas)
     media: dict[str, Any] = {"share": None, "percent": None, "status": None, "direction": None, "days": len(validas)}
+    media["intake_complete"] = incompletos == 0 if validas else None
     estados = [c.state for dia in days for c in dia.cells if c.field == field]
     fora = [
         {"state": estado, "days": estados.count(estado)}
@@ -656,20 +667,27 @@ def _heatmap_summary(field: str, days: Sequence[HeatmapDay]) -> dict[str, Any]:
         if estado in estados
     ]
     if not validas:
-        return {"field": field, "average": media, "min": None, "max": None, "excluded": fora}
+        return {"field": field, "average": media, "min": None, "max": None, "incomplete_days": 0, "excluded": fora}
     ingestao = sum(c.intake for _, c in validas)  # type: ignore[misc]
     meta = sum(c.target for _, c in validas)  # type: ignore[misc]
     media["share"] = ingestao / meta
     media["status"], media["direction"] = macro_band(field, ingestao, meta)
     media["percent"] = display_percent(media["share"], media["direction"], "0.1")
+    menor = min(validas, key=lambda par: par[1].share)  # type: ignore[arg-type, return-value]
+    maior = max(validas, key=lambda par: par[1].share)  # type: ignore[arg-type, return-value]
     extremos = {
-        chave: {"share": celula.share, "percent": celula.percent, "local_date": dia.isoformat()}
-        for chave, (dia, celula) in (
-            ("min", min(validas, key=lambda par: par[1].share)),  # type: ignore[arg-type, return-value]
-            ("max", max(validas, key=lambda par: par[1].share)),  # type: ignore[arg-type, return-value]
+        chave: {
+            "share": celula.share,
+            "percent": celula.percent,
+            "local_date": dia.isoformat(),
+            "intake_complete": exato,
+        }
+        for chave, (dia, celula), exato in (
+            ("min", menor, menor[1].intake_complete),
+            ("max", maior, incompletos == 0),
         )
     }
-    return {"field": field, "average": media, **extremos, "excluded": fora}
+    return {"field": field, "average": media, **extremos, "incomplete_days": incompletos, "excluded": fora}
 
 
 def macro_heatmap(
