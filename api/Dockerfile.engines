@@ -67,6 +67,9 @@ RUN cd /tmp/lwa && sha256sum -c SHA256SUMS \
     && rm -rf /tmp/lwa
 ENV PORT=8000
 ENV AWS_LWA_READINESS_CHECK_PATH=/health
+# #688: sem isto, passar dos 10 s de init faz a Lambda descartar e recomecar;
+# com isto o adaptador libera o init em 9,8 s e termina de esperar no invoke.
+ENV AWS_LWA_ASYNC_INIT=true
 
 # Lock com hashes (M47): todas as transitivas fixadas e conferidas por hash;
 # `--require-hashes` recusa qualquer pacote fora do lock. Gerado a partir de
@@ -75,6 +78,10 @@ COPY requirements-engines.txt /app/requirements-engines.txt
 RUN pip install --no-cache-dir --require-hashes -r /app/requirements-engines.txt
 
 COPY app /app/app
+# #688: .pyc no build para a partida nao recompilar o codigo (o
+# PYTHONDONTWRITEBYTECODE so vale para escrita no import). unchecked-hash: a
+# imagem e imutavel, o .pyc vale sem olhar a data do .py. Erro aqui quebra o build.
+RUN python -m compileall -q --invalidation-mode unchecked-hash /app/app
 # Templates dos prompts de sistema (M103 P1): SO a pasta prompts/ do submodulo
 # privado api/privado (o RAG e o resto ficam fora; ver api/Dockerfile).
 COPY privado/prompts /app/privado/prompts
