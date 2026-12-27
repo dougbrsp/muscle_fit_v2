@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { RECOVERY_BODY_MAP_COLORS } from '@/lib/dashboard-recovery';
-import { statusLegend, statusVisual } from '@/lib/dashboard-status';
+import { statusLegend } from '@/lib/dashboard-status';
 import {
   buildMuscleMapItems,
   MUSCLE_MAP_COLORS,
@@ -91,15 +91,15 @@ describe('MuscleBodyMap (Modo Treino: principal + secundário)', () => {
   });
 
   it('pinta o principal com colors[1] e o secundário com colors[0]', () => {
-    expect(layers(view(html, 'front'))).toEqual({ '#facc15': 'triceps', '#ef4444': 'chest' });
+    expect(layers(view(html, 'front'))).toEqual({ '#2563EB': 'triceps', '#40C057': 'chest' });
     // O peitoral não aparece de costas; o tríceps aparece nas duas vistas.
-    expect(layers(view(html, 'back'))).toEqual({ '#facc15': 'triceps' });
+    expect(layers(view(html, 'back'))).toEqual({ '#2563EB': 'triceps' });
   });
 
   it('tinge com a matriz do compositor, em sRGB, sobre a arte base', () => {
     const front = view(html, 'front');
-    expect(front).toContain(`values="${tintMatrixValues(parseHexColor('#ef4444')!)}"`);
-    expect(front).toContain(`values="${tintMatrixValues(parseHexColor('#facc15')!)}"`);
+    expect(front).toContain(`values="${tintMatrixValues(parseHexColor('#40C057')!)}"`);
+    expect(front).toContain(`values="${tintMatrixValues(parseHexColor('#2563EB')!)}"`);
     expect(front).toContain('color-interpolation-filters="sRGB"');
     expect(front).toContain('clip-rule="evenodd"');
     expect(front).toContain(`href="${BODYMAP_BASE_IMAGES.high.href}"`);
@@ -131,7 +131,8 @@ describe('MuscleBodyMap (Modo Treino: principal + secundário)', () => {
 describe('MuscleBodyMap (recovery: escala de prontidão)', () => {
   // Igual a DashboardRecoveryClient: intensidade 1 = pronto ... 3 = evitar.
   const colors = RECOVERY_BODY_MAP_COLORS;
-  const hex = (code: string) => statusVisual('readiness', code).hex;
+  const MAP_HEX = { READY: '#2f9e44', REDUCED_DOSE: '#facc15', NO_DIRECT_WORK: '#dc2626' } as const;
+  const hex = (code: keyof typeof MAP_HEX) => MAP_HEX[code];
   const items: MuscleMapEntry[] = [
     { muscle_group: 'Peitoral', intensity: 3, tooltip: 'Peitoral: Evitar trabalho direto (20%)' },
     { muscle_group: 'Costas médio', intensity: 2, tooltip: 'Costas médio: Dose reduzida (60%)' },
@@ -174,14 +175,18 @@ describe('cores do mapa do Modo Treino por esquema', () => {
     return (hi + 0.05) / (lo + 0.05);
   };
 
-  it('escuro mantém os valores de antes', () => {
-    expect(muscleMapColors()).toEqual(['#facc15', '#ef4444']);
+  it('escuro: secundário azul e principal verde', () => {
+    expect(muscleMapColors()).toEqual(['#2563EB', '#40C057']);
     expect(muscleMapColors('dark')).toEqual(MUSCLE_MAP_COLORS);
     expect(muscleMapLegend('dark')).toEqual(MUSCLE_MAP_LEGEND);
     expect(MUSCLE_MAP_LEGEND).toEqual([
-      { color: '#ef4444', label: 'Principal' },
-      { color: '#facc15', label: 'Secundário' },
+      { color: '#40C057', label: 'Principal' },
+      { color: '#2563EB', label: 'Secundário' },
     ]);
+    for (const color of MUSCLE_MAP_COLORS) {
+      expect(contrast(color, '#1a1b1e'), `${color} sobre #1a1b1e`).toBeGreaterThanOrEqual(3);
+    }
+    expect(contrast(MUSCLE_MAP_COLORS[0], MUSCLE_MAP_COLORS[1]), 'secundário x principal').toBeGreaterThanOrEqual(1.8);
   });
 
   it('claro: cada nível tem >= 3:1 sobre as superfícies claras e a legenda usa as mesmas cores', () => {
@@ -245,7 +250,7 @@ describe('MuscleBodyMap (casos de borda)', () => {
       colors: MUSCLE_MAP_COLORS,
       legend,
     });
-    expect(layers(view(html, 'front'))).toEqual({ '#ef4444': 'chest' });
+    expect(layers(view(html, 'front'))).toEqual({ '#40C057': 'chest' });
     expect(buttons(view(html, 'front'))).toEqual([
       'chest|Peitoral superior (principal); Peitoral (secundário), frente',
     ]);
@@ -311,7 +316,7 @@ describe('MuscleBodyMap (falha no GET grupo -> slugs)', () => {
 
   it('com cache e refetch falho: o mapa continua', async () => {
     const html = await renderAfterError(GROUP_TO_SLUGS);
-    expect(layers(view(html, 'front'))).toEqual({ '#ef4444': 'chest' });
+    expect(layers(view(html, 'front'))).toEqual({ '#40C057': 'chest' });
     expect(html).toContain('Principal');
     expect(html).not.toContain('Mapa muscular indisponível.');
   });

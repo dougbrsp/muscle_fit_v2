@@ -607,9 +607,9 @@ export function buildMuscleMapItems(
   return items;
 }
 
-// [secundário, principal] por esquema; o claro tem >= 3:1 sobre #FFFFFF/#F2F3F5.
+// [secundário (azul), principal (verde)] por esquema; >= 3:1 sobre a superfície de cada um.
 export function muscleMapColors(scheme: 'light' | 'dark' = 'dark'): string[] {
-  return scheme === 'light' ? ['#B45309', '#7F1D1D'] : ['#facc15', '#ef4444'];
+  return scheme === 'light' ? ['#1D4ED8', '#2F9E44'] : ['#2563EB', '#40C057'];
 }
 export function muscleMapLegend(scheme: 'light' | 'dark' = 'dark'): Array<{ color: string; label: string }> {
   const [secondary, primary] = muscleMapColors(scheme);
