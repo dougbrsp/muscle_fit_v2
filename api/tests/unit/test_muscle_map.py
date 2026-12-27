@@ -116,3 +116,30 @@ def test_rota_devolve_o_png_do_mapa_novo(client):
 
 def test_rota_plano_inexistente_404(client):
     assert client.get("/workout-plans/999/muscle-map.png").status_code == 404
+
+
+def test_slugs_usam_a_lista_de_secundarios_e_o_principal_vence(monkeypatch):
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+
+    from app import services
+
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value.fetchall.return_value = [
+        {"muscle_group": nome, "slugs": slug}
+        for nome, slug in [("Costas", "upper-back"), ("Bíceps", "biceps"), ("Glúteos", "gluteal"), ("Antigo", "calves")]
+    ]
+
+    @contextmanager
+    def fake_transaction():
+        yield conn
+
+    monkeypatch.setattr(services, "transaction", fake_transaction)
+    exercises = [
+        {"muscle_primary": "Costas", "muscle_secondary": "Antigo", "secondary_muscles": ["Glúteos", "Bíceps"]},
+        {"muscle_primary": "Bíceps", "secondary_muscles": ["Costas"]},
+        {"muscle_primary": None, "muscle_secondary": "Antigo", "secondary_muscles": []},
+    ]
+    assert services.resolve_plan_muscle_slugs(exercises) == {"upper-back": 2, "biceps": 2, "gluteal": 1}
+    # sem a chave nova, vale o campo gravado
+    assert services.resolve_plan_muscle_slugs([{"muscle_secondary": "Antigo"}]) == {"calves": 1}

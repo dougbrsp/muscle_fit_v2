@@ -2535,19 +2535,22 @@ def upsert_mapping(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def resolve_plan_muscle_slugs(exercises: list[dict[str, Any]]) -> dict[str, int]:
-    """Traduz muscle_primary/muscle_secondary dos exercícios do plano para
+    """Traduz muscle_primary e os secundários dos exercícios do plano para
     slugs do react-body-highlighter com intensidade (2=primário, 1=
-    secundário), replicando exatamente buildPlanMuscleMapItems() de
-    fitness-frontend/.../WorkoutPlansClient.tsx (match exato de string, sem
-    split por vírgula; primário sempre vence secundário)."""
+    secundário): match exato de string, sem split por vírgula; primário
+    sempre vence secundário. Secundários = `secondary_muscles` (#684); sem a
+    chave, o `muscle_secondary` gravado."""
     intensity_by_group: dict[str, int] = {}
     for ex in exercises:
         if ex.get("muscle_primary"):
             intensity_by_group[ex["muscle_primary"]] = 2
     for ex in exercises:
-        group = ex.get("muscle_secondary")
-        if group and group not in intensity_by_group:
-            intensity_by_group[group] = 1
+        groups = ex.get("secondary_muscles")
+        if groups is None:
+            groups = [ex.get("muscle_secondary")]
+        for group in groups:
+            if group and group not in intensity_by_group:
+                intensity_by_group[group] = 1
 
     if not intensity_by_group:
         return {}
@@ -2829,7 +2832,10 @@ def get_workout_plan(plan_id: int, user_id: int | None = None) -> dict[str, Any]
                 (plan_id,),
             )
             exercises = cur.fetchall()
+            participation_ids: list[int | None] = []
             for ex in exercises:
+                # #684: id canonico (legado ja resolvido), o de `exercise_muscle_contributions`.
+                participation_ids.append(ex.get("card_exercise_id") or ex.get("mapping_id"))
                 ex["substitution_options"] = from_json_list(ex.get("substitution_options"))
                 # #508: plano por serie da ficha de forca (forma canonica) ou None.
                 ex["set_plan"] = from_json_list(ex.pop("set_plan_json", None)) or None
@@ -2855,6 +2861,7 @@ def get_workout_plan(plan_id: int, user_id: int | None = None) -> dict[str, Any]
                     ex.pop("card_exercise_id", None), ex.pop("card_version", None)
                 )
             plan["exercises"] = exercises
+            _attach_secondary_muscles(cur, exercises, participation_ids, plan_id=plan_id)
 
         # D13: as fichas geradas ANTES da correcao do bug da ficha 112 tem
         # itens dos motores determinísticos apontando para um `gym_equipment`
@@ -2871,6 +2878,33 @@ def get_workout_plan(plan_id: int, user_id: int | None = None) -> dict[str, Any]
         _expose_frozen_prescriptions(conn, exercises, user_id=user_id)
 
     return plan
+
+
+def _attach_secondary_muscles(
+    cursor, exercises: list[dict[str, Any]], participation_ids: list[int | None], *, plan_id: int
+) -> None:
+    """#684: `secondary_muscles` de cada item, pela participacao muscular (dono
+    `muscle_contribution_resolver`), numa leitura por ficha. So exibicao."""
+    from .intelligence.muscle_contribution_resolver import (
+        resolve_muscle_contributions_with_cursor,
+        secondary_muscle_names,
+    )
+
+    try:
+        contributions = resolve_muscle_contributions_with_cursor(cursor, set(participation_ids))
+    except Exception:
+        logger.warning(
+            "get_workout_plan: leitura da participacao muscular falhou (plano %s); usa o secundario gravado",
+            plan_id,
+            exc_info=True,
+        )
+        contributions = {}
+    for ex, exercise_id in zip(exercises, participation_ids):
+        ex["secondary_muscles"] = secondary_muscle_names(
+            contributions.get(exercise_id, []),
+            primary_group=ex.get("muscle_primary"),
+            stored_secondary=ex.get("muscle_secondary"),
+        )
 
 
 def _suppress_incoherent_equipment_pairs(conn, exercises: list[dict[str, Any]], *, plan_id: int) -> None:

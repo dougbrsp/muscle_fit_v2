@@ -27,7 +27,7 @@ from ..set_types import (
 from ..template_versions import plan_version_expr
 from .base import IntelligenceServiceBase
 from .dashboard.coercion import round_half_up
-from .muscle_contribution_resolver import DEFAULT_WRITE_WEIGHTS
+from .muscle_contribution_resolver import DEFAULT_WRITE_WEIGHTS, is_secondary_role
 from .technique_volume import (
     annotate_set_units,
     apply_application_units,
@@ -2478,12 +2478,12 @@ class VolumeService(IntelligenceServiceBase):
                 role = (contribution.get("role") or "").upper()
                 stimulus_weight = float(contribution.get("stimulus_weight") or 0.0)
                 activation = sets_count * stimulus_weight
-                if role == "PRIMARY":
-                    primary_activation += activation
-                elif role == "STABILIZER":
-                    stabilizer_totals[group_name] += activation
-                else:
+                if is_secondary_role(role):
                     secondary_totals[group_name] += activation
+                elif role == "PRIMARY":
+                    primary_activation += activation
+                else:
+                    stabilizer_totals[group_name] += activation
 
             results.append(
                 {
@@ -2549,9 +2549,9 @@ class VolumeService(IntelligenceServiceBase):
                 role = (contribution.get("role") or "").upper()
                 stimulus_weight = float(contribution.get("stimulus_weight") or 0.0)
                 prefix = (
-                    "primary"
-                    if role == "PRIMARY"
-                    else "stabilizer" if role == "STABILIZER" else "secondary"
+                    "secondary"
+                    if is_secondary_role(role)
+                    else "primary" if role == "PRIMARY" else "stabilizer"
                 )
 
                 bucket = buckets[group_name]

@@ -376,6 +376,8 @@ export type WorkoutPlanExercise = {
   muscle_group_id?: number | null;
   muscle_primary?: string | null;
   muscle_secondary?: string | null;
+  // #684: grupos secundários prontos da API (só exibição; não vai no salvamento).
+  secondary_muscles?: string[];
   equipment_name?: string | null;
   sets_count?: number | null;
   reps_target?: string | null;

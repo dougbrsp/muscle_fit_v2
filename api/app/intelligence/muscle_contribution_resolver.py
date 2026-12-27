@@ -49,6 +49,36 @@ DEFAULT_WRITE_WEIGHTS: Final[Mapping[str, float]] = MappingProxyType(
 )
 
 
+def is_secondary_role(role: str | None) -> bool:
+    """Classificacao unica de "secundario" (tabela e mapa da ficha): todo papel
+    que nao e PRIMARY nem STABILIZER."""
+    return (role or "").upper() not in ("PRIMARY", "STABILIZER")
+
+
+def secondary_muscle_names(
+    contributions: list[dict[str, Any]], *, primary_group: str | None, stored_secondary: str | None
+) -> list[str]:
+    """Grupos secundarios de UM exercicio, do maior para o menor
+    `stimulus_weight`, sem repeticao, sem o principal e sem estabilizador (#684).
+    Sem participacao cadastrada (vazio ou so o "Outros" da politica unica, sem
+    `muscle_group_id`), vale o secundario gravado na ficha, se houver."""
+    primaries = {primary_group}
+    totals: dict[str, float] = {}
+    if all(item.get("muscle_group_id") is None for item in contributions):
+        if stored_secondary:
+            totals[stored_secondary] = 0.0
+    else:
+        for item in contributions:
+            name = item.get("muscle_group_name")
+            if not name:
+                continue
+            if is_secondary_role(item.get("role")):
+                totals[name] = totals.get(name, 0.0) + float(item.get("stimulus_weight") or 0.0)
+            elif (item.get("role") or "").upper() == "PRIMARY":
+                primaries.add(name)
+    return [name for name in sorted(totals, key=totals.__getitem__, reverse=True) if name not in primaries]
+
+
 def _resolve_muscle_contributions_for_mappings(mapping_ids: set[int]) -> dict[int, list[dict[str, Any]]]:
     """Reaproveita VolumeService._fetch_contributions_by_mapping +
     VolumeService._resolve_contributions para obter, por mapping_id, a lista

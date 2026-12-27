@@ -249,6 +249,8 @@ export function buildSyntheticContinuation(params: {
     equipment_name: choice.equipment_name,
     muscle_primary: current.muscle_primary,
     muscle_secondary: current.muscle_secondary,
+    // #684: trocado fica `undefined`, não `[]`, para a chave não entrar no JSON (golden do relógio, usado fora do repo).
+    secondary_muscles: choice.mapping_id === (current.mapping_id ?? null) ? current.secondary_muscles : undefined,
     sets_count: Math.max(MIN_SETS_COUNT, remainingSets),
     reps_target: targets.reps_target,
     load_target: targets.load_target,
@@ -329,6 +331,7 @@ export function syntheticExtraToPlanExercise(extra: MidExerciseExtra): WorkoutPl
     mapping_id: extra.mapping_id,
     muscle_primary: extra.muscle_primary,
     muscle_secondary: extra.muscle_secondary,
+    secondary_muscles: extra.secondary_muscles,
     equipment_name: extra.equipment_name,
     preferred_equipment_id: extra.equipment_link_id,
     sets_count: extra.sets_count,
@@ -624,6 +627,15 @@ export function resolveEffectiveMappingId(params: {
   if (override) return override.mapping_id;
   if (loggedRow?.mapping_id != null && loggedRow.mapping_id !== planMappingId) return loggedRow.mapping_id;
   return planMappingId;
+}
+
+export function secondaryMusclesFor(
+  planExercise: Pick<WorkoutPlanExercise, 'mapping_id' | 'secondary_muscles'>,
+  mappingId: number | null,
+): string[] | undefined {
+  // #684: a lista é do exercício da ficha; trocado o exercício, nenhum secundário
+  // (`undefined` cairia no `muscle_secondary` do exercício antigo).
+  return mappingId === (planExercise.mapping_id ?? null) ? planExercise.secondary_muscles : [];
 }
 
 /**

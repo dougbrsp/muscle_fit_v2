@@ -96,6 +96,17 @@ describe('MuscleBodyMap (Modo Treino: principal + secundário)', () => {
     expect(layers(view(html, 'back'))).toEqual({ '#2563EB': 'triceps' });
   });
 
+  it('pinta todos os secundários da lista (#684)', () => {
+    const many = render({
+      items: buildMuscleMapItems('Peitoral', null, ['Tríceps', 'Quadríceps']),
+      colors: MUSCLE_MAP_COLORS,
+      legend: MUSCLE_MAP_LEGEND,
+    });
+    const front = layers(view(many, 'front'));
+    expect(front['#40C057']).toBe('chest');
+    expect(front['#2563EB'].split(/[ ,]+/).sort()).toEqual(['quadriceps', 'triceps']);
+  });
+
   it('tinge com a matriz do compositor, em sRGB, sobre a arte base', () => {
     const front = view(html, 'front');
     expect(front).toContain(`values="${tintMatrixValues(parseHexColor('#40C057')!)}"`);

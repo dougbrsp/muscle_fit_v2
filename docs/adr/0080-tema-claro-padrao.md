@@ -22,6 +22,9 @@ O tema claro é o padrão do app. O escuro continua como opção do usuário em 
 - A preferência salva vence. Sem preferência, o padrão é `light`. `auto` segue o sistema, como no Mantine.
 - `theme-color` e o manifest do PWA passam a `#F2F3F5`; `statusBarStyle` passa a `default`.
 - O mapa muscular do Modo Treino ganhou cores por esquema (claro `#B45309` secundário e `#7F1D1D` principal; razão de 2,00:1 entre as duas e 3:1 ou mais de cada uma sobre a superfície; `frontend/src/lib/workout-mode-types.ts`), porque as cores do escuro não passam no fundo claro.
+  - **Atualização (27/12/2026, PR #685 na `develop`; valores acima substituídos):**
+    - #682, pedido do usuário: mapa da ficha e do Modo Treino, principal verde e secundário azul. Claro: `#2F9E44` e `#1D4ED8` (1,95:1 entre as duas). Escuro: `#40C057` e `#2563EB` (2,19:1). Fonte: `muscleMapColors` em `frontend/src/lib/workout-mode-types.ts`.
+    - #681, pedido do usuário: mapa de recuperação em verde `#2f9e44` (pronto), amarelo `#facc15` (dose reduzida) e vermelho `#dc2626` (evitar trabalho direto), iguais nos dois temas, pelo campo `mapHex` de `frontend/src/lib/dashboard-status.ts` (`READINESS`). Motivo: a conversão para contraste de texto deixava dois estados quase iguais no mapa. O amarelo fica abaixo de 3:1 sobre branco; o estado também aparece na legenda e na dica.
 - Não muda: laranja da marca, tons de status, tema escuro.
 
 ### Tokens do claro (valores atuais)
