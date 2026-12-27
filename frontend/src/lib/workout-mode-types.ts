@@ -132,6 +132,7 @@ export type MidExerciseExtra = {
   equipment_name: string;
   muscle_primary?: string | null;
   muscle_secondary?: string | null;
+  secondary_muscles?: string[];
   sets_count: number;
   reps_target?: string | null;
   load_target?: string | null;
@@ -589,27 +590,34 @@ export type { ExerciseLogWorkoutPlanExercise };
 
 // Monta os `items` de `MuscleBodyMap`/`MuscleMapDisclosure` a partir de
 // `muscle_primary`/`muscle_secondary` de um exercício da ficha — primary com
-// intensidade 2, secondary (se existir) com intensidade 1. Cores/legenda
+// intensidade 2, secundários com intensidade 1. Os secundários vêm de
+// `secondaryMuscles` (#684); `muscle_secondary` só vale quando esse argumento é
+// `undefined`/`null` (backend antigo sem o campo, ou continuação sintética de
+// exercício trocado). Lista vazia não cai nele: `secondaryMusclesFor` devolve
+// `[]` no exercício trocado. Cores/legenda
 // combinadas ficam a cargo de quem chama (ver `MUSCLE_MAP_COLORS`/
 // `MUSCLE_MAP_LEGEND` abaixo), sempre as mesmas nos lugares onde o diagrama
 // aparece.
 export function buildMuscleMapItems(
   musclePrimary: string | null | undefined,
   muscleSecondary: string | null | undefined,
+  secondaryMuscles?: ReadonlyArray<string> | null,
 ): Array<{ muscle_group: string; intensity: number; tooltip: string }> {
   const items: Array<{ muscle_group: string; intensity: number; tooltip: string }> = [];
   if (musclePrimary) {
     items.push({ muscle_group: musclePrimary, intensity: 2, tooltip: `${musclePrimary} (principal)` });
   }
-  if (muscleSecondary && muscleSecondary !== musclePrimary) {
-    items.push({ muscle_group: muscleSecondary, intensity: 1, tooltip: `${muscleSecondary} (secundário)` });
+  for (const group of secondaryMuscles ?? [muscleSecondary]) {
+    if (group && group !== musclePrimary) {
+      items.push({ muscle_group: group, intensity: 1, tooltip: `${group} (secundário)` });
+    }
   }
   return items;
 }
 
-// [secundário, principal] por esquema; o claro tem >= 3:1 sobre #FFFFFF/#F2F3F5.
+// [secundário (azul), principal (verde)] por esquema; >= 3:1 sobre a superfície de cada um.
 export function muscleMapColors(scheme: 'light' | 'dark' = 'dark'): string[] {
-  return scheme === 'light' ? ['#B45309', '#7F1D1D'] : ['#facc15', '#ef4444'];
+  return scheme === 'light' ? ['#1D4ED8', '#2F9E44'] : ['#2563EB', '#40C057'];
 }
 export function muscleMapLegend(scheme: 'light' | 'dark' = 'dark'): Array<{ color: string; label: string }> {
   const [secondary, primary] = muscleMapColors(scheme);

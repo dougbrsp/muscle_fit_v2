@@ -127,6 +127,8 @@ import {
   resolvePlanExecutionView,
   progressAfterEquipmentSwap,
   resolveEffectiveExerciseDisplay,
+  resolveEffectiveMappingId,
+  secondaryMusclesFor,
   resolveRestSeconds,
   resolveSessionPairLimits,
   shouldSwapAsOverride,
@@ -1187,6 +1189,12 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     : null;
   const effectiveExerciseName = effectiveExerciseDisplay?.exerciseName || '';
   const effectiveExerciseDescription = effectiveExerciseDisplay?.description ?? null;
+  const currentSecondaryMuscles = current
+    ? secondaryMusclesFor(
+        current.planExercise,
+        resolveEffectiveMappingId({ planExercise: current.planExercise, override, loggedRow: current.loggedRow }),
+      )
+    : undefined;
   // Card ilustrado do exercício EFETIVO (PR5): o da ficha enquanto o
   // exercício for o do item (troca só de equipamento mantém o card); trocou o
   // exercício -> `GET /exercises/{id}/card` do novo. Sem card -> null e nada
@@ -3411,7 +3419,11 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
               fileira de linhas baixas; o mapa aberto ocupa a largura toda. */}
           <div className={workoutModeStyles.pairRow}>
             <MuscleMapDisclosure
-              items={buildMuscleMapItems(current.planExercise.muscle_primary, current.planExercise.muscle_secondary)}
+              items={buildMuscleMapItems(
+                current.planExercise.muscle_primary,
+                current.planExercise.muscle_secondary,
+                currentSecondaryMuscles,
+              )}
               title="Músculos"
               subject={
                 restIsExerciseTransition
@@ -3656,6 +3668,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           equipmentPhotoUrl={currentEquipmentPhotoUrl}
           muscleGroup={current.planExercise.muscle_primary}
           muscleSecondaryGroup={current.planExercise.muscle_secondary}
+          secondaryMuscles={currentSecondaryMuscles}
           setLabel={techniqueStageLabel(
             advancedTechniqueValue,
             getAdvancedTechniqueLabel(advancedTechniqueValue),
@@ -3727,6 +3740,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           equipmentPhotoUrl={currentEquipmentPhotoUrl}
           muscleGroup={current.planExercise.muscle_primary}
           muscleSecondaryGroup={current.planExercise.muscle_secondary}
+          secondaryMuscles={currentSecondaryMuscles}
           setLabel={
             advancedStage.kind === 'warmup'
               ? `Aquecimento ${advancedStage.index}/${advancedStage.total}`
@@ -3848,6 +3862,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
             equipmentPhotoUrl={currentEquipmentPhotoUrl}
             muscleGroup={current.planExercise.muscle_primary}
             muscleSecondaryGroup={current.planExercise.muscle_secondary}
+            secondaryMuscles={currentSecondaryMuscles}
             setLabel={
               strength && strengthSeries
                 ? strengthSetLabel(strengthSeries, strengthIndex)

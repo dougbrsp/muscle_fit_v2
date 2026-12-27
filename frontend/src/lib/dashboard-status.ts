@@ -40,7 +40,8 @@ import motorConstants from './motor-constants.generated.json';
  *   `Icon`, e os componentes renderizam os dois;
  * - `hex` existe porque as mesmas cores alimentam SVG (`recharts` e o
  *   `MuscleBodyMap`, que tinge a arte do corpo a partir do hex), onde token
- *   `var(--mantine-color-*)` não serve.
+ *   `var(--mantine-color-*)` não serve; `mapHex` troca o preenchimento do mapa
+ *   onde o `hex` de texto não distingue os estados (#681).
  */
 export type StatusVisual = {
   /** Rótulo em pt-BR exibido ao usuário. */
@@ -49,6 +50,8 @@ export type StatusVisual = {
   color: string;
   /** Mesma cor em hex, para marcas SVG. */
   hex: string;
+  /** Preenchimento de mapa/legenda, igual nos dois temas; ausente = `hex`. Não usar em texto. */
+  mapHex?: string;
   Icon: TablerIcon;
   /** Frase curta do que o estado significa (tooltip/legenda). */
   description?: string;
@@ -333,6 +336,7 @@ const READINESS: Record<ReadinessCode, StatusVisual> = {
     label: 'Pronto',
     color: 'green',
     hex: GREEN,
+    mapHex: GREEN,
     Icon: IconBarbell,
     description: 'Trabalho direto liberado, com progressão.',
   },
@@ -340,6 +344,7 @@ const READINESS: Record<ReadinessCode, StatusVisual> = {
     label: 'Dose reduzida',
     color: 'yellow',
     hex: BRAND.orange,
+    mapHex: '#facc15',
     Icon: IconBarbellOff,
     description: 'Trabalho direto em volume/RPE reduzidos, sem progressão.',
   },
@@ -347,6 +352,7 @@ const READINESS: Record<ReadinessCode, StatusVisual> = {
     label: 'Evitar trabalho direto',
     color: 'red',
     hex: BRAND.red,
+    mapHex: '#dc2626',
     Icon: IconBed,
     description: 'Sem séries diretas; trabalho indireto segue permitido.',
   },
@@ -1017,11 +1023,11 @@ export function statusLegend(
 ): Array<{ color: string; label: string }> {
   return STATUS_DOMAIN_ORDER[domain].map((code) => {
     const visual = statusVisual(domain, code, scheme);
-    return { color: visual.hex, label: visual.label };
+    return { color: visual.mapHex ?? visual.hex, label: visual.label };
   });
 }
 
-/** Paleta hex na ordem canônica (o mapa corporal tinge a arte a partir do hex). */
+/** Paleta de preenchimento na ordem canônica, a mesma da legenda (o mapa corporal tinge a arte com ela). */
 export function statusHexScale(domain: StatusDomain, scheme: 'light' | 'dark' = 'dark'): string[] {
-  return STATUS_DOMAIN_ORDER[domain].map((code) => statusVisual(domain, code, scheme).hex);
+  return statusLegend(domain, scheme).map((entry) => entry.color);
 }
