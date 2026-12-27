@@ -15,6 +15,8 @@
 #      M103 P1/P2) entram, e os builders das features com prompt renderizam;
 #   3. imagens com Lambda Web Adapter tem a extensao em /opt/extensions;
 #      e toda imagem declara USER sem privilegio e roda com uid != 0 (SEG-16);
+#      nas imagens com o adaptador, AWS_LWA_ASYNC_INIT=true, todo .py de app/
+#      tem .pyc unchecked-hash e o import do app nao compila nada de app/ (#688);
 #   4. o Pillow da imagem codifica WebP (cards ilustrados de exercicios sao
 #      publicados em WebP) e, nas imagens da musclefit-api-core (Dockerfile,
 #      onde a aprovacao publica o card) e do worker musclefit-ai-generators
@@ -335,6 +337,44 @@ else
   in_image -c "import os,sys; p='/opt/extensions/lambda-adapter'; sys.exit(0 if os.path.isfile(p) and os.access(p, os.X_OK) else 1)" \
     || fail "extensao /opt/extensions/lambda-adapter ausente ou nao executavel"
   echo "ok: extensao LWA presente e executavel"
+  docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$IMAGE" \
+    | tr -d '\r' | grep -x 'AWS_LWA_ASYNC_INIT=true' >/dev/null \
+    || fail "imagem sem ENV AWS_LWA_ASYNC_INIT=true (#688)"
+  echo "ok: AWS_LWA_ASYNC_INIT=true"
+  ASGI_MODULE="$(echo "$CMD_JSON" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)[1].split(":")[0])' | tr -d '\r')"
+  in_image - "$WORKDIR" "$ASGI_MODULE" <<'PYEOF' || fail "app/ sem .pyc pre-compilado ou import compilando do .py (#688; detalhe acima)"
+import importlib, importlib.machinery, importlib.util, os, sys
+root = os.path.join(sys.argv[1], "app")
+fontes = [os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs if f.endswith(".py")]
+ruins = []
+for py in fontes:
+    try:
+        with open(importlib.util.cache_from_source(py), "rb") as pyc:
+            head = pyc.read(16)
+        with open(py, "rb") as src:
+            esperado = importlib.util.MAGIC_NUMBER + (1).to_bytes(4, "little") + importlib.util.source_hash(src.read())
+        if head != esperado:
+            ruins.append((py, "pyc nao e unchecked-hash deste .py"))
+    except OSError as exc:
+        ruins.append((py, type(exc).__name__))
+if not fontes or ruins:
+    print(len(fontes), ".py;", len(ruins), "com problema:", ruins[:10])
+    sys.exit(1)
+# .pyc existir nao prova uso: source_to_code so roda quando o import compila o .py.
+compilados = []
+original = importlib.machinery.SourceFileLoader.source_to_code
+def espiao(self, data, path, **kw):
+    if str(path).startswith(root + os.sep):
+        compilados.append(str(path))
+    return original(self, data, path, **kw)
+importlib.machinery.SourceFileLoader.source_to_code = espiao
+sys.path.insert(0, sys.argv[1])
+importlib.import_module(sys.argv[2])
+if compilados or sys.argv[2] not in sys.modules:
+    print("compilados no import:", compilados[:10])
+    sys.exit(1)
+print(f"ok: {len(fontes)} .py com .pyc; import de {sys.argv[2]} nao compilou nada de app/")
+PYEOF
 fi
 
 # ---------------------------------------------------------------------------
