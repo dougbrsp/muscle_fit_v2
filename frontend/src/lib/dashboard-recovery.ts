@@ -249,14 +249,14 @@ export type RecoveryMapEntry = {
 /**
  * Cores do mapa corporal do recovery, alinhadas a `RecoveryMapEntry.intensity`
  * (`colors[intensity - 1]`): a ordem canônica de prontidão, sem inverter. A
- * legenda (`statusLegend('readiness', scheme)`) sai do mesmo registro de cores,
- * no mesmo esquema de cor (#559: arte e legenda migram juntas).
+ * legenda (`statusLegend('readiness', scheme)`) sai do mesmo registro de cores.
+ * Prontidão usa `mapHex` (#681): verde, amarelo e vermelho nos dois temas.
  */
 export function recoveryBodyMapColors(scheme: 'light' | 'dark' = 'dark'): string[] {
   return statusHexScale('readiness', scheme);
 }
 
-/** Escala do escuro, para quem ainda não lê o esquema (ex.: `RecoveryScreen` mobile). */
+/** Escala com o esquema padrão; as telas chamam `recoveryBodyMapColors(scheme)`. */
 export const RECOVERY_BODY_MAP_COLORS: string[] = recoveryBodyMapColors('dark');
 
 /**

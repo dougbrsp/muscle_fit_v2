@@ -413,7 +413,8 @@ describe('mapa corporal do recovery: o pior estado vence', () => {
     'Peitoral médio/inferior': ['chest'],
     Bíceps: ['biceps'],
   };
-  const hex = (code: ReadinessCode) => statusVisual('readiness', code).hex;
+  const MAP_HEX = { READY: '#2f9e44', REDUCED_DOSE: '#facc15', NO_DIRECT_WORK: '#dc2626' } as const;
+  const hex = (code: ReadinessCode) => MAP_HEX[code];
 
   function regiaoDoPeitoral(a: ReadinessCode, b: ReadinessCode) {
     const entradas = bodyMapEntries([

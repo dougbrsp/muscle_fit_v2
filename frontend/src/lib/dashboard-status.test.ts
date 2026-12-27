@@ -285,8 +285,8 @@ describe('hex no tema claro (#559)', () => {
     const before: Record<string, string[]> = {
       weeklyVolume: ['#e03131', '#f08c00', '#2f9e44', '#0ca678', '#f76707'],
       plannedVolume: ['#e03131', '#2f9e44', '#0ca678'],
-      readiness: ['#2f9e44', '#FF9500', '#E8451C'],
-      recoveryStatus: ['#2f9e44', '#FF9500', '#E8451C'],
+      readiness: ['#2f9e44', '#facc15', '#dc2626'],
+      recoveryStatus: ['#2f9e44', '#facc15', '#dc2626'],
       exerciseProgression: ['#2f9e44', '#1971c2', '#f08c00', '#E8451C', '#868e96', '#868e96'],
       muscleHeatmap: ['#343a40', '#4dabf7', '#22b8cf', '#0ca678', '#f76707'],
       methodologyVolume: ['#2f9e44', '#f08c00', '#f76707', '#868e96', '#1c7ed6'],
@@ -330,5 +330,29 @@ describe('hex no tema claro (#559)', () => {
         }
       }
     }
+  });
+
+  it('mapa de prontidão: verde, amarelo e vermelho nos dois temas, bem separados (#681)', () => {
+    const closest = ([a, b, c]: string[]) => Math.min(rgbDistance(a, b), rgbDistance(a, c), rgbDistance(b, c));
+    for (const scheme of ['light', 'dark'] as const) {
+      const scale = statusHexScale('readiness', scheme);
+      expect(scale).toEqual(['#2f9e44', '#facc15', '#dc2626']);
+      expect(statusLegend('readiness', scheme).map((e) => e.color)).toEqual(scale);
+      expect(statusLegend('readiness', scheme).map((e) => e.label)).toEqual(
+        READINESS_ORDER.map((code) => statusVisual('readiness', code).label),
+      );
+      // Antes o par mais próximo era dose reduzida x evitar, pintado com o `hex` de texto.
+      const before = rgbDistance(
+        statusVisual('readiness', 'REDUCED_DOSE', scheme).hex,
+        statusVisual('readiness', 'NO_DIRECT_WORK', scheme).hex,
+      );
+      expect(closest(scale)).toBeGreaterThanOrEqual(1.5 * before);
+    }
+  });
+
+  it('o hex de texto e ícone da prontidão não muda', () => {
+    const hexes = (scheme: 'light' | 'dark') => READINESS_ORDER.map((code) => statusVisual('readiness', code, scheme).hex);
+    expect(hexes('dark')).toEqual(['#2f9e44', '#FF9500', '#E8451C']);
+    expect(hexes('light')).toEqual(['#167A45', '#C2410C', '#9F1239']);
   });
 });
