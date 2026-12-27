@@ -889,7 +889,7 @@ export function ExercisesTable({
                       {breakdown.secondary.length > 0 && (
                         <>
                           <Text size="xs" c="var(--mf-ink-2)">|</Text>
-                          <IconBarbell size={14} color="var(--mantine-color-yellow-6)" />
+                          <IconBarbell size={14} color="var(--mantine-color-blue-light-color)" />
                           <Text size="xs" c="var(--mf-ink-2)">
                             Secundários: {formatActivationList(breakdown.secondary)}
                           </Text>
@@ -898,7 +898,7 @@ export function ExercisesTable({
                       {breakdown.stabilizer.length > 0 && (
                         <>
                           <Text size="xs" c="var(--mf-ink-2)">|</Text>
-                          <IconScale size={14} color="var(--mantine-color-blue-6)" />
+                          <IconScale size={14} color="var(--mantine-color-gray-light-color)" />
                           <Text size="xs" c="var(--mf-ink-2)">
                             Estabilizadores: {formatActivationList(breakdown.stabilizer)}
                           </Text>

@@ -43,6 +43,12 @@ describe('PlanMuscleMap', () => {
     expect(html).not.toContain('muscle-map.png');
   });
 
+  it('pinta o secundário vindo de secondary_muscles (#684)', () => {
+    const html = render([{ muscle_primary: 'Peitoral', muscle_secondary: null, secondary_muscles: ['Tríceps'] }]);
+    const [secondary] = muscleMapColors('light');
+    expect(html).toMatch(new RegExp(`data-color="${secondary}" data-level="\\d+" data-slugs="triceps"`));
+  });
+
   it('avisa quando a ficha não traz nenhum músculo', () => {
     for (const exercises of [undefined, [], [{ muscle_primary: null, muscle_secondary: null }]]) {
       const html = render(exercises);

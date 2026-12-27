@@ -293,6 +293,7 @@ type Props = {
   equipmentPhotoUrl?: string | null;
   muscleGroup?: string | null;
   muscleSecondaryGroup?: string | null;
+  secondaryMuscles?: string[];
   setLabel: string;
   repsTarget?: string | null;
   loadTarget?: string | null;
@@ -645,6 +646,7 @@ export function SetLoggerCard({
   equipmentPhotoUrl,
   muscleGroup,
   muscleSecondaryGroup,
+  secondaryMuscles,
   setLabel,
   repsTarget,
   loadTarget,
@@ -732,7 +734,7 @@ export function SetLoggerCard({
   const [cardViewerOpened, { open: openCardViewer, close: closeCardViewer }] = useDisclosure(false);
   const [infoOpened, { open: openInfo, close: closeInfo }] = useDisclosure(false);
   const descriptionText = (description || '').trim();
-  const muscleMapItems = buildMuscleMapItems(muscleGroup, muscleSecondaryGroup);
+  const muscleMapItems = buildMuscleMapItems(muscleGroup, muscleSecondaryGroup, secondaryMuscles);
 
   // Campos editados À MÃO nesta série: um valor sugerido que muda depois
   // (avaliação da IA chegando, refetch) não apaga o que o usuário digitou.

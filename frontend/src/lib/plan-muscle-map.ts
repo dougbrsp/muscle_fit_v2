@@ -8,14 +8,14 @@ import type { WorkoutPlanExercise } from './workout-plans-types';
  * exato (sem dividir por vírgula).
  */
 export function buildPlanMuscleMapItems(
-  exercises: ReadonlyArray<Pick<WorkoutPlanExercise, 'muscle_primary' | 'muscle_secondary'>>,
+  exercises: ReadonlyArray<Pick<WorkoutPlanExercise, 'muscle_primary' | 'muscle_secondary' | 'secondary_muscles'>>,
 ) {
   const byGroup = new Map<string, ReturnType<typeof buildMuscleMapItems>[number]>();
   for (const ex of exercises) {
     for (const item of buildMuscleMapItems(ex.muscle_primary, null)) byGroup.set(item.muscle_group, item);
   }
   for (const ex of exercises) {
-    for (const item of buildMuscleMapItems(null, ex.muscle_secondary)) {
+    for (const item of buildMuscleMapItems(null, ex.muscle_secondary, ex.secondary_muscles)) {
       if (!byGroup.has(item.muscle_group)) byGroup.set(item.muscle_group, item);
     }
   }

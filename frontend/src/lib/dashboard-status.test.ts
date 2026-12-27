@@ -281,7 +281,7 @@ describe('hex no tema claro (#559)', () => {
     return (hi + 0.05) / (lo + 0.05);
   };
 
-  it('o escuro não muda: escalas hex iguais aos literais de antes do #559', () => {
+  it('escalas hex do escuro iguais aos literais esperados', () => {
     const before: Record<string, string[]> = {
       weeklyVolume: ['#e03131', '#f08c00', '#2f9e44', '#0ca678', '#f76707'],
       plannedVolume: ['#e03131', '#2f9e44', '#0ca678'],
