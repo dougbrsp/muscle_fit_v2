@@ -16,7 +16,7 @@ Medição de produção, só leitura, nos mesmos 14 dias da primeira versão des
 - 708 delas (93%) estavam esperando o Aurora sair da pausa.
 - Das 1.614 que terminaram a tempo, só 1 esperou o Aurora.
 
-A causa principal foi o próprio startup. A cada partida, a `api-core` abria duas transações antes de atender: `ensure_admin_seed` e `migrate_plaintext_intervals_keys`. As duas são de instalação inicial e não têm nada a fazer em produção, mas esperavam o banco. Com o Aurora pausado, a espera estourava os 10 s. O corte aparece depois de 30 min de ociosidade, que é o tempo da pausa do Aurora. A engines, que não tem esses ganchos, quase não estoura.
+A causa principal foi o próprio startup. A cada partida, a `api-core` abria duas transações antes de atender: `ensure_admin_seed` e `migrate_plaintext_intervals_keys`. As duas são de instalação inicial e não têm nada a fazer em produção, mas esperavam o banco. Com o Aurora pausado, a espera estourava os 10 s. O corte aparece depois de 10 min de ociosidade, que é a pausa automática do Aurora (600 s, `infra/variables.tf`, conferido em produção em 27/12/2026). A engines, que não tem esses ganchos, quase não estoura.
 
 A primeira versão deste ADR atribuía o problema ao código recompilado a cada partida. Essa atribuição estava errada como causa dos estouros. O `.pyc` continua valendo, porque encurta toda partida, mas não resolve os estouros sozinho.
 
@@ -36,7 +36,7 @@ Em duas partes:
 - **(b)** Os dois ganchos de startup (`_seed_admin_user` e `_migrate_plaintext_intervals_keys`, em `api/app/main.py`) só são registrados com `DB_BACKEND=pymysql`, o ambiente local. Em produção, o admin continua garantido em `POST /auth/login`, e as rotas que gravam a chave do Intervals já cifram.
 - O smoke das imagens confere (a) nas duas imagens. Falha se a variável faltar, se algum `.py` de `app/` não tiver `.pyc` unchecked-hash ou se o import compilar código de `app/`.
 - DEV, imagem de IA e Terraform não mudam.
-- Um teste genérico (`api/tests/unit/test_startup_sem_banco_688.py`) garante que a partida de produção não toca banco nem rede. Um gancho novo que acesse o banco na partida é detectado.
+- Um teste genérico (`api/tests/unit/test_startup_sem_banco_688.py`) garante que a partida de produção não toca banco nem rede, exceto a leitura dos segredos no Secrets Manager. Um gancho novo que acesse o banco na partida é detectado.
 
 ## Evidência antes do deploy
 
@@ -64,8 +64,8 @@ O emulador não reproduz o recomeço da AWS. O ganho real só se confirma em pro
 
 - Custo mensal zero.
 - Partida que não usa o banco deixa de acordá-lo. Isso pode reduzir horas de Aurora (a medir).
-- A primeira chamada que usa o banco depois da pausa ainda espera cerca de 8 s.
-- Uma chave em texto puro que aparecesse em produção não seria mais cifrada na partida. Conferido: nenhuma existe hoje, e nenhuma rota grava assim.
+- A primeira chamada que usa o banco depois da pausa ainda espera cerca de 8 a 15 s para o Aurora acordar, além da inicialização. O retry em `api/app/db_dataapi.py` é de 5 em 5 s, com teto de 20 s.
+- Uma chave em texto puro que aparecesse em produção não seria mais cifrada na partida. Conferido: nenhuma existe hoje, e nenhuma rota grava assim. A mesma consequência vale para o importador manual `tools/onprem-sync`: conferir a coluna depois de um eventual `--apply`.
 - A métrica "init acima de 10 s" deixa de servir sozinha, porque a inicialização assíncrona a leva a zero. Passa-se a acompanhar a duração da inicialização somada à primeira chamada, os 5xx e as horas ativas do Aurora.
 - A regra do smoke (passo 3) passa a exigir a variável e os `.pyc` nas duas imagens.
 
