@@ -910,8 +910,8 @@ def _forecast_comp(
 ) -> DayComputation:
     """Dia a vir (ou hoje ainda sem treino) com treino previsto pelo Modelo: o gasto vem da previsão do dono
     (`weekly_balance.forecast_expenditure`). Sem Modelo com dias, ou dia já realizado, devolve o dia como está. No dia de
-    fase de manutenção a previsão dá lugar à da ficha do dia (`weekly_balance.maintenance_forecast`, #673), salvo se o
-    período diz que haverá treino (#695)."""
+    fase de manutenção a previsão dá lugar à da ficha do dia (`weekly_balance.maintenance_forecast`, #673), salvo se
+    vale que haverá treino (`phases.effective_training_expected`, #695)."""
     dia = comp.day
     base = weekly_balance_mod.ForecastModel(inputs.model_weekdays, inputs.model_minutes, inputs.sheet_minutes)
     modelo = weekly_balance_mod.forecast_model(base, inputs.strength_model, _sums_extras(inputs, settings))
@@ -932,7 +932,7 @@ def _forecast_comp(
         previsao = weekly_balance_mod.forecast_expenditure(
             treina, historico, today, settings.is_adaptive, modelo.minutes.get(dia.weekday(), 0.0)
         )
-    esperado = phases_mod.training_expected_for(dia, inputs.phase_inputs)
+    esperado = phases_mod.effective_training_expected(dia, inputs.phase_inputs)
     ficha = modelo.sheet_minutes.get(dia, 0.0)
     if maintenance_phase_applies(comp.context.phase_kind, settings.strategy) and weekly_balance_mod.maintenance_rule_applies(
         esperado, treina, ficha, settings.is_adaptive
@@ -1089,7 +1089,7 @@ def _compute_day_raw(
     )
     previsao_cardio = _cardio_forecast_kcal(inputs, settings, day, today, sujeito)
     desligado = None  # #673: cardio previsto que a fase de manutenção tirou do dia
-    esperado = phases_mod.training_expected_for(day, inputs.phase_inputs)
+    esperado = phases_mod.effective_training_expected(day, inputs.phase_inputs)
     if previsao_cardio is not None:
         de_fase = maintenance_phase_applies(
             contexto.phase_kind, settings.strategy

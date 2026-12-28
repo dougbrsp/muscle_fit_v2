@@ -6,6 +6,8 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from app import nutrition_targets_service as svc
 from app.domain.nutrition import energy_density
 from app.domain.nutrition import plan as plan_mod
@@ -163,3 +165,45 @@ def test_servico_semana_sem_fase_com_ciclo_fica_no_prescrito():
     prescrito = bloco["prescribed_weekly_deficit_kcal"]
     assert bloco["phase_discount_kcal"] == 0
     assert abs(bloco["target_weekly_deficit_kcal"] - prescrito) <= 0.05 * prescrito
+
+
+# --- #695: o dia de fase soma na semana o valor em que ficou fixo -----------------------------------------------------
+
+FASE = (0, 1)
+
+
+def _semana_com_fase(gravado=None, **limite) -> wb.WeekDistribution:
+    """Seg e ter em fase. `gravado` = a meta guardada dos dois (dia passado); None = dia a vir."""
+    dias = [
+        wb.DayInput(d, g, g if i in FASE else g - D, phase_fixed=i in FASE, unphased_kcal=g - D if i in FASE else None,
+                    fixed_kcal=gravado if i in FASE else None, **(limite if i in FASE else {}))
+        for i, (d, g) in enumerate(zip(SEMANA, GASTOS))
+    ]
+    dist = wb.distribute(dias)
+    return wb.with_deficit_breakdown(dist, [d.kcal for d in dist.days], 85.0, 15.0, 0.005)
+
+
+def _livres(dist):
+    return [d.kcal for d in dist.days if not d.phase_fixed]
+
+
+def _coerente(dist):
+    assert abs(sum(d.kcal for d in dist.days) - dist.weekly_target_kcal) < 1
+    esperado = dist.prescribed_weekly_deficit_kcal - dist.phase_discount_kcal - dist.cycle_delta_kcal
+    assert dist.target_weekly_deficit_kcal == pytest.approx(esperado, abs=1)
+
+
+@pytest.mark.parametrize("gravado", [3400.0, 2100.0])  # previsto maior e menor que o real
+def test_fase_passada_nao_passa_aos_livres_a_diferenca_do_previsto(gravado):
+    confirmado, dist = _semana_com_fase(), _semana_com_fase(gravado)
+    assert _livres(dist) == _livres(confirmado) and [dist.days[i].kcal for i in FASE] == [gravado, gravado]
+    _coerente(dist)
+
+
+@pytest.mark.parametrize("limite, valor", [({"max_kcal": 2400.0}, 2400.0), ({"min_kcal": 3100.0}, 3100.0)])
+def test_fase_cortada_por_piso_ou_teto_soma_o_valor_cortado(limite, valor):
+    cortado, gravado = _semana_com_fase(**limite), _semana_com_fase(valor, **limite)
+    assert [cortado.days[i].kcal for i in FASE] == [valor, valor]
+    assert _livres(cortado) == _livres(_semana_com_fase()) == _livres(gravado)
+    _coerente(cortado)
+    _coerente(gravado)

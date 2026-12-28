@@ -1,15 +1,19 @@
 """Equilíbrio semanal do plano alimentar (issue #598, ADR 0085). DONO ÚNICO da regra: distribuição da meta da semana pelos
 dias, faixas do piso e do teto. Python puro; telas, SQL e prompts só consomem o bloco pronto (`WeekDistribution.to_dict`).
 
-Regra: alvo semanal W = soma dos alvos que o motor daria a cada dia (gasto do dia − ajuste do objetivo). Dia FIXO (já
+Regra: alvo semanal W = soma dos alvos que o motor daria a cada dia (gasto do dia − ajuste do objetivo); o dia de fase
+de manutenção entra com o valor em que ficou fixo (#695). Dia FIXO (já
 passou, ou cortado pelo piso/teto) fica no valor dele; os LIVRES dividem o restante R = W − fixos:
     alvo(dia) = R / n_livres + `WEEKLY_BALANCE_SPREAD_SHARE` × (gasto do dia − gasto médio dos livres)
 O corte do piso/teto vira dia fixo e a conta repete até estabilizar (a soma sempre fecha em W). Sem dia livre e com sobra,
 o motor não quebra: devolve `LIMIT_WEEKLY_BALANCE_INFEASIBLE`.
 
 #623: dia de FASE de manutenção (refeed/diet break, `daily_target.maintenance_phase_applies`) fica fixo no alvo dele (a
-manutenção, já limitado pelo piso/teto), fora da redistribuição: os livres repartem W − fixos, então o refeed fica com
-déficit 0 e os dias de corte cumprem o prescrito proporcional. O bloco da semana expõe a decomposição do déficit
+manutenção, já limitado pelo piso/teto; dia passado, a meta gravada), fora da redistribuição: os livres repartem
+W − fixos, então o refeed fica com déficit 0 e os dias de corte cumprem o prescrito proporcional.
+#695: o dia de fase soma em W esse mesmo valor, nunca outro: o que ele não usou (treino previsto que não aconteceu, corte
+do piso ou do teto) não passa aos livres, nem para mais nem para menos. Dia comum passado segue a #598: entra em W pelo
+alvo recalculado e a diferença para o gravado é absorvida pelos livres. O bloco da semana expõe a decomposição do déficit
 (`with_deficit_breakdown`): prescrito − desconto da fase − Δ do ciclo ≈ déficit das metas (o resíduo vem de dia passado
 gravado ou de corte por piso/teto). Convenção de sinais: déficit positivo = comer abaixo do gasto; `cycle_delta_kcal` =
 kcal que o ciclo de carboidratos somou à semana (positivo = menos déficit).
@@ -19,7 +23,8 @@ do Modelo; enquanto o treino está por vir (`forecast_pending`) soma a sessão d
 (`maintenance_forecast`).
 
 #695: o período pode dizer se haverá treino. "Sim" mantém a previsão de um dia comum (a meta segue na manutenção, fixa);
-"não" e não informado seguem a #673.
+"não" segue a #673. Sem resposta, o que vale é decidido em `phases.effective_training_expected` (a pausa de dieta
+vale como "sim"; o refeed segue a #673).
 
 #698: cardio que ocupa a maior parte não é treino de força (`cardio_predominant`): o slot não gera previsão de força
 (`strength_slot`) e, no dia da semana que assim deixa de ser de força (`cardio_weekday`), o dia realizado também não entra
@@ -271,12 +276,12 @@ def maintenance_rule_applies(
 ) -> bool:
     """#695: a previsão do dia de fase segue a #673 (`maintenance_forecast`)? Com "sim" fica a previsão de um dia comum,
     salvo em dia que o Modelo não treina e há ficha que soma (o adaptativo não soma a ficha): só nesse dia vale que o
-    "sim" nunca dá menos que o não informado."""
+    "sim" nunca dá menos que a #673. `training_expected` é o que vale no dia (`phases.effective_training_expected`)."""
     return training_expected is not True or (not model_trains and sheet_minutes > 0 and not is_adaptive)
 
 
 def cardio_forecast_off_in_phase(training_expected: Optional[bool]) -> bool:
-    """#695: o dia de fase perde o cardio previsto (#673)? Só quando o usuário não disse que vai treinar."""
+    """#695: o dia de fase perde o cardio previsto (#673)? Só quando não vale que haverá treino."""
     return training_expected is not True
 
 
@@ -397,8 +402,6 @@ def _round(value: Optional[float]) -> Optional[float]:
 def distribute(days: Sequence[DayInput], share: float = WEEKLY_BALANCE_SPREAD_SHARE) -> WeekDistribution:
     """Distribui a semana (ver o docstring do módulo). As kcal saem inteiras e a soma fecha em W: o resíduo do
     arredondamento vai ao livre de maior gasto."""
-    # Semana toda já passada (sem livres): o alvo é o que foi gravado, sem descasamento a explicar.
-    semanal = float(sum(d.fixed_kcal if d.fixed_kcal is not None else d.raw_kcal for d in days)) if days and all(d.fixed_kcal is not None for d in days) else float(sum(d.raw_kcal for d in days))
     fixos: dict[date, float] = {d.day: float(d.fixed_kcal) for d in days if d.fixed_kcal is not None}
     pisos: set[date] = set()
     tetos: set[date] = set()
@@ -411,6 +414,10 @@ def distribute(days: Sequence[DayInput], share: float = WEEKLY_BALANCE_SPREAD_SH
             elif d.max_kcal is not None and fixos[d.day] > d.max_kcal:
                 fixos[d.day] = float(d.max_kcal)
                 tetos.add(d.day)
+    # #695: o dia de fase entra na soma com o valor em que ficou fixo, senão a diferença entre previsto e real iria aos
+    # livres. Semana toda já passada: o alvo é o que foi gravado, sem descasamento a explicar.
+    passada = all(d.fixed_kcal is not None for d in days)
+    semanal = float(sum(fixos[d.day] if passada or d.phase_fixed else d.raw_kcal for d in days))
     limitacoes: list[str] = []
     if len(days) != DAYS_PER_WEEK:
         limitacoes.append(LIMIT_WEEKLY_BALANCE_INCOMPLETE_WEEK)
@@ -472,7 +479,7 @@ def distribute(days: Sequence[DayInput], share: float = WEEKLY_BALANCE_SPREAD_SH
         days=resultado,
         limitations=tuple(limitacoes),
         prescribed_weekly_deficit_kcal=float(sum(d.expenditure_kcal - _unphased(d) for d in days)),
-        phase_discount_kcal=float(sum(d.raw_kcal - _unphased(d) for d in days if d.phase_fixed)),
+        phase_discount_kcal=float(sum(fixos[d.day] - _unphased(d) for d in days if d.phase_fixed)),
     )
 
 

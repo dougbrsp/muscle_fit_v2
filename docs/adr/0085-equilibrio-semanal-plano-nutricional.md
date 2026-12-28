@@ -47,6 +47,8 @@ Decisão do mantenedor (opção A+B da issue #623):
 - **Check-in semanal.** O resumo (`WeekSummary.to_dict`) traz `prescribed_weekly_deficit_kcal`, `target_weekly_deficit_kcal`, `executed_weekly_deficit_kcal` e `weekly_deficit_limitations` (dono `weekly_balance.week_deficits`). O executado só sai com os dias completos mínimos da semana válida. A rota de detalhe expõe `weekly_deficit_items` com rótulos. Check-in antigo não tem as chaves (nulo).
 - **Impacto em produção.** Medição de 21/12/2026, só leitura: 1 usuário com plano publicado e `weekly_balance` ligado, 0 planos publicados com padrão de fase; 1 período ativo de refeed (24 e 25/12). Mudam só as metas não congeladas da semana de 21 a 27/12 desse usuário: o refeed passa ao nível de manutenção e os dias de corte descem, com a soma semanal igual. Em semanas sem fase, kcal e hash ficam idênticos; muda só `rate_applied` no payload ao vivo. Sem migração e sem mudança de `ENGINE_VERSION`.
 
+Nota (ADR 0092, 28/12/2026): desde a ADR 0092, o dia de fase entra na soma da semana com o valor em que ficou fixo, então o alvo semanal muda com ele, e o desconto da fase pode ser negativo.
+
 ## Nota #622 (21/12/2026): apresentação do gasto previsto pelo histórico
 
 - Opção A do mantenedor: muda só a apresentação. Metas, `tdee_kcal`, previsão e `inputs_hash` continuam iguais (teste de linha de base em `test_nutricao_previsao_gasto_622.py`).

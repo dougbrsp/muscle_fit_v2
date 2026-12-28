@@ -7,6 +7,8 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from app import nutrition_targets_service as svc
 from app.nutrition_energy_service import WeightReading
 from app.domain.nutrition import plan as plan_mod
@@ -401,3 +403,15 @@ def test_custo_com_previsao_do_modelo_le_cada_dia_bruto_uma_vez(monkeypatch):
     for d in SEMANA:
         svc.compute_day(entradas, settings, d, hoje)
     assert len(chamadas) == len(set(chamadas)) <= 7 * (1 + wb.WEEKLY_BALANCE_HISTORY_WEEKS)
+
+
+@pytest.mark.parametrize("gravados, livres", [  # números da `develop` (85ac78c9): dia comum passado não muda com a #695
+    ((2900.0, 2400.0), [2315, 2040, 2290, 2115, 2090]), ((2100.0, 1700.0), [2615, 2340, 2590, 2415, 2390]),
+])
+def test_dia_comum_passado_com_previsto_diferente_do_real_vai_para_os_livres(gravados, livres):
+    gastos = [2900.0, 2500.0, 3000.0, 2450.0, 2950.0, 2600.0, 2550.0]
+    dist = wb.distribute([
+        wb.DayInput(d, g, g - 400, fixed_kcal=gravados[i] if i < 2 else None) for i, (d, g) in enumerate(zip(SEMANA, gastos))
+    ])
+    assert [d.kcal for d in dist.days] == [*gravados, *livres]
+    assert dist.weekly_target_kcal == 16150 and dist.phase_discount_kcal == 0

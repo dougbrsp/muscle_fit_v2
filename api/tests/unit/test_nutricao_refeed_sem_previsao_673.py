@@ -1,6 +1,7 @@
 """#673: dia de fase de manutenção (refeed/pausa de dieta), hoje ou a vir, não usa previsão pelo histórico (#598),
 treino previsto pelo dia da semana do Modelo nem cardio previsto (#606); enquanto o treino está por vir soma a sessão da FICHA do dia. Fixture SINTÉTICA
-com a estrutura do caso real (semana de 21 a 27/12/2026, refeed em 24 e 25). Donos: `weekly_balance`, `neat`, `labels`."""
+com a estrutura do caso real (semana de 21 a 27/12/2026, refeed em 24 e 25). Donos: `weekly_balance`, `neat`, `labels`.
+#695: a pausa de dieta só cai nesta regra com "não vou treinar"; sem resposta ela supõe o treino."""
 
 from __future__ import annotations
 
@@ -208,14 +209,15 @@ def test_sem_nada_que_teria_entrado_nao_ha_nota():
 # --- pausa de dieta, refeed a vir, dia realizado --------------------------------------------------------------------
 
 
-def test_pausa_de_dieta_vale_hoje_e_nos_dias_a_vir():
-    pausa = PhaseInputs(periods=(PhasePeriod(PhaseKind.DIET_BREAK, SEMANA[2], SEMANA[6]),))
+def test_pausa_de_dieta_sem_treino_vale_hoje_e_nos_dias_a_vir():
+    """#695: sem resposta a pausa supõe treino; a regra da #673 fica para quem respondeu "não"."""
+    pausa = PhaseInputs(periods=(PhasePeriod(PhaseKind.DIET_BREAK, SEMANA[2], SEMANA[6], False),))
     entradas = _entradas(fases=pausa, sessions={})
     for dia in SEMANA[2:]:
         comp = _dia(entradas, dia, SEMANA[2])
         assert comp.context.tdee_override_kcal is None and comp.context.planned_training is None
         assert comp.context.cardio_forecast_kcal is None
-    assert "pausa de dieta programada" in _notas_da_previa(_dia(entradas, SEMANA[2], SEMANA[2]), SEMANA[2])[
+    assert "você informou que não vai treinar nesta pausa de dieta" in _notas_da_previa(_dia(entradas, SEMANA[2], SEMANA[2]), SEMANA[2])[
         labels.FORECAST_OFF_NOTE_CODE]
 
 

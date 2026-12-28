@@ -299,6 +299,8 @@ def test_cria_com_a_resposta_e_devolve_na_lista(db151, resposta):
     criado = _criar(cliente, **extra)
     assert criado.status_code == 201, criado.text
     assert criado.json()["item"]["training_expected"] is resposta
+    nota = 'Sem resposta, vale como "Não vou treinar".' if resposta is None else None
+    assert criado.json()["item"]["training_unanswered_note"] == nota
     assert cliente.get("/nutrition/phase-periods", params={"user_id": ALUNO}).json()["items"][0]["training_expected"] is resposta
     with db151.conn() as conn, conn.cursor() as cur:
         assert mod.load_phase_periods(cur, ALUNO)[0].training_expected is resposta
@@ -440,3 +442,18 @@ def test_cancelamento_concorrente_e_visto_pela_releitura_com_trava(db151, monkey
     assert db151.phase_periods[0].get("training_expected") is None
     novas = list(db151.locks)[antes:]
     assert novas.index(("current", ALUNO)) < novas.index(("user", ALUNO)) < novas.index(("period", pid))
+
+
+def test_texto_do_sem_resposta_na_pausa(db151):
+    cliente = _client()
+    criado = _criar(cliente, "diet_break")
+    nota = 'Sem resposta, vale como "Vou treinar".'
+    pid = criado.json()["item"]["id"]
+    assert criado.json()["item"]["training_unanswered_note"] == nota
+    assert criado.json()["item"]["training_expected"] is None
+    lista = cliente.get("/nutrition/phase-periods", params={"user_id": ALUNO}).json()["items"]
+    assert lista[0]["training_unanswered_note"] == nota
+    conflito = _criar(cliente, "diet_break")
+    assert conflito.status_code == 409 and conflito.json()["detail"]["period"]["training_unanswered_note"] == nota
+    assert _trocar(cliente, pid, False).json()["item"]["training_unanswered_note"] is None
+    assert _trocar(cliente, pid, None).json()["item"]["training_unanswered_note"] == nota
