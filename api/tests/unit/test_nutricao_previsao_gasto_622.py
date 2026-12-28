@@ -113,8 +113,8 @@ def test_rotulos_da_previsao():
     assert labels.history_forecast_label(0, wb.FORECAST_DAY_TRAINING, 4) == (
         "Previsão pelo histórico (média de 4 segundas com treino, estimada)"
     )
-    assert labels.history_forecast_label(5, wb.FORECAST_DAY_REST, 1) == "Previsão pelo histórico (média de 1 sábado de descanso, estimada)"
-    assert labels.history_forecast_label(6, wb.FORECAST_DAY_REST) == "Previsão pelo histórico (média dos domingos de descanso, estimada)"
+    assert labels.history_forecast_label(5, wb.FORECAST_DAY_REST, 1) == "Previsão pelo histórico (média de 1 sábado sem treino de força, estimada)"
+    assert labels.history_forecast_label(6, wb.FORECAST_DAY_REST) == "Previsão pelo histórico (média dos domingos sem treino de força, estimada)"
     assert labels.history_forecast_label(0, None) == "Previsão pelo histórico (estimada)"
     quebra = ee.tdee_breakdown_from_stored(GRAVADO_PREVISTO, None, ee.TdeeBasis.NEAT_STEPS, history_forecast=True)
     parte = labels.tdee_breakdown_public(quebra, "X")["parts"][-1]

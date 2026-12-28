@@ -113,7 +113,7 @@ from .nutrition_energy_service import (
     load_history,
 )
 from .nutrition_phase_periods import load_phase_periods
-from .nutrition_planned_training import ModelSlots, load_planned_training, load_sheet_minutes, load_template_slots
+from .nutrition_planned_training import ModelSlots, load_planned_training, load_sheet_variants, load_template_slots
 from .steps import load_daily_steps
 from .nutrition_schema import CARDIO_FORECAST_DISMISSALS_TABLE, has_cardio_forecast_dismissals_table
 from .set_types import sql_set_confirmed
@@ -538,6 +538,8 @@ class UserInputs:
     model_weekdays: Optional[frozenset[int]] = None
     model_minutes: dict[int, float] = field(default_factory=dict)  # minutos planejados por dia da semana (0 = segunda)
     model_failed: bool = False  # a LEITURA do Modelo levantou (diferente de "Modelo sem dias")
+    # #698: o Modelo sem os slots de cardio predominante (None = não há); quem decide se vale é `weekly_balance.forecast_model`.
+    strength_model: Optional[weekly_balance_mod.ForecastModel] = None
     # #673: minutos das fichas não executadas do Modelo, por data (só com dia de fase de manutenção de hoje em diante).
     sheet_minutes: dict[date, float] = field(default_factory=dict)
     # #643: plano NEAT em jogo: `sessions` traz séries, relógio e kcal manual; `strength_density` é a densidade das sessões
@@ -751,6 +753,7 @@ def load_user_inputs(
         _model_weekdays(user_id) if equilibrio else (None, {}, False, None)
     )
     fichas: dict[date, float] = {}
+    fichas_forca: dict[date, float] = {}
     if modelo is not None:  # #673: a ficha só é lida quando há dia de fase de manutenção de hoje ao fim da janela
         de_fase = [
             dia for dia in (today + timedelta(days=i) for i in range((date_to - today).days + 1))
@@ -761,7 +764,14 @@ def load_user_inputs(
             )
         ]
         if de_fase:
-            fichas = load_sheet_minutes(cur, uid, de_fase[0], de_fase[-1], modelo)
+            fichas, fichas_forca = load_sheet_variants(
+                cur, uid, de_fase[0], de_fase[-1], modelo, modelo.sheet_slots, modelo.strength_sheet_slots
+            )
+    forca: Optional[weekly_balance_mod.ForecastModel] = None
+    if modelo is not None and modelo.has_cardio_slot:
+        forca = weekly_balance_mod.ForecastModel(
+            *_weekdays_minutes(modelo.forecast_slots), fichas_forca
+        )
     dispensas: frozenset[date] = frozenset()
     if previsao_cardio and has_cardio_forecast_dismissals_table(cur):  # sem a 147: nenhuma dispensa
         cur.execute(CARDIO_FORECAST_DISMISSALS_SQL, (uid, today))
@@ -774,6 +784,7 @@ def load_user_inputs(
         model_weekdays=dias_modelo,
         model_minutes=minutos_modelo,
         model_failed=modelo_falhou,
+        strength_model=forca,
         sheet_minutes=fichas,
         planned_training=previsto,
         strength_loaded=neat,
@@ -804,10 +815,14 @@ def _model_weekdays(user_id: int) -> tuple[Optional[frozenset[int]], dict[int, f
         logger.warning("nutrition.model_slots_failed user_id=%s", user_id, exc_info=True)
         return None, {}, True, None
     modelo = slots if isinstance(slots, ModelSlots) else None
+    return (*_weekdays_minutes(slots), False, modelo)
+
+
+def _weekdays_minutes(slots: Optional[list]) -> tuple[Optional[frozenset[int]], dict[int, float]]:
     dias = None if slots is None else training_weekdays_from_template(slots)
     if dias is None:
-        return None, {}, False, modelo
-    return frozenset(dias), dict(enumerate(weekly_balance_mod.planned_minutes_by_weekday(slots or []))), False, modelo
+        return None, {}
+    return frozenset(dias), dict(enumerate(weekly_balance_mod.planned_minutes_by_weekday(slots or [])))
 
 
 def _load_energy(
@@ -885,32 +900,49 @@ def imported_counted_from_extras(extras: Iterable[ExtraActivity], credit_step_ac
     return sum(1 for linha in (extra_activity_kcal(itens, credit_step_activities=credit_step_activities).lines if itens else ()) if linha.excluded_reason is None)
 
 
+def _sums_extras(inputs: UserInputs, settings: PlanSettings) -> bool:
+    """O dia soma as atividades importadas? Modo que as soma e, no automático, com o Intervals em dia."""
+    return settings.sums_extra_activities and (not settings.is_auto_intervals or inputs.intervals_in_sync)
+
+
 def _forecast_comp(
     inputs: UserInputs, settings: PlanSettings, comp: DayComputation, today: date
 ) -> DayComputation:
     """Dia a vir (ou hoje ainda sem treino) com treino previsto pelo Modelo: o gasto vem da previsão do dono
     (`weekly_balance.forecast_expenditure`). Sem Modelo com dias, ou dia já realizado, devolve o dia como está. No dia de
-    fase de manutenção a previsão dá lugar à da ficha do dia (`weekly_balance.maintenance_forecast`, #673)."""
-    dia, dias_modelo = comp.day, inputs.model_weekdays
+    fase de manutenção a previsão dá lugar à da ficha do dia (`weekly_balance.maintenance_forecast`, #673), salvo se o
+    período diz que haverá treino (#695)."""
+    dia = comp.day
+    base = weekly_balance_mod.ForecastModel(inputs.model_weekdays, inputs.model_minutes, inputs.sheet_minutes)
+    modelo = weekly_balance_mod.forecast_model(base, inputs.strength_model, _sums_extras(inputs, settings))
+    dias_modelo = modelo.weekdays
     treina = dias_modelo is not None and dia.weekday() in dias_modelo
     previsao = None
     if dias_modelo is not None and weekly_balance_mod.needs_forecast(
         dia, today, comp.context.is_training_day, treina, comp.context.planned_training is not None
     ):
         historico = []
+        dia_de_cardio = weekly_balance_mod.cardio_weekday(dia.weekday(), base, modelo)
         for anterior in weekly_balance_mod.history_dates(dia):
             c = compute_day_raw(inputs, settings, anterior, today)
-            historico.append((anterior, c.context.is_training_day, c.target.tdee.kcal))
+            treinou = weekly_balance_mod.strength_day(
+                c.context.is_training_day, c.target.training_kcal.kcal, c.target.extra_activity.lines, dia_de_cardio
+            )
+            historico.append((anterior, treinou, c.target.tdee.kcal))
         previsao = weekly_balance_mod.forecast_expenditure(
-            treina, historico, today, settings.is_adaptive, inputs.model_minutes.get(dia.weekday(), 0.0)
+            treina, historico, today, settings.is_adaptive, modelo.minutes.get(dia.weekday(), 0.0)
         )
-    if maintenance_phase_applies(comp.context.phase_kind, settings.strategy):
+    esperado = phases_mod.training_expected_for(dia, inputs.phase_inputs)
+    ficha = modelo.sheet_minutes.get(dia, 0.0)
+    if maintenance_phase_applies(comp.context.phase_kind, settings.strategy) and weekly_balance_mod.maintenance_rule_applies(
+        esperado, treina, ficha, settings.is_adaptive
+    ):
         pendente = weekly_balance_mod.forecast_pending(
             dia, today, comp.context.is_training_day, has_counted_strength(comp.target.extra_activity.lines)
         )
         previsao = weekly_balance_mod.maintenance_forecast(
             previsao, comp.forecast is not None, pendente, comp.context.planned_training is not None,
-            inputs.sheet_minutes.get(dia, 0.0), settings.is_adaptive, comp.context.phase_kind.value,
+            ficha, settings.is_adaptive, weekly_balance_mod.phase_off_reason(comp.context.phase_kind.value, esperado),
         )
     if previsao is None:
         return comp
@@ -1028,7 +1060,7 @@ def _compute_day_raw(
     # sempre, hash inclusive). Sem sincronização os extras não valem e nem entram no contexto.
     automatico = settings.is_auto_intervals
     extras = ()
-    if settings.sums_extra_activities and (not automatico or inputs.intervals_in_sync):
+    if _sums_extras(inputs, settings):
         extras = inputs.extra_activities.get(day, ())
     estimativa = None
     historico_indisponivel = False
@@ -1057,8 +1089,11 @@ def _compute_day_raw(
     )
     previsao_cardio = _cardio_forecast_kcal(inputs, settings, day, today, sujeito)
     desligado = None  # #673: cardio previsto que a fase de manutenção tirou do dia
+    esperado = phases_mod.training_expected_for(day, inputs.phase_inputs)
     if previsao_cardio is not None:
-        de_fase = maintenance_phase_applies(contexto.phase_kind, settings.strategy)
+        de_fase = maintenance_phase_applies(
+            contexto.phase_kind, settings.strategy
+        ) and weekly_balance_mod.cardio_forecast_off_in_phase(esperado)
         if neat_mod.cardio_forecast_applies(day, today, False, de_fase):
             contexto = replace(contexto, cardio_forecast_kcal=previsao_cardio)
         else:
@@ -1068,7 +1103,9 @@ def _compute_day_raw(
     )
     previsao = None
     if desligado is not None and neat_mod.reconciled_cardio_forecast(desligado, meta.extra_activity.lines) is not None:
-        previsao = weekly_balance_mod.cardio_off_forecast(contexto.phase_kind.value, settings.weekly_balance_active)
+        previsao = weekly_balance_mod.cardio_off_forecast(
+            weekly_balance_mod.phase_off_reason(contexto.phase_kind.value, esperado), settings.weekly_balance_active
+        )
     return DayComputation(day=day, target=meta, subject=sujeito, context=contexto, settings=settings, forecast=previsao)
 
 
@@ -1107,6 +1144,11 @@ def inputs_fingerprint(plan_id: int, comp: DayComputation) -> str:
         "plan": comp.settings.fingerprint_dict(),
         "day_context": comp.context.to_dict(),
     }
+    # #695: "não vou treinar" não muda a conta; entra no hash só para o motivo gravado acompanhar a resposta.
+    if comp.forecast is not None and weekly_balance_mod.is_declined_reason(comp.forecast.phase_off):
+        entradas["training_declined"] = True
+    if neat_mod.cardio_forecast_replaced_without_steps(comp.context.cardio_forecast_kcal, comp.target.extra_activity.lines):
+        entradas["cardio_forecast_replaced"] = True  # #698
     texto = json.dumps(entradas, sort_keys=True, ensure_ascii=False, default=str, separators=(",", ":"))
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
 

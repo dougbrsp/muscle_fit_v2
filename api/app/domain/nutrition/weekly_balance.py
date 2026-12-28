@@ -17,6 +17,14 @@ kcal que o ciclo de carboidratos somou à semana (positivo = menos déficit).
 #673: dia de fase de manutenção, hoje ou a vir, não usa a previsão pelo histórico nem o treino previsto pelo dia da semana
 do Modelo; enquanto o treino está por vir (`forecast_pending`) soma a sessão da FICHA do dia, quando há
 (`maintenance_forecast`).
+
+#695: o período pode dizer se haverá treino. "Sim" mantém a previsão de um dia comum (a meta segue na manutenção, fixa);
+"não" e não informado seguem a #673.
+
+#698: cardio que ocupa a maior parte não é treino de força (`cardio_predominant`): o slot não gera previsão de força
+(`strength_slot`) e, no dia da semana que assim deixa de ser de força (`cardio_weekday`), o dia realizado também não entra
+na média dos dias de força (`strength_day`: vale a maior
+atividade, não a soma do cardio). Só vale onde o cardio importado soma ao gasto (`forecast_model`).
 """
 
 from __future__ import annotations
@@ -27,7 +35,9 @@ from typing import Any, Final, Iterable, Mapping, Optional, Sequence
 
 from . import energy_density as density_mod
 from . import energy_expenditure as ee
+from . import neat as neat_mod
 from . import strategy as strategy_mod
+from ...intervals_activity_kind import STRENGTH
 from .daily_target import PLANNED_TRAINING_SOURCES
 from .energy_density import DAYS_PER_WEEK
 
@@ -54,6 +64,8 @@ FORECAST_PLANNED_TRAINING_SOURCE: Final[str] = PLANNED_TRAINING_SOURCES[0]  # or
 # #622: tipo do dia previsto (o do Modelo no dia da semana), exposto no detalhe do dia sem mudar `is_training_day`.
 FORECAST_DAY_TRAINING: Final[str] = "training"
 FORECAST_DAY_REST: Final[str] = "rest"
+# #695: sufixo do motivo (`Forecast.phase_off`) quando o usuário informou que não vai treinar (rótulo em `labels`).
+PHASE_OFF_DECLINED_SUFFIX: Final[str] = ":declined"
 
 LIMIT_WEEKLY_BALANCE_INFEASIBLE: Final[str] = "weekly_balance_infeasible"
 LIMIT_WEEKLY_BALANCE_INCOMPLETE_WEEK: Final[str] = "weekly_balance_incomplete_week"
@@ -146,6 +158,59 @@ def planned_minutes_by_weekday(slots: Sequence[tuple[Optional[int], bool, float]
     return tuple(carga)
 
 
+def cardio_predominant(cardio: float, strength: float) -> bool:
+    """#698: o cardio ocupa a maior parte? Mesma unidade nas duas parcelas; empate fica força."""
+    return cardio > strength
+
+
+def strength_slot(is_training: bool, total_seconds: float, cardio_seconds: float) -> tuple[bool, float]:
+    """#698: (o slot gera previsão de força?, segundos de força para o retrato do previsto). Slot de força fica inteiro,
+    com o cardio; no de cardio predominante não há previsão pelo Modelo nem pela ficha, e o retrato leva só a força."""
+    if not cardio_predominant(cardio_seconds, total_seconds - cardio_seconds):
+        return is_training, total_seconds
+    return False, total_seconds - cardio_seconds
+
+
+@dataclass(frozen=True)
+class ForecastModel:
+    """O que a previsão de força lê do Modelo: dias da semana de treino (0 = segunda; None = sem como mapear), minutos
+    por dia da semana e minutos da ficha por data."""
+
+    weekdays: Optional[frozenset[int]]
+    minutes: Mapping[int, float]
+    sheet_minutes: Mapping[date, float]
+
+
+def forecast_model(model: ForecastModel, strength: Optional[ForecastModel], sums_extras: bool) -> ForecastModel:
+    """#698: `strength` = o Modelo sem os slots de cardio predominante (None = não há nenhum). Ele só vale quando o dia soma
+    as atividades importadas; nos outros modos o cardio não entra por fora e tirar o slot só tiraria gasto da previsão."""
+    return strength if strength is not None and sums_extras else model
+
+
+def cardio_weekday(weekday: int, model: ForecastModel, used: ForecastModel) -> bool:
+    """#698: o dia da semana era de treino no Modelo e deixou de ser por o cardio predominar?"""
+    return weekday in (model.weekdays or frozenset()) - (used.weekdays or frozenset())
+
+
+def _session_kcal(line: Any) -> float:
+    """kcal da sessão inteira: na que gera passos, `net_kcal` é só o extra (já sem o crédito dos passos)."""
+    return line.net_kcal if line.step_session is None else line.step_session.net_kcal
+
+
+def strength_day(
+    is_training_day: bool, training_kcal: Optional[float], extra_lines: Iterable[Any], is_cardio_weekday: bool
+) -> bool:
+    """#698: o dia realizado conta como treino de força na média do dia da semana? Só muda no `cardio_weekday`: a sessão
+    do app não conta quando a maior sessão de cardio importada que conta gasta mais kcal que a força do dia (sessão do app
+    mais força importada). Cardios curtos não somam entre si; empate fica força."""
+    if not is_cardio_weekday or not is_training_day or training_kcal is None:
+        return is_training_day
+    contam = [linha for linha in extra_lines if linha.excluded_reason is None]
+    cardio = max((_session_kcal(linha) for linha in contam if neat_mod.is_cardio_activity(linha.item)), default=0.0)
+    forca = training_kcal + sum(_session_kcal(linha) for linha in contam if str(linha.item.kind) == STRENGTH)
+    return not cardio_predominant(cardio, forca)
+
+
 def sheet_minutes_by_date(
     rows: Iterable[Mapping[str, Any]], template_id: int, slots: Iterable[tuple[Optional[int], bool, float]]
 ) -> dict[date, float]:
@@ -199,6 +264,29 @@ def forecast_expenditure(
     if model_trains and not is_adaptive and planned_minutes > 0:
         return Forecast(FORECAST_PLANNED, planned_minutes=planned_minutes)
     return Forecast(FORECAST_BASE)
+
+
+def maintenance_rule_applies(
+    training_expected: Optional[bool], model_trains: bool, sheet_minutes: float, is_adaptive: bool
+) -> bool:
+    """#695: a previsão do dia de fase segue a #673 (`maintenance_forecast`)? Com "sim" fica a previsão de um dia comum,
+    salvo em dia que o Modelo não treina e há ficha que soma (o adaptativo não soma a ficha): só nesse dia vale que o
+    "sim" nunca dá menos que o não informado."""
+    return training_expected is not True or (not model_trains and sheet_minutes > 0 and not is_adaptive)
+
+
+def cardio_forecast_off_in_phase(training_expected: Optional[bool]) -> bool:
+    """#695: o dia de fase perde o cardio previsto (#673)? Só quando o usuário não disse que vai treinar."""
+    return training_expected is not True
+
+
+def phase_off_reason(phase: str, training_expected: Optional[bool]) -> str:
+    """Motivo gravado em `Forecast.phase_off`: a fase, marcada quando o usuário informou que não vai treinar."""
+    return f"{phase}{PHASE_OFF_DECLINED_SUFFIX}" if training_expected is False else phase
+
+
+def is_declined_reason(phase_off: Optional[str]) -> bool:
+    return bool(phase_off) and phase_off.endswith(PHASE_OFF_DECLINED_SUFFIX)
 
 
 def maintenance_forecast(
