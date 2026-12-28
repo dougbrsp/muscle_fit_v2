@@ -416,9 +416,23 @@ def phase_kind_for(day: date, inputs: Optional[PhaseInputs]) -> Optional[PhaseKi
 
 
 def training_expected_for(day: date, inputs: Optional[PhaseInputs]) -> Optional[bool]:
-    """#695: a resposta do período que decide a fase do dia; fase vinda do padrão do plano = não informado."""
+    """#695: a resposta do período que decide a fase do dia; fase vinda do padrão do plano = não informado. É a
+    resposta CRUA; a conta do dia usa `effective_training_expected`."""
     periodo = None if inputs is None else period_for_day(day, inputs.periods)
     return None if periodo is None else periodo.training_expected
+
+
+# #695: fases que supõem treino quando não há resposta (pausa de dieta é manutenção, sem corte). O refeed fica na #673.
+PHASES_ASSUMING_TRAINING: Final[frozenset[PhaseKind]] = frozenset({PhaseKind.DIET_BREAK})
+
+
+def effective_training_expected(day: date, inputs: Optional[PhaseInputs]) -> Optional[bool]:
+    """#695: o que vale na conta do dia: a resposta do período ou, sem ela, True nas fases de
+    `PHASES_ASSUMING_TRAINING` (período ou protocolo do plano)."""
+    resposta = training_expected_for(day, inputs)
+    if resposta is None and phase_kind_for(day, inputs) in PHASES_ASSUMING_TRAINING:
+        return True
+    return resposta
 
 
 def stop_body_fat_default(strategy: Strategy, sex: Optional[Sex]) -> Optional[float]:

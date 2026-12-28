@@ -148,6 +148,9 @@ def _period(row: Mapping[str, Any]) -> phases.PhasePeriod:
 def _public(row: Mapping[str, Any], today: date) -> dict[str, Any]:
     out = {key: row.get(key) for key in ("id", "user_id", "kind", "starts_on", "ends_on", "created_at", "cancelled_at")}
     out["training_expected"] = _answer(row)
+    out["training_unanswered_note"] = (
+        nutrition_labels.unanswered_training_note(row["kind"]) if out["training_expected"] is None else None
+    )
     out["cancelled"] = row.get("cancelled_at") is not None
     out["ended"] = phases.period_is_over(_period(row), today, out["cancelled"])  # a regra é do dono; o front só filtra
     return out

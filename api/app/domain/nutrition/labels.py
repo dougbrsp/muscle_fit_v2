@@ -428,6 +428,17 @@ FORECAST_OFF_PHASE_REASONS: Final[Mapping[str, str]] = {
 }
 
 
+# #695: o que o app supõe no período sem resposta, pela regra de `phases.PHASES_ASSUMING_TRAINING`.
+UNANSWERED_TRAINING_NOTES: Final[Mapping[bool, str]] = {
+    True: "Sem resposta, vale como \"Vou treinar\".",
+    False: "Sem resposta, vale como \"Não vou treinar\".",
+}
+
+
+def unanswered_training_note(kind: str) -> str:
+    return UNANSWERED_TRAINING_NOTES[PhaseKind(kind) in phases_mod.PHASES_ASSUMING_TRAINING]
+
+
 def forecast_off_label(phase: str, base: ee_mod.BreakdownBase, source: Optional[str] = None) -> Optional[str]:
     """#673: texto do aviso, pelo que o gasto conta em cada modo (passos só no NEAT; o adaptativo, o automático sem
     sincronização e o plano sem equilíbrio, `FORECAST_CARDIO_OFF`, não somam a ficha). None = fase sem rótulo."""

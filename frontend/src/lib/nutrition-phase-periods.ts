@@ -16,6 +16,8 @@ export type PhasePeriod = {
   ended: boolean;
   // Vai treinar nesses dias? (#695). null ou ausente (API anterior) = não informado.
   training_expected?: boolean | null;
+  // Texto pronto do que o app supõe sem resposta; null com resposta, ausente na API anterior.
+  training_unanswered_note?: string | null;
 };
 
 export type PhasePeriodList = {

@@ -179,6 +179,20 @@ describe('PhasePeriodsCard', () => {
   });
 
   it.each([
+    ['sem resposta, mostra o texto da API', null, { training_unanswered_note: 'Texto vindo da API.' }, true],
+    ['com resposta, não mostra', true, { training_unanswered_note: null }, false],
+    ['com o campo ausente (API antiga), não mostra', null, {}, false],
+  ])('nota do período %s', async (_caso, resposta, extra, aparece) => {
+    listar({ ...periodo(1, resposta), ...extra });
+    await montar();
+    const linha = host.querySelector('[data-testid="phase-period-row"]')!;
+    expect(linha.textContent!.includes('Texto vindo da API.')).toBe(aparece);
+    // A nota fica entre o rótulo e as opções; sem ela, o rótulo encosta nas opções.
+    const rotulo = resposta === null ? 'treino não informado' : 'com treino';
+    expect(linha.textContent).toContain(`${rotulo}${aparece ? 'Texto vindo da API.' : ''}Vou treinar`);
+  });
+
+  it.each([
     [null, 0, true],
     [true, 1, false],
   ])('troca a resposta (de %s) por PATCH e invalida as consultas', async (atual, indice, esperado) => {

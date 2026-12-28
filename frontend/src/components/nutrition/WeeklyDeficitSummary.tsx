@@ -16,7 +16,7 @@ export function WeeklyDeficitSummary({ balance }: { balance: NutritionWeeklyBala
   const linhas: Array<[string, string, string]> = [
     ['prescrito', 'Déficit prescrito', kcalSem(balance.prescribed_weekly_deficit_kcal)],
   ];
-  if (desconto > 0) linhas.push(['fase', 'Desconto do refeed ou diet break', kcalSem(desconto)]);
+  if (desconto !== 0) linhas.push(['fase', 'Desconto do refeed ou diet break', kcalSem(desconto)]);
   if (ciclo !== 0) linhas.push(['ciclo', 'Ajuste do ciclo de carboidratos', kcalSem(ciclo)]);
   linhas.push(['metas', 'Déficit das metas', kcalSem(balance.target_weekly_deficit_kcal)]);
   return (

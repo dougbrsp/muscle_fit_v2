@@ -108,13 +108,18 @@ export function PhasePeriodsCard({ userId }: { userId: number | null }) {
                   Encerrar
                 </Button>
               </Group>
-              <Group gap={6} c={resposta == null ? 'var(--mf-text-warning)' : 'var(--mf-ink-2)'}>
+              <Group gap={6} c="var(--mf-ink-2)">
                 {resposta == null && <IconHelpCircle size={16} aria-hidden />}
-                <Text size="sm" fw={resposta == null ? 600 : 400}>
+                <Text size="sm">
                   {resposta == null ? 'treino não informado' : resposta ? 'com treino' : 'sem treino'}
                 </Text>
                 {salvando && <Loader size="xs" role="status" aria-label="Salvando resposta" />}
               </Group>
+              {periodo.training_unanswered_note && (
+                <Text size="xs" c="var(--mf-ink-2)">
+                  {periodo.training_unanswered_note}
+                </Text>
+              )}
               <SegmentedControl
                 fullWidth
                 maw={360}

@@ -55,6 +55,7 @@ def test_resposta_sobre_o_treino_faz_ida_e_volta_nos_dois_backends(raw, conceder
             "kind": "diet_break", "starts_on": INICIO.isoformat(), "ends_on": INICIO.isoformat(), "training_expected": True})
         assert criado.status_code == 201, (backend, criado.text)
         assert criado.json()["item"]["training_expected"] is True, backend
+        assert criado.json()["item"]["training_unanswered_note"] is None, backend
         pid = criado.json()["item"]["id"]
         for valor in (False, None):
             trocado = cliente.patch(f"/nutrition/phase-periods/{pid}", json={"training_expected": valor})
