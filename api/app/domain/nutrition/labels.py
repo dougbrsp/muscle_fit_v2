@@ -297,7 +297,7 @@ TDEE_BREAKDOWN_PART_LABELS: Final[Mapping[str, str]] = {
 TDEE_BREAKDOWN_ESTIMATED_PARTS: Final[frozenset[str]] = frozenset({ee_mod.BREAKDOWN_HISTORY_FORECAST})
 FORECAST_DAY_KIND_LABELS: Final[Mapping[str, str]] = {
     wbal_mod.FORECAST_DAY_TRAINING: "com treino",
-    wbal_mod.FORECAST_DAY_REST: "de descanso",
+    wbal_mod.FORECAST_DAY_REST: "sem treino de força",  # #698: a média pode ter cardio
 }
 FORECAST_SOURCE_LABELS: Final[Mapping[str, str]] = {wbal_mod.FORECAST_HISTORY: "Previsto pelo histórico"}
 
@@ -422,6 +422,9 @@ FORECAST_OFF_PHASE_REASONS: Final[Mapping[str, str]] = {
     PhaseKind.REFEED.value: "refeed programado",
     PhaseKind.DIET_BREAK.value: "pausa de dieta programada",
     PhaseKind.MAINTENANCE.value: "fase de manutenção programada",
+    # #695: o período diz que não haverá treino.
+    PhaseKind.REFEED.value + wbal_mod.PHASE_OFF_DECLINED_SUFFIX: "você informou que não vai treinar neste refeed",
+    PhaseKind.DIET_BREAK.value + wbal_mod.PHASE_OFF_DECLINED_SUFFIX: "você informou que não vai treinar nesta pausa de dieta",
 }
 
 
@@ -1244,7 +1247,7 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
     ),
     dt_mod.ERR_PLANNED_TRAINING_NOT_TODAY: "Só dá para marcar o treino previsto no dia de hoje.",
     dt_mod.ERR_PLANNED_TRAINING_NO_TEMPLATE: "Sem Modelo de treino ativo: não há treino previsto para marcar.",
-    dt_mod.ERR_PLANNED_TRAINING_NO_ESTIMATE: "O próximo treino do Modelo não tem tempo estimado (descanso ou sem exercícios).",
+    dt_mod.ERR_PLANNED_TRAINING_NO_ESTIMATE: "O próximo treino do Modelo não tem tempo de força estimado (descanso, só cardio ou sem exercícios).",
     # Ciclo de carbo (L8).
     dt_mod.LIMIT_WEEK_FLAGS_REQUIRED_FOR_CYCLE: "O ciclo de carbo precisa dos dias de treino da semana.",
     cc_mod.LIMIT_WEEK_NOT_SEVEN_DAYS: "A semana do ciclo de carbo precisa ter sete dias.",
@@ -1281,6 +1284,7 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         f"O diet break dura no máximo {phases_mod.MAX_DIET_BREAK_PERIOD_DAYS} dias."
     ),
     phases_mod.ERR_PHASE_PERIOD_OVERLAP: "Já existe um período de refeed ou diet break ativo nessas datas.",
+    "phase_period_cancelled": "Este período foi cancelado: não dá para mudar a resposta sobre o treino.",
     "user_not_found": "Usuário não encontrado.",
     # Projeção até o alvo (N1).
     phases_mod.REASON_MISSING_WEIGHT: "Sem peso atual para projetar.",

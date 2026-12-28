@@ -405,6 +405,16 @@ def has_cardio_forecast_dismissals_table(cursor: Any) -> bool:
     return _has_tables(cursor, CARDIO_FORECAST_DISMISSALS_TABLES)
 
 
+# "Vai treinar nesses dias?" (151, #695): sem a coluna o período é lido como não informado.
+PHASE_PERIODS_TABLE = "nutrition_phase_periods"
+PHASE_TRAINING_COLUMN = "training_expected"
+
+
+def has_phase_training_column(cursor: Any) -> bool:
+    """A coluna `nutrition_phase_periods.training_expected` (151) existe NESTE schema? Sem DDL; cache só do positivo."""
+    return _has_column(cursor, PHASE_PERIODS_TABLE, PHASE_TRAINING_COLUMN)
+
+
 # Quem fechou o dia (149, #643): sem a coluna todo fechamento é manual.
 CLOSURE_SOURCE_COLUMN = "source"
 

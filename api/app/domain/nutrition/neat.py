@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Final, Optional
 
-from ...intervals_activity_kind import STEP_PATTERNS, normalize_text
+from ...intervals_activity_kind import CARDIO, STEP_PATTERNS, STRENGTH, normalize_text
 from ..steps import STEPS_AVG_WINDOW_DAYS, StepsForDay, avg7, daily_max, steps_for_day  # noqa: F401 - reexporta a janela
 from .anthropometrics import positive_number
 
@@ -228,21 +228,37 @@ def cardio_forecast_applies(day: date, today: date, dismissed: bool, maintenance
 
 def cardio_forecast_day_extra(extra_lines: Any, kcal_per_step: Any) -> float:
     """Extra de cardio com passos de UM dia do histórico: soma das sessões que geram passos e contam no dia (linhas de
-    `extra_activity_kcal`, com `step_session`), refeito com o kcal/passo VIGENTE (decisão 3 do #606)."""
+    `extra_activity_kcal`, com `step_session`), refeito com o kcal/passo VIGENTE (decisão 3 do #606). Só aprende do que
+    também substituiria a previsão (`is_cardio_activity`, #698): força com passos fica fora."""
     return sum(
         step_extra_kcal(linha.step_session.net_kcal, linha.step_session.steps, kcal_per_step)
-        for linha in extra_lines or () if linha.step_session is not None and linha.excluded_reason is None
+        for linha in extra_lines or ()
+        if linha.step_session is not None and linha.excluded_reason is None and is_cardio_activity(linha.item)
     )
+
+
+def is_cardio_activity(item: Any) -> bool:
+    """Atividade importada de cardio, com ou sem passos (#698). Força vence; a classe `other` (ioga, alongamento) não é."""
+    kind = str(item.kind)
+    return kind != STRENGTH and (kind == CARDIO or generates_steps(item.sport_type, item.label))
 
 
 def reconciled_cardio_forecast(forecast: Any, extra_lines: Any) -> Optional[float]:
-    """Sessão de cardio com passos importada no dia (linha que conta em `extra_activity_kcal`): o extra real SUBSTITUI a
-    previsão (nunca somam)."""
-    real = any(
+    """Cardio importado no dia (linha que conta em `extra_activity_kcal`), com ou sem passos (#698): o real SUBSTITUI a
+    previsão (nunca somam). Força importada não substitui."""
+    real = any(linha.excluded_reason is None and is_cardio_activity(linha.item) for linha in extra_lines or ())
+    return None if real else positive_number(forecast)
+
+
+def cardio_forecast_replaced_without_steps(forecast: Any, extra_lines: Any) -> bool:
+    """#698: a previsão saiu só por cardio SEM passos? Antes ele somava por cima: a conta muda com as mesmas entradas, e o
+    hash precisa saber para a meta já gravada ser refeita."""
+    if positive_number(forecast) is None or reconciled_cardio_forecast(forecast, extra_lines) is not None:
+        return False
+    return not any(
         linha.excluded_reason is None and generates_steps(linha.item.sport_type, linha.item.label)
         for linha in extra_lines or ()
     )
-    return None if real else positive_number(forecast)
 
 
 def cardio_forecast_dismissal_state(day: date, today: date, forecast_kcal: Any, dismissed: Optional[bool]) -> Optional[bool]:

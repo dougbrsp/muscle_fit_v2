@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from './api';
-import { cancelPhasePeriod, createPhasePeriod, fetchPhasePeriods } from './nutrition-phase-periods';
+import { cancelPhasePeriod, createPhasePeriod, fetchPhasePeriods, setPhasePeriodTraining } from './nutrition-phase-periods';
 import { breakRefeedPayload, toggleRefeedDay } from './nutrition-plan-form';
 
 vi.mock('./api', () => ({ apiFetch: vi.fn(async () => ({})) }));
@@ -25,6 +25,21 @@ describe('cliente de períodos de fase', () => {
     expect(JSON.parse(String(criar[1]?.body))).toEqual({ kind: 'refeed', starts_on: '2026-12-01', ends_on: '2026-12-02', user_id: 7 });
     expect(encerrar[0]).toBe('/nutrition/phase-periods/3/cancel');
     expect(encerrar[1]?.method).toBe('POST');
+  });
+});
+
+describe('resposta sobre treino (#695)', () => {
+  it.each([true, false])('POST leva training_expected=%s no corpo', async (training_expected) => {
+    await createPhasePeriod({ kind: 'refeed', starts_on: '2026-12-01', ends_on: '2026-12-02', training_expected });
+    expect(JSON.parse(String(vi.mocked(apiFetch).mock.calls[0][1]?.body)).training_expected).toBe(training_expected);
+  });
+
+  it.each([true, false, null])('PATCH manda só a resposta (%s)', async (resposta) => {
+    await setPhasePeriodTraining(3, resposta);
+    const [caminho, init] = vi.mocked(apiFetch).mock.calls[0];
+    expect(caminho).toBe('/nutrition/phase-periods/3');
+    expect(init?.method).toBe('PATCH');
+    expect(JSON.parse(String(init?.body))).toEqual({ training_expected: resposta });
   });
 });
 

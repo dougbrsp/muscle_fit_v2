@@ -14,6 +14,8 @@ export type PhasePeriod = {
   cancelled: boolean;
   // Calculado pela API (cancelado ou fim já passou, no fuso do usuário); a home só mostra ended=false.
   ended: boolean;
+  // Vai treinar nesses dias? (#695). null ou ausente (API anterior) = não informado.
+  training_expected?: boolean | null;
 };
 
 export type PhasePeriodList = {
@@ -22,7 +24,7 @@ export type PhasePeriodList = {
   constants: { max_days: Record<string, number> };
 };
 
-export type PhasePeriodInput = { kind: NutritionCode; starts_on: string; ends_on: string; user_id?: number | null };
+export type PhasePeriodInput = { kind: NutritionCode; starts_on: string; ends_on: string; training_expected?: boolean | null; user_id?: number | null };
 
 export const phasePeriodKeys = {
   all: ['nutrition-phase-periods'] as const,
@@ -41,6 +43,11 @@ export function createPhasePeriod(input: PhasePeriodInput): Promise<{ status: st
     method: 'POST',
     body: JSON.stringify(userId == null ? rest : { ...rest, user_id: userId }),
   });
+}
+
+// Troca só a resposta, sem apagar o período; `null` volta a "não informado".
+export function setPhasePeriodTraining(id: number, trainingExpected: boolean | null): Promise<{ status: string; item: PhasePeriod }> {
+  return apiFetch(`/nutrition/phase-periods/${id}`, { method: 'PATCH', body: JSON.stringify({ training_expected: trainingExpected }) });
 }
 
 // O cancelamento é por id: o backend resolve o dono e o acesso (404 se alheio), sem `user_id`.
