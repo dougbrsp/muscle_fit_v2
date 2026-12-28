@@ -242,6 +242,7 @@ EXCLUDED_TABLES: dict[str, str] = {
     "ai_usage_log": "log de uso/cota da IA (085: job_id, tokens, custo): sem valor no DEV e consumiria a cota; fica vazia",
     "trainer_students": "111 (PR #120): vínculo personal-aluno envolve terceiros - fica vazia",
     "access_audit_log": "111 (PR #120): auditoria de acesso com ator/alvo de terceiros - fica vazia",
+    "data_migration_689_backup": "150 (#689): copia do estado anterior, so para o rollback - fica vazia",
 }
 UNTOUCHED_TABLES: dict[str, str] = {
     "schema_migration_files": "controle de migrações do banco local",
