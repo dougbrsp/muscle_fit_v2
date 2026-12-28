@@ -942,7 +942,9 @@ locks, `.dockerignore`, `infra/lambda_*.tf`, `.github/scripts/*`; ver
 - falha se a imagem contiver `tests/`, `scripts/`, `requirements-dev.txt`,
   `.env*`, `conftest.py`, `backups/`/`onprem-sync/`/`tools/` ou dumps;
 - confere a extensao do Lambda Web Adapter (presente em api-core/engines,
-  ausente nas imagens awslambdaric);
+  ausente nas imagens awslambdaric), com `AWS_LWA_ASYNC_INIT=true`, um `.pyc`
+  para cada `.py` de `app/` (unchecked-hash) e a confirmacao de que o import
+  do app nao compila nada de `app/` (#688);
 - confere que o Pillow da imagem codifica WebP (`PIL.features.check("webp")`
   + encode real em memoria) e, na api-core (`Dockerfile`) e no worker
   (`Dockerfile.ai`, que compoe o card), que o logo oficial dos cards

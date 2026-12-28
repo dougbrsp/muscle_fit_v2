@@ -1205,9 +1205,12 @@ try:
     from app.password_reset import router as password_reset_router
     app.include_router(password_reset_router)
 
-    @app.on_event("startup")
-    def _seed_admin_user() -> None:
-        ensure_admin_seed()
+    # #688: so no ambiente local. Em producao, uma transacao na partida espera o
+    # Aurora sair da pausa; o admin e garantido em `POST /auth/login`.
+    if os.environ.get("DB_BACKEND", "data-api") == "pymysql":
+        @app.on_event("startup")
+        def _seed_admin_user() -> None:
+            ensure_admin_seed()
 except Exception as exc:
     import logging
     logging.getLogger("fitness.auth").exception(
@@ -1235,13 +1238,12 @@ try:
     from app.users import migrate_plaintext_intervals_keys
     app.include_router(users_router)
 
-    @app.on_event("startup")
-    def _migrate_plaintext_intervals_keys() -> None:
-        # Parte 2: descriptografa/recriptografa qualquer
-        # intervals_api_key_encrypted gravado em texto puro pela Parte 1
-        # (ver docstring de migrate_plaintext_intervals_keys). Idempotente e
-        # nunca lança - roda em todo startup sem custo relevante.
-        migrate_plaintext_intervals_keys()
+    # #688: so no ambiente local (mesmo motivo do seed do admin, acima). Criptografa
+    # chaves antigas em texto puro (ver `migrate_plaintext_intervals_keys`).
+    if os.environ.get("DB_BACKEND", "data-api") == "pymysql":
+        @app.on_event("startup")
+        def _migrate_plaintext_intervals_keys() -> None:
+            migrate_plaintext_intervals_keys()
 except Exception as exc:
     import logging
     logging.getLogger("fitness.users").exception(
