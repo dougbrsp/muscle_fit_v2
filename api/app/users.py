@@ -250,9 +250,9 @@ def migrate_plaintext_intervals_keys() -> int:
     Se algum teste/uso manual já tiver gravado uma chave nesse formato antigo,
     esta função tenta descriptografar cada linha não-nula existente; se
     falhar (ou seja, não está no formato Fernet, logo é texto puro antigo),
-    criptografa de verdade e regrava. Chamada no startup do servidor (ver
-    `app/main.py`), nunca lança - uma falha aqui não pode derrubar o boot da
-    API. Roda em toda inicialização, mas linhas já criptografadas são
+    criptografa de verdade e regrava. Chamada no startup só no ambiente local
+    (`DB_BACKEND=pymysql`, ver `app/main.py`, #688); nunca lança - uma falha aqui
+    não pode derrubar o boot da API. Linhas já criptografadas são
     ignoradas (`is_encrypted` retorna True e nada é regravado), então é
     seguro rodar repetidamente."""
     migrated = 0
