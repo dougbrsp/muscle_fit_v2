@@ -173,10 +173,11 @@ def ensure_admin_seed() -> None:
     """Garante que o usuário admin seed ('doug') existe, gerando uma senha
     temporária aleatória na primeira vez.
 
-    Decisão de implementação: o seed roda em Python (chamado no startup do
-    app, ver main.py), NÃO como INSERT em SQL puro no 001_schema.sql. Motivo:
-    a senha temporária precisa ser (a) gerada aleatoriamente a cada nova
-    instalação (secrets.token_urlsafe) e (b) hasheada com bcrypt antes de
+    Decisão de implementação: o seed roda em Python (chamado em `login` e, só
+    no ambiente local, no startup do app, ver main.py), NÃO como INSERT em SQL
+    puro no 001_schema.sql. Motivo: a senha temporária precisa ser (a) gerada
+    aleatoriamente a cada nova instalação
+    (secrets.token_urlsafe) e (b) hasheada com bcrypt antes de
     persistir — SQL puro não tem bcrypt disponível, e colar um hash bcrypt
     FIXO no .sql tornaria a senha temporária previsível/pública no
     repositório (qualquer um com acesso ao git teria a senha do admin em
@@ -184,7 +185,7 @@ def ensure_admin_seed() -> None:
     via `CREATE TABLE IF NOT EXISTS` no .sql, no mesmo estilo das demais
     tabelas — só o INSERT do usuário admin com senha aleatória fica aqui.
 
-    Idempotente: só insere se 'doug' ainda não existir; reinicializações
+    Idempotente: só insere se 'doug' ainda não existir; chamadas
     seguintes são no-op silencioso (sem gerar senha nova nem logar nada).
     """
     temp_password: Optional[str] = None
@@ -343,8 +344,8 @@ def register_failed_login(user_id: int) -> bool:
 
 @router.post("/login")
 def login(payload: LoginIn, request: Request, response: Response):
-    # Garante o admin seed mesmo se o startup event de main.py não tiver
-    # rodado ainda (ex.: primeira chamada logo após subir o container).
+    # Garante o admin seed mesmo sem o startup event de main.py, que só é
+    # registrado no ambiente local (#688).
     ensure_admin_seed()
 
     # SEG-07: limite de falhas por IP (tabela compartilhada; ver login_throttle).

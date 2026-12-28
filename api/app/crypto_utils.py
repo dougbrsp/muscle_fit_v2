@@ -70,7 +70,7 @@ def decrypt_secret(encrypted: str) -> str:
     o segredo em texto puro. Levanta `ValueError` se `encrypted` não for um
     token Fernet válido (ex.: chave errada, dado corrompido, ou texto puro
     de antes da criptografia real existir - ver migracao defensiva em
-    `app/users.py::_migrate_plaintext_intervals_keys`)."""
+    `app/users.py::migrate_plaintext_intervals_keys`)."""
     if not encrypted:
         raise ValueError("decrypt_secret: valor vazio.")
 
