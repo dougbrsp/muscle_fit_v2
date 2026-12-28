@@ -450,8 +450,9 @@ type Props = {
   // #213: "Encerrar treino" entre séries (mesmo `requestFinish` da tela de quem chama). Ausente = sem ação.
   onFinishWorkout?: () => void;
   // M102: exercício unilateral (`is_unilateral` do catálogo). Na série de
-  // trabalho/backoff do card padrão, reps e RPE viram duas colunas (E/D), com a
-  // carga única. Técnicas avançadas e o Modo Intensivo ficam com valor único (v1).
+  // trabalho/backoff (`default` e `advancedWorking`, #692), reps e RPE viram
+  // duas colunas (E/D), com a carga única. Aquecimento, ajuste, aplicações de
+  // técnica e o Modo Intensivo ficam com valor único.
   unilateral?: boolean;
 };
 
@@ -1076,10 +1077,24 @@ export function SetLoggerCard({
       loadText: formatLoadTarget(loadTarget, weightUnit),
       rpeTarget,
     });
-    // M102: E/D só na série de trabalho/backoff do card padrão (v1).
-    const sidesMode = unilateral && variant === 'default' && !measuredSet && setTypeTakesSides(setType);
+    // M102/#692: E/D na série de trabalho/backoff, com ou sem fluxo avançado
+    // (este ramo só desenha `default` e `advancedWorking`).
+    const sidesMode = unilateral && !measuredSet && setTypeTakesSides(setType);
     const repsMissing = sidesMode ? sides.reps_left == null && sides.reps_right == null : reps == null;
     const saveBlocked = measuredSet ? measuredSaveBlocked : repsMissing || weightField.display == null;
+    const repsLoadStep =
+      variant === 'advancedWorking' ? WEIGHT_STEP[weightUnit].fine : loadStepperStep(weightUnit, loadIncrementKg);
+    const extraRepsField = extraRepsEnabled && (
+      <SteppedField
+        label={`Reps extras (${getAdvancedTechniqueLabel(upcomingTechnique)?.toLowerCase() ?? 'além da falha'})`}
+        value={extraReps}
+        onChange={setExtraReps}
+        step={1}
+        min={0}
+        decimalScale={0}
+        full
+      />
+    );
     setBody = (
       <>
         <EngineVoiceLine engineDecision={engineDecision} lastSetStatus={lastSetStatus} />
@@ -1238,13 +1253,14 @@ export function SetLoggerCard({
                 labelSuffix={unitSuffix}
                 value={weightField.display}
                 onChange={editWeight}
-                step={loadStepperStep(weightUnit, loadIncrementKg)}
+                step={repsLoadStep}
                 plusLimit={loadCeilingMax}
                 min={0}
                 decimalScale={DISPLAY_DECIMALS[weightUnit]}
                 suffix=""
                 full
               />
+              {extraRepsField}
             </div>
           </div>
         ) : (
@@ -1256,24 +1272,14 @@ export function SetLoggerCard({
               labelSuffix={unitSuffix}
               value={weightField.display}
               onChange={editWeight}
-              step={variant === 'advancedWorking' ? WEIGHT_STEP[weightUnit].fine : loadStepperStep(weightUnit, loadIncrementKg)}
+              step={repsLoadStep}
               plusLimit={loadCeilingMax}
               min={0}
               decimalScale={DISPLAY_DECIMALS[weightUnit]}
               suffix=""
             />
             <SteppedField label="RPE" value={rpe} onChange={editRpe} step={0.5} min={0} decimalScale={1} />
-            {extraRepsEnabled && (
-              <SteppedField
-                label={`Reps extras (${getAdvancedTechniqueLabel(upcomingTechnique)?.toLowerCase() ?? 'além da falha'})`}
-                value={extraReps}
-                onChange={setExtraReps}
-                step={1}
-                min={0}
-                decimalScale={0}
-                full
-              />
-            )}
+            {extraRepsField}
           </div>
         )}
         {loadCeilingBlock}

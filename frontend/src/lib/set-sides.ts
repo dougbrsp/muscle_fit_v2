@@ -57,8 +57,9 @@ export function withSavedCanonical<T extends { reps: number | null; rpe: number 
 }
 
 /**
- * Tipos de série em que o Modo Treino pede os lados (v1): trabalho e backoff.
- * Aquecimento/ajuste e aplicações de técnica avançada ficam com valor único.
+ * Tipos de série em que o Modo Treino pede os lados: trabalho e backoff, com ou
+ * sem fluxo avançado na ficha (#692). Aquecimento/ajuste e aplicações de
+ * técnica avançada ficam com valor único.
  */
 export function setTypeTakesSides(setType?: string | null): boolean {
   const normalized = normalizeSetType(setType);

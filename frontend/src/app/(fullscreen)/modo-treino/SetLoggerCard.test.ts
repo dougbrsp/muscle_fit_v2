@@ -288,6 +288,43 @@ describe('SetLoggerCard — teto de carga do equipamento (migração 110)', () =
   });
 });
 
+// Monta o card, toca nos botões `taps` (prefixo do aria-label) e no CTA, e
+// devolve o que foi para `onSave`.
+async function save(props: Partial<CardProps>, taps: string[] = []) {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const onSave = vi.fn();
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(
+      createElement(
+        MantineProvider,
+        { theme },
+        createElement(SetLoggerCard, {
+          exerciseName: 'Remada serrote',
+          setLabel: 'Série 1 de 3',
+          defaultReps: 10,
+          defaultWeight: 40,
+          defaultRpe: 8,
+          saving: false,
+          onSave,
+          showMuscleMap: false,
+          ...props,
+        }),
+      ),
+    );
+  });
+  for (const tap of taps) {
+    await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label^="${tap}"]`)!.click());
+  }
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="set-save"]')!.click());
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
+  return onSave.mock.calls[0][0];
+}
+
 describe('M102: série unilateral (E/D)', () => {
   it('trabalho de exercício unilateral mostra reps e RPE por lado, carga única', () => {
     const html = render({ unilateral: true });
@@ -295,12 +332,48 @@ describe('M102: série unilateral (E/D)', () => {
     for (const label of ['Esquerdo', 'Direito', 'Repetições do lado esquerdo', 'Repetições do lado direito', 'RPE do lado esquerdo', 'RPE do lado direito', 'Carga']) expect(html).toContain(label);
   });
 
+  // #692: ficha com aquecimento/ajuste/técnica desenha a série de trabalho como `advancedWorking`.
+  it('#692: trabalho em advancedWorking mostra os dois lados e envia os quatro campos, sem reps/RPE', async () => {
+    const marker = 'data-testid="unilateral-set-fields"';
+    expect(render({ unilateral: true, variant: 'advancedWorking' })).toContain(marker);
+    expect(render({ unilateral: true, variant: 'advancedWorking', setType: 'backoff' })).toContain(marker);
+    expect(render({ unilateral: true, variant: 'advancedWorking', measure: MEASURE_VALUES.duration })).not.toContain(marker);
+    const values = await save({ unilateral: true, variant: 'advancedWorking' });
+    expect(values).toMatchObject({ reps: null, rpe: null, reps_left: 10, reps_right: 10, rpe_left: 8, rpe_right: 8 });
+    expect(values).not.toHaveProperty('extra_reps');
+  });
+
+  it('#692: advancedWorking com reps extras mostra o campo e o envia junto dos lados', async () => {
+    const props = { unilateral: true, variant: 'advancedWorking', extraRepsEnabled: true, upcomingTechnique: 'forced_reps' } as const;
+    expect(render(props)).toContain('Reps extras');
+    expect(await save(props)).toMatchObject({ reps: null, reps_left: 10, extra_reps: null });
+  });
+
+  it('#692: lado editado e reps extras preenchidas chegam ao onSave', async () => {
+    const props = { unilateral: true, variant: 'advancedWorking', extraRepsEnabled: true, upcomingTechnique: 'forced_reps' } as const;
+    const values = await save(props, ['Diminuir Repetições do lado esquerdo', 'Aumentar Reps extras', 'Aumentar Reps extras']);
+    expect(values).toMatchObject({ reps: null, reps_left: 9, reps_right: 10, extra_reps: 2 });
+  });
+
+  it('#692: bilateral em advancedWorking segue com valor único', async () => {
+    const values = await save({ variant: 'advancedWorking' });
+    expect(values).toMatchObject({ reps: 10, rpe: 8 });
+    expect(values).not.toHaveProperty('reps_left');
+  });
+
+  it('#692: aquecimento, ajuste e aplicação de técnica continuam com valor único', async () => {
+    for (const variant of ['advancedWarmup', 'advancedFeeler', 'techniqueApplication'] as const) {
+      const values = await save({ unilateral: true, variant });
+      expect(values.reps, variant).toBe(10);
+      expect(values, variant).not.toHaveProperty('reps_left');
+    }
+  });
+
   it('backoff também; aquecimento, técnica e exercício bilateral ficam com valor único', () => {
     const marker = 'data-testid="unilateral-set-fields"';
     expect(render({ unilateral: true, setType: 'backoff' })).toContain(marker);
     expect(render({ unilateral: true, setType: 'warmup' })).not.toContain(marker);
     expect(render({ unilateral: true, variant: 'techniqueApplication' })).not.toContain(marker);
-    expect(render({ unilateral: true, variant: 'advancedWorking' })).not.toContain(marker);
     expect(render({})).not.toContain(marker);
   });
 });

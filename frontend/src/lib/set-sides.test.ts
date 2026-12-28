@@ -26,7 +26,7 @@ describe('M102: lados da série unilateral (transporte, sem regra numérica)', (
     expect(withSavedCanonical({ reps: 10, rpe: 8 }, { reps: 1, rpe: 1 })).toEqual({ reps: 10, rpe: 8 });
   });
 
-  it('só trabalho e backoff pedem os lados (v1)', () => {
+  it('só trabalho e backoff pedem os lados', () => {
     expect(setTypeTakesSides(undefined)).toBe(true);
     expect(setTypeTakesSides('working')).toBe(true);
     expect(setTypeTakesSides('backoff')).toBe(true);
