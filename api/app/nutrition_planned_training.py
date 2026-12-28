@@ -20,7 +20,7 @@ from fastapi import HTTPException
 
 from .domain.nutrition import daily_target as dt
 from .domain.nutrition import labels as nutrition_labels
-from .domain.nutrition.weekly_balance import sheet_minutes_by_date
+from .domain.nutrition.weekly_balance import sheet_minutes_by_date, strength_slot
 from .nutrition_schema import tables_sql
 
 logger = logging.getLogger(__name__)
@@ -120,30 +120,51 @@ def template_slots_of(template: Mapping[str, Any]) -> list[tuple[Optional[int], 
     ]
 
 
+def _strength_of(slot: Mapping[str, Any], is_training: bool) -> tuple[bool, float]:
+    """#698: (gera previsão de força?, segundos de força do slot), pelo dono `weekly_balance.strength_slot`."""
+    from .periodization.time_estimate import estimate_slot_time
+
+    tempo = estimate_slot_time(slot.get("items") or [])
+    return strength_slot(is_training, tempo["total_seconds"], tempo.get("breakdown", {}).get("cardio", 0.0))
+
+
 class ModelSlots(list):
-    """`template_slots_of` do Modelo ativo, com o que a ficha do dia lê (#673): o id do Modelo e os slots
-    `(sequência, é treino, minutos)`."""
+    """`template_slots_of` do Modelo ativo, com o id do Modelo, os slots `(sequência, é treino, minutos)` da ficha do dia
+    (#673) e a variante sem o "é treino" dos de cardio predominante (#698): `forecast_slots` e `strength_sheet_slots`."""
 
     def __init__(self, template: Mapping[str, Any], template_id: int) -> None:
         super().__init__(template_slots_of(template))
         self.template_id = int(template_id)
-        self.sheet_slots = [
-            (slot.get("sequence"), treino, minutos)
-            for slot, (_, treino, minutos) in zip(template.get("slots") or [], self)
+        slots = template.get("slots") or []
+        self.forecast_slots = [
+            (dia, _strength_of(slot, treino)[0], minutos) for slot, (dia, treino, minutos) in zip(slots, self)
         ]
+        self.has_cardio_slot = any(antes[1] and not depois[1] for antes, depois in zip(self, self.forecast_slots))
+        self.sheet_slots, self.strength_sheet_slots = (
+            [(slot.get("sequence"), treino, minutos) for slot, (_, treino, minutos) in zip(slots, lista)]
+            for lista in (self, self.forecast_slots)
+        )
 
 
-def load_sheet_minutes(cur: Any, user_id: int, date_from: date, date_to: date, model: ModelSlots) -> dict[date, float]:
-    """#673: lê as fichas não executadas (`workout_plans.plan_date`) e devolve os minutos por data do dono
-    (`weekly_balance.sheet_minutes_by_date`). Falha de leitura: aviso no log e nenhuma ficha."""
+def load_sheet_variants(
+    cur: Any, user_id: int, date_from: date, date_to: date, model: ModelSlots, *variants: list
+) -> list[dict[date, float]]:
+    """#673: lê UMA vez as fichas não executadas (`workout_plans.plan_date`) e devolve, por conjunto de slots pedido, os
+    minutos por data do dono (`weekly_balance.sheet_minutes_by_date`). Falha de leitura: aviso no log e nenhuma ficha."""
     from .workout_plan_edit_rules import PLANNED_PLAN_STATUS
 
     try:
         cur.execute(SHEETS_SQL, (int(user_id), PLANNED_PLAN_STATUS, date_from, date_to))
-        return sheet_minutes_by_date(cur.fetchall() or [], model.template_id, model.sheet_slots)
+        fichas = cur.fetchall() or []
+        return [sheet_minutes_by_date(fichas, model.template_id, slots) for slots in variants]
     except Exception:  # noqa: BLE001 - isolamento deliberado: a meta nunca cai por causa da leitura da ficha
         logger.warning("nutrition.day_sheets_failed user_id=%s", user_id, exc_info=True)
-        return {}
+        return [{} for _ in variants]
+
+
+def load_sheet_minutes(cur: Any, user_id: int, date_from: date, date_to: date, model: ModelSlots) -> dict[date, float]:
+    """`load_sheet_variants` só com os slots de sempre (`model.sheet_slots`)."""
+    return load_sheet_variants(cur, user_id, date_from, date_to, model, model.sheet_slots)[0]
 
 
 def load_template_slots(user_id: int) -> Optional[list[tuple[Optional[int], bool, float]]]:
@@ -181,13 +202,12 @@ def _slot_label(slot: Mapping[str, Any]) -> str:
 
 def resolve_suggestion(cur: Any, user_id: int, day: date) -> dict[str, Any]:
     """O previsto de hoje pelos donos: {slot, template_id, minutes} (sem kcal: a exibida é a que a meta somou). Sem Modelo
-    ativo ou com tempo zero levanta `PlannedTrainingUnavailable` com o código (nenhum default inventado)."""
-    from .periodization.time_estimate import estimate_slot_time
-
+    ativo ou com tempo zero levanta `PlannedTrainingUnavailable` com o código (nenhum default inventado). Slot de cardio
+    predominante (#698): só os minutos de força."""
     template_id, slot = _resolve_slot(user_id)
     if template_id is None or not slot:
         raise PlannedTrainingUnavailable(dt.ERR_PLANNED_TRAINING_NO_TEMPLATE)
-    segundos = estimate_slot_time(slot.get("items") or [])["total_seconds"]
+    segundos = _strength_of(slot, True)[1]
     if not segundos:
         raise PlannedTrainingUnavailable(dt.ERR_PLANNED_TRAINING_NO_ESTIMATE)
     return {
@@ -258,6 +278,6 @@ def record_on_session_start(user_id: int, local_date: date) -> None:
 
 __all__ = [
     "ModelSlots", "PlannedTrainingUnavailable", "cancel", "has_table", "load_planned_training", "load_sheet_minutes",
-    "read_active", "record",
+    "load_sheet_variants", "read_active", "record",
     "record_on_session_start", "require_table", "reset_table_cache", "resolve_suggestion", "suggestion_public",
 ]

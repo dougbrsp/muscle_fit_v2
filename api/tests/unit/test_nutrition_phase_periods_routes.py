@@ -12,12 +12,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import nutrition_phase_periods as mod
+from app import nutrition_schema as schema
 from app import nutrition_targets_service as svc
+from app.access import service as access_service
 from app.domain.nutrition import phases
 from app.domain.nutrition.daily_target import TargetWindow
 from app.domain.nutrition.labels import limitation_label
 from app.security import Identity, get_current_identity
-from tests.support.nutrition_fake import FakeNutritionDB
+from tests.support.nutrition_fake import FakeConn, FakeCursor, FakeNutritionDB
+from tests.unit.test_nutricao_alvo_permissoes_rbac import PT, SO_VER, FakePermissoes, _negado
 
 pytestmark = pytest.mark.usefixtures("permissoes_por_papel")
 
@@ -250,3 +253,207 @@ def test_ended_sem_cancelamento_so_depois_do_ultimo_dia(db, monkeypatch):
         monkeypatch.setattr(mod, "_today_for", lambda conn, user_id, h=hoje: h)
         itens = cliente.get("/nutrition/phase-periods", params={"user_id": ALUNO}).json()["items"]
         assert [(i["cancelled"], i["ended"]) for i in itens] == [(False, esperado)]
+
+
+# --- #695: "vai treinar nesses dias?" (coluna da 151) ----------------------------------------------------------------
+
+
+class _Cursor695(FakeCursor):
+    def execute(self, sql, params=None):
+        db, p = self.db, tuple(params or ())
+        if sql == schema.column_sql() and p == (schema.PHASE_PERIODS_TABLE, schema.PHASE_TRAINING_COLUMN):
+            return self._result([{"n": int(db.training_column)}])
+        if sql in (mod.INSERT_ANSWER_SQL, mod.ANSWER_SQL):
+            assert db.training_column, "SQL cita training_expected sem a coluna da 151"
+        if sql == mod.INSERT_ANSWER_SQL:
+            super().execute(mod.INSERT_SQL, p[:4])
+            db.phase_periods[-1]["training_expected"] = p[4]
+            return None
+        if sql == mod.ANSWER_SQL:
+            next(r for r in db.phase_periods if r["id"] == p[1])["training_expected"] = p[0]
+            db.writes.append(f"answer phase period {p[1]}")
+            return self._result([])
+        return super().execute(sql, params)
+
+
+@pytest.fixture
+def db151(db, monkeypatch):
+    db.training_column = True
+    db.__class__ = type("Fake695", (FakeNutritionDB,), {
+        "conn": lambda self: type("Conn695", (FakeConn,), {"cursor": lambda c: _Cursor695(c.db)})(self),
+    })
+    monkeypatch.setattr(mod, "get_conn", db.conn)
+    schema.reset_nutrition_tables_cache()
+    yield db
+    schema.reset_nutrition_tables_cache()
+
+
+def _trocar(cliente, period_id, valor):
+    return cliente.patch(f"/nutrition/phase-periods/{period_id}", json={"training_expected": valor})
+
+
+@pytest.mark.parametrize("resposta", [True, False, None])
+def test_cria_com_a_resposta_e_devolve_na_lista(db151, resposta):
+    cliente = _client()
+    extra = {} if resposta is None else {"training_expected": resposta}
+    criado = _criar(cliente, **extra)
+    assert criado.status_code == 201, criado.text
+    assert criado.json()["item"]["training_expected"] is resposta
+    nota = 'Sem resposta, vale como "Não vou treinar".' if resposta is None else None
+    assert criado.json()["item"]["training_unanswered_note"] == nota
+    assert cliente.get("/nutrition/phase-periods", params={"user_id": ALUNO}).json()["items"][0]["training_expected"] is resposta
+    with db151.conn() as conn, conn.cursor() as cur:
+        assert mod.load_phase_periods(cur, ALUNO)[0].training_expected is resposta
+
+
+@pytest.mark.parametrize("valor", ["sim", 1, "true"])
+def test_resposta_que_nao_e_booleano_e_recusada(db151, valor):
+    assert _criar(_client(), training_expected=valor).status_code == 422
+    assert db151.phase_periods == []
+
+
+@pytest.mark.parametrize("valor", ["true", 1])
+def test_troca_por_valor_que_nao_e_booleano_422_sem_gravar(db151, valor):
+    cliente = _client()
+    pid = _criar(cliente).json()["item"]["id"]
+    escritas = list(db151.writes)
+    assert _trocar(cliente, pid, valor).status_code == 422
+    assert db151.writes == escritas
+
+
+def test_troca_a_resposta_com_os_mesmos_locks_e_sem_regravar_o_igual(db151):
+    cliente = _client()
+    pid = _criar(cliente).json()["item"]["id"]
+    antes = len(db151.locks)
+    resp = _trocar(cliente, pid, True)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "updated" and resp.json()["item"]["training_expected"] is True
+    novas = list(db151.locks)[antes:]
+    assert novas.index(("current", ALUNO)) < novas.index(("user", ALUNO))
+    escritas = list(db151.writes)
+    assert _trocar(cliente, pid, True).status_code == 200 and db151.writes == escritas
+    assert _trocar(cliente, pid, None).json()["item"]["training_expected"] is None
+    for corpo in ({}, {"training_expected": True, "kind": "refeed"}):
+        assert cliente.patch(f"/nutrition/phase-periods/{pid}", json=corpo).status_code == 422
+
+
+def test_troca_em_periodo_cancelado_409_e_alheio_404(db151):
+    cliente = _client()
+    pid = _criar(cliente).json()["item"]["id"]
+    outro = _client("regular", 3)
+    for alvo in (pid, pid + 99):
+        resp = _trocar(outro, alvo, True)
+        assert resp.status_code == 404 and resp.json()["detail"]["error"] == mod.ERR_NOT_FOUND
+    cliente.post(f"/nutrition/phase-periods/{pid}/cancel")
+    resp = _trocar(cliente, pid, True)
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == {"error": mod.ERR_CANCELLED, "message": limitation_label(mod.ERR_CANCELLED)}
+    assert limitation_label(mod.ERR_CANCELLED) != mod.ERR_CANCELLED
+    assert db151.phase_periods[0].get("training_expected") is None
+
+
+def test_troca_rbac_dono_vinculo_so_ver_e_sem_credencial(db151, monkeypatch):
+    """Aluno no alheio (404) e admin no de terceiro (200) já estão nos dois testes acima."""
+    pid = _criar(_client()).json()["item"]["id"]
+    perms = FakePermissoes()
+    perms.por_usuario[ALUNO] = FakePermissoes._grupo("usuario")
+    monkeypatch.setattr(access_service, "_db", perms)
+
+    assert _trocar(_client("regular", ALUNO), pid, True).status_code == 200
+    coach = _client("personal_trainer", PT)
+    escritas = list(db151.writes)
+    for alvo in (pid, pid + 99):  # sem vínculo: igual ao inexistente
+        resp = _trocar(coach, alvo, False)
+        assert resp.status_code == 404 and resp.json()["detail"]["error"] == mod.ERR_NOT_FOUND
+    _negado(_trocar(_client("regular", SO_VER), pid, False))
+    app = FastAPI()
+    app.include_router(mod.router)
+    assert _trocar(TestClient(app), pid, False).status_code == 401
+    assert db151.writes == escritas and db151.phase_periods[0]["training_expected"] == 1
+
+    perms.vinculos.add((PT, ALUNO))
+    assert _trocar(coach, pid, False).status_code == 200
+    assert db151.phase_periods[0]["training_expected"] == 0
+
+
+def test_sem_a_151_le_como_nao_informado_e_gravar_sim_ou_nao_503(db151):
+    db151.training_column = False
+    cliente = _client()
+    criado = _criar(cliente)
+    assert criado.status_code == 201 and criado.json()["item"]["training_expected"] is None
+    pid = criado.json()["item"]["id"]
+    assert _trocar(cliente, pid, None).status_code == 200
+    for resp in (_trocar(cliente, pid, False), _criar(cliente, inicio=INICIO + timedelta(days=9), training_expected=True)):
+        assert resp.status_code == 503
+        assert resp.json()["detail"]["error"] == mod.ERR_TRAINING_COLUMN_MISSING
+        assert mod.TRAINING_MIGRATION in resp.json()["detail"]["message"]
+    assert len(db151.phase_periods) == 1
+
+
+def test_trocar_a_resposta_regrava_a_meta_guardada_do_dia(db151, monkeypatch):
+    """Plano com equilíbrio semanal e Modelo que treina todo dia: "sim" soma a previsão ao dia; "não" volta à conta de
+    antes e marca o motivo."""
+    amanha = HOJE + timedelta(days=1)
+    db151.add_weight(ALUNO, HOJE - timedelta(days=1), 80, body_fat_percent=Decimal("18.0"), fat_free_mass_kg=Decimal("65.6"))
+    db151.add_plan(ALUNO, status="published", strategy="cutting", effective_from=HOJE - timedelta(days=7),
+                   published_at=db151.now - timedelta(days=7), weekly_balance=1)
+    monkeypatch.setattr(svc, "load_template_slots", lambda uid: [(d, True, 60.0) for d in range(1, 8)])
+    with db151.conn() as conn:
+        svc.ensure_daily_targets(conn, ALUNO, TargetWindow(amanha, amanha, amanha), today=HOJE)
+    cliente = _client()
+    pid = _criar(cliente, inicio=amanha).json()["item"]["id"]
+    nulo = dict(db151.targets[(ALUNO, amanha)])
+    assert _trocar(cliente, pid, True).status_code == 200
+    sim = dict(db151.targets[(ALUNO, amanha)])
+    assert float(sim["kcal_target"]) > float(nulo["kcal_target"]) and sim["phase_kind"] == "refeed"
+    assert _trocar(cliente, pid, False).status_code == 200
+    nao = db151.targets[(ALUNO, amanha)]
+    assert float(nao["kcal_target"]) == float(nulo["kcal_target"])
+    assert nao["inputs_json"]["forecast"]["phase_off"] == "refeed:declined"
+
+
+def test_cancelamento_concorrente_e_visto_pela_releitura_com_trava(db151, monkeypatch):
+    """REPEATABLE READ simulado: o SELECT comum repete o retrato da primeira leitura; outro pedido cancela o período
+    enquanto este espera o lock de `users`. Só a releitura FOR UPDATE enxerga o cancelamento."""
+    pid = _criar(_client()).json()["item"]["id"]
+
+    class _Retrato(_Cursor695):
+        retrato = None
+
+        def execute(self, sql, params=None):
+            if sql == mod.LOCK_USER_SQL:
+                self.db.phase_periods[0]["cancelled_at"] = self.db.now
+            if sql != mod.BY_ID_SQL:
+                return super().execute(sql, params)
+            if self.retrato is None:
+                super().execute(sql, params)
+                self.retrato = dict(self.fetchone())
+            return self._result([self.retrato])
+
+    monkeypatch.setattr(mod, "get_conn", lambda: type("ConnRetrato", (FakeConn,), {"cursor": lambda c: _Retrato(c.db)})(db151))
+    regravadas = []
+    monkeypatch.setattr(svc, "ensure_daily_targets", lambda *a, **k: regravadas.append(a))
+    escritas, antes = list(db151.writes), len(db151.locks)
+
+    resp = _trocar(_client(), pid, True)
+
+    assert resp.status_code == 409 and resp.json()["detail"]["error"] == mod.ERR_CANCELLED, resp.text
+    assert db151.writes == escritas and regravadas == []
+    assert db151.phase_periods[0].get("training_expected") is None
+    novas = list(db151.locks)[antes:]
+    assert novas.index(("current", ALUNO)) < novas.index(("user", ALUNO)) < novas.index(("period", pid))
+
+
+def test_texto_do_sem_resposta_na_pausa(db151):
+    cliente = _client()
+    criado = _criar(cliente, "diet_break")
+    nota = 'Sem resposta, vale como "Vou treinar".'
+    pid = criado.json()["item"]["id"]
+    assert criado.json()["item"]["training_unanswered_note"] == nota
+    assert criado.json()["item"]["training_expected"] is None
+    lista = cliente.get("/nutrition/phase-periods", params={"user_id": ALUNO}).json()["items"]
+    assert lista[0]["training_unanswered_note"] == nota
+    conflito = _criar(cliente, "diet_break")
+    assert conflito.status_code == 409 and conflito.json()["detail"]["period"]["training_unanswered_note"] == nota
+    assert _trocar(cliente, pid, False).json()["item"]["training_unanswered_note"] is None
+    assert _trocar(cliente, pid, None).json()["item"]["training_unanswered_note"] == nota

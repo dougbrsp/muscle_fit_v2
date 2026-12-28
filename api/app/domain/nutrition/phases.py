@@ -281,6 +281,7 @@ class PhasePeriod:
     kind: PhaseKind
     start: date
     end: date
+    training_expected: Optional[bool] = None  # #695: resposta a "vai treinar nesses dias?" (None = não informado)
 
 
 def period_is_over(period: PhasePeriod, today: date, cancelled: bool = False) -> bool:
@@ -328,6 +329,11 @@ def periods_overlap(a: PhasePeriod, b: PhasePeriod) -> bool:
     return a.start <= b.end and b.start <= a.end
 
 
+def period_for_day(day: date, periods: Sequence[PhasePeriod]) -> Optional[PhasePeriod]:
+    """O período com data que decide a fase do dia: o primeiro da sequência que o contém."""
+    return next((p for p in periods if p.kind in DAY_PHASE_KINDS and p.start <= day <= p.end), None)
+
+
 def phase_kind_for_day(
     day: date,
     pattern: Optional[PhasePattern] = None,
@@ -342,9 +348,9 @@ def phase_kind_for_day(
       mesma estratégia e o mesmo protocolo; republicar o plano NÃO reinicia o protocolo). Bloco de DIET_BREAK -> DIET_BREAK; dia de refeed
       dentro de bloco de CUTTING -> REFEED. Dia antes da âncora ou sem âncora -> None.
     - Dia de cutting comum devolve None (a estratégia do plano já o define; o contexto do dia não muda)."""
-    for periodo in periods:
-        if periodo.kind in DAY_PHASE_KINDS and periodo.start <= day <= periodo.end:
-            return periodo.kind
+    periodo = period_for_day(day, periods)
+    if periodo is not None:
+        return periodo.kind
     if pattern is None or anchor is None or day < anchor:
         return None
     semanas = (day - anchor).days // DAYS_PER_WEEK + 1
@@ -407,6 +413,26 @@ def phase_kind_for(day: date, inputs: Optional[PhaseInputs]) -> Optional[PhaseKi
     if padrao is not None:
         ancora = strategy_anchor(inputs.plans, inputs.patterns, day)
     return phase_kind_for_day(day, padrao, ancora, inputs.periods)
+
+
+def training_expected_for(day: date, inputs: Optional[PhaseInputs]) -> Optional[bool]:
+    """#695: a resposta do período que decide a fase do dia; fase vinda do padrão do plano = não informado. É a
+    resposta CRUA; a conta do dia usa `effective_training_expected`."""
+    periodo = None if inputs is None else period_for_day(day, inputs.periods)
+    return None if periodo is None else periodo.training_expected
+
+
+# #695: fases que supõem treino quando não há resposta (pausa de dieta é manutenção, sem corte). O refeed fica na #673.
+PHASES_ASSUMING_TRAINING: Final[frozenset[PhaseKind]] = frozenset({PhaseKind.DIET_BREAK})
+
+
+def effective_training_expected(day: date, inputs: Optional[PhaseInputs]) -> Optional[bool]:
+    """#695: o que vale na conta do dia: a resposta do período ou, sem ela, True nas fases de
+    `PHASES_ASSUMING_TRAINING` (período ou protocolo do plano)."""
+    resposta = training_expected_for(day, inputs)
+    if resposta is None and phase_kind_for(day, inputs) in PHASES_ASSUMING_TRAINING:
+        return True
+    return resposta
 
 
 def stop_body_fat_default(strategy: Strategy, sex: Optional[Sex]) -> Optional[float]:

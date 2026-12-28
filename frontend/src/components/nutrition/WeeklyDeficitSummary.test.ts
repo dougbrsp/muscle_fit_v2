@@ -30,6 +30,10 @@ describe('WeeklyDeficitSummary', () => {
     expect(html).toContain('weekly-deficit-fase');
     expect(html).toContain('weekly-deficit-ciclo');
   });
+  it('mostra o desconto negativo com o sinal', () => {
+    const html = render({ ...base, phase_discount_kcal: -200 });
+    expect(html).toMatch(/weekly-deficit-fase[^]*?-200 kcal\/sem/);
+  });
   it('sem ritmo configurado: prescrito vira traço e desconto fica escondido', () => {
     const html = render({ ...base, configured_rate: null, prescribed_weekly_deficit_kcal: null, phase_discount_kcal: null });
     expect(html).toContain('weekly-deficit-prescrito');

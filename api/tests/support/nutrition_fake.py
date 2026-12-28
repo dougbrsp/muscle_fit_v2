@@ -299,7 +299,9 @@ class FakeCursor:
         if sql in (phase_mod.ACTIVE_SQL, phase_mod.ACTIVE_FOR_UPDATE_SQL):
             linhas = [r for r in db.phase_periods if r["user_id"] == p[0] and r["cancelled_at"] is None]
             return self._result(sorted(linhas, key=lambda r: (r["starts_on"], r["id"])))
-        if sql == phase_mod.BY_ID_SQL:
+        if sql in (phase_mod.BY_ID_SQL, phase_mod.BY_ID_FOR_UPDATE_SQL):
+            if sql == phase_mod.BY_ID_FOR_UPDATE_SQL:
+                db.locks.append(("period", p[0]))
             return self._result([r for r in db.phase_periods if r["id"] == p[0]])
         if sql == phase_mod.INSERT_SQL:
             self.lastrowid = len(db.phase_periods) + 1
@@ -380,7 +382,7 @@ class FakeCursor:
         if sql == schema_mod.tables_sql(1) and p == (phase_mod.TABLE,):
             return self._result([{"n": 1 if db.phase_periods_table else 0}])
         if sql in (phase_mod.LIST_SQL, phase_mod.ACTIVE_SQL, phase_mod.ACTIVE_FOR_UPDATE_SQL, phase_mod.BY_ID_SQL,
-                   phase_mod.INSERT_SQL, phase_mod.CANCEL_SQL):
+                   phase_mod.BY_ID_FOR_UPDATE_SQL, phase_mod.INSERT_SQL, phase_mod.CANCEL_SQL):
             if not db.phase_periods_table:
                 raise AssertionError("SQL da 128 sem a tabela (a guarda deveria ter impedido)")
             return self._phase_periods(sql, p)
