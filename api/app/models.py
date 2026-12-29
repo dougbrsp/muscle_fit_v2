@@ -291,8 +291,8 @@ class WorkoutPlanExerciseIn(BaseModel):
     feeler_set_sets_count: Optional[int] = None
     feeler_set_reps: Optional[int] = None
     feeler_set_rest_seconds: Optional[int] = None
-    # Pico de contração: segurar a contração na última repetição da série de
-    # TRABALHO por N segundos (default de UI = 2). Presença = checkbox
+    # Pico de contração: segurar a contração por N segundos em CADA repetição da
+    # série de TRABALHO (default de UI = 2). Presença = checkbox
     # marcado no card do modo 'equipment_series'; None = desmarcado. Ver
     # WorkoutPlanTemplateSlotItemIn abaixo para a definição normativa.
     peak_contraction_seconds: Optional[int] = None
@@ -568,8 +568,8 @@ class WorkoutPlanTemplateSlotItemIn(BaseModel):
     feeler_set_sets_count: Optional[int] = Field(default=None, ge=1, le=10)
     feeler_set_reps: Optional[int] = Field(default=None, ge=1, le=100)
     feeler_set_rest_seconds: Optional[int] = Field(default=None, ge=1, le=600)
-    # Pico de contração: segurar a contração na última repetição da série de
-    # TRABALHO por N segundos (checkbox "Pico de contração" no card do modo
+    # Pico de contração: segurar a contração por N segundos em CADA repetição da
+    # série de TRABALHO (checkbox "Pico de contração" no card do modo
     # 'equipment_series', default de UI = 2s). Presença (não-None) = checkbox
     # marcado; None = desmarcado — mesmo padrão de warmup_reps/feeler_set_reps,
     # sem BOOLEAN redundante. Sanidade: não deve passar de 60s.

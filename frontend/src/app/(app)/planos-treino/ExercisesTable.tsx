@@ -283,7 +283,7 @@ export function advancedConfigBadges(exercise: WorkoutPlanExercise) {
       key: 'peak',
       color: 'teal',
       label: `Pico de contração (${exercise.peak_contraction_seconds}s)`,
-      tooltip: `Segurar a contração na última repetição da série de trabalho por ${exercise.peak_contraction_seconds}s`,
+      tooltip: `Segurar a contração em cada repetição da série de trabalho por ${exercise.peak_contraction_seconds}s`,
     });
   }
 

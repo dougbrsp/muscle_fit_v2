@@ -374,11 +374,6 @@ type Props = {
   // série. `undefined` (padrão) preserva o fluxo normal (backend usa o
   // default "working").
   setType?: string;
-  // Pico de contração (`workout_plan_exercises.peak_contraction_seconds`):
-  // quando presente, exibe um lembrete visual para segurar a contração na
-  // última repetição desta série de TRABALHO. Quem decide se este card
-  // representa uma série de trabalho é o chamador (`PlanExecutionScreen`).
-  peakContractionSeconds?: number | null;
   // Texto descritivo curto da técnica avançada (`getAdvancedTechniqueDescription`),
   // exibido só quando este card representa uma sub-etapa de aplicação da
   // técnica — quem decide isso é o chamador (`PlanExecutionScreen`).
@@ -676,7 +671,6 @@ export function SetLoggerCard({
   onSkipExercise,
   onFinishExercise,
   setType,
-  peakContractionSeconds,
   techniqueDescription,
   variant = 'default',
   onSkip,
@@ -1113,14 +1107,6 @@ export function SetLoggerCard({
             Após a falha: {upcomingTechniqueApplications} repetições (
             {getAdvancedTechniqueLabel(upcomingTechnique)?.toLowerCase()})
           </Badge>
-        )}
-
-        {peakContractionSeconds != null && (
-          <Alert color="violet" variant="light" icon={<IconClockHour4 size={16} />} py={6}>
-            <Text size="xs" fw={variant === 'advancedWorking' ? 700 : undefined}>
-              Segure a contração de pico por {peakContractionSeconds}s na última repetição.
-            </Text>
-          </Alert>
         )}
 
         {techniqueDescription && variant !== 'advancedWorking' && (
