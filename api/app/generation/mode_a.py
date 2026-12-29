@@ -53,6 +53,7 @@ from ..domain import equipment_ranking as ranking
 from ..domain import exercise_redundancy as red
 from ..domain import training_safety as ts
 from ..domain.training_goal import goal_by_group, resolved_goal_value
+from ..domain.prescription_service import sheet_progression_note
 from ..domain.progression_engine import APPLY_TECHNIQUE, SKIP, track_technique_in_force
 from .activation_window import (
     GroupBudget,
@@ -836,7 +837,7 @@ def generate_plan_draft_from_template_a(
                         "suggested_reps": decision.suggested_reps_max,
                         "rpe_target": chosen.prescription.rpe_target or budget.rpe_target,
                         "advanced_technique": chosen.prescription.technique,
-                        "progression_note": decision.reason,
+                        "progression_note": sheet_progression_note(chosen.prescription, candidate.equipment_id),
                         "progression": None,
                         "requires_user_choice": False,
                         "recovery_status": budget.recovery_status,

@@ -74,6 +74,7 @@ from ..domain.prescription_defaults import (
     item_rest_seconds,
     normalize_item_for_goal,
 )
+from ..domain.prescription_service import sheet_progression_note
 from ..domain.set_measures import is_rep_based, normalize_measure
 from ..domain.technique_accounting import protocol_reps
 from ..domain.training_goal import resolved_goal_value
@@ -1160,7 +1161,9 @@ def generate_plan_draft_from_equipment_template(
                     # Tecnica: hierarquia da secao 5.9 (modelo vence a
                     # progressao; seguranca remove a invalida).
                     "advanced_technique": prescription.technique if prescription else item.get("advanced_technique"),
-                    "progression_note": prescription.decision.reason if prescription else None,
+                    "progression_note": (
+                        sheet_progression_note(prescription, equipment.equipment_id) if prescription else None
+                    ),
                     "progression": None,
                     "requires_user_choice": equipment.requires_user_choice,
                     "warmup": False,

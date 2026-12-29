@@ -176,7 +176,7 @@ export function prescriptionBadges(exercise: WorkoutPlanExercise) {
       key: 'phase',
       color: 'grape',
       label: `Fase ${prescription.phase}`,
-      tooltip: prescription.reason || `Decisão: ${prescription.decision ?? '—'}`,
+      tooltip: prescription.progression_note || prescription.reason || `Decisão: ${prescription.decision ?? '—'}`,
     });
   }
   // Um badge por warning congelado, com rótulo e tooltip ESPECÍFICOS do
