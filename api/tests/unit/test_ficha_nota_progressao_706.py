@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 import app.generation as generation
-from app import db, equipment_recommender, progression_state as ps, workout_plan_ai
+from app import db, equipment_recommender, progression_state as ps, services, workout_plan_ai
 from app.domain import prescription_service as svc
 from app.domain import progression_engine as pe
 from app.domain.exercise_briefing import describe_adjustment
@@ -310,8 +310,8 @@ def test_forca_so_o_teto_vence_o_texto_de_percentual_do_1rm(decisao, esperado):
 @pytest.mark.parametrize(
     "decisao, load_source",
     [
-        ({"calibrating": True, "calibration_code": pe.CALIBRATION_CODE_CONTEXT}, None),
-        ({"calibrating": True, "calibration_code": pe.CALIBRATION_CODE_START_OTHER_GYM}, None),
+        ({"evidence": {pe.EVIDENCE_CONTEXT_CALIBRATION: pe.CALIBRATION_CODE_CONTEXT}}, None),
+        ({"evidence": {pe.EVIDENCE_CONTEXT_CALIBRATION: pe.CALIBRATION_CODE_START_OTHER_GYM}}, None),
         ({}, svc.LOAD_SOURCE_OTHER_GYM_START),
     ],
     ids=["calibracao", "outra_academia_ficha", "outra_academia_load_source"],
@@ -328,3 +328,73 @@ def test_sem_carga_em_calibracao_nao_manda_manter_carga(code, decisao, load_sour
         track_executed=True,
     )
     assert svc.progression_note(sugestao) == svc.NO_SUGGESTED_LOAD_NOTE
+
+
+# --- #709: a sugestão ao vivo lê a calibração que o motor decidiu; 0 kg não é carga ---
+def _sugestao(monkeypatch, gym=None, logs=(), status=None, measure=None) -> svc.PairSuggestion:
+    monkeypatch.setattr(ps, "load_equipment_steps", lambda c, ids: {})
+    prontidao = {GID: pe.ReadinessContract(muscle_group_id=GID, status=status)} if status else {}
+    pedido = svc.PairQuery(EX, EQ, muscle_group_id=GID, gym_context=gym, measure=measure)
+    return svc.suggest_for_pairs(object(), 1, [pedido], readiness=prontidao, logs=list(logs))[(EX, EQ)]
+
+
+@pytest.mark.parametrize(
+    "trilha, gym, codigo",
+    [
+        (_trilha(gym_context=1, load_status=pe.CALIBRATION), 1, pe.CALIBRATION_CODE_CONTEXT),
+        (_trilha(gym_context=2), 1, pe.CALIBRATION_CODE_START_OTHER_GYM),
+        (_trilha(gym_context=1, load_status=pe.ACTIVE), 1, None),
+        (_trilha(), None, None),
+    ],
+    ids=["calibrando", "outra_academia", "maquina_calibrada", "peso_livre"],
+)
+def test_calibracao_do_motor_chega_a_sugestao_e_ao_modo_treino(monkeypatch, trilha, gym, codigo):
+    _banco(monkeypatch, trilha=trilha, gym=gym)
+    ficha = _congelar(monkeypatch, freeze_mode_b)["progression_note"]
+    sugestao = _sugestao(monkeypatch, gym=gym)
+
+    assert (sugestao.calibrating, sugestao.calibration_code) == (codigo is not None, codigo)
+    assert svc.progression_note(sugestao) == ficha
+    payload = services._suggested_progression_payload(sugestao)
+    assert (payload["calibrating"], payload["calibration_code"]) == (codigo is not None, codigo)
+
+    monkeypatch.setattr(freeze_mode_b, "equipment_by_gym_equipment", lambda c, ids: {GYM_EQ: EQ})
+    monkeypatch.setattr(dp, "gym_contexts_by_gym_equipment", lambda c, ids: {GYM_EQ: gym})
+    monkeypatch.setattr(services, "list_exercise_logs", lambda **kw: [])
+    monkeypatch.setattr(svc, "current_readiness", lambda uid: {})
+    linha = _linha()
+    # a função engole a exceção e devolve "sem calibração": sem isto os casos None passariam com falha
+    monkeypatch.setattr(services.logger, "exception", lambda *a, **k: pytest.fail("a chamada ao motor falhou"))
+    services.attach_current_calibration(object(), [linha], user_id=1)
+    assert (linha["calibrating"], linha["calibration_code"]) == (codigo is not None, codigo)
+
+
+def _log_sem_peso() -> dict[str, Any]:
+    serie = {"set_number": 1, "set_type": "working", "reps": 12, "weight_kg": 0}
+    return {"mapping_id": EX, "equipment_catalog_id": EQ, "local_date": "2026-12-15", "sets": [serie]}
+
+
+@pytest.mark.parametrize(
+    "mundo, pedido, esperado",
+    [
+        ({"trilha": _trilha(0)}, {"measure": "duration"}, svc.NO_SUGGESTED_LOAD_NOTE),
+        ({"trilha": _trilha(0)}, {"logs": [_log_sem_peso()]}, svc.NO_SUGGESTED_LOAD_NOTE),
+        ({}, {"logs": [_log_sem_peso()]}, svc.NO_SUGGESTED_LOAD_NOTE),
+        ({"trilha": _trilha(0)}, {"status": "NO_DIRECT_WORK"}, pe.NO_DIRECT_WORK_NO_LOAD_REASON),
+        ({"trilha": _trilha(0, executada=False)}, {}, svc.NO_HISTORY_NOTE),
+    ],
+    ids=["tempo", "peso_corporal", "peso_corporal_sem_trilha", "sem_trabalho_direto", "nunca_executado"],
+)
+def test_carga_zero_nao_e_carga_no_texto(monkeypatch, mundo, pedido, esperado):
+    _banco(monkeypatch, **mundo)
+    sugestao = _sugestao(monkeypatch, **pedido)
+    assert sugestao.suggested_load_kg == 0
+    assert services._suggested_progression_payload(sugestao)["suggested_load_kg"] == 0
+    assert svc.progression_note(sugestao).startswith(esperado)
+
+
+def test_aumento_a_partir_de_zero_segue_como_aumento(monkeypatch):
+    _banco(monkeypatch, trilha=_trilha(0), acao=pe.INCREASE_LOAD)
+    sugestao = _sugestao(monkeypatch)
+    assert sugestao.suggested_load_kg > 0
+    assert svc.progression_note(sugestao).startswith("Aumentar carga: +")
