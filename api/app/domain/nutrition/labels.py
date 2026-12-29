@@ -1042,6 +1042,7 @@ CHECKIN_STATUS_LABELS: Final[Mapping[CheckinStatus, str]] = {
 CHECKIN_SCOPE_LABELS: Final[Mapping[str, str]] = {
     wc_mod.SCOPE_REST_DAY: "Dia sem treino",
     wc_mod.SCOPE_CYCLE_AVERAGE: f"Média dos {DAYS_PER_WEEK} dias do ciclo",
+    wc_mod.SCOPE_WEEK_AVERAGE: "Média da semana",
 }
 
 # Campos do plano, para os códigos `<prefixo>:<campo>` (faixa, código inválido,
@@ -1686,7 +1687,7 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "não vira corte de calorias, então as metas ficam como estão."
     ),
     wc_mod.REASON_ADJUSTMENT_BELOW_MIN: (
-        f"A correção calculada é menor que {wc_mod.MIN_KCAL_STEP:.0f} kcal por dia, dentro do ruído: nada muda."
+        f"A mudança nas metas seria menor que {wc_mod.MIN_KCAL_STEP:.0f} kcal por dia, dentro do ruído: nada muda."
     ),
     wc_mod.REASON_AT_STRATEGY_LIMIT: "O plano já está no limite da faixa da estratégia: não há como ajustar mais.",
     wc_mod.REASON_BLOCKED_BY_CYCLE: "O ajuste faria algum dia do ciclo cair fora dos pisos de energia.",
@@ -1725,6 +1726,10 @@ LIMITATION_LABELS: Final[Mapping[str, str]] = {
         "O ritmo saiu da faixa nesta semana: se continuar assim na próxima, o check-in propõe um pequeno ajuste."
     ),
     wc_mod.MISSING_ADAPTIVE_RATE: "A estimativa do gasto ainda não tem a tendência do peso desta semana.",
+    wc_mod.REASON_WITHIN_WEIGHT_MARGIN: (
+        f"O peso saiu do ritmo esperado, mas {wc_mod.WEIGHT_WINDOW_DAYS} dias de balança ainda não bastam para "
+        "confirmar: a diferença está dentro da margem de erro ou faltam pesagens. Metas mantidas."
+    ),
     wc_mod.REASON_CALORIE_BALANCE_NO_PROPOSAL: (
         "No ajuste calórico percentual o check-in não propõe mudança automática: ajuste o percentual no plano, se quiser."
     ),

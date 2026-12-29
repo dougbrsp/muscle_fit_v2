@@ -198,10 +198,9 @@ def ar1_slope_standard_error(xs: Sequence[float], residuals: Sequence[float], r:
     return math.sqrt(s2 * soma) / sxx
 
 
-def _margin(
-    weight_kg: Sequence[Optional[float]], intake_kcal: Sequence[Optional[float]], slope: float, density: float
-) -> Optional[float]:
-    """Margem de 95% do gasto implícito; None com pesagens de menos para medir a precisão da inclinação."""
+def weight_slope_standard_error(weight_kg: Sequence[Optional[float]], slope: float) -> Optional[float]:
+    """Erro-padrão AR(1) (kg/dia) da inclinação `slope` das pesagens (um item por dia, None = sem); None com pesagens de
+    menos para medi-lo. Usado pela margem do quadro e pela do check-in semanal (#696)."""
     pontos = [(float(i), kg) for i, kg in enumerate(map(positive_number, weight_kg)) if kg is not None]
     if len(pontos) < SLOPE_SE_MIN_READINGS:
         return None
@@ -209,7 +208,16 @@ def _margin(
     media_x = sum(xs) / len(xs)
     media_y = sum(kg for _, kg in pontos) / len(pontos)
     residuos = [kg - media_y - slope * (x - media_x) for x, kg in pontos]
-    ep_inclinacao = ar1_slope_standard_error(xs, residuos, residual_autocorrelation(xs, residuos))
+    return ar1_slope_standard_error(xs, residuos, residual_autocorrelation(xs, residuos))
+
+
+def _margin(
+    weight_kg: Sequence[Optional[float]], intake_kcal: Sequence[Optional[float]], slope: float, density: float
+) -> Optional[float]:
+    """Margem de 95% do gasto implícito; None com pesagens de menos para medir a precisão da inclinação."""
+    ep_inclinacao = weight_slope_standard_error(weight_kg, slope)
+    if ep_inclinacao is None:
+        return None
     consumos = [v for v in map(non_negative_number, intake_kcal) if v is not None]
     ep_ingestao = statistics.stdev(consumos) / math.sqrt(len(consumos))
     return CHECK_MARGIN_Z * math.hypot(ep_inclinacao * density, ep_ingestao)
@@ -310,4 +318,5 @@ __all__ = [
     "residual_autocorrelation",
     "snapshot",
     "snapshot_public",
+    "weight_slope_standard_error",
 ]

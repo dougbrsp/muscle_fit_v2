@@ -36,6 +36,11 @@ O que o motor faz (tudo Python puro, sem banco, sem relógio, sem I/O):
    na proporção atual (proteína fixa) e as gramas passam por `check_manual_targets` (bloqueio = não propõe).
 6. **Alvo atingido.** Peso-alvo ou %G de parada (`phases.resolve_stop_body_fat`/`should_stop`, mesma regra do
    `plan.goal_summary`) atingidos geram o veredito ALVO ATINGIDO e a sugestão de revisar o plano; sem ajuste.
+7. **Plano por passos (#696).** Sem gramas manuais, o ajuste sai do gasto médio da semana (não de um dia sem treino) e
+   o efeito é a média das metas dia a dia, com os pisos e o ciclo de cada dia; dia no piso não se move, então o efeito
+   pode ser menor que o pedido (abaixo de `MIN_KCAL_STEP` não há proposta). E o desvio do ritmo que não
+   passa da margem de 95% da inclinação do peso (`expenditure_check`) sai INCONCLUSIVO, sem ajuste; a correção da
+   bioimpedância que alivia não passa por essa margem.
 
 Constantes sem fonte bibliográfica são DEFAULTS DE DESENHO (a confirmar pelo usuário): nenhuma citação inventada.
 As faixas, o piso e os tetos vêm dos donos (`strategy`, `manual_targets`, `weekly_budget`, `adaptive_tdee`,
@@ -61,6 +66,7 @@ from .anthropometrics import Subject, positive_number
 from .body_composition import fat_mass_kg, resolved_fat_mass_kg
 from .daily_target import compute_daily_target, rest_day_context
 from .energy_density import DAYS_PER_WEEK, daily_kcal_for_weekly_rate, weekly_kg_for_daily_kcal
+from .expenditure_check import CHECK_MARGIN_Z, weight_slope_standard_error
 from .macros import KCAL_PER_G_CARB, KCAL_PER_G_FAT, Macros, MacroTargets, kcal_from_macros
 from .manual_targets import KCAL_BLOCK_MAX, KCAL_BLOCK_MIN, RangeStatus
 from .phases import DAY_PHASE_KINDS, PROJECTION_WEIGHT_TOLERANCE_KG, resolve_stop_body_fat, should_stop
@@ -181,6 +187,7 @@ REASON_ADAPTIVE_PHASE_WEEK = "checkin_adaptive_phase_week"  # refeed/diet break 
 REASON_ADAPTIVE_PLAN_EVENT_WEEK = "checkin_adaptive_plan_event_week"  # troca de estratégia ou de meta na semana
 REASON_ADAPTIVE_AWAITING_CONFIRMATION = "checkin_adaptive_awaiting_confirmation"  # 1ª semana fora da faixa
 MISSING_ADAPTIVE_RATE = "checkin_adaptive_rate_missing"  # o estimador não tem inclinação do peso na semana
+REASON_WITHIN_WEIGHT_MARGIN = "checkin_within_weight_margin"  # #696: desvio dentro da margem de erro do peso (NEAT)
 
 # Por que não há check-in a mostrar (a tela explica em vez de esconder).
 NONE_NO_PLAN = "checkin_no_plan"
@@ -201,6 +208,7 @@ CHANGE_BALANCE_SHARE = "balance_share"  # modo percentual (#372): a fração do 
 # O que as metas "antes e depois" da proposta representam.
 SCOPE_REST_DAY = "rest_day"  # um dia sem treino (sem ciclo de dias)
 SCOPE_CYCLE_AVERAGE = "cycle_average"  # média dos 7 dias do ciclo (cada dia sem treino)
+SCOPE_WEEK_AVERAGE = "week_average"  # #696: média dos 7 dias da semana avaliada, cada um com o seu gasto gravado
 
 
 # ---------------------------------------------------------------------------
@@ -405,8 +413,8 @@ class DayMacros:
 
 @dataclass(frozen=True)
 class CheckinProposal:
-    """Metas novas propostas: as de um dia SEM treino antes e depois (a base do plano), a diferença de energia e
-    as mudanças de parâmetro (o que a publicação grava)."""
+    """Metas novas propostas antes e depois (`scope` diz o que representam), a diferença de energia e as mudanças de
+    parâmetro (o que a publicação grava)."""
 
     before: DayMacros
     after: DayMacros
@@ -531,6 +539,10 @@ def _builder_args(settings: PlanSettings) -> dict[str, Any]:
         "maintenance_kcal_adjust": settings.maintenance_kcal_adjust,
         # Só fora do padrão (None = padrão): o modo da kcal do relógio do plano adaptativo não pode voltar a `unknown`.
         "energy_params": None if settings.energy_params.is_default else settings.energy_params.to_dict(),
+        # #696: sem isto o aceite do check-in desligava o equilíbrio semanal (#598) do plano publicado.
+        "weekly_balance": settings.weekly_balance,
+        "weekly_balance_floor_kcal": settings.weekly_balance_floor_kcal,
+        "weekly_balance_cap_kcal": settings.weekly_balance_cap_kcal,
     }
 
 
@@ -572,8 +584,18 @@ def _adaptive_estimate(settings: PlanSettings, inputs: CheckinInputs) -> Optiona
     return inputs.adaptive.energy_estimate
 
 
-def _macros_of_day(settings: PlanSettings, inputs: CheckinInputs, day: date) -> DayMacros:
-    contexto = replace(rest_day_context(settings.tdee_mode, day), steps=inputs.steps)
+def _week_spend(settings: PlanSettings, inputs: CheckinInputs) -> tuple[float, ...]:
+    """#696: no plano por passos sem gramas manuais, o gasto gravado de cada dia da semana avaliada (dia sem gasto = média
+    dos demais). Vazio = vale o gasto de um dia sem treino (`_base_tdee`)."""
+    if not settings.is_neat or settings.manual_macros is not None:
+        return ()
+    gravados = [positive_number(dia.tdee_kcal) for dia in inputs.week_days]
+    media = _mean([gasto for gasto in gravados if gasto is not None])
+    return () if media is None else tuple(media if gasto is None else gasto for gasto in gravados)
+
+
+def _macros_of_day(settings: PlanSettings, inputs: CheckinInputs, day: date, tdee_kcal: Optional[float] = None) -> DayMacros:
+    contexto = replace(rest_day_context(settings.tdee_mode, day), steps=inputs.steps, tdee_override_kcal=tdee_kcal)
     estimativa = _adaptive_estimate(settings, inputs)
     if estimativa is not None:  # sem ela o adaptativo cairia na estimativa inicial (TMB × fator), longe da meta real
         contexto = replace(contexto, energy_estimate=replace(estimativa, day=day))
@@ -583,11 +605,17 @@ def _macros_of_day(settings: PlanSettings, inputs: CheckinInputs, day: date) -> 
     return DayMacros(kcal=meta.kcal, protein_g=meta.protein_g, carb_g=meta.carb_g, fat_g=meta.fat_g)
 
 
-def _day_macros(settings: PlanSettings, inputs: CheckinInputs) -> tuple[DayMacros, str]:
-    """Metas de um dia sem treino; com ciclo de dias a média dos 7 dias do ciclo (um dia só mostraria alto OU baixo)."""
-    if settings.cycle_kinds is None:
+def _day_macros(settings: PlanSettings, inputs: CheckinInputs, week_spend: Sequence[float] = ()) -> tuple[DayMacros, str]:
+    """Metas de um dia sem treino; com ciclo de dias a média dos 7 dias do ciclo (um dia só mostraria alto OU baixo). Com
+    `week_spend` (#696), a média dos 7 dias da semana avaliada, cada um com o seu gasto e o tipo de dia do ciclo."""
+    if week_spend:
+        dias = [_macros_of_day(settings, inputs, d.local_date, g) for d, g in zip(inputs.week_days, week_spend)]
+        escopo = SCOPE_WEEK_AVERAGE
+    elif settings.cycle_kinds is None:
         return _macros_of_day(settings, inputs, inputs.reference_day), SCOPE_REST_DAY
-    dias = [_macros_of_day(settings, inputs, dia) for dia in week_days(inputs.reference_day)]
+    else:
+        dias = [_macros_of_day(settings, inputs, dia) for dia in week_days(inputs.reference_day)]
+        escopo = SCOPE_CYCLE_AVERAGE
 
     def media(pick: Any) -> Optional[float]:
         valores = [float(pick(d)) for d in dias if pick(d) is not None]
@@ -600,7 +628,7 @@ def _day_macros(settings: PlanSettings, inputs: CheckinInputs) -> tuple[DayMacro
             carb_g=media(lambda d: d.carb_g),
             fat_g=media(lambda d: d.fat_g),
         ),
-        SCOPE_CYCLE_AVERAGE,
+        escopo,
     )
 
 
@@ -759,7 +787,10 @@ def _parametric_changes(
 def _propose(
     inputs: CheckinInputs, delta: float, mean_tdee_kcal: Optional[float] = None
 ) -> tuple[Optional[CheckinProposal], tuple[str, ...]]:
-    """Transforma o ajuste de kcal/dia em metas novas e confere os pisos. `(None, motivos)` = não propõe."""
+    """Transforma o ajuste de kcal/dia em metas novas e confere os pisos. `(None, motivos)` = não propõe.
+
+    Com `_week_spend` (#696), o parâmetro sai do gasto médio da semana e o efeito (`delta_kcal`) é a média das metas dia
+    a dia, com os pisos e o ciclo de cada dia: dia no piso não se move, então o efeito pode ser menor que o pedido."""
     settings, subject = inputs.settings, inputs.subject
     bmr_kcal = positive_number(bmr_mod.bmr(subject, settings.bmr_formula, inputs.ffm_age_days).kcal)
     base = _base_tdee(settings, inputs, bmr_kcal)
@@ -770,12 +801,16 @@ def _propose(
         tdee_base = gasto or positive_number(mean_tdee_kcal) or tdee_base
         mean_tdee_kcal = tdee_base  # o percentual converte o passo no MESMO gasto das metas antes/depois
     fat_mass = resolved_fat_mass_kg(subject)
+    gastos_semana = _week_spend(settings, inputs)
     if tdee_base is None:
         # #591: NEAT sem passos não inventa gasto: devolve a limitação do dono do gasto.
         return None, (ee.LIMIT_NEAT_STEPS_MISSING,) if ee.LIMIT_NEAT_STEPS_MISSING in base.limitations else (REASON_PROPOSAL_INVALID,)
     if settings.manual_macros is not None:
         tdee_ref = tdee_base if settings.manual_adds_training else (positive_number(mean_tdee_kcal) or tdee_base)
         aplicado, motivos = _manual_changes(inputs, delta, tdee_ref, bmr_kcal, fat_mass)
+    elif gastos_semana:
+        media = sum(gastos_semana) / len(gastos_semana)
+        aplicado, motivos = _parametric_changes(inputs, delta, media, bmr_kcal, fat_mass, media)
     else:
         aplicado, motivos = _parametric_changes(inputs, delta, tdee_base, bmr_kcal, fat_mass, mean_tdee_kcal)
     if aplicado is None:
@@ -793,10 +828,12 @@ def _propose(
     erros_ciclo, _ = check_cycle_floors(novo, subject, inputs.scale_bmr_kcal, inputs.ffm_age_days)
     if erros_ciclo:
         return None, (REASON_BLOCKED_BY_CYCLE,)
-    antes, escopo = _day_macros(settings, inputs)
-    depois, _ = _day_macros(novo, inputs)
+    antes, escopo = _day_macros(settings, inputs, gastos_semana)
+    depois, _ = _day_macros(novo, inputs, gastos_semana)
     if depois.kcal is None or antes.kcal is None:
         return None, (REASON_PROPOSAL_INVALID,)
+    if gastos_semana and abs(depois.kcal - antes.kcal) < MIN_KCAL_STEP:
+        return None, (REASON_ADJUSTMENT_BELOW_MIN,)
     return (
         CheckinProposal(
             before=antes, after=depois, delta_kcal=depois.kcal - antes.kcal, changes=aplicado.changes, scope=escopo
@@ -921,6 +958,13 @@ def _missing(inputs: CheckinInputs, resumo: WeekSummary, weight: BodyTrend, fat_
     return tuple(faltas)
 
 
+def _weight_rate_margin(series: Sequence[Optional[float]], weekly_change_kg: float) -> Optional[float]:
+    """#696: margem de 95% (kg/semana) da inclinação do peso, a mesma conta do quadro "Gasto estimado × balança"; None =
+    pesagens de menos para medi-la."""
+    erro = weight_slope_standard_error(series, weekly_change_kg / DAYS_PER_WEEK)
+    return None if erro is None else CHECK_MARGIN_Z * erro * DAYS_PER_WEEK
+
+
 def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
     """Avalia a semana fechada e devolve o veredito, o que faltou, os motivos e, quando há o que mudar, a proposta."""
     janela_peso = inputs.days[-WEIGHT_WINDOW_DAYS:]
@@ -968,6 +1012,7 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
             veredito = CheckinVerdict.BELOW_BAND
         else:
             veredito = CheckinVerdict.ON_TRACK
+        desvio = real
         correcao = daily_kcal_for_weekly_rate(real, massa_gorda)
         ajuste = 0.0 if veredito == CheckinVerdict.ON_TRACK or correcao is None else -CORRECTION_FRACTION * correcao
     else:
@@ -976,6 +1021,7 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
         else:
             direcao = -1.0 if estrategia == Strategy.CUTTING else 1.0
         diferenca = direcao * (real - esperado)  # > 0: andou além do esperado; < 0: ficou aquém
+        desvio = diferenca
         if diferenca < -folga:
             veredito = CheckinVerdict.SLOW
         elif diferenca > folga:
@@ -985,25 +1031,39 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
         # Quanto comer a mais (+) ou a menos (-) por dia para corrigir a diferença, na densidade da massa gorda atual.
         correcao = daily_kcal_for_weekly_rate(real - esperado, massa_gorda)
         ajuste = 0.0 if veredito == CheckinVerdict.ON_TRACK or correcao is None else -CORRECTION_FRACTION * correcao
-        if mista:
-            return CheckinResult(veredito, resumo, reasons=tuple(motivos))
 
-        bia = _bia_reason(estrategia, magra, gorda, peso_longo)
-        if bia is not None:
-            motivos.append(bia)
-            corrige = True
-        if not corrige and (magra.readings or gorda.readings) and not (magra.valid_for_bia or gorda.valid_for_bia):
-            motivos.append(REASON_BIA_SHORT_TREND)
+        if not mista:
+            bia = _bia_reason(estrategia, magra, gorda, peso_longo)
+            if bia is not None:
+                motivos.append(bia)
+                corrige = True
+            if not corrige and (magra.readings or gorda.readings) and not (magra.valid_for_bia or gorda.valid_for_bia):
+                motivos.append(REASON_BIA_SHORT_TREND)
+
+    # #696: só no plano por passos; margem não calculável conta como dentro dela. `veredito` segue o do ritmo medido (a
+    # proteção da bioimpedância decide por ele); o que sai é INCONCLUSIVO.
+    na_margem = False
+    if inputs.settings.is_neat and veredito != CheckinVerdict.ON_TRACK:
+        margem = _weight_rate_margin(_series(janela_peso, lambda d: d.weight_kg), real)
+        na_margem = margem is None or abs(desvio) <= margem
+    def resultado(proposta: Optional[CheckinProposal] = None) -> CheckinResult:
+        # Sem proposta, a margem é o primeiro motivo; o texto dela diz "metas mantidas", por isso o alívio fica sem ele.
+        lista = [REASON_WITHIN_WEIGHT_MARGIN, *motivos] if na_margem and proposta is None else motivos
+        saida = CheckinVerdict.INCONCLUSIVE if na_margem else veredito
+        return CheckinResult(saida, resumo, reasons=tuple(dict.fromkeys(lista)), proposal=proposta)
+
+    if mista or (na_margem and not corrige):
+        return resultado()
 
     if inputs.settings.is_adaptive:
         # Sem o estado do estimador (`inputs.adaptive`) não há ritmo real confiável: só informa, sem proposta.
         motivos.append(REASON_ADAPTIVE_INFORMATIVE)
-        return CheckinResult(veredito, resumo, reasons=tuple(dict.fromkeys(motivos)))
+        return resultado()
     # Modo percentual (#372, L93d): a proposta muda a fração (`CHANGE_BALANCE_SHARE`) pelo mesmo caminho abaixo.
 
     teto_passo = MAX_KCAL_STEP_SHARE * float(resumo.mean_tdee_kcal or 0.0)
     if corrige:
-        ajuste = _bia_adjust(estrategia, veredito, ajuste, teto_passo)
+        ajuste = _bia_adjust(estrategia, veredito, 0.0 if na_margem else ajuste, teto_passo)
         if veredito == CheckinVerdict.SLOW:
             motivos.append(REASON_BIA_HOLD)
 
@@ -1028,11 +1088,11 @@ def evaluate_week(inputs: CheckinInputs) -> CheckinResult:
     if abs(ajuste) < MIN_KCAL_STEP:
         if veredito != CheckinVerdict.ON_TRACK and not {REASON_ADHERENCE_OFF, REASON_BIA_HOLD} & set(motivos):
             motivos.append(REASON_ADJUSTMENT_BELOW_MIN)
-        return CheckinResult(veredito, resumo, reasons=tuple(dict.fromkeys(motivos)))
+        return resultado()
 
     proposta, bloqueios = _propose(inputs, ajuste, resumo.mean_tdee_kcal)
     motivos.extend(bloqueios)
-    return CheckinResult(veredito, resumo, reasons=tuple(dict.fromkeys(motivos)), proposal=proposta)
+    return resultado(proposta)
 
 
 def _bia_reason(strategy: Strategy, lean: BodyTrend, fat: BodyTrend, weight_long: BodyTrend) -> Optional[str]:
