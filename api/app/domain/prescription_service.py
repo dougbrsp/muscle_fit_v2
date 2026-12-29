@@ -41,8 +41,11 @@ from .progression_engine import (
     DECREASE_LOAD,
     EQUIPMENT_CEILING_LIMITED,
     EQUIPMENT_CEILING_REACHED,
+    EQUIPMENT_CEILING_START_LIMITED,
     EQUIPMENT_LOAD_CEILING_LIMITED_NOTE,
     EQUIPMENT_LOAD_CEILING_NOTE,
+    EQUIPMENT_LOAD_CEILING_START_NOTE,
+    EVIDENCE_CONTEXT_CALIBRATION,
     EVIDENCE_EQUIPMENT_LOAD_CEILING,
     EVIDENCE_TRANSITION_DEFERRED,
     INCREASE_LOAD,
@@ -74,6 +77,10 @@ LOAD_SOURCE_ENGINE = "engine"  # carga da trilha (ou da decisão do motor)
 LOAD_SOURCE_LAST_EXECUTION = "last_execution"  # trilha sem carga: calibração pela execução
 NO_HISTORY_NOTE = "Sem histórico registrado"
 NO_HISTORY_ON_EQUIPMENT_NOTE = "Sem histórico neste equipamento"
+# #706: par já executado, mas a decisão não traz carga (máximo de reps, tempo, sem carga aplicável).
+NO_SUGGESTED_LOAD_NOTE = "Sem carga sugerida: siga o alvo da série e o RPE-alvo."
+# Objetivo de força: a carga vem da faixa de %1RM, não do passo nem do critério da progressão dupla.
+STRENGTH_E1RM_NOTE = "Carga calculada por percentual do 1RM estimado."
 # #188: máquina sem execução nesta academia - carga de PARTIDA do mesmo
 # aparelho em outra academia (`progression_engine.resolve_track`).
 LOAD_SOURCE_OTHER_GYM_START = "other_gym_start"
@@ -145,6 +152,8 @@ class PairSuggestion:
     track_load_status: Optional[str] = None
     # Teto de carga do par marcado pelo usuario (migracao 110; None = sem teto).
     max_load_kg: Optional[float] = None
+    # #706: a trilha do par já teve execução (a ficha não lê `last_execution`).
+    track_executed: bool = False
 
     @property
     def reps_target(self) -> Optional[str]:
@@ -310,15 +319,34 @@ def progression_note(suggestion: PairSuggestion) -> str:
     code = decision.get("decision")
     evidence = decision.get("evidence") or {}
     reps = suggestion.reps_target
-    if suggestion.last_execution is None and suggestion.suggested_load_kg is None:
+    # #706: antes do "sem histórico" - num dia sem trabalho direto não se manda começar o exercício.
+    if code == SKIP:
+        return NO_DIRECT_WORK_REASON if suggestion.suggested_load_kg is not None else NO_DIRECT_WORK_NO_LOAD_REASON
+    if suggestion.last_execution is None and suggestion.suggested_load_kg is None and not suggestion.track_executed:
         if suggestion.equipment_id is not None and suggestion.track_load_status is None:
             # sem trilha do par: de fato sem histórico NESTE equipamento
             return f"{NO_HISTORY_ON_EQUIPMENT_NOTE} — comece conservador dentro da faixa {reps or 'prescrita'}."
         return f"{NO_HISTORY_NOTE} — comece conservador dentro da faixa {reps or 'prescrita'}."
-    if code == SKIP:
-        return NO_DIRECT_WORK_REASON if suggestion.suggested_load_kg is not None else NO_DIRECT_WORK_NO_LOAD_REASON
+    if (
+        suggestion.track_executed
+        and suggestion.suggested_load_kg is None
+        and (code not in (ADD_SET, APPLY_TECHNIQUE, SET_REP_RANGE_10_12) or suggestion.calibrating)
+    ):
+        return NO_SUGGESTED_LOAD_NOTE
     partes: list[str] = []
-    if evidence.get(EVIDENCE_TRANSITION_DEFERRED):
+    teto = evidence.get(EVIDENCE_EQUIPMENT_LOAD_CEILING)
+    if teto == EQUIPMENT_CEILING_START_LIMITED:
+        # #706: a partida de outra academia foi cortada; "carga de partida = a última usada" seria falso.
+        partes.append(EQUIPMENT_LOAD_CEILING_START_NOTE)
+    # A carga %1RM ignora a dose reduzida ("manter a carga" seria falso); só o teto a corta.
+    elif suggestion.strength_load and code not in (ADD_SET, APPLY_TECHNIQUE, SET_REP_RANGE_10_12):
+        if teto == EQUIPMENT_CEILING_REACHED and code != DECREASE_LOAD:
+            partes.append(EQUIPMENT_LOAD_CEILING_NOTE)
+        elif teto == EQUIPMENT_CEILING_LIMITED:
+            partes.append(EQUIPMENT_LOAD_CEILING_LIMITED_NOTE)
+        else:
+            partes.append(STRENGTH_E1RM_NOTE)
+    elif evidence.get(EVIDENCE_TRANSITION_DEFERRED):
         partes.append("Dose reduzida pela recuperação: manter a carga e adiar a progressão.")
     elif suggestion.calibration_code == CALIBRATION_CODE_START_OTHER_GYM:
         partes.append(OTHER_GYM_START_NOTE)
@@ -328,6 +356,8 @@ def progression_note(suggestion: PairSuggestion) -> str:
         partes.append(EQUIPMENT_LOAD_CEILING_NOTE)
     elif evidence.get(EVIDENCE_EQUIPMENT_LOAD_CEILING) == EQUIPMENT_CEILING_LIMITED and code == INCREASE_LOAD:
         partes.append(EQUIPMENT_LOAD_CEILING_LIMITED_NOTE)
+    elif code in (ADD_SET, APPLY_TECHNIQUE, SET_REP_RANGE_10_12):
+        partes.append(f"{DECISION_LABELS[code]}.")
     elif code == INCREASE_LOAD and evidence.get("load_increment_kg") is not None:
         partes.append(f"Aumentar carga: +{_kg(evidence['load_increment_kg'])} kg (passo do equipamento).")
     elif code == DECREASE_LOAD and evidence.get("load_increment_kg") is not None:
@@ -335,13 +365,33 @@ def progression_note(suggestion: PairSuggestion) -> str:
             f"Reduzir carga: −{_kg(abs(float(evidence['load_increment_kg'])))} kg "
             "(duas sessões abaixo do piso de repetições)."
         )
-    elif code in (ADD_SET, APPLY_TECHNIQUE, SET_REP_RANGE_10_12):
-        partes.append(f"{DECISION_LABELS[code]}.")
     else:
         partes.append("Manter carga e faixa de repetições até cumprir o critério de progressão.")
     if suggestion.load_source == LOAD_SOURCE_LAST_EXECUTION:
         partes.append("Carga de partida = a da última execução (calibração).")
     return " ".join(partes)
+
+
+def sheet_progression_note(prescription: Any, equipment_id: Optional[int]) -> str:
+    """#706: `progression_note` da FICHA (rascunho e congelamento), a partir da
+    `PairPrescription` da geração. O `reason` técnico fica só no snapshot."""
+    decision = prescription.decision.to_dict()
+    # `to_dict` não leva `calibrating` (#188); o motor deixa o código na evidência.
+    calibracao = (decision.get("evidence") or {}).get(EVIDENCE_CONTEXT_CALIBRATION)
+    decision = {**decision, "calibrating": calibracao is not None, "calibration_code": calibracao}
+    # A faixa do motor é a do grupo; a linha mostra a do Modelo (ou é por tempo). A ficha não cita número.
+    decision = {**decision, "suggested_reps_min": None, "suggested_reps_max": None}
+    return progression_note(
+        PairSuggestion(
+            exercise_id=0,  # a nota não depende do exercício
+            equipment_id=equipment_id,
+            decision=decision,
+            suggested_load_kg=prescription.suggested_load_kg,
+            load_source=None,
+            load_increment_kg=0.0,
+            track_executed=prescription.track_executed,
+        )
+    )
 
 
 def _kg(value: Any) -> str:
@@ -512,6 +562,8 @@ def suggest_for_pairs(
             last_execution=last,
             track_load_status=track.load_status if track is not None else None,
             max_load_kg=float(ceiling) if ceiling is not None else None,
+            # #706: executado só por tempo/máximo de reps não é "sem histórico" (como na ficha).
+            track_executed=track is not None and track.last_executed_at is not None,
         )
     return result
 

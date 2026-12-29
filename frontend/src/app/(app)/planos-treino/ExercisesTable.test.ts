@@ -349,3 +349,27 @@ describe('advancedConfigBadges: chips de aquecimento e ajuste seguem o alvo do d
     expect(tip(list, 'warmup')).toContain('sem séries definidas');
   });
 });
+
+describe('prescriptionBadges: dica do selo de fase (#706)', () => {
+  const phaseTooltip = (over: Record<string, unknown>) =>
+    prescriptionBadges(
+      row({
+        prescription: {
+          phase: 'ACUMULACAO',
+          effective_rpe_target: null,
+          clamps: [],
+          warnings: [],
+          reason: 'progressao mantida',
+          ...over,
+        } as unknown as WorkoutPlanExercise['prescription'],
+      }),
+    ).find((b) => b.key === 'phase')?.tooltip;
+
+  it('ficha nova mostra a nota para o usuário', () => {
+    expect(phaseTooltip({ progression_note: 'Progressão mantida.' })).toBe('Progressão mantida.');
+  });
+
+  it('ficha antiga, sem a nota, mostra o motivo', () => {
+    expect(phaseTooltip({})).toBe('progressao mantida');
+  });
+});

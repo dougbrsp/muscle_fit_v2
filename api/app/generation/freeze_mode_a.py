@@ -29,6 +29,7 @@ from datetime import datetime
 from typing import Any, Mapping, Optional, Sequence
 
 from ..domain.prescription import WARNING_EQUIPMENT_UNRESOLVED, build_prescription
+from ..domain.prescription_service import sheet_progression_note
 from ..domain.training_goal import goal_value
 from ..domain.training_safety import TrainingSafety
 from .deterministic_prescription import (
@@ -158,7 +159,7 @@ def freeze_mode_a(
             "suggested_load_kg": prescription.suggested_load_kg,
             "suggested_reps": decision.get("suggested_reps_max"),
             "progression": None,
-            "progression_note": decision.get("reason"),
+            "progression_note": sheet_progression_note(prescription, request.equipment_id),
         }
         snapshots[row_id] = build_prescription(
             exercise,

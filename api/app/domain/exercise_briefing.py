@@ -240,7 +240,7 @@ def describe_adjustment(prescription: Optional[Mapping[str, Any]]) -> Optional[d
     indicador do motor legado (`prescription["progression"]`, a seta de
     carga) nao vira mais "Ajuste de hoje"."""
     prescription = prescription or {}
-    motivo = str(prescription.get("reason") or prescription.get("progression_note") or "").strip() or None
+    motivo = str(prescription.get("progression_note") or prescription.get("reason") or "").strip() or None
 
     decision = prescription.get("decision")
     if decision and decision in DECISION_LABELS:

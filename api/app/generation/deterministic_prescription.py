@@ -113,6 +113,8 @@ class PairPrescription:
     safety: Optional[TrainingSafety]
     technique: Optional[str]
     warnings: tuple[str, ...] = ()
+    # #706: a trilha prescrita já teve execução (separa "sem histórico" de "sem carga" na nota).
+    track_executed: bool = False
 
     @property
     def reps_target(self) -> Optional[str]:
@@ -465,5 +467,6 @@ def prescribe_pairs(
             safety=safety,
             technique=decision.advanced_technique,
             warnings=tuple(warnings),
+            track_executed=track.last_executed_at is not None,
         )
     return result
