@@ -45,6 +45,7 @@ from ..domain.prescription import (
     build_prescription,
 )
 from ..domain.prescription_defaults import normalize_item_for_goal
+from ..domain.prescription_service import sheet_progression_note
 from ..domain.set_measures import is_rep_based
 from ..domain.training_goal import goal_value
 from ..domain.training_safety import TrainingSafety
@@ -498,7 +499,7 @@ def freeze_mode_b(
             "suggested_load_kg": prescription.suggested_load_kg,
             "suggested_reps": decision.get("suggested_reps_max"),
             "progression": None,
-            "progression_note": decision.get("reason"),
+            "progression_note": sheet_progression_note(prescription, request.equipment_id),
         }
         exercise.update(reps_fields_for_measure(row))
         snapshots[row_id] = build_prescription(

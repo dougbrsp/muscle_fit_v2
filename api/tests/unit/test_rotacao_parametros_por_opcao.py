@@ -403,7 +403,8 @@ def _congelar(monkeypatch, item, row_extra, *, capture=None):
             decision = SimpleNamespace(to_dict=lambda r=r: {"suggested_sets": r.model_sets_count, "suggested_reps_max": 12,
                                                             "reason": "teste"})
             out[r.key] = SimpleNamespace(warnings=[], decision=decision, reps_target="8-12", technique=None,
-                                         suggested_load_kg=20.0, safety=None)
+                                         suggested_load_kg=20.0, safety=None,
+                                         track_executed=False)
         return out
 
     monkeypatch.setattr(fz, "prescribe_pairs", fake_prescribe)

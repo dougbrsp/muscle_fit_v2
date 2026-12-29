@@ -2844,6 +2844,19 @@ PADROES: tuple[Padrao, ...] = (
         donos=("api/app/domain/steps.py",),
         inventario="#590 (passos diários)",
     ),
+    Padrao(
+        chave="nota_ficha_motivo_tecnico",
+        regra="`progression_note` alimentada com o motivo técnico da decisão do motor (`reason`)",
+        # #706: a tela recebe o texto do dono (`progression_note`/`sheet_progression_note`); o `reason` fica
+        # no snapshot. Varredura por linha: valor quebrado depois de `(` não é visto.
+        regex=re.compile(
+            r"""\bprogression_note\b["']?\]?\s*(?::|=(?!=))[^,\n]*?"""
+            r"""(?:\.reason\b|\bget\(\s*["']reason["']|\[\s*["']reason["']\s*\])"""
+        ),
+        donos=("api/app/domain/prescription_service.py",),
+        inventario="#706",
+        linguagens=frozenset({"py"}),
+    ),
 )
 
 PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
@@ -2856,6 +2869,7 @@ PADROES_POR_CHAVE = {p.chave: p for p in PADROES}
 
 ALLOWLIST: dict[str, dict[str, int]] = {
     "comparacao_plano_nutricao": {},  # #344: nasce vazia
+    "nota_ficha_motivo_tecnico": {},  # #706: nasce vazia
     "deload_filtro_sql": {},
     "aprimoramento_tecnica_filtro_sql": {},
     "aprimoramento_tecnica_chave_literal": {},  # #196 (§105): nasce vazia
@@ -3365,6 +3379,16 @@ def test_regra_nao_se_espalha_fora_do_dono(padrao: Padrao):
 # ---------------------------------------------------------------------------
 
 EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "nota_ficha_motivo_tecnico": (
+        ('"progression_note": decision.get("reason"),', '"progression_note": decision.reason,',
+         '"progression_note": prescription.decision.reason if prescription else None,',
+         'exercise["progression_note"] = decision["reason"]', "progression_note=d.get('reason') or ''"),
+        ('"reason": (decision or {}).get("reason") or exercise.get("progression_note") or "",',
+         'out["progression_note"] = deload_reason_label()',
+         '"progression_note": sheet_progression_note(prescription, request.equipment_id),',
+         'motivo = str(prescription.get("progression_note") or prescription.get("reason") or "")',
+         '{"progression_note": None, "reason": decision.reason}'),
+    ),
     "comparacao_plano_nutricao": (
         ("diff = draft - current", "const diff = draft.kcal - current.kcal;", "diff: round(draft_kcal - current_kcal, 1)",
          "diff_percent = (draft - current) / current * 100", "const diffPercent = (draft.kcal - current.kcal) / current.kcal;"),
@@ -5075,6 +5099,7 @@ def test_a_guarda_enxerga_a_regra_no_dono():
         "rpe_medio_sem_regra",  # o dono gera a média e a condição por interpolação (`sql_avg_rpe`, `sql_counts_for_rpe`)
         "progressao_painel_parada_fora_do_dono",  # proibição pura (só TS): o dono entrega ordens e dias prontos
         "medida_serie",  # o dono Python casa pelo Enum (`DURATION = "duration"`); o espelho TS lê o JSON e compara por `MEASURE_VALUES`, sem literal
+        "nota_ficha_motivo_tecnico",  # #706: proibição pura: o dono escreve a nota, nunca a partir do `reason`
     }
     for padrao in PADROES:
         if padrao.chave in sem_regra_no_dono_hoje:

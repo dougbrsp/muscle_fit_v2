@@ -10,6 +10,7 @@ import logging
 
 from app import services, workout_plans
 from app.domain import prescription_service as ps
+from app.domain.progression_engine import EVIDENCE_CONTEXT_CALIBRATION
 from app.generation import deterministic_prescription, freeze_mode_b
 
 
@@ -42,7 +43,7 @@ def _fakes(monkeypatch, found=None, boom=False):
 def test_com_sessao_campos_corretos_partida_contexto_e_peso_livre(monkeypatch):
     found = {
         (1, 1): _sug(1, 1, load_source=ps.LOAD_SOURCE_OTHER_GYM_START),
-        (2, 2): _sug(2, 2, decision={"calibrating": True, "calibration_code": "codigo_contexto"}),
+        (2, 2): _sug(2, 2, decision={"evidence": {EVIDENCE_CONTEXT_CALIBRATION: "codigo_contexto"}}),
     }
     calls = _fakes(monkeypatch, found)
     exercises = [_ex(1, 1, 100), _ex(2, 2, 200), _ex(3, 3, None), _ex(4, None, None)]
@@ -93,7 +94,7 @@ def test_sem_sessao_campos_ausentes_e_motor_nao_chamado(monkeypatch):
 
 
 def test_com_sessao_rota_entrega_os_campos(monkeypatch):
-    calls = _fakes(monkeypatch, {(1, 1): _sug(1, 1, decision={"calibrating": True, "calibration_code": "c"})})
+    calls = _fakes(monkeypatch, {(1, 1): _sug(1, 1, decision={"evidence": {EVIDENCE_CONTEXT_CALIBRATION: "c"}})})
     _rota(monkeypatch)
     plan = workout_plans.get_plan(1, session_id=9, identity=_Id())
     assert len(calls) == 1 and plan["exercises"][0]["calibration_code"] == "c"

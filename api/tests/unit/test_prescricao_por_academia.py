@@ -10,6 +10,7 @@ from app.domain.equipment_context import MACHINE_TYPE_CODES
 from app.domain.progression_engine import (
     CALIBRATION_CODE_CONTEXT,
     CALIBRATION_CODE_START_OTHER_GYM,
+    EVIDENCE_CONTEXT_CALIBRATION,
     TrackState,
 )
 from app.generation import deterministic_prescription as dp
@@ -70,14 +71,14 @@ def test_partida_de_outra_academia_sinaliza_calibracao_e_nota():
 
 
 def test_calibracao_do_contexto_vem_da_decisao_do_motor():
-    s = _suggestion({"decision": "HOLD", "calibrating": True, "calibration_code": CALIBRATION_CODE_CONTEXT}, "engine")
+    s = _suggestion({"decision": "HOLD", "evidence": {EVIDENCE_CONTEXT_CALIBRATION: CALIBRATION_CODE_CONTEXT}}, "engine")
     assert s.calibrating is True
     assert s.calibration_code == CALIBRATION_CODE_CONTEXT
     assert svc.CONTEXT_CALIBRATION_NOTE in svc.progression_note(s)
 
 
 def test_apos_calibracao_decide_normalmente():
-    s = _suggestion({"decision": "INCREASE_LOAD", "calibrating": False}, svc.LOAD_SOURCE_ENGINE)
+    s = _suggestion({"decision": "INCREASE_LOAD", "evidence": {}}, svc.LOAD_SOURCE_ENGINE)
     assert s.calibrating is False
     assert s.calibration_code is None
     assert svc.CONTEXT_CALIBRATION_NOTE not in svc.progression_note(s)
