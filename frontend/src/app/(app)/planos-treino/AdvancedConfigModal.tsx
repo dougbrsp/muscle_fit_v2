@@ -191,7 +191,7 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
 
         <NumberInput
           label="Pico de contração (segundos)"
-          description="Segurar a contração na última repetição da série de trabalho. Vazio = sem pico."
+          description="Segurar a contração em cada repetição da série de trabalho. Vazio = sem pico."
           value={draft.peak_contraction_seconds ?? ''}
           onChange={(v) => update({ peak_contraction_seconds: numberOrNull(v) })}
           min={1}

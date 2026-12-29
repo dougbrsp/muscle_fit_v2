@@ -189,6 +189,7 @@ import {
 } from '@/lib/workout-mode-rest-set-edit';
 import { SkipExerciseModal, type SkipExerciseModalItem } from './SkipExerciseModal';
 import { LaboralExerciseCard } from './LaboralExerciseCard';
+import { PeakContractionBanner } from './PeakContractionBanner';
 import {
   isLaboralItemDone,
   isLaboralPlanExercise,
@@ -3275,6 +3276,12 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       />
     </div>
   );
+  // #701: o pico é do exercício atual; some na transição para o próximo e no
+  // laboral. Vai na barra fixa do topo para continuar à vista ao rolar.
+  const peakBanner =
+    !(resting && restIsExerciseTransition) && currentLaboral == null ? (
+      <PeakContractionBanner seconds={current.planExercise.peak_contraction_seconds} />
+    ) : null;
   // Próximo exercício numa linha, logo acima do rodapé do card de série.
   const nextExerciseLine =
     !resting && !(showBriefingScreen && !needsEquipmentChoice) ? (
@@ -3286,7 +3293,15 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
 
   return (
     <Stack gap={8} pt={8} className={`${workoutModeStyles.root} ${workoutModeStyles.screen}`} style={WORKOUT_MODE_CSS_VARS}>
-      {headerSlot ? createPortal(progressLine, headerSlot) : progressLine}
+      {headerSlot
+        ? createPortal(
+            <>
+              {progressLine}
+              {peakBanner}
+            </>,
+            headerSlot,
+          )
+        : progressLine}
 
       {/* M97 F3: sessão de deload (período ou avulsa) e o toggle até a 1ª série. */}
       <DeloadSessionBanner sessionId={session.session_id} />
@@ -3307,6 +3322,8 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           </Text>
         </Alert>
       )}
+
+      {!headerSlot && peakBanner}
 
       {resting ? (
         <RestTimerHero
@@ -3931,7 +3948,6 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
             // equipamento novo pelas séries restantes (FinishExerciseModal).
             onSubstituteClick={!current.loggedRow ? openSubstitute : undefined}
             onFinishExercise={openFinishModal}
-            peakContractionSeconds={current.planExercise.peak_contraction_seconds}
             variant={workingSetVariant}
             // M102: reps/RPE por lado (E/D) em exercício unilateral.
             unilateral={currentIsUnilateral}
