@@ -194,15 +194,15 @@ class PairSuggestion:
 
     @property
     def calibrating(self) -> bool:
-        # #188: maquina calibrando o contexto (decisao do motor) ou partindo da carga de outra academia
-        # (`load_source`, derivado de `track.start_from_other_gym` ou, sem carga do motor, de
-        # `last_execution_from_logs` - ambos pela regra unica `latest_in_gym_context`)
-        return bool(self.decision.get("calibrating")) or self.load_source == LOAD_SOURCE_OTHER_GYM_START
+        # #188: maquina calibrando o contexto ou partindo da carga de outra academia: ha codigo
+        return self.calibration_code is not None
 
     @property
     def calibration_code(self) -> Optional[str]:
-        # codigo do motor (`progression_engine.CALIBRATION_CODE_*`); sem ele, o da partida pelo `load_source`
-        code = self.decision.get("calibration_code")
+        # codigo do motor (`progression_engine.CALIBRATION_CODE_*`), que `to_dict` leva so na evidencia;
+        # sem ele, o da partida pelo `load_source` (derivado de `track.start_from_other_gym` ou, sem carga
+        # do motor, de `last_execution_from_logs` - ambos pela regra unica `latest_in_gym_context`)
+        code = (self.decision.get("evidence") or {}).get(EVIDENCE_CONTEXT_CALIBRATION)
         if code is None and self.load_source == LOAD_SOURCE_OTHER_GYM_START:
             return CALIBRATION_CODE_START_OTHER_GYM
         return code
@@ -319,17 +319,18 @@ def progression_note(suggestion: PairSuggestion) -> str:
     code = decision.get("decision")
     evidence = decision.get("evidence") or {}
     reps = suggestion.reps_target
+    load = suggestion.suggested_load_kg or None  # #709: 0 kg (tempo, peso corporal) não é carga no texto
     # #706: antes do "sem histórico" - num dia sem trabalho direto não se manda começar o exercício.
     if code == SKIP:
-        return NO_DIRECT_WORK_REASON if suggestion.suggested_load_kg is not None else NO_DIRECT_WORK_NO_LOAD_REASON
-    if suggestion.last_execution is None and suggestion.suggested_load_kg is None and not suggestion.track_executed:
+        return NO_DIRECT_WORK_REASON if load is not None else NO_DIRECT_WORK_NO_LOAD_REASON
+    if suggestion.last_execution is None and load is None and not suggestion.track_executed:
         if suggestion.equipment_id is not None and suggestion.track_load_status is None:
             # sem trilha do par: de fato sem histórico NESTE equipamento
             return f"{NO_HISTORY_ON_EQUIPMENT_NOTE} — comece conservador dentro da faixa {reps or 'prescrita'}."
         return f"{NO_HISTORY_NOTE} — comece conservador dentro da faixa {reps or 'prescrita'}."
     if (
-        suggestion.track_executed
-        and suggestion.suggested_load_kg is None
+        (suggestion.track_executed or suggestion.last_execution is not None)
+        and load is None
         and (code not in (ADD_SET, APPLY_TECHNIQUE, SET_REP_RANGE_10_12) or suggestion.calibrating)
     ):
         return NO_SUGGESTED_LOAD_NOTE
@@ -376,9 +377,6 @@ def sheet_progression_note(prescription: Any, equipment_id: Optional[int]) -> st
     """#706: `progression_note` da FICHA (rascunho e congelamento), a partir da
     `PairPrescription` da geração. O `reason` técnico fica só no snapshot."""
     decision = prescription.decision.to_dict()
-    # `to_dict` não leva `calibrating` (#188); o motor deixa o código na evidência.
-    calibracao = (decision.get("evidence") or {}).get(EVIDENCE_CONTEXT_CALIBRATION)
-    decision = {**decision, "calibrating": calibracao is not None, "calibration_code": calibracao}
     # A faixa do motor é a do grupo; a linha mostra a do Modelo (ou é por tempo). A ficha não cita número.
     decision = {**decision, "suggested_reps_min": None, "suggested_reps_max": None}
     return progression_note(
