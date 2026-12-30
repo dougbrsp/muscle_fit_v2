@@ -168,52 +168,45 @@ def _original_aws_error_code(exc: Optional[BaseException]) -> Optional[str]:
 # e retentada e propaga normalmente.
 #
 # ESCOPO: so as operacoes que o modelo declara como capazes de devolver
-# `DatabaseResumingException` - `BeginTransaction` e `ExecuteStatement` (e
-# `BatchExecuteStatement`, usado por `Cursor.executemany`). `CommitTransaction` e
-# `RollbackTransaction` NAO declaram essa excecao (so acontecem com uma
-# transacao ja aberta, ou seja, com o banco acordado), entao ficam de fora.
+# `DatabaseResumingException` - `BeginTransaction`, `ExecuteStatement` e
+# `BatchExecuteStatement` (`Cursor.executemany`). `CommitTransaction` e
+# `RollbackTransaction` NAO declaram (ja ha transacao aberta, banco acordado).
 #
-# PARAMETROS: 5 tentativas com esperas fixas e CURTAS de 5 s -> espera total de
-# no maximo 20 s, com as tentativas em t = 0, 5, 10, 15 e 20 s. O resume tipico
-# e de ~15 s, ou seja, termina entre a 3a e a 4a tentativa: intervalo curto
-# MINIMIZA o desperdicio entre o banco ficar pronto e a tentativa que percebe
-# isso (com esperas longas, o sucesso so apareceria bem depois do banco ja
-# estar de pe - e esses segundos sao exatamente a folga que falta contra o
-# teto). Intervalo fixo e uniforme em vez de backoff calculado porque o teto
-# precisa ser PREVISIVEL: `musclefit-api-core` tem `timeout = 29` (teto do API
-# Gateway REST), e sobre a espera ainda correm o cold start e a propria
-# consulta do endpoint (a visao geral leva 2-4 s).
+# ESPERA E TETO (#688): 1 s entre tentativas. A tentativa que falha ja custa
+# ~2 s (medido em producao: avisos a cada 7,0-7,2 s com espera de 5 s), entao o
+# ciclo caiu de ~7 s para ~3 s e a perda entre o banco acordar e a tentativa que
+# percebe caiu de ~3,5 s para ~1,5 s em media. O teto e por TEMPO DECORRIDO, e
+# nao pela soma das esperas, porque a duracao das tentativas tambem conta contra
+# o `timeout = 29` da api-core e da engines: ligar a API (~3,4 s) + 18 s (a ultima
+# espera encurta para a ultima tentativa comecar exatamente no teto) + a
+# tentativa em curso (~3 s) + a consulta (ate ~4 s) = 28,4 s.
 #
-# Preco aceito: mais tentativas = mais linhas de log por resume (ate 4
-# warnings). E deliberado - o custo de observabilidade vale menos que a folga
-# de tempo ganha.
-#
-# SEGUNDA CAMADA: `app/migrate.py` ja tinha o seu proprio retry de retomada
-# (`_connect_with_retry`), anterior a este, exclusivo do caminho de migracao.
-# As duas coexistem: na pratica ESTA camada absorve a retomada primeiro e a do
-# `migrate` nem chega a ver o erro (ha teste de contrato afirmando isso em
-# tests/integration/dataapi/test_shim_contrato.py). O que esta camada
-# acrescenta e a protecao do api-core e do sync do Intervals, que nao tinham
-# nenhuma. Quem escrever teste do retry do `migrate` precisa DESLIGAR esta
-# camada (`monkeypatch.setattr(db_dataapi, "_RESUME_RETRY_WAITS", ())`), senao
-# mede a camada errada.
+# SEGUNDA CAMADA: `app/migrate.py` tem o seu proprio retry
+# (`_connect_with_retry`), por cima deste. Quem testar o retry do `migrate`
+# precisa DESLIGAR esta camada
+# (`monkeypatch.setattr(db_dataapi, "_RESUME_RETRY_MAX_ELAPSED_SECONDS", 0.0)`),
+# senao mede a camada errada.
 # ---------------------------------------------------------------------------
 
 _RESUMING_ERROR_CODE = "DatabaseResumingException"
 
-#: Esperas ENTRE tentativas. `len(...) + 1` e o numero de tentativas e a soma e
-#: o teto de espera total (ver comentario acima) - alterar aqui muda os dois.
-_RESUME_RETRY_WAITS: tuple[float, ...] = (5.0, 5.0, 5.0, 5.0)
+#: Espera ENTRE tentativas.
+_RESUME_RETRY_WAIT_SECONDS = 1.0
 
-#: Teto contratado com o `timeout = 29` do api-core. So documenta/verifica.
-_RESUME_MAX_TOTAL_WAIT_SECONDS = 20.0
+#: Ultima tentativa comeca aqui; nenhuma depois, contado do inicio da primeira.
+#: Zero desliga o retry.
+_RESUME_RETRY_MAX_ELAPSED_SECONDS = 18.0
 
 
 def _sleep(seconds: float) -> None:
     """Espera entre tentativas. Funcao de modulo de proposito: os testes a
-    substituem (`monkeypatch.setattr(db_dataapi, "_sleep", ...)`) para rodar
-    instantaneamente e conferir a soma dos intervalos."""
+    substituem, junto com `_monotonic`, para rodar instantaneamente."""
     time.sleep(seconds)
+
+
+def _monotonic() -> float:
+    """Relogio do teto. Substituivel nos testes, como `_sleep`."""
+    return time.monotonic()
 
 
 def _is_database_resuming_error(exc: BaseException) -> bool:
@@ -225,47 +218,73 @@ def _call_with_resume_retry(operation: str, call: Callable[[], Any]) -> Any:
     """Executa `call()` retentando APENAS `DatabaseResumingException`.
 
     Qualquer outra excecao propaga na hora (retentar erro generico mascararia
-    bug real). Esgotadas as tentativas, propaga a excecao ORIGINAL - nada e
+    bug real). Esgotado o tempo, propaga a excecao ORIGINAL - nada e
     engolido nem reembrulhado aqui."""
-    total_attempts = len(_RESUME_RETRY_WAITS) + 1
-    for attempt in range(1, total_attempts + 1):
+    started = _monotonic()
+    attempt = 0
+    total_wait = 0.0
+    while True:
+        attempt += 1
         try:
-            return call()
+            result = call()
         except Exception as exc:  # noqa: BLE001 - filtrado logo abaixo
             if not _is_database_resuming_error(exc):
                 raise
-            if attempt == total_attempts:
+            elapsed = _monotonic() - started
+            if elapsed >= _RESUME_RETRY_MAX_ELAPSED_SECONDS:
                 logger.warning(
-                    "dataapi %s: banco ainda despertando apos %d tentativas (espera total %.1fs); "
+                    "dataapi %s: banco ainda despertando apos %d tentativas em %.1fs; "
                     "propagando DatabaseResumingException",
                     operation,
-                    total_attempts,
-                    sum(_RESUME_RETRY_WAITS),
+                    attempt,
+                    elapsed,
                     extra={
                         "event": "dataapi_database_resuming_exhausted",
                         "operation": operation,
-                        "attempts": total_attempts,
-                        "total_wait_seconds": sum(_RESUME_RETRY_WAITS),
+                        "attempts": attempt,
+                        "total_wait_seconds": total_wait,
+                        "elapsed_seconds": round(elapsed, 3),
                     },
                 )
                 raise
-            wait = _RESUME_RETRY_WAITS[attempt - 1]
-            logger.warning(
-                "dataapi %s: banco pausado despertando (tentativa %d/%d); aguardando %.1fs e tentando de novo",
+            wait = min(_RESUME_RETRY_WAIT_SECONDS, _RESUME_RETRY_MAX_ELAPSED_SECONDS - elapsed)
+            # So a 1a em `warning`: com ciclo de ~3 s, todas triplicariam as linhas.
+            logger.log(
+                logging.WARNING if attempt == 1 else logging.DEBUG,
+                "dataapi %s: banco pausado despertando (tentativa %d, %.1fs); aguardando %.1fs e tentando de novo",
                 operation,
                 attempt,
-                total_attempts,
+                elapsed,
                 wait,
                 extra={
                     "event": "dataapi_database_resuming_retry",
                     "operation": operation,
                     "attempt": attempt,
-                    "max_attempts": total_attempts,
+                    # Limite superior (tentativas instantaneas); quem corta e o tempo.
+                    "max_attempts": int(_RESUME_RETRY_MAX_ELAPSED_SECONDS // _RESUME_RETRY_WAIT_SECONDS) + 1,
                     "wait_seconds": wait,
+                    "elapsed_seconds": round(elapsed, 3),
                 },
             )
             _sleep(wait)
-    raise AssertionError("inalcancavel: o laco sempre retorna ou propaga")
+            total_wait += wait
+        else:
+            if attempt > 1:
+                elapsed = _monotonic() - started
+                # Numeros tambem no texto: o formatador de producao nao imprime `extra`.
+                logger.info(
+                    "dataapi %s: banco despertou; sucesso na tentativa %d apos %.1fs",
+                    operation,
+                    attempt,
+                    elapsed,
+                    extra={
+                        "event": "dataapi_database_resumed",
+                        "operation": operation,
+                        "attempts": attempt,
+                        "elapsed_seconds": round(elapsed, 3),
+                    },
+                )
+            return result
 
 
 class DataApiError(Exception):

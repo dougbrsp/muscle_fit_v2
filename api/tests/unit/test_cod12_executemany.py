@@ -141,7 +141,7 @@ def test_retry_de_banco_despertando_vale_para_o_lote(dataapi):
     db_dataapi.get_conn().cursor().executemany(SQL, [(1, "a", None)])
 
     assert len(dataapi.client.batches) == 1
-    assert dataapi.sleeps == list(db_dataapi._RESUME_RETRY_WAITS[:2])
+    assert dataapi.sleeps == [db_dataapi._RESUME_RETRY_WAIT_SECONDS] * 2
 
 
 def test_erro_do_servico_vira_dataapierror_com_o_sql(dataapi):
