@@ -591,33 +591,6 @@ jobs:
           role-to-assume: arn:aws:iam::930413537709:role/musclefit-gha-deploy
           aws-region: ${{ env.AWS_REGION }}
 
-      # M68: invalidacao escopada ao frontend, nunca mais "/*". "/*" expulsava da
-      # borda tambem as fotos e os cards ilustrados (/equipment/*, /gyms/*,
-      # /exercise-cards/* -> origin musclefit-uploads, imutaveis). O script tira
-      # as entradas de primeiro nivel da UNIAO de out/ (rota nova) com a raiz do
-      # bucket ANTES do sync (rota apagada pelo --delete) e gera o menor
-      # wildcard por entrada que nao casa com nenhum path_pattern de
-      # ordered_cache_behavior do infra/cloudfront.tf (~20 paths, ex.: "/a*",
-      # "/exercic*"); _next/ (assets com hash) fica de fora. Roda ANTES do sync
-      # e falha o job se algum path casar com prefixo de uploads - nesse caso
-      # nada foi publicado. Testes: scripts/test_cloudfront_invalidation_paths.py
-      # (CI: ci-deploy-lambda-coverage.yml).
-      - name: compute CloudFront invalidation paths
-        run: |
-          set -euo pipefail
-          aws s3api list-objects-v2 --bucket musclefit-frontend-assets --delimiter / \
-            --query '{CommonPrefixes: CommonPrefixes, Contents: Contents[].{Key: Key}}' \
-            --output json > "$RUNNER_TEMP/bucket-root.json"
-          python3 scripts/cloudfront_invalidation_paths.py \
-            --out-dir "${{ env.FRONTEND_WORKING_DIR }}/out" \
-            --bucket-listing "$RUNNER_TEMP/bucket-root.json" \
-            --cloudfront-tf infra/cloudfront.tf \
-            --batches-out "$RUNNER_TEMP/invalidation-batches.txt" > "$RUNNER_TEMP/invalidation-paths.txt"
-          echo "paths a invalidar ($(wc -l < "$RUNNER_TEMP/invalidation-paths.txt")):"
-          cat "$RUNNER_TEMP/invalidation-paths.txt"
-          echo "lotes ($(wc -l < "$RUNNER_TEMP/invalidation-batches.txt")):"
-          cat "$RUNNER_TEMP/invalidation-batches.txt"
-
       # sw.js e manifest.json saem do sync (--exclude tambem os poupa do --delete: ambos
       # existem em todo build) e sobem DEPOIS, com Cache-Control: no-cache. Sem metadata o
       # default behavior (CachingOptimized, TTL padrao de 1 dia) e o cache HTTP do
@@ -625,7 +598,7 @@ jobs:
       # PWA. Com no-cache a borda e o navegador revalidam sempre (a CloudFront respeita o
       # min TTL de 1 s da politica). Ficam por ultimo para que o sw.js novo so apareca
       # depois de todos os assets que ele pre-carrega. Sao entradas de primeiro nivel de
-      # out/, entao ja entram na invalidacao calculada acima (/s*, /m*).
+      # out/; a invalidacao "/*" abaixo tambem os cobre.
       # #406: _next/static/** (chunks com hash, imutaveis) NUNCA e apagado. O --delete
       # removia os chunks da versao anterior e o cliente com a aba aberta antes do
       # deploy recebia o index.html do custom_error_response 403/404 no lugar do JS
@@ -644,6 +617,18 @@ jobs:
         run: |
           set -euo pipefail
           OUT="${{ env.FRONTEND_WORKING_DIR }}/out"
+          # #727: travas antes de qualquer chamada a AWS. Sem index.html o --delete apaga o site;
+          # equipment/, gyms/ e exercise-cards/ vem do bucket de uploads (infra/cloudfront.tf).
+          if [[ ! -f "$OUT/index.html" ]]; then
+            echo "::error::$OUT/index.html ausente: build incompleto, sync abortado"
+            exit 1
+          fi
+          for p in equipment gyms exercise-cards; do
+            if [[ -e "$OUT/$p" ]]; then
+              echo "::error::$OUT/$p colide com o prefixo de uploads do CloudFront: a rota nunca apareceria"
+              exit 1
+            fi
+          done
           # #406: prova real de que o --exclude poupa _next/static/ do --delete (so leitura,
           # ListBucket). Chaves antes do sync; depois, nenhuma pode ter sumido. O CLI pagina
           # sozinho (uma linha de saida por pagina); tr/grep normalizam e "None" = prefixo vazio.
@@ -677,81 +662,28 @@ jobs:
             echo "::notice::out/sw.js ausente (PWA ainda nao publicado); upload do sw.js pulado"
           fi
 
-      # Hotfix M68 (run 37227083220): a cota da CloudFront e de 15 PATHS com
-      # wildcard EM ANDAMENTO ao mesmo tempo na distribuicao (somando todas as
-      # invalidacoes InProgress), nao 15 invalidacoes; paths exatos como "/"
-      # nao contam nessa cota. Uma requisicao unica com 18 wildcards nunca
-      # passa. Por isso: lotes de <= 15 wildcards (script, --batches-out) e
-      # espera de cada lote concluir antes do proximo. Invalidacao de terceiros
-      # em andamento (ex.: "/*" manual): a role nao tem ListInvalidations, entao
-      # em vez de listar, o create e repetido com espera enquanto a API
-      # responder TooManyInvalidationsInProgress. Cada lote leva ~1-5 min.
-      - name: invalidate CloudFront cache (frontend only)
-        timeout-minutes: 45
+      # #727: "/*" conta como 1 path na cota gratis (1.000/mes). A lista escopada
+      # do M68 gastava 21 por deploy (863 dos 1.000 em dezembro). Troca: o deploy
+      # volta a tirar da borda as fotos e os cards (/equipment/*, /gyms/*,
+      # /exercise-cards/*), recarregados do S3 no proximo acesso; o trafego do mes
+      # inteiro e 0,36 GB. Sem lotes nem espera por cota: com 1 wildcard por deploy
+      # e o concurrency do workflow, o limite de 15 em andamento fica longe.
+      - name: invalidate CloudFront cache
+        timeout-minutes: 25
         run: |
           set -euo pipefail
           DIST=EOA1PMADLM7RO
-          mapfile -t PATHS < "$RUNNER_TEMP/invalidation-paths.txt"
-          mapfile -t BATCHES < "$RUNNER_TEMP/invalidation-batches.txt"
-          [[ ${#PATHS[@]} -gt 0 ]] || { echo "::error::lista de invalidacao vazia"; exit 1; }
-          [[ ${#BATCHES[@]} -gt 0 ]] || { echo "::error::lista de lotes vazia"; exit 1; }
-          # Trava independente do script: nenhum path pode casar com uploads,
-          # e nenhum lote passa de 15 wildcards. Wildcard "/<x>*" casa
-          # "/<prot>..." se um for prefixo do outro; path exato so casa se
-          # comecar por "/<prot>".
-          TOTAL=0
-          for line in "${BATCHES[@]}"; do
-            read -r -a B <<< "$line"
-            W=0
-            for p in "${B[@]}"; do
-              [[ "$p" == *'*' ]] && W=$((W + 1))
-              for prot in /equipment/ /gyms/ /exercise-cards/; do
-                if [[ "$p" == "$prot"* ]] || { [[ "$p" == *'*' ]] && [[ "$prot" == "${p%'*'}"* ]]; }; then
-                  echo "::error::path de invalidacao $p casa com uploads $prot"; exit 1
-                fi
-              done
-            done
-            [[ $W -le 15 ]] || { echo "::error::lote com $W wildcards (> 15): $line"; exit 1; }
-            TOTAL=$((TOTAL + ${#B[@]}))
-          done
-          [[ $TOTAL -eq ${#PATHS[@]} ]] || { echo "::error::lotes ($TOTAL) != paths (${#PATHS[@]})"; exit 1; }
-
-          {
-            echo "### Invalidacao CloudFront (${#PATHS[@]} paths em ${#BATCHES[@]} lote(s))"
-          } >> "$GITHUB_STEP_SUMMARY"
-          n=0
-          for line in "${BATCHES[@]}"; do
-            n=$((n + 1))
-            read -r -a B <<< "$line"
-            # Cria o lote; se a cota de wildcards estiver ocupada (invalidacao
-            # de outro deploy ou manual), espera e tenta de novo (ate ~15 min).
-            INV_ID=""
-            for attempt in $(seq 1 30); do
-              if OUT=$(aws cloudfront create-invalidation --distribution-id "$DIST" \
-                  --paths "${B[@]}" --query 'Invalidation.Id' --output text 2>"$RUNNER_TEMP/inv-err.txt"); then
-                INV_ID="$OUT"; break
-              fi
-              if grep -q TooManyInvalidationsInProgress "$RUNNER_TEMP/inv-err.txt"; then
-                echo "lote $n: cota de invalidacao ocupada (tentativa $attempt/30), aguardando 30s"
-                sleep 30
-                continue
-              fi
-              cat "$RUNNER_TEMP/inv-err.txt" >&2
-              echo "::error::create-invalidation do lote $n falhou"; exit 1
-            done
-            [[ -n "$INV_ID" ]] || { echo "::error::lote $n: cota de invalidacao ocupada por tempo demais"; exit 1; }
-            echo "lote $n/${#BATCHES[@]}: invalidacao $INV_ID com ${#B[@]} paths; aguardando concluir"
-            {
-              echo "#### Lote $n: \`$INV_ID\`"
-              # shellcheck disable=SC2016 # crases literais (markdown), nao expansao
-              printf -- '- `%s`\n' "${B[@]}"
-            } >> "$GITHUB_STEP_SUMMARY"
-            # O waiter consulta a cada 20s por ate 10 min; repete uma vez se
-            # estourar (a invalidacao continua valendo, so demorou mais).
-            aws cloudfront wait invalidation-completed --distribution-id "$DIST" --id "$INV_ID" \
-              || aws cloudfront wait invalidation-completed --distribution-id "$DIST" --id "$INV_ID"
-            echo "lote $n concluido ($INV_ID)"
-          done
+          if ! INV_ID=$(aws cloudfront create-invalidation --distribution-id "$DIST" \
+              --paths "/*" --query 'Invalidation.Id' --output text); then
+            echo "::error::create-invalidation falhou"; exit 1
+          fi
+          echo "### Invalidacao CloudFront /*: \`$INV_ID\`" >> "$GITHUB_STEP_SUMMARY"
+          # O waiter consulta a cada 20s por ate 10 min; repete uma vez se
+          # estourar (a invalidacao continua valendo, so demorou mais).
+          aws cloudfront wait invalidation-completed --distribution-id "$DIST" --id "$INV_ID" \
+            || aws cloudfront wait invalidation-completed --distribution-id "$DIST" --id "$INV_ID" \
+            || { echo "::error::espera da invalidacao $INV_ID falhou duas vezes"; exit 1; }
+          echo "invalidacao $INV_ID concluida"
 
   summary:
     name: resumo
