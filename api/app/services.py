@@ -1865,6 +1865,71 @@ def session_item_goal(cur: Any, activity_id: Any, canonical_mapping_id: Any) -> 
     return goal_value(row.get("training_goal"))
 
 
+def select_previous_session(
+    cur: Any,
+    canonical_mapping_id: int,
+    *,
+    exclude_activity_id: int | None,
+    user_id: int | None,
+    equipment_id: int | None,
+    goal: str,
+    strength_item: bool,
+) -> tuple[dict[str, Any] | None, str, list[Any], str, str]:
+    """#714: a escolha da SESSAO ANTERIOR do exercicio canonico, unica para
+    `get_last_session_sets` e o briefing. `equipment_id` e um `gym_equipment.id`
+    (match pelo equipamento global); `exclude_activity_id=None` nao exclui nada.
+    Devolve `(linha ou None, where, params, join, convention_expr)` - o e1RM de
+    `get_last_session_sets` reusa os quatro ultimos.
+
+    Linha sem serie confirmada e nao preparatoria (exercicio pulado) nao conta
+    como sessao; o filtro nao entra no `where` devolvido."""
+    where = "WHERE COALESCE(elm.canonical_exercise_id, e.mapping_id) = %s "
+    params: list[Any] = [canonical_mapping_id]
+    if exclude_activity_id is not None:
+        where += "AND a.id != %s "
+        params.append(exclude_activity_id)
+    where += (
+        f"AND {sql_goal_is('e')} AND {sql_not_deload('a')} "
+        # #196 (ADR 0017): aprimoramento de tecnica nao e sessao anterior nem e1RM.
+        f"AND {sql_counts_for_progression('e')}"
+    )
+    params.append(goal)
+    if user_id is not None:
+        where += " AND a.user_id = %s"
+        params.append(user_id)
+    # `eqex` (par equipamento x exercicio canonico) da a convencao de
+    # carga da linha historica (migracao 045; NULL = `total`).
+    join = (
+        "LEFT JOIN gym_equipment ge ON ge.id = e.equipment_id "
+        "LEFT JOIN exercise_legacy_id_map elm ON elm.old_exercise_id = e.mapping_id "
+        + equipment_exercises_join_sql(canonical_expr="COALESCE(elm.canonical_exercise_id, e.mapping_id)")
+    )
+    convention_expr = load_convention_select_expr(cur)
+    if equipment_id is not None:
+        where += " AND ge.equipment_id = (SELECT equipment_id FROM gym_equipment WHERE id = %s)"
+        params.append(equipment_id)
+    # #508 E5: sessao de ficha de forca so e a "sessao anterior" de item de forca; so
+    # esta consulta filtra (o e1RM reusa `where` e segue com o historico todo).
+    cur.execute(
+        f"""
+        SELECT e.id AS exercise_id, a.id AS activity_id, a.local_date,
+               ge.equipment_id AS global_equipment_id,
+               {convention_expr} AS load_convention
+        FROM exercises e
+        JOIN activities a ON a.id = e.activity_id
+        {join}
+        {where}
+          AND {sql_progression_reference('e', strength_item=strength_item)}
+          AND EXISTS (SELECT 1 FROM exercise_sets es WHERE es.exercise_id = e.id
+                      AND {sql_set_confirmed()} AND {sql_not_preparatory()})
+        ORDER BY a.local_date DESC, a.id DESC
+        LIMIT 1
+        """,
+        tuple(params),
+    )
+    return cur.fetchone(), where, params, join, convention_expr
+
+
 def get_last_session_sets(
     mapping_id: int,
     exclude_activity_id: int,
@@ -1907,45 +1972,15 @@ def get_last_session_sets(
             # #508 E5: item de forca ve a sessao de forca anterior; os outros nao (dono).
             strength_item = current_item_is_strength(cur, exclude_activity_id, canonical_mapping_id)
 
-            where = (
-                "WHERE COALESCE(elm.canonical_exercise_id, e.mapping_id) = %s AND a.id != %s "
-                f"AND {sql_goal_is('e')} AND {sql_not_deload('a')} "
-                # #196 (ADR 0017): aprimoramento de tecnica nao e sessao anterior nem e1RM.
-                f"AND {sql_counts_for_progression('e')}"
+            session_row, where, params, join, convention_expr = select_previous_session(
+                cur,
+                canonical_mapping_id,
+                exclude_activity_id=exclude_activity_id,
+                user_id=user_id,
+                equipment_id=equipment_id,
+                goal=goal,
+                strength_item=strength_item,
             )
-            params: list[Any] = [canonical_mapping_id, exclude_activity_id, goal]
-            if user_id is not None:
-                where += " AND a.user_id = %s"
-                params.append(user_id)
-            # `eqex` (par equipamento x exercicio canonico) da a convencao de
-            # carga da linha historica (migracao 045; NULL = `total`).
-            join = (
-                "LEFT JOIN gym_equipment ge ON ge.id = e.equipment_id "
-                "LEFT JOIN exercise_legacy_id_map elm ON elm.old_exercise_id = e.mapping_id "
-                + equipment_exercises_join_sql(canonical_expr="COALESCE(elm.canonical_exercise_id, e.mapping_id)")
-            )
-            convention_expr = load_convention_select_expr(cur)
-            if equipment_id is not None:
-                where += " AND ge.equipment_id = (SELECT equipment_id FROM gym_equipment WHERE id = %s)"
-                params.append(equipment_id)
-            # #508 E5: sessao de ficha de forca so e a "sessao anterior" de item de forca; so
-            # esta consulta filtra (o e1RM abaixo reusa `where` e segue com o historico todo).
-            cur.execute(
-                f"""
-                SELECT e.id AS exercise_id, a.id AS activity_id, a.local_date,
-                       ge.equipment_id AS global_equipment_id,
-                       {convention_expr} AS load_convention
-                FROM exercises e
-                JOIN activities a ON a.id = e.activity_id
-                {join}
-                {where}
-                  AND {sql_progression_reference('e', strength_item=strength_item)}
-                ORDER BY a.local_date DESC, a.id DESC
-                LIMIT 1
-                """,
-                tuple(params),
-            )
-            session_row = cur.fetchone()
             if not session_row:
                 return None
 

@@ -277,7 +277,9 @@ def test_sessao_anterior_e_e1rm_do_modo_treino_excluem_o_deload():
 
     from app import analytics, services
 
-    assert "sql_not_deload('a')" in inspect.getsource(services.get_last_session_sets)
+    assert "sql_not_deload('a')" in inspect.getsource(services.select_previous_session)
+    # o e1RM reusa o `where` devolvido pela escolha
+    assert "select_previous_session(" in inspect.getsource(services.get_last_session_sets)
     assert 'sql_not_deload("a")' in inspect.getsource(analytics._fetch_group_e1rm_rows)
 
 

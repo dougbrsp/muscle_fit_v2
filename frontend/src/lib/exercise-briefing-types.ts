@@ -1,5 +1,6 @@
 import type { BriefingDeload } from './deload';
 import type { ManufacturerSource } from './gyms-types';
+import type { AdvancedTechniqueParameters } from './workout-mode-intensive';
 
 // Contrato de `GET /workout-plans/{plan_id}/exercises/{wpe_id}/briefing`
 // (M4), lido diretamente de `api/app/exercise_briefing.py`.
@@ -91,6 +92,8 @@ export type BriefingLastExecution = {
   activity_id: number | null;
   local_date: string | null;
   equipment_name: string | null;
+  // #714: `equipment` = máquina da ficha; `exercise` = outra máquina ou ficha sem máquina. Ausente na API antiga.
+  scope?: 'equipment' | 'exercise' | null;
   sets: BriefingSet[];
   working_sets: number;
   top_weight_kg: number | null;
@@ -114,6 +117,8 @@ export type BriefingPrescription = SessionLoadPlan & {
   failure_allowed: boolean | null;
   advanced_technique: string | null;
   advanced_technique_applications: number | null;
+  advanced_technique_parameters?: AdvancedTechniqueParameters | null;
+  advanced_technique_duration_seconds?: number | null;
   rest_seconds: number | null;
   status: string | null;
   warnings: string[];
