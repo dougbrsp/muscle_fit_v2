@@ -43,7 +43,7 @@ Publicar em produção é um passo manual e explícito, feito pelo workflow **De
 3. Os estágios rodam **em sequência** (`needs`). Se um falha, os seguintes não rodam:
    1. **terraform apply** (`infra/`, job com `environment: production`);
    2. **backend**: build + push das 4 imagens no ECR (`linux/amd64`, tag `latest`), depois `update-function-code` da Lambda `musclefit-migrations` (**sempre**), `migrate` (só se a variável `RUN_DB_MIGRATIONS=true`) e `update-function-code` das 6 Lambdas da aplicação — 7 funções atualizadas em todo deploy de backend;
-   3. **frontend**: `next build` (export) → `aws s3 sync --delete` → invalidação do CloudFront escopada ao frontend (nunca `/*`; fotos e cards não são invalidados — ver `infra/README.md`, "Invalidação do CloudFront no deploy do frontend").
+   3. **frontend**: `next build` (export) → `aws s3 sync --delete` → invalidação `/*` do CloudFront (1 path; ver `infra/README.md`, "Invalidação do CloudFront no deploy do frontend").
 4. Confira o **resumo** do run (o que rodou, o resultado de cada estágio e o SHA publicado).
 
 O workflow falha no job `guard` se for disparado de outra ref que não `refs/heads/main`. Ele usa o mesmo grupo de `concurrency` (`backend-deploy`) de `db-migrations.yml`, então um deploy e uma invocação de migração nunca se sobrepõem.
