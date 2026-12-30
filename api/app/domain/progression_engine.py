@@ -2590,6 +2590,8 @@ TECHNIQUE_SOURCE_PLAN = "plan"
 # padrao (sem duracao = sem pausa).
 REST_PAUSE_TECHNIQUE_CODE = "rest_pause"
 REST_PAUSE_DEFAULT_PAUSE_SECONDS = 15
+# Pausa fixa entre a ultima serie e o 1o mini-bloco, so no rest-pause (decisao do usuario, 29/12/2026, #701).
+REST_PAUSE_INITIAL_PAUSE_SECONDS = 10
 
 
 # Tecnicas cujo protocolo roda com relogio continuo no Modo Intensivo (decisao

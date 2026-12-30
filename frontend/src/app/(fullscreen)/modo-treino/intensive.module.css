@@ -487,3 +487,102 @@
 .previousNumber {
   color: var(--wm-text-muted);
 }
+
+/* #701: etapas guiadas (rest-pause, além da falha). */
+.stepTitleGuided {
+  font-size: clamp(26px, 7.5vw, 36px);
+}
+
+/* No escuro o laranja suave é claro demais para servir de fundo ao texto claro. */
+.pauseGuided {
+  background: var(--wm-raised);
+
+  @mixin light {
+    background: var(--mantine-color-brandLight-0);
+  }
+}
+
+.pauseReady {
+  border: 3px solid var(--wm-orange);
+}
+
+/* Telas guiadas: o rótulo do botão é longo ("Iniciar mini-bloco 1 de 2"), então ele ganha
+   linha própria acima dos ícones; a barra fica opaca para o aviso não pousar no conteúdo. */
+.guided {
+  display: contents;
+}
+
+.guided [data-testid='workout-action-bar'] {
+  background: var(--wm-bg);
+}
+
+.guided [data-testid='workout-action-bar'] > div:has(> button[data-testid^='intensive-']) {
+  flex-wrap: wrap;
+}
+
+.guided button[data-testid='intensive-application-complete'],
+.guided button[data-testid='intensive-stage-confirm'] {
+  order: -1;
+  flex-basis: 100%;
+}
+
+/* Moldura da técnica: acima do cabeçalho fixo (10), abaixo de modais e gavetas (200). */
+.techniqueFrame {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  border: 4px solid var(--wm-orange);
+  box-shadow: inset 0 0 12px var(--wm-orange-glow);
+  animation: techniquePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes techniquePulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .techniqueFrame {
+    animation: none;
+  }
+}
+
+.techniqueLabel {
+  margin-bottom: 6px;
+  padding: 3px 10px;
+  border: 2px solid var(--wm-orange);
+  border-radius: 999px;
+  background: var(--wm-surface);
+  color: var(--wm-text);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* Última série: aviso do que vem ao terminar. */
+.finalWarning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 3px solid var(--wm-orange);
+  border-radius: 14px;
+  background: var(--wm-raised);
+  color: var(--wm-text);
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.25;
+
+  @mixin light {
+    background: var(--mantine-color-brandLight-0);
+  }
+}
+
+.finalWarning svg {
+  flex: 0 0 auto;
+  color: var(--wm-orange);
+}

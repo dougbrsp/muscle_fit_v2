@@ -74,6 +74,19 @@ describe('fala do Modo Treino', () => {
     expect(FakeAudio.instances).toHaveLength(0);
   });
 
+  it('técnica guiada aberta: não fala; se abrir durante o POST, também não, e o job segue falável', async () => {
+    apiFetch.mockResolvedValue(ready('https://a/1.mp3'));
+    await speech.speakWorkoutJob('j1', ON, { current: true });
+    expect(apiFetch).not.toHaveBeenCalled();
+    const blocked = { current: false };
+    const pending = speech.speakWorkoutJob('j2', ON, blocked);
+    blocked.current = true;
+    await pending;
+    expect(FakeAudio.instances.flatMap((audio) => audio.play.mock.calls)).toHaveLength(0);
+    await speech.speakWorkoutJob('j2', ON);
+    expect(FakeAudio.instances[0].play).toHaveBeenCalledTimes(1);
+  });
+
   it('toca uma única vez por job, mesmo pedido de novo', async () => {
     apiFetch.mockResolvedValue(ready('https://a/1.mp3'));
     await speech.speakWorkoutJob('j1', ON);

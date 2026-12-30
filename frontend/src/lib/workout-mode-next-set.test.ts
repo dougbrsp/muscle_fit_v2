@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { getAdvancedTechniqueApplicationNoun } from './advanced-techniques';
 import { feelerSetLoad, warmupLoad } from './workout-mode-load-suggestions';
 import { resolveNextSetPreview } from './workout-mode-next-set';
 import { resolveAdvancedSubStage, type AdvancedExerciseCounters } from './workout-mode-plan-flow';
@@ -127,5 +128,17 @@ describe('cadeia real: sub-etapa do modo avancado x carga anunciada no descanso'
         weightKg: 80,
       }),
     ).toEqual({ label: 'Drop 1/3', weightKg: 80 });
+  });
+});
+
+describe('parciais (#701)', () => {
+  it('o descanso anuncia a "Série parcial", com o substantivo do catálogo', () => {
+    expect(
+      resolveNextSetPreview({
+        ...BASE,
+        stage: { kind: 'technique', index: 2, total: 2 },
+        techniqueApplicationNoun: getAdvancedTechniqueApplicationNoun('partial_reps'),
+      }),
+    ).toEqual({ label: 'Série parcial 2/2', weightKg: 70 });
   });
 });
