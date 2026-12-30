@@ -95,7 +95,7 @@ muscle_fit/
 │   └── public/                PWA, logo, assets do bodymap v1
 ├── infra/                     Terraform (state S3 + lock DynamoDB), iam-policies/, cloudfront-functions/
 ├── docs/                      motores/FONTES_DA_VERDADE.md, auditoria, investigações, runbooks, ia, dashboard
-├── scripts/                   prod_to_dev.py, dev.ps1, cobertura de Lambdas no deploy, invalidação CF, IAM
+├── scripts/                   prod_to_dev.py, dev.ps1, cobertura de Lambdas no deploy, IAM
 ├── tools/                     onprem-sync (MySQL on-prem → Aurora), bodymap (pipeline offline da arte)
 ├── .github/workflows/         CI por área (PR) + deploy-producao manual
 ├── .claude/                   agents/, hooks/ (guardas), skills/ (atualizar-dev, promover-producao)
@@ -270,7 +270,7 @@ Cada módulo é dono único de uma regra (ver FONTES_DA_VERDADE). Sem I/O, excet
 | `ci-docker-images.yml` | PR com Dockerfile/lock/infra lambda | Build + smoke + Trivy das 3 imagens |
 | `ci-cloudfront-functions.yml`, `ci-deploy-lambda-coverage.yml` | PR com paths | Testes das CF Functions; toda Lambda de imagem está no deploy |
 | `terraform.yml` | PR com `infra/**` | `terraform plan` com role somente leitura |
-| `deploy-producao.yml` | Manual, só `main` | terraform-apply (aprovação) → build 3 imagens → migrations (se `RUN_DB_MIGRATIONS=true`) → update das Lambdas → frontend (build, `s3 sync`, invalidação mínima) |
+| `deploy-producao.yml` | Manual, só `main` | terraform-apply (aprovação) → build 3 imagens → migrations (se `RUN_DB_MIGRATIONS=true`) → update das Lambdas → frontend (build, `s3 sync`, invalidação `/*` (1 caminho, #727)) |
 | `db-migrations.yml` | Manual, só `main` | Invoca a Lambda de migrations |
 
 ### Testes e ferramentas
