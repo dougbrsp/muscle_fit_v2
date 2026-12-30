@@ -478,7 +478,7 @@ def rollup_exercise_pain(cur, exercise_id: int, *, keep_stored_when_empty: bool 
 def _refresh_exercise_aggregates(cur, exercise_id: int) -> None:
     cur.execute(
         f"""
-        SELECT set_type, reps, weight_kg, rpe, measure FROM exercise_sets
+        SELECT set_type, reps, weight_kg, rpe, measure, technique_code, anchor_set_number FROM exercise_sets
         WHERE exercise_id = %s AND {sql_set_confirmed("reps_pending")} ORDER BY set_number
         """,
         (exercise_id,),

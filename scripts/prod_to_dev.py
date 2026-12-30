@@ -243,6 +243,7 @@ EXCLUDED_TABLES: dict[str, str] = {
     "trainer_students": "111 (PR #120): vínculo personal-aluno envolve terceiros - fica vazia",
     "access_audit_log": "111 (PR #120): auditoria de acesso com ator/alvo de terceiros - fica vazia",
     "data_migration_689_backup": "150 (#689): copia do estado anterior, so para o rollback - fica vazia",
+    "data_migration_701_backup": "152 (#701): valores anteriores de reps_total/volume_kg, so para o rollback - fica vazia",
 }
 UNTOUCHED_TABLES: dict[str, str] = {
     "schema_migration_files": "controle de migrações do banco local",

@@ -38,9 +38,9 @@ def test_rpe_medio_e_alto_excluem_tecnica_sem_tocar_volume(capturado, nome):
     sql = capturado[0]
     assert f"{sql_avg_rpe('es.set_type')} AS avg_rpe" in sql
     assert f"es.rpe >= {analytics._high_rpe_min()} AND {NAO_TECNICA} THEN 1 ELSE 0 END) AS high_rpe_sets" in sql
-    # Serie de trabalho comum continua contando; contagem/reps nao filtram por tecnica.
+    # Series contam todas; reps e tonelagem deixam as parciais fora (#701).
     assert "COUNT(es.id) AS sets_count" in sql
-    assert "COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total" in sql
+    assert f"{analytics._SQL_REPS_TOTAL} AS reps_total" in sql
     # O filtro so existe dentro das agregacoes de RPE (nunca no ON/WHERE).
     assert sql.count(NAO_TECNICA) == 2
     for tipo in TECHNIQUE_APPLICATION_SET_TYPES:

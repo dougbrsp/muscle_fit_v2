@@ -37,6 +37,7 @@ import {
 import { IntensiveBlock } from './IntensiveBlock';
 import { IntensivePrescribedTarget } from './IntensiveRest';
 import { IntensiveReview } from './IntensiveReview';
+import { IntensiveStageRest } from './IntensiveStageRest';
 import { PendingRepsFinishPanel } from './PendingRepsFinishModal';
 import { signalTimerFinished } from './timer-feedback';
 
@@ -554,6 +555,21 @@ describe('IntensiveApplicationCard — drop set sem pausa', () => {
   it('rótulos da origem da carga', () => {
     expect(applicationLoadSourceText('fatigue')).toBe('redução extra por fadiga');
     expect(applicationLoadSourceText(null)).toBeNull();
+  });
+});
+
+describe('IntensiveStageRest — concordância do título', () => {
+  it.each([
+    ['rest_pause', 'Mini-bloco 1 de 2 registrado'],
+    ['drop_set', 'Drop 1 de 2 registrado'],
+    ['partial_reps', 'Série parcial 1 de 2 registrada'],
+    ['forced_reps', 'Repetição extra 1 de 2 registrada'],
+  ])('%s: "%s"', (code, title) => {
+    const profile = profileOf(code);
+    const state = intensiveStagesReducer(createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 2, now: T0 }), {
+      type: 'COMPLETE_STAGE', clientKey: 'e1', setNumber: 5, now: T0, planned: { kg: 40, source: null }, pauseSeconds: null, reps: 3,
+    });
+    expect(render(createElement(IntensiveStageRest, { state, profile, dispatch: noop }))).toContain(`${title}</h2>`);
   });
 });
 

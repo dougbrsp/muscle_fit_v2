@@ -16,7 +16,7 @@ from .observability import log_event
 from .access import require_permission
 from .security import Identity
 from .domain.set_measures import sql_is_rep_based
-from .set_types import sql_avg_rpe, sql_counts_for_rpe, sql_not_preparatory, sql_set_confirmed
+from .set_types import sql_avg_rpe, sql_counts_for_rpe, sql_counts_in_rep_totals, sql_not_preparatory, sql_set_confirmed
 from .training_goal_query import goal_query, optional_goal_param, optional_goal_query
 
 logger = logging.getLogger(__name__)
@@ -49,6 +49,10 @@ def _global_tonnage_columns() -> tuple[str, str]:
     custa statement."""
     convention = _load_convention_expr()
     return sql_tonnage_sum(convention), sql_tonnage_excluded_sets(convention)
+
+
+# #701: parciais fora das repetições totais (dono `set_types`).
+_SQL_REPS_TOTAL = f"COALESCE(SUM(CASE WHEN {sql_counts_in_rep_totals('es')} THEN COALESCE(es.reps, 0) ELSE 0 END), 0)"
 
 
 def _connect():
@@ -255,7 +259,7 @@ def analytics_summary(
             COUNT(DISTINCT a.id) AS activities,
             COUNT(DISTINCT CASE WHEN LOWER(a.activity_type) LIKE '%%muscul%%' THEN a.id END) AS strength_activities,
             COUNT(es.id) AS sets_count,
-            COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
+            {_SQL_REPS_TOTAL} AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
             {_SQL_AVG_RPE},
@@ -331,7 +335,7 @@ def compute_training_trend(period: str, days: int, user_id: Optional[int] = None
             MAX(a.local_date) AS period_end,
             COUNT(DISTINCT a.id) AS workouts,
             COUNT(es.id) AS sets_count,
-            COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
+            {_SQL_REPS_TOTAL} AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
             {_SQL_AVG_RPE},
@@ -388,7 +392,7 @@ def compute_rolling_weekly_trend(days: int, user_id: Optional[int] = None) -> Li
             MAX(a.local_date) AS period_end,
             COUNT(DISTINCT a.id) AS workouts,
             COUNT(es.id) AS sets_count,
-            COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
+            {_SQL_REPS_TOTAL} AS reps_total,
             {tonnage_sum} AS volume_kg,
             {tonnage_excluded} AS tonnage_excluded_sets,
             {_SQL_AVG_RPE},

@@ -11,7 +11,7 @@ from .intelligence.volume_comparison import pressure_rows
 from .intelligence.volume_service import OUTROS_GROUP, VolumeService
 from .access import require_permission
 from .security import Identity, get_current_identity
-from .set_types import sql_counts_for_rpe, sql_not_preparatory, sql_set_confirmed
+from .set_types import sql_counts_for_rpe, sql_counts_in_rep_totals, sql_not_preparatory, sql_set_confirmed
 # Leitura pura: estas rotas nao emitem DDL nem DML. `exercises.mapping_id` e
 # gravado na escrita (sessao/importacao via resolve_mapping_id; catalogo via
 # exercise_mapping_canonical.reclassify_after_catalog_change) - ver
@@ -106,6 +106,8 @@ def schema() -> Dict[str, Any]:
         "rpe": pick(sc, ["rpe"]),
         "set_type": pick(sc, ["set_type"]),
         "reps_pending": pick(sc, ["reps_pending"]),
+        "technique_code": pick(sc, ["technique_code"]),
+        "anchor_set_number": pick(sc, ["anchor_set_number"]),
     }
     out["ok"] = all(out.get(k) for k in ["activity_id", "date_col", "exercise_id", "exercise_activity", "original_name", "set_exercise"])
     return out
@@ -137,6 +139,9 @@ def _load_rows_sql(sc: Dict[str, Any], *, bounded: bool, by_user: bool) -> str:
     # Modo Intensivo (092): série com reps pendentes fica fora até a confirmação.
     pending_filter = f" AND {sql_set_confirmed('s.' + q(sc['reps_pending']))}" if sc.get("reps_pending") else ""
     reps_expr = f"COALESCE(s.{q(sc['reps'])}, 0)" if sc.get("reps") else "0"
+    # #701: parciais fora de reps e reps x kg (a linha segue em `set_count`).
+    if sc.get("reps") and all(sc.get(k) for k in ("set_type", "technique_code", "anchor_set_number")):
+        reps_expr = f"CASE WHEN {sql_counts_in_rep_totals('s')} THEN {reps_expr} ELSE 0 END"
     weight_expr = f"COALESCE(s.{q(sc['weight'])}, 0)" if sc.get("weight") else "0"
     rpe_expr = f"s.{q(sc['rpe'])}" if sc.get("rpe") else "NULL"
     if sc.get("rpe") and sc.get("set_type"):

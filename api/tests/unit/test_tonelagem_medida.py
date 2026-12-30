@@ -13,16 +13,20 @@ from app.intelligence.dashboard import exposure_service as es
 from app.intelligence.dashboard import session_records as sr
 from app.intelligence.report import daily_breakdown as db
 from app.intelligence.report import markdown_report_service as mr
+from app.set_types import sql_counts_in_rep_totals
 
 REP_BASED = sm.sql_is_rep_based("es.measure")
 
 
 def test_predicado_da_tonelagem_exige_serie_de_reps():
-    assert lc.sql_counts_in_tonnage("NULL") == REP_BASED
+    in_totals = sql_counts_in_rep_totals("es")
+    assert lc.sql_counts_in_tonnage("NULL") == f"({REP_BASED} AND {in_totals})"
     com_convencao = lc.sql_counts_in_tonnage("eqex.load_convention")
     assert com_convencao.startswith("((eqex.load_convention IS NULL OR eqex.load_convention NOT IN (")
-    assert com_convencao.endswith(f" AND {REP_BASED})")
-    assert lc.sql_counts_in_tonnage("NULL", measure="s.measure") == sm.sql_is_rep_based("s.measure")
+    assert com_convencao.endswith(f" AND {REP_BASED} AND {in_totals})")
+    assert lc.sql_counts_in_tonnage("NULL", measure="s.measure", set_alias="s") == (
+        f"({sm.sql_is_rep_based('s.measure')} AND {sql_counts_in_rep_totals('s')})"
+    )
 
 
 def test_soma_e_excluidas_usam_o_mesmo_predicado():

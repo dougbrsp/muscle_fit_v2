@@ -78,6 +78,7 @@ from ...set_types import (
     TECHNIQUE_APPLICATION_SET_TYPES,
     normalize_set_type,
     sql_counts_for_rpe,
+    sql_counts_in_rep_totals,
     sql_is_technique_application,
     sql_not_preparatory,
     sql_set_confirmed,
@@ -260,7 +261,7 @@ SELECT
   COUNT(es.id)                                                      AS total_sets,
   SUM(CASE WHEN {_NOT_PREPARATORY} AND NOT {_IS_APPLICATION} THEN 1 ELSE 0 END) AS working_sets,
   SUM(CASE WHEN {_IS_APPLICATION} THEN 1 ELSE 0 END)                AS technique_sets,
-  SUM(CASE WHEN {_NOT_PREPARATORY} THEN COALESCE(es.reps, 0) ELSE 0 END) AS total_reps,
+  SUM(CASE WHEN {_NOT_PREPARATORY} AND {sql_counts_in_rep_totals('es')} THEN COALESCE(es.reps, 0) ELSE 0 END) AS total_reps,
   MAX(CASE WHEN {_NOT_PREPARATORY} THEN es.weight_kg ELSE NULL END) AS best_weight_kg,
   SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN es.rpe ELSE 0 END) AS rpe_sum,
   SUM(CASE WHEN {_RPE_COUNTS} AND es.rpe IS NOT NULL THEN 1 ELSE 0 END)      AS rpe_n

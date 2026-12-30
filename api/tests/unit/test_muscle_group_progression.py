@@ -181,7 +181,7 @@ CREATE TABLE activities (id INTEGER PRIMARY KEY, user_id INTEGER, local_date TEX
 CREATE TABLE exercises (id INTEGER PRIMARY KEY, activity_id INTEGER, mapping_id INTEGER, equipment_id INTEGER,
                         form_practice INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE exercise_sets (id INTEGER PRIMARY KEY, exercise_id INTEGER, set_number INTEGER,
-                            set_type TEXT, reps INTEGER, weight_kg REAL,
+                            set_type TEXT, reps INTEGER, weight_kg REAL, technique_code TEXT, anchor_set_number INTEGER,
                             measure TEXT NOT NULL DEFAULT 'reps', duration_seconds INTEGER,
                             reps_pending INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE exercise_legacy_id_map (old_exercise_id INTEGER, canonical_exercise_id INTEGER);
