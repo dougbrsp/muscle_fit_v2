@@ -61,7 +61,7 @@ from .domain.nutrition.energy_expenditure import (
 )
 from .domain.nutrition.subject import resolve_subject
 from .domain.nutrition.macro_swap import adjust_day_targets
-from .domain.nutrition.weekly_budget import complete_energy_kcal, day_balance, target_macros, week_days, week_report
+from .domain.nutrition.weekly_budget import complete_energy_kcal, day_balance, week_days, week_report
 from .intelligence.dashboard.time_windows import user_today_for
 from .nutrition_access import fetch_target_user, resolve_target_user
 from . import nutrition_adjustments as adjustments
@@ -90,6 +90,7 @@ from .nutrition_targets_service import (
     read_stored_energy,
     read_stored_tdee,
     read_stored_weight,
+    target_of,
 )
 from .request_models import ActivityCorrectionIn, NutritionDayIn
 from .security import Identity
@@ -145,12 +146,6 @@ def _iso(value: Any) -> Any:
 def _require_tables(cur: Any) -> None:
     require_nutrition_tables(cur)
     require_diary_tables(cur)
-
-
-def target_of(row: Optional[dict[str, Any]]):
-    if row is None:
-        return None
-    return target_macros(row.get("kcal"), row.get("protein_g"), row.get("carbs_g"), row.get("fat_g"), row.get("fiber_g"))
 
 
 def day_log_public(row: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:

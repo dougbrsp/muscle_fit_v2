@@ -1009,8 +1009,28 @@ export type MealPreview = {
   meal_slot: NutritionCode | null;
   items: MealItem[];
   totals: NutritionTotals;
+  /** #730: fatia da meta do dia. `null` = falha no cálculo; ausente = API anterior. */
+  target_share?: MealTargetShareData | null;
   engine_version: string;
 };
+
+/** Um nutriente da prévia (`weekly_budget.MealShareRow`): `before` = outras refeições do dia; `after` = before + meal. */
+export type MealShareRow = {
+  field: string;
+  target: number | null;
+  before: number;
+  meal: number;
+  after: number;
+  /** Frações da meta; `null` sem meta ou com meta 0. */
+  meal_share: number | null;
+  after_share: number | null;
+  remaining: number | null;
+  excess: number | null;
+  /** `false` = o valor é um mínimo (algum alimento sem o nutriente). */
+  before_complete: boolean;
+  meal_complete: boolean;
+};
+export type MealTargetShareData = { rows: MealShareRow[]; limitations: NutritionLimitation[] };
 
 /** Um nutriente do dia: meta, ingestão (mínimo se incompleta), falta e fração da meta (`weekly_budget.BalanceRow`). */
 export type BalanceRow = {
@@ -1024,6 +1044,9 @@ export type BalanceRow = {
   within_target: number | null;
   to_consume: number | null;
   excess: number | null;
+  /** #730: consumido do dia (sem refeição: 0 e verdadeiro). Ausentes = API anterior. */
+  consumed_share?: number | null;
+  consumed_complete?: boolean;
 };
 
 export type DayBalance = {

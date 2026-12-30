@@ -36,6 +36,7 @@ aluno; admin/PT para qualquer aluno, D-L). Tabelas ausentes: 503 citando a
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -49,12 +50,15 @@ from .db import get_conn
 from .db_helpers import connect_or_503
 from .domain.nutrition import ENGINE_VERSION, catalog, diary, meal_math, meal_parse
 from .domain.nutrition import labels as nutrition_labels
+from .domain.nutrition.macro_swap import adjust_day_targets
+from .domain.nutrition.weekly_budget import LIMIT_NO_DAY_TARGET, meal_target_share
 from .nutrition_access import can_log_food, can_log_portion, fetch_target_user, resolve_target_user
 from .nutrition_schema import has_recipe_tables, require_diary_tables, require_food_tables
 from .request_models import MealBodyIn, MealIn, MealItemIn, MealPreviewIn
 from .security import Identity
 
 router = APIRouter(prefix="/nutrition/meals", tags=["nutrition"])
+logger = logging.getLogger(__name__)
 
 MEALS = "meals"
 ITEMS = "meal_items"
@@ -640,9 +644,31 @@ def last_meal_time(identity: Identity = Depends(require_permission("nutricao.dia
     return {"time": _hhmm(linha.get("eaten_at")) if linha else None}
 
 
+def _target_share(
+    cur: Any, user_id: int, day: date, meal: meal_math.NutritionTotals, meal_id: Optional[int]
+) -> Optional[dict[str, Any]]:
+    """Quanto a refeição consome da meta GRAVADA do dia (a mesma do Diário: `macro_swap` sobre o total do dia já com
+    ela; dono da conta: `weekly_budget.meal_target_share`). Seção aditiva: falha = `None`."""
+    # Import local: o serviço de metas importa este módulo (via `nutrition_energy_service`).
+    from .nutrition_targets_service import read_targets, target_of
+
+    try:
+        gravadas = read_targets(cur, user_id, day, day)
+        meta = target_of(gravadas[0]) if gravadas else None
+        if meta is None:
+            return {"rows": [], "limitations": nutrition_labels.limitation_items([LIMIT_NO_DAY_TARGET])}
+        outras = day_totals([r for r in read_meal_rows(cur, user_id, day, day) if int(r["id"]) != meal_id])
+        total = meal_math.combine_totals([meal] if outras is None else [outras, meal])
+        ajustada, _ = adjust_day_targets(meta, total, day)
+        return {"rows": [linha.to_dict() for linha in meal_target_share(ajustada, outras, meal)], "limitations": []}
+    except Exception as erro:  # noqa: BLE001 - a prévia não cai por causa dela
+        logger.warning("nutrition.meal_target_share_failed error=%s", type(erro).__name__)
+        return None
+
+
 @router.post("/preview")
 def preview_meal(request: Request, payload: MealPreviewIn, identity: Identity = Depends(require_permission("nutricao.diario", "editar"))):
-    """Itens e totais pelo motor, sem gravar nada."""
+    """Itens, totais e a fatia da meta do dia pelo motor, sem gravar nada."""
     aluno = resolve_target_user(identity, permissions_for_request(request, identity), "nutricao.diario", "editar", payload.user_id)
     with _connect() as conn:
         with conn.cursor() as cur:
@@ -655,7 +681,8 @@ def preview_meal(request: Request, payload: MealPreviewIn, identity: Identity = 
                 existentes = {int(item["id"]): item for item in _meal_items(cur, payload.meal_id)}
             slot = payload.meal_slot or diary.PREVIEW_MEAL_SLOT.value
             itens = resolve_items(cur, identity, aluno, slot, payload.items, existentes)
-    totais = meal_math.sum_items([item.nutrition for item in itens])
+            totais = meal_math.sum_items([item.nutrition for item in itens])
+            fatia = _target_share(cur, aluno, payload.local_date, totais, payload.meal_id)  # por último
     return {
         "user_id": aluno,
         "local_date": payload.local_date.isoformat(),
@@ -664,6 +691,7 @@ def preview_meal(request: Request, payload: MealPreviewIn, identity: Identity = 
         "suggested_meal_slot": _suggested_slot(payload.eaten_at),
         "items": [item.public() for item in itens],
         "totals": totals_public(totais),
+        "target_share": fatia,
         "engine_version": ENGINE_VERSION,
     }
 

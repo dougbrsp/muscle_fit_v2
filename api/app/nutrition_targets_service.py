@@ -96,7 +96,7 @@ from .domain.nutrition.plan import (
     training_kcal_of_day,
     training_weekdays_from_template,
 )
-from .domain.nutrition.weekly_budget import week_days
+from .domain.nutrition.weekly_budget import target_macros, week_days
 from .domain.nutrition.strategy import Strategy
 from .domain.steps import daily_max
 from .domain.nutrition.subject import NAVY_SITE_FIELDS, Reading, ResolvedSubject, SubjectSeries, resolve_subject
@@ -1391,6 +1391,14 @@ def read_targets(cur: Any, user_id: int, date_from: date, date_to: date) -> list
     return list(cur.fetchall() or [])
 
 
+def target_of(row: Optional[dict[str, Any]]):
+    """Meta gravada (linha pública ou crua de `read_targets`, onde a kcal é `kcal_target`) como `MacroTargets`."""
+    if row is None:
+        return None
+    kcal = row["kcal"] if "kcal" in row else row.get("kcal_target")
+    return target_macros(kcal, row.get("protein_g"), row.get("carbs_g"), row.get("fat_g"), row.get("fiber_g"))
+
+
 def ensure_daily_targets(
     conn: Any,
     user_id: int,
@@ -1526,6 +1534,7 @@ __all__ = [
     "load_user_inputs",
     "read_targets",
     "settings_from_row",
+    "target_of",
     "target_row_public",
     "week_rows",
 ]
