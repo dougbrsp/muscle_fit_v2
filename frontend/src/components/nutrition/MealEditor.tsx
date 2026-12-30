@@ -20,11 +20,12 @@ import {
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconAlertTriangle, IconPhoto, IconSparkles, IconTrash } from '@tabler/icons-react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
 import { FavoriteShortcuts } from './FavoriteShortcuts';
 import { FoodRegistrationFlow } from './FoodRegistrationFlow';
 import { FoodSearch } from './FoodSearch';
 import { MealItemsTable, TotalsBadges, TotalsLine } from './MealCard';
+import { dayShare, MealTargetShare } from './MealTargetShare';
 import { QuickEntryItemRow } from './QuickEntryItemRow';
 import { useScannerOpen } from '@/lib/barcode-scanner-open';
 import {
@@ -40,8 +41,10 @@ import {
 } from '@/lib/nutrition-constants';
 import {
   createMeal,
+  diaryKeys,
   fetchFood,
   fetchLastMealTime,
+  fetchNutritionDay,
   foodKeys,
   lastMealTimeKey,
   nutritionErrorInfo,
@@ -393,13 +396,38 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
   }
   const corpoPreview: MealPreviewPayload | null = mealPreviewPayload(form, meal?.id);
   const [previewDebounced] = useDebouncedValue(corpoPreview ? JSON.stringify(corpoPreview) : null, ATRASO_DO_PREVIEW_MS);
+  // Sob `diaryKeys.all` e sem cache: a resposta depende também das outras refeições do dia (#730).
   const preview = useQuery({
-    queryKey: ['nutrition-meal-preview', previewDebounced],
+    queryKey: [...diaryKeys.all, 'meal-preview', previewDebounced],
+    gcTime: 0,
+    staleTime: 0,
     queryFn: () => previewMeal(JSON.parse(previewDebounced as string) as MealPreviewPayload),
     enabled: previewDebounced !== null,
     retry: false,
     placeholderData: keepPreviousData, // o bloco "Calculado pelo motor" não some durante o recálculo
   });
+
+  // Só lê o dia que o Diário já carregou (e acompanha a busca dele): o editor não pede nada.
+  const chaveDia = diaryKeys.day(form.local_date);
+  const dia = useQuery({ queryKey: chaveDia, queryFn: () => fetchNutritionDay(form.local_date), enabled: false, retry: false });
+  // Invalidado e ainda não refeito (o editor não busca): o valor em cache não vale.
+  // Assina o cache: o observador desabilitado não re-renderiza numa invalidação que ninguém refaz.
+  const lerVencido = () => queryClient.getQueryState(chaveDia)?.isInvalidated ?? false;
+  const diaVencido = useSyncExternalStore((avisar) => queryClient.getQueryCache().subscribe(avisar), lerVencido, lerVencido);
+  const temItens = form.items.length > 0;
+  const corpoAtual = corpoPreview ? JSON.stringify(corpoPreview) : null;
+  // Depois de zerar os itens, o placeholder ainda é o dos removidos: só volta a valer a prévia do corpo atual.
+  const semItensAntes = useRef(false);
+  if (!temItens) semItensAntes.current = true;
+  else if (corpoAtual === previewDebounced && preview.data && !preview.isPlaceholderData) semItensAntes.current = false;
+  const previaValida = temItens && !semItensAntes.current;
+  const fatiaDaPrevia = previaValida ? preview.data?.target_share : undefined;
+  // Em edição o dia já inclui a refeição: nunca serve de "antes".
+  const fatiaDoDia = meal === null && !fatiaDaPrevia && dia.data && !diaVencido ? dayShare(dia.data) : null;
+  const aguardandoFatia =
+    !fatiaDaPrevia &&
+    !fatiaDoDia &&
+    ((temItens && corpoPreview !== null && (!preview.data || !previaValida) && !preview.isError) || (meal === null && dia.fetchStatus === 'fetching'));
 
   const ultimaHora = useQuery({
     queryKey: lastMealTimeKey,
@@ -621,6 +649,16 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
             setForm((atual) => ({ ...atual, items: [...atual.items, novo] }));
           }}
         />
+
+        {/* Antes da busca: os resultados não podem empurrar os medidores para fora da tela. */}
+        {(meal === null || temItens) && (
+          <MealTargetShare
+            share={fatiaDaPrevia ?? fatiaDoDia}
+            empty={!fatiaDaPrevia}
+            stale={Boolean(fatiaDaPrevia) && (preview.isPlaceholderData || corpoAtual !== previewDebounced)}
+            loading={aguardandoFatia}
+          />
+        )}
 
         <FoodSearch
           isAdmin={false}
