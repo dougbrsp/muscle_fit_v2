@@ -357,6 +357,24 @@ def test_snapshot_sem_decisao_par_desconhecido_cai_em_9_e_rest_pause_sem_pausa_u
     assert params["pause_seconds"] == REST_PAUSE_DEFAULT_PAUSE_SECONDS == 15
 
 
+def test_pausa_inicial_do_rest_pause_tem_dono_e_nao_entra_na_prescricao():
+    """#701: 10 s fixos antes do 1o mini-bloco; `technique_parameters` nao muda."""
+    from app.domain.prescription import build_prescription
+    from app.domain.progression_engine import REST_PAUSE_INITIAL_PAUSE_SECONDS, TECHNIQUE_SOURCE_PLAN
+    from app.periodization import time_estimate
+
+    assert REST_PAUSE_INITIAL_PAUSE_SECONDS == 10
+    exportado = time_estimate.export_for_frontend()
+    assert exportado["rest_pause_initial_pause_seconds"] == REST_PAUSE_INITIAL_PAUSE_SECONDS
+    row = {"sets_count": 3, "advanced_technique": "rest_pause", "advanced_technique_duration_seconds": 25}
+    params = build_prescription(row)["advanced_technique_parameters"]
+    assert params == {
+        "technique_code": "rest_pause", "source": TECHNIQUE_SOURCE_PLAN, "sets_only": False,
+        "set_type": "rest_pause", "applications": 1, "pause_seconds": 25, "anchor": "LAST_WORKING_SET",
+        "planned_equivalent": 0.0, "target_rpe": 9, "continuous_clock": False,
+    }
+
+
 def test_snapshot_rest_pause_com_duracao_na_ficha_vale_a_da_ficha():
     from app.domain.prescription import build_prescription
 

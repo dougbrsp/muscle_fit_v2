@@ -64,7 +64,8 @@
     "default_estimated_reps": 10,
     "rest_when_undefined_seconds": 0,
     "rest_pause_technique_code": "rest_pause",
-    "rest_pause_default_pause_seconds": 15
+    "rest_pause_default_pause_seconds": 15,
+    "rest_pause_initial_pause_seconds": 10
   },
   "cardio_prescription": {
     "item_kind": "cardio",

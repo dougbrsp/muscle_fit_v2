@@ -174,15 +174,22 @@ function ensureUrl(jobId: string): Promise<string | null> {
   return pending.finally(notify);
 }
 
-/** Fala automática quando a avaliação/resumo fica pronto: uma única vez por `job_id`. */
-export async function speakWorkoutJob(jobId: string, enabled: { current: boolean }): Promise<void> {
+/**
+ * Fala automática quando a avaliação/resumo fica pronto: uma única vez por `job_id`.
+ * `blocked` (#701): técnica guiada aberta na tela, a fala não sai (o texto fica no card).
+ */
+export async function speakWorkoutJob(
+  jobId: string,
+  enabled: { current: boolean },
+  blocked?: { current: boolean },
+): Promise<void> {
   // Lê a preferência ATUAL (ref do hook), não a de quando a IA começou.
-  if (!enabled.current || autoplayed.has(jobId)) return;
+  if (!enabled.current || blocked?.current || autoplayed.has(jobId)) return;
   autoplayed.add(jobId);
   const url = await ensureUrl(jobId);
   if (!url) return;
-  if (!enabled.current) {
-    // Desligada durante o POST: não toca e permite tocar se ligar de novo.
+  if (!enabled.current || blocked?.current) {
+    // Desligada (ou técnica aberta) durante o POST: não toca e permite tocar depois.
     autoplayed.delete(jobId);
     return;
   }

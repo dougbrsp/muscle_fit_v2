@@ -28,10 +28,15 @@
 // - o fim do descanso/pausa avança UMA vez para a próxima série/etapa (o tempo
 //   é derivado de instantes, não de contador). Sem pausa, a etapa avança ao
 //   confirmar o registro.
+//
+// Etapas guiadas (#701: rest-pause e família além da falha; o drop set segue o
+// fluxo acima): a pausa vencida ESPERA o toque e o registro nasce com as reps,
+// o RPE e a carga lançados na execução (nada de reps iniciais).
 
 import {
   getAdvancedTechniqueApplicationNoun,
   getAdvancedTechniqueCatalog,
+  getAdvancedTechniqueSetType,
   getAdvancedTechniqueStretchGuidance,
   getAdvancedTechniqueStretchMessage,
   type AdvancedTechniqueCatalogItem,
@@ -82,6 +87,12 @@ export type IntensiveProfile = {
   initialReps: number;
   /** Alvo de reps do item ("8-12"), mostrado separado do registro; null = sem alvo. */
   repsTarget: string | null;
+  /** #701: etapas guiadas (espera o toque e lança o registro na execução). */
+  guidedStages: boolean;
+  /** Pausa antes da 1ª etapa, para `createIntensiveStages`; 0 = a etapa abre na hora. */
+  initialPauseSeconds: number;
+  /** Aceita etapa além das da ficha (`ADD_STAGE`). */
+  allowsExtraStage: boolean;
 };
 
 /** `advanced_technique_parameters` da prescrição (`progression_engine.technique_parameters`). */
@@ -156,6 +167,16 @@ export function intensiveStageKindOf(item: Pick<AdvancedTechniqueCatalogItem, 'f
   return null;
 }
 
+// Só valem para técnicas de etapas (o bloco FST-7/GVT não usa o reducer das etapas).
+// Pelo código, e não por campo no estado: o snapshot antigo vale sem migração.
+function isGuidedStageTechnique(techniqueCode: string): boolean {
+  return getAdvancedTechniqueSetType(techniqueCode) !== 'drop_set';
+}
+
+function acceptsExtraStage(techniqueCode: string): boolean {
+  return getAdvancedTechniqueSetType(techniqueCode) === 'rest_pause';
+}
+
 /**
  * Perfil do Modo Intensivo para a técnica do item, ou null quando o item
  * segue o fluxo normal (sem técnica, técnica ainda sem tela, família não
@@ -204,6 +225,16 @@ export function resolveIntensiveProfile(params: {
         ? { kind: 'technique_pause', seconds: pause }
         : { kind: 'none' }
       : { kind: 'item_rest', seconds: Math.max(0, Math.floor(params.itemRestSeconds)) };
+  const staged = isTechniqueStageKind(stageKind);
+  const allowsExtraStage = staged && acceptsExtraStage(code);
+  // Drop set: a pausa de troca da ficha, como sempre. Rest-pause: a do motor.
+  const initialPauseSeconds = !staged
+    ? 0
+    : allowsExtraStage
+      ? motorConstants.time_estimate.rest_pause_initial_pause_seconds
+      : isGuidedStageTechnique(code)
+        ? 0
+        : (pause ?? 0);
 
   return {
     techniqueCode: code,
@@ -220,6 +251,9 @@ export function resolveIntensiveProfile(params: {
     // Reps iniciais: alvo do protocolo quando o servidor envia; senão o espelho `SET_LOGGER_FALLBACK_REPS`.
     initialReps: positiveInt(technique?.target_reps) ?? SET_LOGGER_FALLBACK_REPS,
     repsTarget: params.repsTarget?.trim() || null,
+    guidedStages: staged && isGuidedStageTechnique(code),
+    initialPauseSeconds,
+    allowsExtraStage,
   };
 }
 
@@ -1205,14 +1239,17 @@ export function intensiveStageRecordPayload(
 // ---------------------------------------------------------------------------
 
 /**
- * - PAUSA_INICIAL: pausa prescrita entre a série âncora e a etapa 1 (rest-pause;
- *   `initialPauseSeconds` de `createIntensiveStages`), sem registro editável;
- *   avança à etapa 1 ao zerar (`PAUSE_EXPIRED`), ao confirmar ou ao pular.
+ * - PAUSA_INICIAL: pausa entre a série âncora e a etapa 1
+ *   (`initialPauseSeconds` de `createIntensiveStages`), sem registro editável;
+ *   termina ao confirmar ou pular (drop set: também ao zerar, `PAUSE_EXPIRED`).
  * - ETAPA: "Mini-bloco/Drop X de Y" com a carga da etapa e "Concluir".
- * - TRANSICAO: registro da etapa que acabou editável; com `pause` (rest-pause:
- *   a prescrita; drop set: a "Pausa (segundos)" da ficha) avança ao zerar a
- *   contagem; sem pausa (ou na última etapa) avança ao confirmar.
- * - CONCLUIDA: todas as etapas registradas.
+ * - TRANSICAO: registro da etapa que acabou editável; com `pause` (a
+ *   prescrita; no drop set, a "Pausa (segundos)" da ficha). Pausa vencida: o
+ *   drop set avança sozinho; etapa guiada fica "pronta" (`intensiveStagesReady`)
+ *   até o toque. Sem pausa (ou na última etapa) avança ao confirmar.
+ * - CONCLUIDA: todas as etapas registradas. Na família além da falha a última
+ *   etapa vem direto para cá; no rest-pause ela fica na TRANSICAO, para concluir
+ *   ou pedir mais um mini-bloco (`ADD_STAGE`).
  */
 export const INTENSIVE_STAGE_PHASES = ['ETAPA', 'TRANSICAO', 'CONCLUIDA', 'PAUSA_INICIAL'] as const;
 export type IntensiveStagePhase = (typeof INTENSIVE_STAGE_PHASES)[number];
@@ -1238,7 +1275,24 @@ export type IntensiveStagesState = {
 };
 
 export type IntensiveStagesEvent =
-  | { type: 'COMPLETE_STAGE'; clientKey: string; setNumber: number; now: number; planned: IntensivePlannedLoad; pauseSeconds: number | null }
+  | {
+      type: 'COMPLETE_STAGE';
+      clientKey: string;
+      setNumber: number;
+      now: number;
+      planned: IntensivePlannedLoad;
+      pauseSeconds: number | null;
+      /**
+       * Lançados na execução: só as etapas guiadas leem (o drop set ignora). Sem
+       * `reps` > 0 o evento é ignorado; `rpe` ausente = o RPE-alvo, null = sem RPE;
+       * `weightKg` ausente = a planejada.
+       */
+      reps?: number | null;
+      rpe?: number | null;
+      weightKg?: number | null;
+    }
+  /** Mais uma etapa depois da última (rest-pause); a pausa conta do fim da anterior. */
+  | { type: 'ADD_STAGE'; now: number; pauseSeconds: number | null }
   | RecordEvent
   /** Contagem da pausa zerada (`restKey` amarra o evento à pausa). */
   | { type: 'PAUSE_EXPIRED'; now: number; restKey?: string }
@@ -1258,7 +1312,7 @@ export function createIntensiveStages(params: {
   anchorSetNumber: number | null;
   totalStages: number;
   now: number;
-  /** Pausa antes da etapa 1 (rest-pause: `intensiveRestSeconds(profile)`); vazia/0 = começa na etapa. */
+  /** Pausa antes da etapa 1 (`profile.initialPauseSeconds`); vazia/0 = começa na etapa. */
   initialPauseSeconds?: number | null;
   /** Início da pausa inicial (fim da série âncora); padrão `now`. */
   initialPauseStartedAt?: number | null;
@@ -1307,7 +1361,9 @@ export function intensiveStagesReducer(state: IntensiveStagesState, event: Inten
     case 'COMPLETE_STAGE': {
       if (state.phase !== 'ETAPA' || state.currentStage > state.totalStages) return state;
       if (state.records.some((record) => record.clientKey === event.clientKey)) return state;
-      const record = newRecord({
+      const guided = isGuidedStageTechnique(state.techniqueCode);
+      if (guided && !positiveInt(event.reps)) return state;
+      const base = newRecord({
         index: state.currentStage,
         setNumber: event.setNumber,
         clientKey: event.clientKey,
@@ -1315,14 +1371,27 @@ export function intensiveStagesReducer(state: IntensiveStagesState, event: Inten
         planned: event.planned,
         now: event.now,
       });
+      // Os lançados passam pela mesma validação da edição; a revisão continua 0 (vão no POST).
+      const record: IntensiveSetRecord = guided
+        ? {
+            ...base,
+            ...editPatch(base, {
+              type: 'UPDATE_RECORD',
+              clientKey: base.clientKey,
+              reps: event.reps,
+              rpe: event.rpe,
+              weightKg: event.weightKg,
+            }),
+          }
+        : base;
       const isLast = state.currentStage >= state.totalStages;
       const seconds = isLast ? 0 : (positiveInt(event.pauseSeconds) ?? 0);
       return {
         ...state,
         records: [...state.records, record],
         currentStage: state.currentStage + 1,
-        phase: 'TRANSICAO',
-        transitionKey: record.clientKey,
+        phase: isLast && guided && !acceptsExtraStage(state.techniqueCode) ? 'CONCLUIDA' : 'TRANSICAO',
+        transitionKey: isLast && guided && !acceptsExtraStage(state.techniqueCode) ? null : record.clientKey,
         pause: seconds > 0 ? restOf(record.clientKey, event.now, seconds) : null,
         adjustment: null,
         phaseSince: event.now,
@@ -1336,7 +1405,23 @@ export function intensiveStagesReducer(state: IntensiveStagesState, event: Inten
     case 'EDIT_SENT':
       return applyRecordEvent(state, event);
 
+    case 'ADD_STAGE': {
+      // Só na transição depois da última: o 2º toque seguido já não passa aqui.
+      if (!acceptsExtraStage(state.techniqueCode) || state.currentStage <= state.totalStages) return state;
+      const previous = intensiveStageTransitionRecord(state);
+      if (!previous) return state;
+      const seconds = positiveInt(event.pauseSeconds) ?? 0;
+      const executedAt = parseCompletedAt(previous.completedAt) ?? event.now;
+      return {
+        ...state,
+        totalStages: state.totalStages + 1,
+        pause: seconds > 0 ? restOf(previous.clientKey, executedAt, seconds) : null,
+        phaseSince: event.now,
+      };
+    }
+
     case 'PAUSE_EXPIRED':
+      if (isGuidedStageTechnique(state.techniqueCode)) return state;
       if ((state.phase !== 'TRANSICAO' && state.phase !== 'PAUSA_INICIAL') || !state.pause) return state;
       if (event.restKey !== undefined && event.restKey !== state.pause.key) return state;
       if (event.now < state.pause.endsAt) return state;
@@ -1396,13 +1481,50 @@ export function intensiveStagePauseRemainingSeconds(state: Pick<IntensiveStagesS
   return state.pause ? pauseRemainingSeconds(state.pause.endsAt, now) : 0;
 }
 
+/**
+ * Etapa guiada com a pausa vencida, esperando o toque (`CONFIRM_STAGE` abre a
+ * etapa). No drop set é sempre false (a pausa vencida avança sozinha).
+ */
+export function intensiveStagesReady(
+  state: Pick<IntensiveStagesState, 'techniqueCode' | 'phase' | 'pause'>,
+  now: number,
+): boolean {
+  return (
+    isGuidedStageTechnique(state.techniqueCode) &&
+    (state.phase === 'TRANSICAO' || state.phase === 'PAUSA_INICIAL') &&
+    state.pause != null &&
+    now >= state.pause.endsAt
+  );
+}
+
+/** Última etapa registrada e a técnica aceita mais uma: oferecer concluir (`CONFIRM_STAGE`) ou `ADD_STAGE`. */
+export function intensiveStagesCanAdd(
+  state: Pick<IntensiveStagesState, 'techniqueCode' | 'phase' | 'currentStage' | 'totalStages'>,
+): boolean {
+  return state.phase === 'TRANSICAO' && state.currentStage > state.totalStages && acceptsExtraStage(state.techniqueCode);
+}
+
+/**
+ * As etapas guardadas ainda seguram o item aberto, mesmo com os contadores da
+ * ficha completos? `sheetTotal` = etapas da ficha (`techniqueStageTarget`).
+ * Segura: registro a confirmar, pausa e execução de etapa extra.
+ */
+export function intensiveStagesHoldItem(
+  state: Pick<IntensiveStagesState, 'phase' | 'currentStage'> | null | undefined,
+  sheetTotal: number,
+): boolean {
+  if (!state) return false;
+  return state.phase === 'TRANSICAO' || (state.phase === 'ETAPA' && state.currentStage > sheetTotal);
+}
+
 /** "Mini-bloco X de Y" / "Drop X de Y" da etapa em execução/a seguir. */
 export function intensiveStagesLabel(state: Pick<IntensiveStagesState, 'techniqueCode' | 'currentStage' | 'totalStages'>): string {
   return intensiveStepLabel(state.techniqueCode, Math.min(state.currentStage, state.totalStages), state.totalStages);
 }
 
-/** Pausa vencida com a tela fechada avança UMA vez. */
+/** Pausa vencida com a tela fechada avança UMA vez (drop set); etapa guiada espera o toque. */
 export function normalizeIntensiveStages(state: IntensiveStagesState, now: number): IntensiveStagesState {
+  if (isGuidedStageTechnique(state.techniqueCode)) return state;
   if ((state.phase === 'TRANSICAO' || state.phase === 'PAUSA_INICIAL') && state.pause && state.pause.endsAt <= now) return nextStage(state, now);
   return state;
 }
@@ -1424,8 +1546,9 @@ function isStoredStages(value: unknown): value is IntensiveStagesState {
  * Estado das etapas a partir do snapshot local + linhas da técnica no servidor
  * (`technique_code` + `anchor_set_number`). Com snapshot desta técnica e
  * âncora: confirma a gravação pela `client_key`/`set_number` e mantém as
- * edições não enviadas e a pausa (vencida avança uma vez). Sem snapshot:
- * reconstrói a posição pelas linhas gravadas. Não há snapshot de etapa no
+ * edições não enviadas e a pausa (vencida: ver `normalizeIntensiveStages`). Sem
+ * snapshot: reconstrói a posição pelas linhas gravadas. Etapa guiada: o total
+ * maior que o da ficha (mini-bloco extra) é preservado. Não há snapshot de etapa no
  * formato antigo (a pausa vivia no componente): nada a migrar.
  */
 export function reconcileIntensiveStages(params: {
@@ -1435,7 +1558,7 @@ export function reconcileIntensiveStages(params: {
   totalStages: number;
   serverSets: ReadonlyArray<IntensiveServerSet>;
   now: number;
-  /** Ver `createIntensiveStages`; só vale sem snapshot e sem etapa no servidor (pausa vencida avança uma vez). */
+  /** Ver `createIntensiveStages`; só vale sem snapshot e sem etapa no servidor. */
   initialPauseSeconds?: number | null;
   initialPauseStartedAt?: number | null;
 }): IntensiveStagesState {
@@ -1450,17 +1573,20 @@ export function reconcileIntensiveStages(params: {
     )
     .sort((a, b) => a.set_number - b.set_number);
   const stored = params.stored;
+  const guided = isGuidedStageTechnique(profile.techniqueCode);
   if (isStoredStages(stored) && stored.techniqueCode === profile.techniqueCode && stored.anchorSetNumber === params.anchorSetNumber) {
     const records = stored.records.map((value) => {
       const record = migrateRecord(value) ?? (value as IntensiveSetRecord);
       const hit = server.find((set) => (set.client_key && set.client_key === record.clientKey) || set.set_number === record.setNumber);
       return hit ? confirmFromServer(record, hit) : record;
     });
-    return normalizeIntensiveStages({ ...stored, totalStages: base.totalStages, initial: base.initial, records }, now);
+    const totalStages = guided ? Math.max(base.totalStages, stored.totalStages) : base.totalStages;
+    return normalizeIntensiveStages({ ...stored, totalStages, initial: base.initial, records }, now);
   }
   if (server.length === 0) return normalizeIntensiveStages(base, now);
   const records = server.map((set, i) => recordFromServer(set, i + 1));
-  return nextStage({ ...base, records, currentStage: records.length + 1 }, now);
+  const totalStages = guided ? Math.max(base.totalStages, records.length) : base.totalStages;
+  return nextStage({ ...base, totalStages, records, currentStage: records.length + 1 }, now);
 }
 
 // ---------------------------------------------------------------------------

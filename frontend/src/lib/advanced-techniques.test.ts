@@ -48,7 +48,7 @@ describe('fallback local (antes da API responder)', () => {
     ['gvt', 'working', false, 'Série', 'GVT (German Volume Training)'],
     ['forced_reps', 'forced_rep', true, 'Repetição extra', 'Repetições forçadas'],
     ['negative_reps', 'forced_rep', true, 'Repetição extra', 'Negativas'],
-    ['partial_reps', 'forced_rep', true, 'Repetição extra', 'Parciais'],
+    ['partial_reps', 'forced_rep', true, 'Série parcial', 'Parciais'],
     ['cheat_reps', 'forced_rep', true, 'Repetição extra', 'Cheat reps'],
   ])('%s -> set_type %s, extra reps %s, "%s", "%s"', (code, setType, extraReps, noun, label) => {
     expect(getAdvancedTechniqueSetType(code)).toBe(setType);
@@ -68,6 +68,12 @@ describe('fallback local (antes da API responder)', () => {
     }
     expect(getAdvancedTechniqueDescription('gvt')).toContain(String(rule.protocol_reps_by_code.gvt));
     expect(getAdvancedTechniqueDefaultSetsCount('drop_set')).toBeNull();
+  });
+
+  it('parciais são descritas como séries depois da falha (#701)', () => {
+    expect(getAdvancedTechniqueDescription('partial_reps')).toBe(
+      'Após a falha na última série, faça as séries parciais (amplitude reduzida), com intervalo entre elas.',
+    );
   });
 
   it('código desconhecido/nulo não quebra', () => {

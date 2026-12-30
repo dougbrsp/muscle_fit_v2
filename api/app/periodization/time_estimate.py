@@ -49,6 +49,7 @@ from typing import Any, Callable, Final, Iterable, Mapping, Optional, TypedDict
 from ..domain import cardio_prescription
 from ..domain.progression_engine import (
     REST_PAUSE_DEFAULT_PAUSE_SECONDS,
+    REST_PAUSE_INITIAL_PAUSE_SECONDS,
     REST_PAUSE_TECHNIQUE_CODE,
     technique_pause_seconds,
 )
@@ -249,6 +250,8 @@ def export_for_frontend() -> dict[str, int]:
         # Dono: `domain/progression_engine.py` (pausa padrao do rest-pause).
         "rest_pause_technique_code": REST_PAUSE_TECHNIQUE_CODE,
         "rest_pause_default_pause_seconds": REST_PAUSE_DEFAULT_PAUSE_SECONDS,
+        # So a tela consome; a estimativa de tempo nao soma a pausa inicial.
+        "rest_pause_initial_pause_seconds": REST_PAUSE_INITIAL_PAUSE_SECONDS,
     }
 
 

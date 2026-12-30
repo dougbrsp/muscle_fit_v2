@@ -413,48 +413,515 @@ test('FST-7 offline: editar durante o descanso de uma serie ainda na fila envia 
   await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
 });
 
-test('rest-pause: pausa prescrita antes da etapa 1, RPE gravado por etapa, recarregar na pausa retoma e pular etapa nao grava', async ({ page }) => {
-  api.useRestPauseSeed();
+/** Item 7004 (1 serie de trabalho + 2 etapas guiadas, #701) na tela da serie ancora. */
+async function openStaged(page: Page, technique: 'rest_pause' | 'partial_reps' = 'rest_pause') {
+  api.useRestPauseSeed(technique);
   await seedOnly(page, 7004);
   await page.goto('/modo-treino/');
   await page.getByTestId('briefing-start').click();
   await skipWarmupIfShown(page);
-  await logSet(page, 10, 30, MOCK_TARGET_RPE);
-  await expect.poll(() => api.setsOf(504).length).toBe(1);
-  // A serie base abre as etapas SEM o descanso do item: a tela vai direto para a pausa prescrita da tecnica.
-  // Pausa prescrita ANTES da primeira etapa; recarregar nela retoma a pausa (nao pula para a etapa).
-  await expect(page.getByTestId('intensive-stage-rest')).toBeVisible();
-  await expect(page.getByTestId('intensive-pause-remaining')).toBeVisible();
-  await page.reload();
-  await expect(page.getByTestId('intensive-pause-remaining')).toBeVisible({ timeout: 20_000 });
-  expect(api.setsOf(504)).toHaveLength(1);
+  await expect(page.getByTestId('set-save')).toBeVisible();
+}
 
-  await tap(page.getByTestId('intensive-stage-confirm')); // "Pular pausa"
-  await expect(page.getByTestId('intensive-application-label')).toContainText('1 de 2');
+/** O mesmo item com um exercicio depois dele (o Supino, pulado para o fim): ha descanso apos a tecnica. */
+async function openStagedWithNext(page: Page) {
+  api.useRestPauseSeed();
+  await page.addInitScript((session) => {
+    if (window.localStorage.getItem('e2e-seeded-only')) return;
+    window.localStorage.setItem('musclefit.workout-mode-session', JSON.stringify(session));
+    window.localStorage.setItem('e2e-seeded-only', '1');
+  }, { ...LEGACY_SESSION, advanced_mode: true, cancelled_exercise_ids: [7002, 7003], skipped_exercise_ids: [7001] });
+  await page.goto('/modo-treino/');
+  await page.getByTestId('briefing-start').click();
+  await skipWarmupIfShown(page);
+  await expect(page.getByTestId('set-save')).toBeVisible();
+}
+
+/** Lanca repeticoes e RPE na tela da etapa e conclui. */
+async function completeStage(page: Page, reps: number, rpe: number) {
+  const inputs = page.getByTestId('intensive-stage-entry').locator('input');
+  await inputs.nth(0).fill(String(reps));
+  await inputs.nth(1).fill(String(rpe));
   await tap(page.getByTestId('intensive-application-complete'));
+}
 
-  // Etapa 1 gravada COM RPE; a transicao deixa editar o RPE (PATCH) e mostra a pausa da proxima.
-  await expect.poll(() => api.setsOf(504).length).toBe(2);
-  const stageRow = api.setsOf(504).find((s) => s.set_number === 2);
-  expect(Number(stageRow?.body.rpe)).toBe(MOCK_TARGET_RPE);
-  await expect(page.getByTestId('intensive-pause-remaining')).toBeVisible();
-  const rpe = await fieldValue(page, 'RPE');
-  await tap(page.getByRole('button', { name: 'Diminuir RPE' }));
-  await expect
-    .poll(() => api.patches.find((p) => p.exerciseId === '504' && p.setNumber === 2)?.body.rpe, { timeout: 20_000 })
-    .toBeLessThan(rpe);
+/** O exercicio fecha na propria tela, sem recarga: sai do "Seguindo..." para o descanso de troca ou o fim da ficha. */
+async function expectExerciseClosed(page: Page) {
+  await expect(page.getByTestId('rest-clock').or(page.getByText('Ficha concluída!'))).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('intensive-stages-done')).toHaveCount(0);
+  await expect(page.getByTestId('intensive-stage-rest')).toHaveCount(0);
+  await expect(page.getByTestId('technique-label')).toHaveCount(0);
+}
 
-  // Etapa 2 pulada: avanca sem gravar nada.
+/** Linhas gravadas nas etapas do item 7004 (sem a serie ancora). */
+function stageBodies() {
+  return api
+    .setsOf(504)
+    .sort((a, b) => a.set_number - b.set_number)
+    .slice(1)
+    .map((stored) => stored.body);
+}
+
+/** Um POST aceito por `client_key` e nenhum 409. */
+function expectOnePostPerSet(count: number) {
+  const accepted = api.setPosts.filter((p) => p.status === 200).map((p) => p.client_key);
+  expect(accepted).toHaveLength(count);
+  expect(new Set(accepted).size).toBe(count);
+  expect(api.setPosts.filter((p) => p.status === 409)).toHaveLength(0);
+}
+
+test('rest-pause: aviso na ultima serie, pausa de 10 s que sobrevive a recarga e nao avanca sozinha', async ({ page }) => {
+  await page.clock.install();
+  await openStaged(page);
+  await expect(page.getByTestId('technique-final-warning')).toContainText('rest-pause de 2 mini-blocos');
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+
+  // Pausa inicial do motor (10 s), nao a da ficha (20 s) nem o descanso do item (60 s).
+  const remaining = page.getByTestId('intensive-pause-remaining');
+  await expect(remaining).toHaveText(/^0:(0\d|10)$/);
+  // Recarrega com 5 s ja corridos: leitura unica (sem nova tentativa) pega uma pausa que recomecasse.
+  await page.clock.fastForward(5_000);
+  await page.reload();
+  await expect(remaining).toBeVisible({ timeout: 20_000 });
+  expect(await remaining.textContent()).toMatch(/^(Pronto|0:0[0-5])$/);
+
+  await page.clock.fastForward(60_000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(remaining).toHaveText('Pronto');
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('intensive-application')).toHaveCount(0);
+
+  await page.reload();
+  await expect(remaining).toHaveText('Pronto', { timeout: 20_000 });
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('intensive-application')).toHaveCount(0);
+  await expect(page.getByTestId('intensive-stage-confirm')).toContainText('Iniciar mini-bloco 1 de 2');
   await tap(page.getByTestId('intensive-stage-confirm'));
-  await expect(page.getByTestId('intensive-application-label')).toContainText('2 de 2');
+  await expect(page.getByTestId('intensive-application-label')).toContainText('Mini-bloco 1 de 2');
+  expect(api.setsOf(504)).toHaveLength(1);
+});
+
+test('rest-pause: "Concluir" travado sem repeticoes, um POST por mini-bloco com o lancado e pular nao grava', async ({ page }) => {
+  await openStaged(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm')); // "Iniciar agora"
+
+  await expect(page.getByTestId('intensive-prescribed-target')).toHaveText(`Alvo da etapa: RPE ${MOCK_TARGET_RPE}`);
+  await expect(page.getByTestId('intensive-application-complete')).toBeDisabled();
+  await expect(page.getByTestId('intensive-reps-hint')).toBeVisible();
+  await completeStage(page, 4, 9);
+
+  await expect.poll(() => api.setsOf(504).length).toBe(2);
+  expect(stageBodies()[0]).toMatchObject({ reps: 4, rpe: 9, set_type: 'rest_pause', technique_code: 'rest_pause', anchor_set_number: 1 });
+  // Entre mini-blocos vale a pausa da ficha (20 s).
+  await expect(page.getByTestId('intensive-pause-remaining')).toHaveText(/^0:(1\d|20)$/);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect(page.getByTestId('intensive-application-label')).toContainText('Mini-bloco 2 de 2');
   await tap(page.getByTestId('intensive-skip-application'));
   await expect(page.getByTestId('intensive-application')).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
-  // Sem ponto de sincronizacao alem do indicador: exige a contagem estavel por varios ciclos (POST tardio da etapa pulada falharia).
   await expectStableCount(() => api.setsOf(504).length, 2);
-  const posts = new Map<string, number>();
-  for (const post of api.setPosts.filter((p) => p.status === 200)) posts.set(post.client_key, (posts.get(post.client_key) ?? 0) + 1);
-  expect(Array.from(posts.values()).every((count) => count === 1)).toBe(true);
+  expectOnePostPerSet(2);
+  expect(api.patches).toHaveLength(0); // o lancado ja vai no POST
+});
+
+test('rest-pause: "Mais um mini-bloco" grava o terceiro, sobrevive a recarga e "Concluir" fecha o exercicio', async ({ page }) => {
+  await openStaged(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await completeStage(page, 4, 9);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await completeStage(page, 3, 9);
+
+  await expect(page.getByTestId('intensive-stage-confirm')).toContainText('Concluir');
+  await tap(page.getByTestId('intensive-stage-add'));
+  await expect(page.getByTestId('intensive-pause-remaining')).toHaveText(/^0:(1\d|20)$/);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect(page.getByTestId('intensive-application-label')).toContainText('Mini-bloco 3 de 3');
+  await page.reload();
+  await expect(page.getByTestId('intensive-application-label')).toContainText('Mini-bloco 3 de 3', { timeout: 20_000 });
+  await completeStage(page, 2, 9.5);
+  await expect.poll(() => api.setsOf(504).length).toBe(4);
+  expect(stageBodies()[2]).toMatchObject({ reps: 2, rpe: 9.5, anchor_set_number: 1 });
+
+  // Recarregar antes da resposta reenviaria (idempotente): espera a tela confirmar o registro.
+  await expect(page.getByTestId('intensive-sync-saving')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('intensive-stage-add')).toBeVisible({ timeout: 20_000 });
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expectExerciseClosed(page);
+  await page.reload();
+  await expect(page.getByText('Ficha concluída!')).toBeVisible({ timeout: 20_000 });
+  await expectStableCount(() => api.setsOf(504).length, 4);
+  expectOnePostPerSet(4);
+});
+
+test('series parciais: sem pausa antes da 1a, intervalo da ficha entre elas e o exercicio termina na 2a', async ({ page }) => {
+  await openStaged(page, 'partial_reps');
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await expect(page.getByTestId('intensive-application-label')).toContainText('Série parcial 1 de 2');
+  await expect(page.getByTestId('intensive-pause')).toHaveCount(0);
+  await completeStage(page, 6, 9);
+  await expect(page.getByTestId('intensive-pause-remaining')).toHaveText(/^0:(1\d|20)$/);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await completeStage(page, 5, 9);
+
+  await expectExerciseClosed(page);
+  await expect(page.getByTestId('intensive-stage-add')).toHaveCount(0);
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
+  await expectStableCount(() => api.setsOf(504).length, 3);
+  expect(stageBodies().map((body) => body.reps)).toEqual([6, 5]);
+  expectOnePostPerSet(3);
+});
+
+// #701: "Encerrar"/"Pular" com a etapa anterior ainda por salvar seguram o exercicio ate o registro sair.
+for (const [name, leave] of [
+  ['"Encerrar" na pausa', async (page: Page) => tap(page.getByTestId('intensive-application-end-technique'))],
+  [
+    '"Pular" a ultima etapa',
+    async (page: Page) => {
+      await tap(page.getByTestId('intensive-stage-confirm'));
+      await tap(page.getByTestId('intensive-skip-application'));
+    },
+  ],
+] as const) {
+  test(`rest-pause: ${name} com o POST da etapa em voo so fecha (com resumo) depois de salvar`, async ({ page }) => {
+    api.useAiSeed();
+    await openStaged(page);
+    await logSet(page, 10, 30, MOCK_TARGET_RPE);
+    await tap(page.getByTestId('intensive-stage-confirm'));
+    await expect.poll(() => api.setsOf(504).length).toBe(1);
+    const release = api.holdSetPosts();
+    await completeStage(page, 4, 9);
+    await leave(page);
+    await expect(page.getByTestId('intensive-stages-done')).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('rest-clock')).toHaveCount(0);
+    expect(api.summaries).toEqual([]);
+    release();
+    await expectExerciseClosed(page);
+    await expect.poll(() => api.summaries).toEqual([2]);
+    await expectStableCount(() => api.setsOf(504).length, 2);
+    expectOnePostPerSet(2);
+  });
+}
+
+test('rest-pause: POST da ultima etapa demorando, "Seguir sem esperar" faz a transicao sem perder nem duplicar', async ({ page }) => {
+  api.useAiSeed();
+  await openStagedWithNext(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await completeStage(page, 4, 9);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect.poll(() => api.setsOf(504).length).toBe(2);
+  const release = api.holdSetPosts();
+  await completeStage(page, 3, 9);
+  await tap(page.getByTestId('intensive-stage-confirm')); // "Concluir"
+
+  const skipWait = page.getByRole('button', { name: 'Seguir sem esperar' });
+  await expect(page.getByTestId('intensive-stages-done')).toBeVisible();
+  await expect(skipWait).toHaveCount(0);
+  // Recarregada, o envio interrompido vira erro; "Tentar de novo" volta a esperar e a saida reaparece.
+  await page.reload();
+  await expect(page.getByTestId('intensive-sync-error')).toBeVisible({ timeout: 20_000 });
+  await expect(skipWait).toHaveCount(0);
+  await tap(page.getByTestId('workout-action-bar').getByRole('button', { name: 'Tentar de novo' }));
+  await expect(skipWait).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('intensive-application-skip-exercise')).toBeVisible();
+  await expect(page.getByTestId('intensive-application-end-technique')).toHaveCount(0);
+  await expect(page.getByTestId('intensive-application-swap')).toHaveCount(0);
+  await skipWait.dblclick();
+  await expect(page.getByTestId('rest-clock')).toBeVisible();
+  await expectExerciseClosed(page);
+  await expect.poll(() => api.summaries.length).toBe(1);
+  expect(api.setsOf(504)).toHaveLength(2);
+
+  // Recarga com o registro ainda em voo: nada se perde e o fim nao roda de novo.
+  await page.reload();
+  release();
+  await expect.poll(() => api.setsOf(504).length).toBe(3);
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
+  await expectStableCount(() => api.setsOf(504).length, 3);
+  expect(api.summaries).toHaveLength(1);
+  expect(api.setPosts.filter((p) => p.status === 409)).toHaveLength(0);
+});
+
+test('rest-pause: registro recusado segura o exercicio (tambem depois de recarregar) ate "Tentar de novo"', async ({ page }) => {
+  api.useAiSeed();
+  await openStaged(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect.poll(() => api.setsOf(504).length).toBe(1);
+  api.failNextSetPosts(99, 422);
+  await completeStage(page, 4, 9);
+  await expect(page.getByTestId('intensive-sync-error')).toBeVisible();
+  await tap(page.getByTestId('intensive-application-end-technique'));
+  await expect(page.getByTestId('intensive-stages-done')).toContainText('Falta salvar');
+  expect(api.summaries).toEqual([]);
+
+  const refused = () => api.setPosts.filter((p) => p.status === 422).length;
+  const before = refused();
+  await page.reload();
+  await expect(page.getByTestId('intensive-stages-done')).toContainText('Falta salvar', { timeout: 20_000 });
+  // O reenvio automatico da carga precisa ser recusado antes de liberar, senao ele salva sozinho.
+  await expect.poll(refused, { timeout: 20_000 }).toBeGreaterThan(before);
+  api.failNextSetPosts(0);
+  await tap(page.getByTestId('workout-action-bar').getByRole('button', { name: 'Tentar de novo' }));
+  await expectExerciseClosed(page);
+  await expect.poll(() => api.summaries).toEqual([2]);
+  await expectStableCount(() => api.setsOf(504).length, 2);
+});
+
+// Recusa que chega depois de "Seguir sem esperar": o fim ja rodou, o item reabre com o envio pendente.
+const refusedAfterSkipWait = [
+  {
+    name: '"Concluir" no mini-bloco extra',
+    stages: 3,
+    status: 422,
+    // Duas etapas salvas, "Mais um mini-bloco" e o POST da 3a preso.
+    async leave(page: Page) {
+      await completeStage(page, 4, 9);
+      await tap(page.getByTestId('intensive-stage-confirm'));
+      await completeStage(page, 3, 9);
+      await expect.poll(() => api.setsOf(504).length).toBe(3);
+      await tap(page.getByTestId('intensive-stage-add'));
+      await tap(page.getByTestId('intensive-stage-confirm'));
+      await expect(page.getByTestId('intensive-application-label')).toContainText('Mini-bloco 3 de 3');
+      const release = api.holdSetPosts();
+      await completeStage(page, 2, 9);
+      await tap(page.getByTestId('intensive-stage-confirm'));
+      return release;
+    },
+  },
+  {
+    name: '"Encerrar" com a 1a etapa em voo',
+    stages: 1,
+    status: 409,
+    async leave(page: Page) {
+      const release = api.holdSetPosts();
+      await completeStage(page, 4, 9);
+      await tap(page.getByTestId('intensive-application-end-technique'));
+      return release;
+    },
+  },
+] as const;
+
+for (const { name, stages, status, leave } of refusedAfterSkipWait) {
+  test(`rest-pause: ${name}, "Seguir sem esperar" e recusa: o item reabre, "Tentar de novo" salva e o treino encerra`, async ({ page }) => {
+    api.useAiSeed();
+    await openStaged(page);
+    await logSet(page, 10, 30, MOCK_TARGET_RPE);
+    await tap(page.getByTestId('intensive-stage-confirm'));
+    const release = await leave(page);
+    await page.getByRole('button', { name: 'Seguir sem esperar' }).dblclick({ timeout: 20_000 });
+    await expectExerciseClosed(page);
+
+    api.failNextSetPosts(99, status);
+    release();
+    await expect(page.getByTestId('intensive-stages-done')).toContainText('Falta salvar');
+    await expect(page.getByTestId('intensive-sync-error')).toBeVisible();
+    // Registro nao enviado: "Trocar" o deixaria sem reenvio.
+    await expect(page.getByTestId('intensive-application-skip-exercise')).toBeVisible();
+    await expect(page.getByTestId('intensive-application-swap')).toHaveCount(0);
+
+    api.failNextSetPosts(0);
+    await tap(page.getByTestId('workout-action-bar').getByRole('button', { name: 'Tentar de novo' }));
+    await expectExerciseClosed(page);
+    // O fim roda de novo, com o resumo completo.
+    await expect.poll(() => api.summaries.at(-1)).toBe(stages + 1);
+    await expectStableCount(() => api.setsOf(504).length, stages + 1);
+    const accepted = api.setPosts.filter((p) => p.status === 200).map((p) => p.client_key);
+    expect(accepted).toHaveLength(stages + 1);
+    expect(new Set(accepted).size).toBe(stages + 1);
+
+    await expect(page.getByText('Ficha concluída!')).toBeVisible({ timeout: 20_000 });
+    await tap(page.getByRole('button', { name: 'Encerrar treino', exact: true }));
+    await page.getByRole('button', { name: 'Confirmar encerramento' }).click();
+    await expect.poll(() => api.finishCount()).toBe(1);
+  });
+}
+
+/** Item reaberto pela recusa: "Tentar de novo" (do item ou do aviso da fila) salva a etapa (uma linha so) e o treino encerra. */
+async function retryRefusedStageAndFinish(page: Page, from: 'workout-action-bar' | 'sync-indicator' = 'workout-action-bar') {
+  await expect(page.getByTestId('intensive-stages-done')).toContainText('Falta salvar', { timeout: 40_000 });
+  await expect(page.getByTestId('intensive-sync-error')).toBeVisible();
+  api.failNextSetPosts(0);
+  await tap(page.getByTestId(from).getByRole('button', { name: 'Tentar de novo' }));
+  await expectExerciseClosed(page);
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
+  await expectStableCount(() => api.setsOf(504).length, 2);
+  await expect(page.getByText('Ficha concluída!')).toBeVisible({ timeout: 20_000 });
+  await tap(page.getByRole('button', { name: 'Encerrar treino', exact: true }));
+  await page.getByRole('button', { name: 'Confirmar encerramento' }).click();
+  await expect.poll(() => api.finishCount()).toBe(1);
+}
+
+test('rest-pause: "Seguir sem esperar", recarga com o POST em voo e recusa no reenvio: o item reabre e o treino encerra', async ({ page }) => {
+  await openStaged(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect.poll(() => api.setsOf(504).length).toBe(1);
+  const release = api.holdSetPosts();
+  await completeStage(page, 4, 9);
+  await tap(page.getByTestId('intensive-application-end-technique'));
+  await page.getByRole('button', { name: 'Seguir sem esperar' }).dblclick({ timeout: 20_000 });
+  await expectExerciseClosed(page);
+
+  await page.reload();
+  await expect(page.getByText('Ficha concluída!').or(page.getByTestId('rest-clock'))).toBeVisible({ timeout: 20_000 });
+  api.failNextSetPosts(99, 422);
+  release();
+  await retryRefusedStageAndFinish(page);
+});
+
+for (const from of ['workout-action-bar', 'sync-indicator'] as const) {
+test(`rest-pause: "Encerrar" sem rede e recusa da fila ao voltar, reenvio por ${from}: o item reabre, salva e o treino encerra`, async ({ page, context }) => {
+  await openStaged(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect.poll(() => api.setsOf(504).length).toBe(1);
+  api.setNetworkDown(true);
+  await context.setOffline(true);
+  await completeStage(page, 4, 9);
+  await tap(page.getByTestId('intensive-application-end-technique'));
+  await expectExerciseClosed(page);
+  await expect(page.getByTestId('sync-indicator')).toContainText('aguardando envio');
+
+  api.failNextSetPosts(99, 422);
+  api.setNetworkDown(false);
+  await context.setOffline(false);
+  await retryRefusedStageAndFinish(page, from);
+});
+}
+
+for (const where of ['na serie do proximo exercicio', 'no descanso de troca'] as const) {
+  test(`rest-pause: recusa depois de "Seguir sem esperar", ${where}, nao troca a tela; o item volta depois`, async ({ page }) => {
+    await openStagedWithNext(page);
+    await logSet(page, 10, 30, MOCK_TARGET_RPE);
+    await tap(page.getByTestId('intensive-stage-confirm'));
+    const release = api.holdSetPosts();
+    await completeStage(page, 4, 9);
+    await tap(page.getByTestId('intensive-application-end-technique'));
+    await page.getByRole('button', { name: 'Seguir sem esperar' }).dblclick({ timeout: 20_000 });
+    await expect(page.getByTestId('rest-clock')).toBeVisible();
+
+    const leaveRest = async () => {
+      await page.getByRole('button', { name: /^(Continuar|Pular descanso)/ }).first().click();
+      const briefing = page.getByTestId('briefing-start');
+      await expect(briefing.or(page.getByTestId('set-save')).first()).toBeVisible();
+      if (await briefing.isVisible()) await briefing.click();
+      await skipWarmupIfShown(page);
+      await expect(page.getByTestId('set-save')).toBeVisible();
+    };
+    const reps = page.locator('input[inputmode="numeric"]').first();
+    // O "Pular descanso" ignora o toque colado no "Seguir sem esperar".
+    await page.waitForTimeout(1000);
+    if (where === 'na serie do proximo exercicio') {
+      await leaveRest();
+      await reps.fill('7');
+    }
+
+    api.failNextSetPosts(99, 422);
+    const refused = () => api.setPosts.filter((p) => p.status === 422).length;
+    release();
+    await expect.poll(refused).toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+    if (where === 'no descanso de troca') {
+      await expect(page.getByTestId('rest-clock')).toBeVisible();
+      await leaveRest();
+    } else {
+      await expect(reps).toHaveValue('7');
+    }
+    await expect(page.getByTestId('intensive-stages-done')).toHaveCount(0);
+
+    // Recarregada, continua no exercicio em que estava.
+    api.failNextSetPosts(99, 422);
+    await page.reload();
+    await expect(page.getByTestId('set-save')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('intensive-stages-done')).toHaveCount(0);
+
+    // Sair do exercicio atual ("Pular") traz o recusado, ainda pendente.
+    await page.getByTestId('execution-skip').click();
+    await page.getByRole('dialog').getByRole('button').filter({ hasNotText: /^$/ }).first().click();
+    await expect(page.getByTestId('intensive-stages-done')).toContainText('Falta salvar', { timeout: 20_000 });
+    await expect(page.getByTestId('intensive-sync-error')).toBeVisible();
+    api.failNextSetPosts(0);
+    await tap(page.getByTestId('workout-action-bar').getByRole('button', { name: 'Tentar de novo' }));
+    await expectExerciseClosed(page);
+    await expectStableCount(() => api.setsOf(504).length, 2);
+  });
+}
+
+test('series parciais: recarregar com o ultimo registro em voo mantem o exercicio aberto e o fim roda uma vez', async ({ page }) => {
+  api.useAiSeed();
+  await openStaged(page, 'partial_reps');
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await completeStage(page, 6, 9);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect.poll(() => api.setsOf(504).length).toBe(2);
+  const release = api.holdSetPosts();
+  await completeStage(page, 5, 9);
+  await expect(page.getByTestId('intensive-stages-done')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByTestId('intensive-stages-done')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('rest-clock')).toHaveCount(0);
+  expect(api.summaries).toEqual([]);
+  release();
+  await expectExerciseClosed(page);
+  await expect.poll(() => api.summaries).toEqual([3]);
+  await expectStableCount(() => api.setsOf(504).length, 3);
+
+  // Carregado com tudo salvo: o fim nao roda de novo.
+  await page.reload();
+  await expect(page.getByTestId('rest-clock').or(page.getByText('Ficha concluída!'))).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1500);
+  expect(api.summaries).toEqual([3]);
+});
+
+for (const [name, leave] of [
+  ['"Encerrar"', ['intensive-application-end-technique']],
+  ['"Pular" os dois mini-blocos', ['intensive-skip-application', 'intensive-skip-application']],
+] as const) {
+  test(`rest-pause: a analise da ultima serie, ainda em voo no ${name}, aparece no descanso seguinte`, async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem('musclefit.workout-mode-per-set-ai-enabled', 'true'));
+    api.useAiSeed();
+    const release = api.holdEvaluations();
+    await openStagedWithNext(page);
+    await logSet(page, 10, 30, MOCK_TARGET_RPE);
+    await tap(page.getByTestId('intensive-stage-confirm'));
+    for (const button of leave) await tap(page.getByTestId(button));
+    await expect(page.getByTestId('rest-clock')).toBeVisible({ timeout: 20_000 });
+    release();
+    await expect(page.getByLabel('Avaliação da IA')).toContainText('Analise mock da ultima serie.');
+  });
+}
+
+test('series parciais sem rede: tudo na fila e, ao voltar, um POST por serie sem 409 nem perda', async ({ page, context }) => {
+  await openStaged(page, 'partial_reps');
+  api.setNetworkDown(true);
+  await context.setOffline(true);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await completeStage(page, 6, 9);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await completeStage(page, 5, 9);
+  await expectExerciseClosed(page);
+  await expect(page.getByTestId('sync-indicator')).toContainText('aguardando envio');
+  // Na fila do aparelho: criacao do exercicio + 3 series.
+  await expect.poll(async () => (await idbKeys(page)).filter((k) => k.startsWith('op_queue/v1:1:op:')).length).toBe(4);
+
+  api.setNetworkDown(false);
+  await context.setOffline(false);
+  await expect.poll(() => api.setsOf(504).length, { timeout: 40_000 }).toBe(3);
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
+  await expectStableCount(() => api.setsOf(504).length, 3);
+  expect(api.setsOf(504).map((set) => set.set_number).sort()).toEqual([1, 2, 3]);
+  expect(stageBodies()).toMatchObject([
+    { reps: 6, rpe: 9, anchor_set_number: 1 },
+    { reps: 5, rpe: 9, anchor_set_number: 1 },
+  ]);
+  expectOnePostPerSet(3);
 });
 
 test('troca de equipamento pelo nome na tela da serie do bloco intensivo (#244): abre o seletor e o nome passa a ser o novo', async ({ page }) => {
