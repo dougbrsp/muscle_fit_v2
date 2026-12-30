@@ -35,7 +35,6 @@ from .progression_engine import (
     SKIP,
 )
 from .progression_status_labels import EXERCISE_PROGRESSION_LABELS
-from .training_history import ExerciseExecution
 from ..set_types import is_working_set
 
 UNKNOWN = "unknown"
@@ -76,20 +75,21 @@ DECISION_LABELS = {
 
 
 def summarize_last_execution(
-    execution: Optional[ExerciseExecution],
+    executed_sets: Optional[Sequence[Any]],
     *,
     local_date: Any = None,
     activity_id: Optional[int] = None,
     equipment_name: Optional[str] = None,
+    scope: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
-    """Resumo da ultima execucao, ou `None` quando nao houve nenhuma.
+    """Resumo das series da ultima execucao, ou `None` sem nenhuma.
 
     So series de TRABALHO entram nos numeros: aquecimento e aplicacao de
     tecnica nao dizem nada sobre "como foi" e inflariam a contagem. As series
     aparecem todas na lista (com o tipo), porque o usuario quer ver o que
     fez - mas `working_sets`/`top_weight_kg` so contam as de trabalho.
     """
-    if execution is None:
+    if not executed_sets:
         return None
     sets = [
         {
@@ -100,7 +100,7 @@ def summarize_last_execution(
             "rpe": float(item.rpe) if item.rpe is not None else None,
             "is_working": is_working_set(item.set_type),
         }
-        for item in execution.sets
+        for item in executed_sets
     ]
     trabalho = [item for item in sets if item["is_working"]]
     pesos = [item["weight_kg"] for item in trabalho if item["weight_kg"] is not None]
@@ -110,6 +110,7 @@ def summarize_last_execution(
         "activity_id": activity_id,
         "local_date": local_date.isoformat() if hasattr(local_date, "isoformat") else local_date,
         "equipment_name": equipment_name,
+        "scope": scope,
         "sets": sets,
         "working_sets": len(trabalho),
         "top_weight_kg": max(pesos) if pesos else None,
@@ -117,42 +118,6 @@ def summarize_last_execution(
         "reps_max": max(reps) if reps else None,
         "top_rpe": max(rpes) if rpes else None,
     }
-
-
-def find_last_execution(
-    sessions: Sequence[Any],
-    *,
-    exercise_id: Optional[int],
-    workout_plan_exercise_id: Optional[int] = None,
-) -> Optional[tuple[Any, ExerciseExecution]]:
-    """A execucao MAIS RECENTE deste exercicio nas sessoes dadas.
-
-    `sessions` vem do `TrainingHistoryRepository` em ordem cronologica
-    CRESCENTE - por isso a varredura e de tras para frente.
-
-    O casamento e por `exercise_id` CANONICO do catalogo, nunca por nome: o
-    nome do exercicio na ficha e o do historico divergem quando o catalogo e
-    renomeado, e o mesmo exercicio em outro equipamento continua sendo o
-    mesmo exercicio (e justamente o que o usuario quer comparar). A sessao em
-    que a ficha ATUAL foi executada e ignorada via
-    `workout_plan_exercise_id`: "ultima execucao" quer dizer a anterior a
-    esta, nunca a linha que esta sendo executada agora.
-    """
-    if exercise_id is None:
-        return None
-    for session in reversed(list(sessions)):
-        for execution in session.exercises:
-            if execution.exercise_id != int(exercise_id):
-                continue
-            if (
-                workout_plan_exercise_id is not None
-                and execution.workout_plan_exercise_id == int(workout_plan_exercise_id)
-            ):
-                continue
-            if not execution.sets:
-                continue
-            return session, execution
-    return None
 
 
 # ---------------------------------------------------------------------------

@@ -247,7 +247,7 @@ def test_resumo_conta_so_series_de_trabalho_mas_lista_todas():
     execucao = _execucao(
         sets=[_set(1, "warmup", 15, 20), _set(2, "working", 10, 40, 8), _set(3, "working", 8, 42.5, 9)]
     )
-    resumo = briefing.summarize_last_execution(execucao, local_date=date(2026, 9, 10), activity_id=77)
+    resumo = briefing.summarize_last_execution(execucao.sets, local_date=date(2026, 9, 10), activity_id=77)
     assert len(resumo["sets"]) == 3
     assert resumo["working_sets"] == 2
     assert resumo["top_weight_kg"] == 42.5
@@ -258,33 +258,6 @@ def test_resumo_conta_so_series_de_trabalho_mas_lista_todas():
 
 def test_resumo_de_execucao_inexistente_e_none():
     assert briefing.summarize_last_execution(None) is None
-
-
-def test_ultima_execucao_e_a_mais_recente_do_mesmo_exercicio():
-    sessions = [
-        _sessao(1, date(2026, 9, 1), [_execucao(sets=[_set(1, "working", 10, 30)])]),
-        _sessao(2, date(2026, 9, 5), [_execucao(exercise_id=99, sets=[_set(1, "working", 10, 99)])]),
-        _sessao(3, date(2026, 9, 8), [_execucao(sets=[_set(1, "working", 10, 40)])]),
-    ]
-    session, execucao = briefing.find_last_execution(sessions, exercise_id=10)
-    assert session.activity_id == 3
-    assert execucao.sets[0].weight_kg == Decimal("40")
-
-
-def test_a_propria_linha_da_ficha_em_execucao_nao_conta_como_ultima_execucao():
-    """"Ultima execucao" e a ANTERIOR a esta - nunca a sessao de hoje, que o
-    usuario acabou de comecar a partir da mesma linha da ficha."""
-    sessions = [
-        _sessao(1, date(2026, 9, 1), [_execucao(wpe_id=500, sets=[_set(1, "working", 10, 30)])]),
-        _sessao(2, date(2026, 9, 8), [_execucao(wpe_id=777, sets=[_set(1, "working", 10, 40)])]),
-    ]
-    session, _ = briefing.find_last_execution(sessions, exercise_id=10, workout_plan_exercise_id=777)
-    assert session.activity_id == 1
-
-
-def test_exercicio_sem_historico_nenhum():
-    assert briefing.find_last_execution([], exercise_id=10) is None
-    assert briefing.find_last_execution([_sessao(1, date(2026, 9, 1), [])], exercise_id=None) is None
 
 
 # ---------------------------------------------------------------------------
@@ -376,6 +349,14 @@ RESPOSTAS_COMPLETAS = {
             "photo_url": "https://app.musclefit.com.br/equipment/9.jpg",
         }
     ],
+    "AS global_equipment_id": [
+        {"exercise_id": 5, "activity_id": 9, "local_date": date(2026, 9, 8), "global_equipment_id": 9,
+         "load_convention": None}
+    ],
+    "SELECT set_number, set_type, reps, weight_kg, rpe FROM exercise_sets": [
+        {"set_number": 1, "set_type": "working", "reps": 10, "weight_kg": Decimal("40"), "rpe": Decimal("9")}
+    ],
+    "SELECT name FROM equipment WHERE id": [{"name": "Banco supino reto"}],
     "FROM progression_group_states": [
         {
             "phase": "F2",
@@ -399,19 +380,11 @@ TRILHAS = _trilhas(
 )
 
 
-def _montar(monkeypatch, respostas, *, plano=PLANO, sessions=(), disparos=None, autogen_real=False, tracks=None):
+def _montar(monkeypatch, respostas, *, plano=PLANO, disparos=None, autogen_real=False, tracks=None):
     cursor = FakeCursor(respostas)
-
-    class _Repo:
-        def __init__(self, conn):
-            pass
-
-        def fetch_last_completed_sessions(self, user_id, n):
-            return list(sessions)
 
     monkeypatch.setattr(route.services, "get_workout_plan", lambda plan_id, user_id=None: plano)
     monkeypatch.setattr(route, "transaction", fake_transaction(cursor))
-    monkeypatch.setattr(route, "TrainingHistoryRepository", _Repo)
     # Trilhas dubladas no dono da leitura (`progression_state.load_tracks`); o
     # briefing resolve a do par com `progression_engine.resolve_track`.
     monkeypatch.setattr(progression_state, "load_tracks", lambda conn, user_id: dict(tracks or TRILHAS))
@@ -429,8 +402,7 @@ def _montar(monkeypatch, respostas, *, plano=PLANO, sessions=(), disparos=None, 
 
 
 def test_briefing_entrega_tudo_o_que_a_tela_precisa_numa_chamada(monkeypatch):
-    sessions = [_sessao(9, date(2026, 9, 8), [_execucao(wpe_id=500, sets=[_set(1, "working", 10, 40, 9)])])]
-    _montar(monkeypatch, RESPOSTAS_COMPLETAS, sessions=sessions)
+    _montar(monkeypatch, RESPOSTAS_COMPLETAS)
 
     resposta = route.get_exercise_briefing(3, 777, identity=IDENTIDADE)
 
@@ -443,6 +415,9 @@ def test_briefing_entrega_tudo_o_que_a_tela_precisa_numa_chamada(monkeypatch):
     assert resposta["prescription"]["advanced_technique"] == "drop_set"
     assert resposta["prescription"]["effective_rpe_ceiling"] == 9
     assert resposta["last_execution"]["top_weight_kg"] == 40.0
+    assert (resposta["last_execution"]["scope"], resposta["last_execution"]["equipment_name"]) == (
+        "equipment", "Banco supino reto"
+    )
     # Sem exposicao comparavel (o cursor falso nao devolve historico): sem
     # veredito de desempenho. A decisao do motor sai como AJUSTE.
     assert resposta["performance"]["comparable"] is False
@@ -636,7 +611,8 @@ def test_exercicio_sem_equipamento_resolvido_cai_no_nome_da_ficha(monkeypatch):
 
 def test_exercicio_sem_historico_anterior_responde_sem_comparacao(monkeypatch):
     plano = {"exercises": [dict(PLANO["exercises"][0], prescription={"sets_count": 3})]}
-    _montar(monkeypatch, RESPOSTAS_COMPLETAS, plano=plano, sessions=[])
+    sem_historico = {k: v for k, v in RESPOSTAS_COMPLETAS.items() if k != "AS global_equipment_id"}
+    _montar(monkeypatch, sem_historico, plano=plano)
     resposta = route.get_exercise_briefing(3, 777, identity=IDENTIDADE)
     assert resposta["last_execution"] is None
     assert resposta["performance"]["status"] == "INSUFFICIENT_DATA"
@@ -696,7 +672,6 @@ def test_ambiente_sem_as_tabelas_de_progressao_devolve_track_nulo_em_vez_de_500(
 
     monkeypatch.setattr(route.services, "get_workout_plan", lambda plan_id, user_id=None: PLANO)
     monkeypatch.setattr(route, "transaction", fake_transaction(cursor))
-    monkeypatch.setattr(route, "TrainingHistoryRepository", lambda conn: type("R", (), {"fetch_last_completed_sessions": lambda self, u, n: []})())
 
     resposta = route.get_exercise_briefing(3, 777, identity=IDENTIDADE)
     assert resposta["track"] is None
@@ -704,15 +679,11 @@ def test_ambiente_sem_as_tabelas_de_progressao_devolve_track_nulo_em_vez_de_500(
 
 
 def test_falha_ao_ler_o_historico_nao_impede_o_briefing(monkeypatch):
-    class RepoQuebrado:
-        def __init__(self, conn):
-            pass
-
-        def fetch_last_completed_sessions(self, user_id, n):
-            raise RuntimeError("timeout do banco")
+    def _quebra(*args, **kwargs):
+        raise RuntimeError("timeout do banco")
 
     _montar(monkeypatch, RESPOSTAS_COMPLETAS)
-    monkeypatch.setattr(route, "TrainingHistoryRepository", RepoQuebrado)
+    monkeypatch.setattr(route.services, "select_previous_session", _quebra)
     resposta = route.get_exercise_briefing(3, 777, identity=IDENTIDADE)
     assert resposta["last_execution"] is None
     # A decisao do motor continua valendo como ajuste de hoje.
@@ -874,3 +845,46 @@ def test_rota_peso_livre_sai_sem_codigo_de_contexto(monkeypatch):
 
     assert resposta["performance"]["equipment_context_code"] is None
     assert resposta["track"]["working_load_kg"] == 40.0  # trilha sem academia, como antes
+
+
+def test_rota_passa_a_sessao_atual_e_a_maquina_da_ficha_ao_seletor(monkeypatch):
+    """#714: o id da maquina e o `gym_equipment.id` do item (55), nao o global (9)."""
+    chamadas = []
+
+    def _gravar(cur, exercise_id, **kwargs):
+        chamadas.append((kwargs["equipment_id"], kwargs["exclude_activity_id"]))
+        return None, "", [], "", ""
+
+    _montar(monkeypatch, RESPOSTAS_COMPLETAS)
+    monkeypatch.setattr(route.services, "select_previous_session", _gravar)
+    route.get_exercise_briefing(3, 777, session_id=123, identity=IDENTIDADE)
+    assert chamadas == [(55, 123), (None, 123)]
+
+
+_PARAMETROS = {"applications": 2, "pause_seconds": 60}
+
+
+@pytest.mark.parametrize(
+    "tecnica, parametros, duracao, deload, esperado",
+    [
+        ("rest_pause", _PARAMETROS, 20, False, (_PARAMETROS, 20)),
+        ("rest_pause", None, 20, False, (None, 20)),
+        (None, None, None, False, (None, None)),
+        ("rest_pause", _PARAMETROS, 20, True, (None, None)),
+    ],
+    ids=["com_parametros", "so_duracao", "sem_tecnica", "deload_retira"],
+)
+def test_briefing_repassa_a_pausa_da_tecnica(monkeypatch, tecnica, parametros, duracao, deload, esperado):
+    item = PLANO["exercises"][0]
+    prescricao = {
+        **item["prescription"], "advanced_technique": tecnica, "advanced_technique_parameters": parametros,
+    }
+    plano = {**PLANO, "exercises": [
+        {**item, "advanced_technique_duration_seconds": duracao, "prescription": prescricao}
+    ]}
+    _montar(monkeypatch, RESPOSTAS_COMPLETAS, plano=plano)
+    monkeypatch.setattr(route, "_deload", lambda *args: {"active": deload, "source": None, "period": None})
+
+    resposta = route.get_exercise_briefing(3, 777, identity=IDENTIDADE)["prescription"]
+
+    assert (resposta["advanced_technique_parameters"], resposta["advanced_technique_duration_seconds"]) == esperado

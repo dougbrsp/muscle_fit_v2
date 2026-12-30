@@ -30,6 +30,7 @@ Até a entrega 4, a ficha de força congelava a carga da âncora (top set) na cr
 - **(b) Leitura do e1RM na sessão.** `workout_sessions._strength_current_e1rm` lê o e1RM atual por par (`exposure_service.current_e1rm_by_pair`). A janela é do dono `strength/live.py`, `e1rm_window_end(local_date, started_at)`: termina na véspera do dia da sessão, com `local_date` tendo prioridade (aceita `date`, `datetime` ou ISO); a rota só consome. Par sem e1RM fica fora e a sessão usa a carga congelada da ficha. O teto de RPE no GET é o mesmo do POST (`effective_intensity.resolve_for_logged_exercise`, com o overlay de segurança de hoje), então GET e POST dão a mesma carga; se a leitura da intensidade (`effective_intensity.resolve_for_logged_exercise`) ou a do e1RM falhar, o GET fica sem e1RM e usa a carga congelada da ficha; nunca calcula carga sem teto.
 - **(c) Predicado de série de força.** `strength/history.py` é o dono de "esta execução vem de item de ficha com plano por série" (`set_plan_json IS NOT NULL`, via `exercises.workout_plan_exercise_id`): `sql_counts_for_hypertrophy_progression`, `sql_progression_reference`, `is_strength_item`, `current_item_is_strength`. Treino livre não é de força.
 - **(d) Leitores filtrados** (sem a sessão de força): veredito e lote de progressão, painel sem progressão (stall), progressões por sessão e sessões recentes da IA (`exposure_service.py`, `progression_service.py`) e a busca da curva por objetivo (`analytics._exercise_progress_match_sql` com `with_goal=True`; o ramo `with_goal=False`, do recorde, não é filtrado). **Não filtrados** (mantêm a sessão de força): e1RM, recorde, recuperação, painel de força e `_last_execution` do briefing.
+  - **Atualização (30/12/2026, #714):** o `_last_execution` do briefing deixou de ficar sem filtro. Passa por `services.select_previous_session`, a mesma escolha de `GET /exercises/last-session-sets`, e segue a regra (e): só filtra o histórico de força quando o item atual não é de força (`sql_progression_reference(strength_item=...)`). A lista "Não filtrados" acima vale até essa data.
 - **(e) Sessão anterior e briefing.** `GET /exercises/last-session-sets` (`services.get_last_session_sets`) e o veredito do briefing (`get_exposures_between(strength_item=...)`, `EXPOSURES_STRENGTH_ITEM_SQL_TEMPLATE`) só filtram o histórico de força quando o item atual não é de força.
 - **(f) Versão.** `ENGINE_VERSION` passa a `strength_v1.2`.
 
@@ -39,7 +40,7 @@ Até a entrega 4, a ficha de força congelava a carga da âncora (top set) na cr
 - Duas sessões no mesmo dia não se enxergam.
 - A classificação de força lê a linha viva do item da ficha (`set_plan_json IS NOT NULL`). Se o plano for limpo depois, o histórico daquele item volta à progressão de hipertrofia.
 - Se o mesmo exercício aparecer duas vezes na sessão, vence a primeira.
-- O `_last_execution` do briefing não é filtrado.
+- ~~O `_last_execution` do briefing não é filtrado.~~ **Resolvido na #714 (30/12/2026):** o briefing usa a mesma sessão anterior de `last-session-sets` e filtra o histórico de força só quando o item não é de força; ver a nota em (d).
 - Uma ficha gerada antes desta versão tem a top set congelada sem carga. Na sessão, o recálculo resolve isso quando há e1RM.
 
 ## Impacto em produção

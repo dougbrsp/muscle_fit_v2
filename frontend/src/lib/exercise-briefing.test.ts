@@ -16,6 +16,8 @@ import {
   adjustmentText,
   performanceBadge,
   performanceExplanation,
+  firstTimeText,
+  lastExecutionTitle,
   summarizeLastExecution,
 } from './exercise-briefing';
 import type {
@@ -377,5 +379,47 @@ describe('briefingContextLabel (#188)', () => {
     expect(briefingContextLabel({ ...DESEMPENHO, equipment_context_code: null })).toBeNull();
     expect(briefingContextLabel(DESEMPENHO)).toBeNull();
     expect(briefingContextLabel(null)).toBeNull();
+  });
+});
+
+describe('treino anterior em outra máquina (#714)', () => {
+  const ultimo = (extra: Partial<BriefingLastExecution>): BriefingLastExecution => ({
+    activity_id: 1,
+    local_date: '2026-10-01',
+    equipment_name: 'MTS Iso-Lateral Incline Press',
+    sets: [],
+    working_sets: 3,
+    top_weight_kg: 40,
+    reps_min: 10,
+    reps_max: 12,
+    top_rpe: 9,
+    ...extra,
+  });
+
+  it('título nos quatro casos, sem nome e em resposta antiga', () => {
+    expect(lastExecutionTitle(ultimo({ scope: 'equipment' }), true)).toBe('Treino anterior');
+    expect(lastExecutionTitle(ultimo({ scope: 'exercise' }), true)).toBe(
+      'Treino anterior em outra máquina (MTS Iso-Lateral Incline Press)',
+    );
+    expect(lastExecutionTitle(ultimo({ scope: 'exercise' }), false)).toBe(
+      'Treino anterior (MTS Iso-Lateral Incline Press)',
+    );
+    expect(lastExecutionTitle(ultimo({ scope: 'exercise', equipment_name: null }), true)).toBe(
+      'Treino anterior',
+    );
+    expect(lastExecutionTitle(ultimo({ scope: 'exercise', equipment_name: null }), false)).toBe('Treino anterior');
+    expect(lastExecutionTitle(ultimo({}), true)).toBe('Treino anterior');
+  });
+
+  it('frase de máquina nova não contradiz o desempenho neste equipamento', () => {
+    const outra = ultimo({ scope: 'exercise' });
+    expect(firstTimeText(null, null, true)).toBe('Primeira vez que você faz este exercício por aqui.');
+    expect(firstTimeText(outra, null, true)).toBe('Sem treino anterior nesta máquina.');
+    expect(firstTimeText(outra, DESEMPENHO, true)).toBe('');
+    expect(firstTimeText(outra, { ...DESEMPENHO, comparable_exposures: 0 }, true)).toBe('Sem treino anterior nesta máquina.');
+    expect(firstTimeText(outra, null, false)).toBe('');
+    expect(firstTimeText(ultimo({ scope: 'equipment' }), null, true)).toBe('');
+    expect(firstTimeText(ultimo({ scope: 'exercise', equipment_name: null }), null, true)).toBe('');
+    expect(firstTimeText(ultimo({}), null, true)).toBe('');
   });
 });

@@ -296,6 +296,37 @@ export function getAdvancedTechniqueStretchMessage(
   return muscle ? `Alongue o músculo ${muscle}` : guidance;
 }
 
+// Singular/plural das etapas depois da última série (#701).
+const UPCOMING_STAGE_WORDS: Record<string, readonly [string, string]> = {
+  rest_pause: ['mini-bloco', 'mini-blocos'],
+  partial_reps: ['série parcial', 'séries parciais'],
+  forced_reps: ['repetição forçada', 'repetições forçadas'],
+  negative_reps: ['repetição negativa', 'repetições negativas'],
+  cheat_reps: ['cheat rep', 'cheat reps'],
+};
+
+/** "2 séries parciais"; null para drop set, FST-7, GVT ou sem aplicações. */
+export function upcomingStagesText(technique: string | null | undefined, count: number | null | undefined): string | null {
+  const words = technique ? UPCOMING_STAGE_WORDS[technique] : undefined;
+  return words && count ? `${count} ${words[count === 1 ? 0 : 1]}` : null;
+}
+
+/** Título da técnica na preparação do exercício (#714). A pausa só vale para as etapas acima. */
+export function advancedTechniqueHeadline(
+  technique: string,
+  applications: number | null | undefined,
+  pauseSeconds: number | null | undefined,
+): string {
+  const stages = upcomingStagesText(technique, applications);
+  const name = stages
+    ? technique === 'rest_pause'
+      ? `rest-pause, ${stages}`
+      : stages
+    : `${getAdvancedTechniqueLabel(technique)}${applications ? ` (${applications}x)` : ''}`;
+  const pause = UPCOMING_STAGE_WORDS[technique] && pauseSeconds ? `, intervalo de ${pauseSeconds}\u00a0s` : '';
+  return `Técnica avançada: ${name}${pause}`;
+}
+
 // Rótulo curto usado no contador de aplicações durante a execução, ex.
 // "Mini-bloco 1/4", "Drop 1/3".
 export function getAdvancedTechniqueApplicationNoun(technique: string): string {

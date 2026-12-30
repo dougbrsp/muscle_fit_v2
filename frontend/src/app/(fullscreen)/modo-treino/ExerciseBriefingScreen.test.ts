@@ -452,3 +452,87 @@ describe('resolveFormPracticeState (#196)', () => {
       .toEqual({ itemId: 10, marked: false, locked: false, onServer: true });
   });
 });
+
+describe('ExerciseBriefingView — treino anterior e título da técnica (#714)', () => {
+  const NOME = 'MTS Iso-Lateral Incline Press';
+  const last = (extra: object) => ({
+    activity_id: 1,
+    local_date: '2026-10-01',
+    equipment_name: NOME,
+    sets: [],
+    working_sets: 3,
+    top_weight_kg: 40,
+    reps_min: 10,
+    reps_max: 12,
+    top_rpe: 9,
+    ...extra,
+  });
+  const comUltimo = (extra: object, data: Partial<ExerciseBriefingResponse> = {}) =>
+    render({ data: { ...BRIEFING, last_execution: last(extra), ...data } });
+
+  it('mesma máquina e resposta antiga: título e layout de sempre, sem nome', () => {
+    for (const html of [comUltimo({ scope: 'equipment' }), comUltimo({})]) {
+      const card = section(html, 'briefing-last-execution');
+      // O dois-pontos só existe no layout de uma linha.
+      expect(card).toContain('Treino anterior:');
+      expect(card).not.toContain(NOME);
+      expect(html).not.toContain('Primeira vez');
+    }
+  });
+
+  it('outra máquina: nome inteiro no título e "sem treino anterior nesta máquina"', () => {
+    const html = comUltimo({ scope: 'exercise' });
+    expect(section(html, 'briefing-last-execution')).toContain(`Treino anterior em outra máquina (${NOME})`);
+    expect(html).not.toContain(`${NOME}):`);
+    expect(html).toContain('Sem treino anterior nesta máquina.');
+    expect(html).not.toContain('por aqui');
+  });
+
+  it('histórico sem máquina: título de sempre, em linha, sem afirmar outra máquina', () => {
+    const html = comUltimo({ scope: 'exercise', equipment_name: null });
+    expect(section(html, 'briefing-last-execution')).toContain('Treino anterior:');
+    expect(html).not.toContain('outra máquina');
+    expect(html).not.toContain('nesta máquina');
+  });
+
+  it('ficha sem máquina (só o nome ou nada): nome entre parênteses', () => {
+    const soNome = { gym_equipment_id: null, equipment_id: null, name: 'Supino', photo_url: null };
+    for (const equipment of [soNome, null]) {
+      const html = comUltimo({ scope: 'exercise' }, { equipment });
+      expect(section(html, 'briefing-last-execution')).toContain(`Treino anterior (${NOME})`);
+      expect(html).not.toContain('Primeira vez');
+    }
+  });
+
+  it.each([
+    ['partial_reps', 1, 60, 'Técnica avançada: 1 série parcial, intervalo de 60\u00a0s'],
+    ['partial_reps', 2, null, 'Técnica avançada: 2 séries parciais'],
+    ['rest_pause', 2, 15, 'Técnica avançada: rest-pause, 2 mini-blocos, intervalo de 15\u00a0s'],
+    ['drop_set', 2, 15, 'Técnica avançada: Drop-set (2x)'],
+    ['partial_reps', null, null, 'Técnica avançada: Parciais'],
+  ] as const)('%s × %s (pausa %s)', (technique, applications, pause, expected) => {
+    const prescription = {
+      ...BRIEFING.prescription,
+      advanced_technique: technique,
+      advanced_technique_applications: applications,
+      advanced_technique_parameters: pause == null ? null : { technique_code: technique, pause_seconds: pause },
+    };
+    const html = render({ data: { ...BRIEFING, prescription } });
+    expect(html).toContain(`>${expected}<`);
+  });
+
+  it.each([
+    ['só a duração da ficha', null, 20],
+    ['os parâmetros valem sobre a ficha', { technique_code: 'rest_pause', pause_seconds: 15 }, 15],
+  ] as const)('intervalo: %s', (_caso, parameters, pause) => {
+    const prescription = {
+      ...BRIEFING.prescription,
+      advanced_technique: 'rest_pause',
+      advanced_technique_applications: 2,
+      advanced_technique_parameters: parameters,
+      advanced_technique_duration_seconds: 20,
+    };
+    const html = render({ data: { ...BRIEFING, prescription } });
+    expect(html).toContain(`>Técnica avançada: rest-pause, 2 mini-blocos, intervalo de ${pause}\u00a0s<`);
+  });
+});

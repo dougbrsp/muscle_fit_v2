@@ -22,7 +22,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
-import { getAdvancedTechniqueDescription, getAdvancedTechniqueLabel } from '@/lib/advanced-techniques';
+import { advancedTechniqueHeadline, getAdvancedTechniqueDescription } from '@/lib/advanced-techniques';
 import {
   adjustmentLabel,
   buildBriefingSections,
@@ -36,6 +36,8 @@ import {
   NO_COMPARISON_LABEL,
   parseExecutionDescription,
   briefingContextLabel,
+  firstTimeText,
+  lastExecutionTitle,
   performanceBadge,
   performanceExplanation,
   summarizeLastExecution,
@@ -59,6 +61,7 @@ import { useOnlineStatus } from '@/mobile/ui/use-online-status';
 import { recoveryCeilingText } from '@/lib/intensity-status';
 import { useAdvancedTechniques } from '@/lib/use-advanced-techniques';
 import type { WeightUnit } from '@/lib/weight-units';
+import { techniquePauseSeconds } from '@/lib/workout-mode-intensive';
 import type { GroupFatigueReading, MidExerciseExtra } from '@/lib/workout-mode-types';
 import type { ExerciseCardSummary } from '@/lib/workout-plans-types';
 import { ExerciseCardViewer } from './ExerciseCardViewer';
@@ -465,6 +468,10 @@ export function ExerciseBriefingView({
   const recoveryText = recoveryCeilingText(adjustment?.effective_rpe_ceiling, adjustment?.recovery_signals);
   const lastExecution = substitution ? null : data?.last_execution;
   const lastSummary = summarizeLastExecution(lastExecution, weightUnit);
+  // #714: a ficha pede máquina = item com equipamento da academia (não só um nome).
+  const asksMachine = data?.equipment?.gym_equipment_id != null;
+  const lastTitle = lastExecution ? lastExecutionTitle(lastExecution, asksMachine) : '';
+  const firstTime = firstTimeText(lastExecution, data?.performance, asksMachine);
   // Cuidado de segurança: o 1º enunciado da Atenção fica SEMPRE na tela (1
   // linha); o texto íntegro está na gaveta.
   const attention = sections.find((section) => section.key === 'attention') ?? null;
@@ -667,8 +674,15 @@ export function ExerciseBriefingView({
       {technique && (
         <Alert color="grape" variant="light" py={6} icon={<IconBolt size={16} />}>
           <Text size="xs" fw={700}>
-            Técnica avançada: {getAdvancedTechniqueLabel(technique) || technique}
-            {prescription?.advanced_technique_applications ? ` (${prescription.advanced_technique_applications}x)` : ''}
+            {advancedTechniqueHeadline(
+              technique,
+              prescription?.advanced_technique_applications,
+              techniquePauseSeconds(
+                technique,
+                prescription?.advanced_technique_parameters,
+                prescription?.advanced_technique_duration_seconds,
+              ),
+            )}
           </Text>
           <Text size="xs" c={WM_COLOR.textMuted} lineClamp={2}>
             {getAdvancedTechniqueDescription(technique)}
@@ -733,7 +747,7 @@ export function ExerciseBriefingView({
           >
             <p style={{ margin: 0 }}>
               {performanceExplanation(data.performance)}
-              {!lastExecution ? ' Primeira vez que você faz este exercício por aqui.' : ''}
+              {firstTime ? ` ${firstTime}` : ''}
             </p>
             {briefingContextLabel(data.performance) && (
               <p style={{ margin: '4px 0 0', fontWeight: 600 }} data-testid="briefing-equipment-context">
@@ -752,9 +766,10 @@ export function ExerciseBriefingView({
 
           {lastExecution && (
             <SectionAccordion
-              layout="inline"
+              // Título com nome de máquina é longo: empilhado ele quebra a linha.
+              layout={lastTitle === 'Treino anterior' ? 'inline' : 'stacked'}
               icon={<IconHistory size={18} />}
-              title="Treino anterior"
+              title={lastTitle}
               summary={`${formatLocalDate(lastExecution.local_date) || 'Sessão anterior'} — ${lastSummary}`}
               testId="briefing-last-execution"
             >

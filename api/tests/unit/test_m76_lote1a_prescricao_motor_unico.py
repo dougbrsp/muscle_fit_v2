@@ -133,7 +133,8 @@ def test_janela_de_sessoes_e_teto_default_tem_um_dono():
     from app import exercise_briefing, progression_state
     from app.domain import progression_evaluator
 
-    assert progression_state.SESSION_WINDOW == exercise_briefing.HISTORY_WINDOW == DEFAULT_SESSION_WINDOW
+    assert progression_state.SESSION_WINDOW == DEFAULT_SESSION_WINDOW
+    assert not hasattr(exercise_briefing, "HISTORY_WINDOW")
     assert progression_evaluator.DEFAULT_MAX_SAFE_RPE is ts.DEFAULT_MAX_SAFE_RPE
     assert not hasattr(pe, "ACTIVE_TRACK_WINDOW_SESSIONS")
 
