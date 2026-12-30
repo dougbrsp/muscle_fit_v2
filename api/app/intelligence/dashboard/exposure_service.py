@@ -870,6 +870,20 @@ def latest_comparison(exposures: list[dict[str, Any]]) -> Optional[dict[str, Any
     }
 
 
+def latest_comparison_in_range(exposures: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """`latest_comparison` decidido sobre a lista inteira (intervalo + contexto
+    do veredito), com `previous_index`/`current_index` apontando para a lista
+    EXIBIDA (`in_requested_range`). Fora dela = `None` (sem anterior). O resto
+    do par nao muda."""
+    comparison = latest_comparison(exposures)
+    if comparison is not None:
+        for field in ("previous_index", "current_index"):
+            index = comparison[field]
+            shown = index is not None and in_requested_range(exposures[index])
+            comparison[field] = sum(map(in_requested_range, exposures[:index])) if shown else None
+    return comparison
+
+
 def _pair_metrics(
     previous: Optional[Mapping[str, Any]],
     current: Mapping[str, Any],
@@ -1089,12 +1103,7 @@ def build_exercise_progress(
     status, reasons = outcome.status, outcome.reasons
     marcacoes = run_flags(outcome, len(decisao))[contexto:]
     quality, limitations = _data_quality(exposures, status)
-    comparacao = latest_comparison(decisao)
-    if comparacao is not None and contexto:
-        # Indices apontam para a lista EXIBIDA; anterior fora dela = sem linha (null, "sem par" na tela).
-        for campo in ("previous_index", "current_index"):
-            indice = comparacao.get(campo)
-            comparacao[campo] = indice - contexto if indice is not None and indice >= contexto else None
+    comparacao = latest_comparison_in_range(decisao)
 
     current_key: Optional[ComparabilityKey] = exposures[-1]["_key"] if exposures else None
     # M97 F4: recorde e linha de e1RM UNICOS (todos os objetivos, sem deload).
@@ -1705,7 +1714,8 @@ def classify_batch(
                 "_run_span": run_span(run),
                 # Par "anterior vs atual" pronto (dono): quem consome o lote
                 # nao escolhe a anterior nem emparelha reps.
-                "_latest_comparison": latest_comparison(exposures),
+                # Posicoes relativas a `_exposures` (so o intervalo).
+                "_latest_comparison": latest_comparison_in_range(exposures),
             }
         )
     truncated = total_exposicoes >= MAX_BATCH_EXPOSURES
@@ -2109,6 +2119,7 @@ __all__ = [
     "mark_verdict_context",
     "VERDICT_CONTEXT_FLAG",
     "latest_comparison",
+    "latest_comparison_in_range",
     "paired_top_reps",
     "progression_verdict",
     "reliable_e1rm",
