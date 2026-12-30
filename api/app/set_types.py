@@ -349,3 +349,36 @@ def is_cluster_set(set_or_row: Any) -> bool:
 def counts_for_e1rm(set_or_row: Any) -> bool:
     """Mesma regra de `sql_counts_for_e1rm`, em Python."""
     return not is_cluster_set(set_or_row)
+
+
+# ---------------------------------------------------------------------------
+# Repetições totais e tonelagem (#701, decisão do mantenedor)
+# ---------------------------------------------------------------------------
+# A aplicação de repetições PARCIAIS fica fora das repetições totais e da
+# tonelagem (reps x kg). CONTINUA no número de séries, no equivalente, na
+# recuperação, no RPE, nas calorias e na progressão. Rest-pause, drop set,
+# forçadas, negativas e roubadas continuam somando. A tonelagem compõe com este
+# par em `load_conventions.sql_counts_in_tonnage`.
+
+PARTIAL_REPS_CODE = "partial_reps"
+
+
+def sql_counts_in_rep_totals(alias: str = "es") -> str:
+    """Predicado SQL: a linha `alias` de `exercise_sets` soma nas repetições totais
+    e na tonelagem. `alias` é identificador fixo do código."""
+    if not _SQL_ALIAS_RE.match(alias or ""):
+        raise ValueError(f"Alias SQL invalido para technique_code: {alias!r}")
+    application = f"{sql_is_technique_application(f'{alias}.set_type')} OR {alias}.anchor_set_number IS NOT NULL"
+    return f"(NOT (COALESCE({alias}.technique_code, '') = '{PARTIAL_REPS_CODE}' AND ({application})))"
+
+
+def counts_in_rep_totals(set_or_row: Any) -> bool:
+    """Mesma regra de `sql_counts_in_rep_totals`, em Python. Só é aplicação a linha
+    com tipo de aplicação OU âncora: a série âncora de registro antigo, marcada
+    com o código, conta."""
+    if str(_field(set_or_row, "technique_code") or "").strip().lower() != PARTIAL_REPS_CODE:
+        return True
+    return not (
+        is_technique_application(_field(set_or_row, "set_type"))
+        or _field(set_or_row, "anchor_set_number") is not None
+    )

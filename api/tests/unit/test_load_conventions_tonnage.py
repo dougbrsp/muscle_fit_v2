@@ -23,6 +23,7 @@ from app.load_conventions import (
     sql_counts_in_tonnage,
 )
 from app.domain.set_measures import sql_is_rep_based
+from app.set_types import sql_counts_in_rep_totals
 
 
 def test_conjunto_excluido_e_o_do_dominio():
@@ -59,9 +60,10 @@ def test_predicado_sql_espelha_o_python(valor, conta):
     conn = sqlite3.connect(":memory:")
     try:
         # Lote T3: a tabela ganha a medida da serie (089); `reps` = como antes.
-        conn.execute("CREATE TABLE eqex (load_convention TEXT, measure TEXT NOT NULL DEFAULT 'reps')")
+        conn.execute("CREATE TABLE eqex (load_convention TEXT, measure TEXT NOT NULL DEFAULT 'reps',"
+                     " set_type TEXT, technique_code TEXT, anchor_set_number INTEGER)")
         conn.execute("INSERT INTO eqex (load_convention) VALUES (?)", (valor,))
-        predicado = sql_counts_in_tonnage('eqex.load_convention', measure='eqex.measure')
+        predicado = sql_counts_in_tonnage('eqex.load_convention', measure='eqex.measure', set_alias='eqex')
         (resultado,) = conn.execute(f"SELECT CASE WHEN {predicado} THEN 1 ELSE 0 END FROM eqex").fetchone()
     finally:
         conn.close()
@@ -70,7 +72,8 @@ def test_predicado_sql_espelha_o_python(valor, conta):
 
 def test_sem_coluna_045_o_predicado_e_sempre_verdadeiro():
     # Lote T3: sem a 045 sobra so o predicado da medida (serie de reps).
-    rep_based = sql_is_rep_based("es.measure")
+    # #701: e a parcial (dono `set_types`).
+    rep_based = f"({sql_is_rep_based('es.measure')} AND {sql_counts_in_rep_totals('es')})"
     assert sql_counts_in_tonnage("NULL") == rep_based
     assert sql_counts_in_tonnage(" null ") == rep_based
 
@@ -80,7 +83,7 @@ def test_predicado_e_uma_expressao_so():
     assert ";" not in sql
     assert sql == (
         "((eqex.load_convention IS NULL OR eqex.load_convention NOT IN ('assisted', 'bodyweight'))"
-        " AND (es.measure IS NULL OR es.measure = 'reps'))"
+        f" AND (es.measure IS NULL OR es.measure = 'reps') AND {sql_counts_in_rep_totals('es')})"
     )
 
 

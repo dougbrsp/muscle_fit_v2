@@ -60,6 +60,7 @@ from .set_measure_input import SetMeasureInputError, set_measure_columns
 from .domain import laboral as laboral_domain
 from .set_types import (
     confirmed_sets,
+    counts_in_rep_totals,
     is_cluster_set,
     sql_counts_for_e1rm,
     is_preparatory_set,
@@ -175,11 +176,16 @@ def compute_exercise_stats(sets: list[dict[str, Any]]) -> dict[str, Any]:
     Medidas de serie (Lote T3): toda serie conta em `sets_count`; `reps_total`
     soma as reps gravadas (inclui `max_reps`; a serie por tempo nao tem reps);
     `volume_kg` (reps x kg) so das series de repeticoes
-    (`set_measures.is_rep_based`; medida ausente = reps)."""
+    (`set_measures.is_rep_based`; medida ausente = reps).
+
+    Parciais (#701): `reps_total` e `volume_kg` (só eles) deixam fora a
+    aplicação de repetições parciais (`set_types.counts_in_rep_totals`); por
+    isso cada linha precisa de `technique_code` e `anchor_set_number`."""
     # Modo Intensivo (092): série com reps pendentes não existe para os
     # agregados até a confirmação (`set_types.is_pending_set`).
     sets = [s for s in confirmed_sets(sets) if not is_preparatory_set(s)]
-    reps_total = sum((s.get("reps") or 0) for s in sets) if sets else None
+    summed_sets = [s for s in sets if counts_in_rep_totals(s)]
+    reps_total = sum((s.get("reps") or 0) for s in summed_sets) if sets else None
 
     weights = [Decimal(str(s["weight_kg"])) for s in sets if s.get("weight_kg") is not None]
     main_sets = [s for s in sets if not is_technique_application(s)]
@@ -189,7 +195,7 @@ def compute_exercise_stats(sets: list[dict[str, Any]]) -> dict[str, Any]:
     volume = Decimal("0")
     has_volume = False
 
-    for s in sets:
+    for s in summed_sets:
         reps = s.get("reps")
         weight = s.get("weight_kg")
         if reps is not None and weight is not None and is_rep_based(s.get("measure")):
@@ -653,6 +659,18 @@ def upsert_activity(activity: dict[str, Any], user_id: int) -> dict[str, Any]:
                 # M102: com lados, `reps`/`rpe` oficiais = pior lado (dono
                 # `set_sides`), antes dos agregados; sem lados nada muda.
                 set_dicts = [apply_canonical(dict(st)) for st in ex.get("sets", [])]
+                # Fase 5: aplicação de técnica ganha o vínculo derivado (a importação
+                # não traz ficha nem âncora explícita). ANTES dos agregados, que
+                # precisam ver o que será gravado (#701).
+                numbered = [(o["set_number"], o.get("set_type")) for o in set_dicts]
+                for st in set_dicts:
+                    st["set_type"] = normalize_set_type(st.get("set_type"))
+                    st["technique_code"] = technique_accounting.derive_technique_code(st["set_type"])
+                    st["anchor_set_number"] = (
+                        technique_accounting.derive_anchor_set_number(st["set_number"], numbered)
+                        if st["technique_code"]
+                        else None
+                    )
                 stats = compute_exercise_stats(set_dicts)
                 rhash = row_hash(ext_id, ex)
                 mapping_id = resolve_mapping_id(ex["original_name"], ex.get("mapped_name"), ex.get("mapping_id"), cur=cur)
@@ -705,24 +723,13 @@ def upsert_activity(activity: dict[str, Any], user_id: int) -> dict[str, Any]:
                     )
 
                 for st in set_dicts:
-                    set_type = normalize_set_type(st.get("set_type"))
-                    # Fase 5: aplicação de técnica ganha o vínculo derivado (a
-                    # importação não traz ficha nem âncora explícita).
-                    technique_code = technique_accounting.derive_technique_code(set_type)
-                    anchor_set_number = (
-                        technique_accounting.derive_anchor_set_number(
-                            st["set_number"], ((o["set_number"], o.get("set_type")) for o in set_dicts)
-                        )
-                        if technique_code
-                        else None
-                    )
                     # Lote T3: forma validada no `ExerciseSetIn`; ausente = reps.
                     measure, duration_seconds = set_measure_columns(st)
                     set_rows.append(
                         (
                             exercise_id,
                             st["set_number"],
-                            set_type,
+                            st["set_type"],
                             st.get("reps"),
                             st.get("weight_kg"),
                             st.get("rpe"),
@@ -730,8 +737,8 @@ def upsert_activity(activity: dict[str, Any], user_id: int) -> dict[str, Any]:
                             st.get("hr_avg_bpm"),
                             st.get("hr_max_bpm"),
                             st.get("notes"),
-                            technique_code,
-                            anchor_set_number,
+                            st["technique_code"],
+                            st["anchor_set_number"],
                             measure,
                             duration_seconds,
                             # M102: lados (o canônico já veio do `ExerciseSetIn`).
@@ -1388,7 +1395,6 @@ def _update_exercise_log_tx(conn: Any, cur: Any, exercise_id: int, payload: dict
         )
         if codes:
             raise SetMeasureInputError(codes, st.get("set_number"))
-    stats = compute_exercise_stats(sets)
 
     # Telegram/update payloads frequently omit mapping fields; preserve current values.
     original_name = payload.get("original_name") or existing.get("original_name")
@@ -1452,6 +1458,23 @@ def _update_exercise_log_tx(conn: Any, cur: Any, exercise_id: int, payload: dict
     else:
         workout_plan_exercise_id = existing.get("workout_plan_exercise_id")
 
+    # Fase 5: aplicação de técnica sem vínculo (série nova, legado sem
+    # backfill) recebe o derivado, com a técnica do item da ficha do
+    # vínculo resolvido acima - mesma regra do Modo Treino. ANTES dos agregados:
+    # a parcial derivada da ficha fica fora de reps_total/volume_kg (#701).
+    plan_technique = None
+    if any(
+        st["set_type"] in technique_accounting.TECHNIQUE_APPLICATION_SET_TYPES
+        and (not st.get("technique_code") or st.get("anchor_set_number") is None)
+        for st in sets
+    ) and workout_plan_exercise_id:
+        cur.execute(
+            "SELECT advanced_technique FROM workout_plan_exercises WHERE id=%s", (workout_plan_exercise_id,)
+        )
+        plan_technique = (cur.fetchone() or {}).get("advanced_technique")
+    link_technique_applications(sets, plan_technique)
+    stats = compute_exercise_stats(sets)
+
     cur.execute(
         f"""
         UPDATE exercises
@@ -1500,21 +1523,6 @@ def _update_exercise_log_tx(conn: Any, cur: Any, exercise_id: int, payload: dict
     # Modo Treino (`domain/effective_intensity.py`), com o exercicio ja
     # atualizado acima - inclusive o vinculo com a ficha.
     intensity = effective_intensity.resolve_for_logged_exercise(conn, exercise_id)
-
-    # Fase 5: aplicação de técnica sem vínculo (série nova, legado sem
-    # backfill) recebe o derivado, com a técnica do item da ficha JÁ
-    # atualizado acima - mesma regra do Modo Treino.
-    plan_technique = None
-    if any(
-        st["set_type"] in technique_accounting.TECHNIQUE_APPLICATION_SET_TYPES
-        and (not st.get("technique_code") or st.get("anchor_set_number") is None)
-        for st in sets
-    ) and workout_plan_exercise_id:
-        cur.execute(
-            "SELECT advanced_technique FROM workout_plan_exercises WHERE id=%s", (workout_plan_exercise_id,)
-        )
-        plan_technique = (cur.fetchone() or {}).get("advanced_technique")
-    link_technique_applications(sets, plan_technique)
 
     # COD-12: series recriadas em lote, na ordem recebida.
     cur.executemany(

@@ -661,14 +661,16 @@ def _heatmap_level(rows: list[Mapping[str, Any]], level: str) -> dict[str, Any]:
     cells: dict[str, dict[str, Any]] = {}
     for row in rows:
         group = grouping_key_of(row, level)
-        cell = cells.setdefault(group["key"], {"group": group, "sets_count": 0, "volume_kg": 0.0})
+        cell = cells.setdefault(group["key"], {"group": group, "sets_count": 0, "volume_kg": 0.0, "tonnage_n": 0})
         cell["sets_count"] += int(row.get("sets_count") or 0)
+        cell["tonnage_n"] += int(row.get("tonnage_n", row.get("sets_count")) or 0)
         cell["volume_kg"] += float(row.get("volume_kg") or 0.0)
     ordered = sorted(cells.values(), key=lambda cell: -cell["sets_count"])
     volumes = [cell["volume_kg"] for cell in ordered]
     low, high = (min(volumes), max(volumes)) if volumes else (0.0, 0.0)
     for cell in ordered:
-        cell["avg_weight_kg"] = cell["volume_kg"] / cell["sets_count"] if cell["sets_count"] > 0 else None
+        tonnage_n = cell.pop("tonnage_n")
+        cell["avg_weight_kg"] = cell["volume_kg"] / tonnage_n if tonnage_n > 0 else None
         # Posicao min-max do volume (0 a 1); todos iguais = 0, como a tela.
         cell["volume_ratio"] = min(1.0, max(0.0, (cell["volume_kg"] - low) / (high - low))) if high > low else 0.0
     return {"min_volume_kg": low, "max_volume_kg": high, "cells": ordered}
@@ -676,7 +678,7 @@ def _heatmap_level(rows: list[Mapping[str, Any]], level: str) -> dict[str, Any]:
 
 def build_heatmap(volume_rows: Iterable[Mapping[str, Any]], activity_id: Optional[int] = None) -> dict[str, Any]:
     """Mapa de calor por nivel: series e volume por grupo, peso medio
-    aproximado (volume/series), ordem por series e posicao normalizada do
+    aproximado (volume/series que somam no volume, #701), ordem por series e posicao normalizada do
     volume. `activity_id`: so aquela sessao. Antes calculado na tela
     (`heatmapCells`/`heatmapVolumeRange`)."""
     rows = [row for row in volume_rows if activity_id is None or int(row["activity_id"]) == int(activity_id)]

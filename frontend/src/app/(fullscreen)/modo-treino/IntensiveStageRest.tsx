@@ -112,7 +112,8 @@ export function IntensiveStageRest({
   const confirmLabel = guided
     ? isLast ? 'Concluir' : startLabel
     : isLast ? 'Confirmar e concluir' : pause ? 'Pular pausa' : `Confirmar e seguir`;
-  const title = done ? `${done} registrado` : initialPause ? 'Pausa antes da etapa' : 'Registro da etapa';
+  // "Série (parcial)" e "Repetição extra" são femininos; "Mini-bloco" e "Drop", não.
+  const title = done ? `${done} ${/^(Série|Repetição)/.test(done) ? 'registrada' : 'registrado'}` : initialPause ? 'Pausa antes da etapa' : 'Registro da etapa';
 
   return (
     <IntensiveTapGuard state={state}>
