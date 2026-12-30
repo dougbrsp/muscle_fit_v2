@@ -21,6 +21,9 @@ Diário (Lote L4, mapa §52):
   e ingestão / meta (`share`), só com meta e ingestão COMPLETA daquele
   nutriente; e o balanço energético ingestão − gasto (TDEE da meta).
 - `week_report` reúne orçamento, banco e aderência da semana do diário.
+- Prévia da refeição (#730, `meal_target_share`): quanto da meta do dia (kcal e macros) já foi consumido pelas
+  outras refeições e quanto a refeição acrescenta. Nutriente ausente em algum alimento conta como 0 e o valor é o
+  mínimo conhecido (`before_complete`/`meal_complete` falsos).
 - Mapa de calor do check-in (#669, `macro_heatmap`): por dia e nutriente, a fração
   da meta com a faixa (no alvo / perto / longe) e o resumo da janela. Os limites
   são comparados em kcal/g. A janela é de quem chama (`weekly_checkin.trailing_week_dates`).
@@ -33,7 +36,7 @@ Módulo PURO: sem banco, sem FastAPI, sem I/O.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Any, Final, Optional, Sequence
@@ -286,7 +289,9 @@ class BalanceRow:
     `within_target + to_consume` = meta. Com meta e ingestão completa, ou com meta e nenhuma
     refeição (0 consumido, meta toda a consumir); ingestão incompleta fica sem partes.
     `remaining` e `share` seguem nulos sem refeição (não há ingestão para subtrair nem dividir),
-    enquanto `to_consume = meta`: quem desenha o gráfico lê as partes, não esses dois."""
+    enquanto `to_consume = meta`: quem desenha o gráfico lê as partes, não esses dois.
+    Quem mostra o CONSUMIDO do dia lê `consumed_share` e `consumed_complete`: sem refeição são 0.0 (só com meta > 0)
+    e verdadeiro; nos outros casos, iguais a `share` e `intake_complete`."""
 
     field: str
     target: Optional[float]
@@ -297,6 +302,8 @@ class BalanceRow:
     within_target: Optional[float] = None
     to_consume: Optional[float] = None
     excess: Optional[float] = None
+    consumed_share: Optional[float] = None
+    consumed_complete: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -309,6 +316,8 @@ class BalanceRow:
             "within_target": self.within_target,
             "to_consume": self.to_consume,
             "excess": self.excess,
+            "consumed_share": self.consumed_share,
+            "consumed_complete": self.consumed_complete,
         }
 
 
@@ -340,6 +349,7 @@ def day_balance(target: Optional[MacroTargets], totals: Optional[NutritionTotals
         # Dia com meta e SEM refeição: nada consumido, a meta inteira a consumir (as partes do gráfico).
         # Ingestão incompleta continua sem partes (seria um mínimo, nunca um total fechado).
         sem_refeicao = meta is not None and totals is None
+        fracao = ingestao / meta if calculavel and meta > 0 else None  # type: ignore[operator]
         linhas.append(
             BalanceRow(
                 field=campo,
@@ -347,10 +357,12 @@ def day_balance(target: Optional[MacroTargets], totals: Optional[NutritionTotals
                 intake=ingestao,
                 intake_complete=completa,
                 remaining=meta - ingestao if calculavel else None,  # type: ignore[operator]
-                share=ingestao / meta if calculavel and meta > 0 else None,  # type: ignore[operator]
+                share=fracao,
                 within_target=0.0 if sem_refeicao else (min(ingestao, meta) if calculavel else None),  # type: ignore[type-var]
                 to_consume=meta if sem_refeicao else (max(meta - ingestao, 0.0) if calculavel else None),  # type: ignore[operator]
                 excess=0.0 if sem_refeicao else (max(ingestao - meta, 0.0) if calculavel else None),  # type: ignore[operator]
+                consumed_share=0.0 if sem_refeicao and meta > 0 else fracao,  # type: ignore[operator]
+                consumed_complete=totals is None or completa,
             )
         )
     gasto = positive_number(tdee_kcal)
@@ -364,6 +376,58 @@ def day_balance(target: Optional[MacroTargets], totals: Optional[NutritionTotals
     else:
         limitacoes.extend(totals.limitations)
     return DayBalance(rows=tuple(linhas), tdee_kcal=gasto, energy_balance_kcal=balanco, limitations=tuple(limitacoes))
+
+
+@dataclass(frozen=True)
+class MealShareRow:
+    """Um nutriente da prévia da refeição: `before` (outras refeições do dia), `meal`, `after` = soma, as frações da
+    meta (`None` sem meta ou com meta 0) e o que resta / passou depois da refeição (`None` sem meta)."""
+
+    field: str
+    target: Optional[float]
+    before: float
+    meal: float
+    after: float
+    meal_share: Optional[float]
+    after_share: Optional[float]
+    remaining: Optional[float]
+    excess: Optional[float]
+    before_complete: bool
+    meal_complete: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def meal_target_share(
+    target: Optional[MacroTargets], others: Optional[NutritionTotals], meal: NutritionTotals
+) -> tuple[MealShareRow, ...]:
+    """Quanto a refeição consome da meta do dia. `target` é a meta que o Diário mostraria (já ajustada);
+    `others` = totais das OUTRAS refeições do dia (`None` = nenhuma)."""
+    linhas: list[MealShareRow] = []
+    for campo, campo_meta in BALANCE_FIELDS:
+        if campo == FIBER_FIELD:
+            continue
+        meta = None if target is None else non_negative_number(getattr(target, campo_meta))
+        antes = 0.0 if others is None else (others.nutrients.get(campo) or 0.0)
+        refeicao = meal.nutrients.get(campo) or 0.0
+        depois = antes + refeicao
+        linhas.append(
+            MealShareRow(
+                field=campo,
+                target=meta,
+                before=antes,
+                meal=refeicao,
+                after=depois,
+                meal_share=refeicao / meta if meta else None,
+                after_share=depois / meta if meta else None,
+                remaining=None if meta is None else max(meta - depois, 0.0),
+                excess=None if meta is None else max(depois - meta, 0.0),
+                before_complete=others is None or others.is_complete(campo),
+                meal_complete=meal.is_complete(campo),
+            )
+        )
+    return tuple(linhas)
 
 
 @dataclass(frozen=True)
