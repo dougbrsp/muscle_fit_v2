@@ -49,7 +49,8 @@ from .domain.strength.history import is_strength_item
 from .domain.equipment_context import manufacturer_columns_sql, manufacturer_fields, manufacturer_join_sql
 from .domain.deload import deload_allows_technique, item_deload_prescription, strength_item_deload
 from .domain.training_goal import goal_value, sql_goal_is
-from .domain.training_history import DEFAULT_SESSION_WINDOW, TrainingHistoryRepository
+from .domain.training_history import SetRecord
+from .set_types import is_preparatory_set, normalize_set_type, sql_set_confirmed
 from .gyms import PUBLIC_ASSETS_DOMAIN, manufacturer_editor
 from .access import require_permission, resolve_permissions
 from .access.deps import permissions_for_request
@@ -58,13 +59,6 @@ from .security import Identity, get_current_identity
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["workout-plans"], dependencies=[Depends(get_current_identity)])
-
-# Quantas sessoes concluidas para tras a busca pela "ultima execucao deste
-# exercicio" varre. 21 e a janela padrao do motor de progressao
-# (`DEFAULT_SESSION_WINDOW`) e cobre com folga varias semanas de treino: se o
-# exercicio nao aparece em 21 sessoes, ele e novo o suficiente para a tela
-# dizer "primeira vez" em vez de comparar com algo de tres meses atras.
-HISTORY_WINDOW = DEFAULT_SESSION_WINDOW
 
 
 def _catalog_row(cursor, exercise_id: int) -> Optional[dict[str, Any]]:
@@ -221,34 +215,75 @@ def _track(
 
 
 def _last_execution(
-    conn, user_id: int, exercise_id: Optional[int], workout_plan_exercise_id: int, training_goal: Any = None
+    conn,
+    user_id: int,
+    exercise_id: Optional[int],
+    session_id: Optional[int],
+    training_goal: Any = None,
+    strength_item: bool = False,
+    gym_equipment_id: Optional[int] = None,
 ):
-    """Ultima execucao deste exercicio NO OBJETIVO do item (M97 F1; ausente =
-    default), ou `None`. Falha de leitura do historico degrada para `None`:
-    o briefing sem historico ainda serve."""
+    """"Treino anterior" (#714): a MESMA sessao da execucao (dono
+    `services.select_previous_session`), na maquina do item (`scope =
+    "equipment"`) ou, sem historico nela ou sem maquina, a mais recente do
+    exercicio (`scope = "exercise"`). `None` sem historico com serie valida ou
+    em falha de leitura: o briefing sem
+    historico ainda serve."""
     if not exercise_id:
         return None
     try:
-        # M97 D: sessao de deload nao e "ultima execucao" (sem execucao para
-        # a progressao: `SessionRecord.progression_view`).
-        sessions = [
-            session.progression_view(training_goal)
-            for session in TrainingHistoryRepository(conn).fetch_last_completed_sessions(user_id, HISTORY_WINDOW)
-        ]
+        with conn.cursor() as cursor:
+            def select(equipment):
+                return services.select_previous_session(
+                    cursor,
+                    exercise_id,
+                    exclude_activity_id=session_id,
+                    user_id=user_id,
+                    equipment_id=equipment,
+                    goal=goal_value(training_goal),
+                    strength_item=strength_item,
+                )[0]
+
+            scope = briefing.PERFORMANCE_SCOPE_EQUIPMENT
+            row = select(gym_equipment_id) if gym_equipment_id else None
+            if not row:
+                scope = briefing.PERFORMANCE_SCOPE_EXERCISE
+                row = select(None)
+            if not row:
+                return None
+            cursor.execute(
+                f"""
+                SELECT set_number, set_type, reps, weight_kg, rpe
+                FROM exercise_sets
+                WHERE exercise_id = %s AND {sql_set_confirmed('reps_pending')}
+                ORDER BY set_number ASC, id ASC
+                """,
+                (row["exercise_id"],),
+            )
+            sets = [
+                SetRecord(
+                    set_number=item["set_number"],
+                    set_type=normalize_set_type(item.get("set_type")),
+                    reps=item.get("reps"),
+                    weight_kg=item.get("weight_kg"),
+                    rpe=item.get("rpe"),
+                )
+                for item in cursor.fetchall()
+                if not is_preparatory_set(item)
+            ]
+            name = None
+            if row.get("global_equipment_id") is not None:
+                cursor.execute("SELECT name FROM equipment WHERE id = %s", (row["global_equipment_id"],))
+                name = (cursor.fetchone() or {}).get("name")
     except Exception:  # noqa: BLE001
         logger.exception("Falha ao ler o historico para o briefing")
         return None
-    found = briefing.find_last_execution(
-        sessions, exercise_id=exercise_id, workout_plan_exercise_id=workout_plan_exercise_id
-    )
-    if not found:
-        return None
-    session, execution = found
     return briefing.summarize_last_execution(
-        execution,
-        local_date=session.local_date,
-        activity_id=session.activity_id,
-        equipment_name=None,
+        sets,
+        local_date=row.get("local_date"),
+        activity_id=row.get("activity_id"),
+        equipment_name=name,
+        scope=scope,
     )
 
 
@@ -376,10 +411,13 @@ def get_exercise_briefing(
                 conn, cursor, identity.user_id, exercise_id, equipment_id, goal, None if gym_context is ... else gym_context
             )
             deload = _deload(conn, cursor, identity.user_id, session_id)
-        last_execution = _last_execution(conn, identity.user_id, exercise_id, workout_plan_exercise_id, goal)
+        strength_item = is_strength_item(item.get("set_plan"))
+        last_execution = _last_execution(
+            conn, identity.user_id, exercise_id, session_id, goal, strength_item, item.get("preferred_equipment_id")
+        )
         # #508 E5: item de forca compara com o historico completo (dono `strength.history`).
         performance = _performance(
-            conn, identity.user_id, exercise_id, equipment_id, goal, gym_context, is_strength_item(item.get("set_plan"))
+            conn, identity.user_id, exercise_id, equipment_id, goal, gym_context, strength_item
         )
 
     # Desempenho (regra do dashboard) e ajuste de hoje (motor) sao coisas
@@ -403,8 +441,13 @@ def get_exercise_briefing(
     # `domain/deload.deload_allows_technique`).
     technique = prescription.get("advanced_technique", item.get("advanced_technique"))
     technique_applications = item.get("advanced_technique_applications")
+    # #714: pausa/duracao da tecnica saem como congeladas; a duracao da linha
+    # vale quando nao ha parametros.
+    technique_parameters = prescription.get("advanced_technique_parameters")
+    technique_duration = item.get("advanced_technique_duration_seconds")
     if deload["active"] and not deload_allows_technique(technique):
         technique, technique_applications = None, None
+        technique_parameters, technique_duration = None, None
 
     adjustment = briefing.describe_adjustment(prescription)
     trend = briefing.trend_from_performance(performance, adjustment)
@@ -453,6 +496,8 @@ def get_exercise_briefing(
             "failure_allowed": prescription.get("failure_allowed"),
             "advanced_technique": technique,
             "advanced_technique_applications": technique_applications,
+            "advanced_technique_parameters": technique_parameters,
+            "advanced_technique_duration_seconds": technique_duration,
             "rest_seconds": item.get("rest_seconds"),
             "status": item.get("prescription_status"),
             "warnings": prescription.get("warnings") or [],

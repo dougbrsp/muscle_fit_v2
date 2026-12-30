@@ -227,6 +227,34 @@ export function summarizeLastExecution(
   return parts.join(' · ');
 }
 
+/**
+ * #714: título do treino anterior. `asksMachine` = o item da ficha pede uma
+ * máquina. Sem `scope` (API antiga), na mesma máquina ou sem nome de máquina
+ * (execução importada: não dá para afirmar que era outra), o título de sempre.
+ */
+export function lastExecutionTitle(last: BriefingLastExecution, asksMachine: boolean): string {
+  const base = 'Treino anterior';
+  if (last.scope !== 'exercise' || !last.equipment_name) return base;
+  const name = ` (${last.equipment_name})`;
+  return asksMachine ? `${base} em outra máquina${name}` : `${base}${name}`;
+}
+
+/**
+ * Frase de novidade do "Como estamos"; vazia quando há histórico que a contradiga
+ * (inclusive o desempenho já comparado neste equipamento) ou a execução não tem
+ * máquina registrada. "Sem treino anterior", e não "primeira vez": deload não conta.
+ */
+export function firstTimeText(
+  last: BriefingLastExecution | null | undefined,
+  performance: BriefingPerformance | null | undefined,
+  asksMachine: boolean,
+): string {
+  if (!last) return 'Primeira vez que você faz este exercício por aqui.';
+  if (last.scope !== 'exercise' || !asksMachine || !last.equipment_name) return '';
+  const seenHere = performance?.scope === 'equipment' && performance.comparable_exposures > 0;
+  return seenHere ? '' : 'Sem treino anterior nesta máquina.';
+}
+
 /** "08/09/2026" a partir do `local_date` (YYYY-MM-DD) do backend. */
 export function formatLocalDate(value: string | null | undefined): string | null {
   const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);

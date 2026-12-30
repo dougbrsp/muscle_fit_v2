@@ -794,10 +794,10 @@ def no_sleep(monkeypatch, sleeps):
     `db_dataapi` (protege api-core e sync), e a do `migrate`
     (`_connect_with_retry`, anterior). Sem desligar a de baixo, ela absorveria
     a falha injetada antes de o `migrate` ve-la e estes testes mediriam o retry
-    errado. Tupla vazia => `total_attempts = 1` => sem retry no shim, entao
+    errado. Teto zero => uma tentativa so => sem retry no shim, entao
     cada teste abaixo continua exercitando exatamente o retry do `migrate`.
     A coexistencia das duas camadas tem teste proprio (logo adiante)."""
-    monkeypatch.setattr(db_dataapi, "_RESUME_RETRY_WAITS", ())
+    monkeypatch.setattr(db_dataapi, "_RESUME_RETRY_MAX_ELAPSED_SECONDS", 0.0)
     return sleeps
 
 
@@ -847,14 +847,14 @@ def test_dataapi_retry_nao_deixa_transacao_orfa(contrato, no_sleep):
 def test_camadas_de_retry_coexistem_shim_absorve_antes_do_migrate(contrato, sleeps):
     """Com a camada do shim LIGADA (como em producao), uma retomada transitoria
     e absorvida em `db_dataapi` e o `migrate` nem chega a retentar: uma unica
-    espera, e dela (5 s), nao a do `migrate` (0,01 s aqui)."""
+    espera, e dela (1 s), nao a do `migrate` (0,01 s aqui)."""
     contrato.inject_error("BeginTransaction", "DatabaseResumingException", RESUMING_MSG, times=1)
     conn = migrate._connect_with_retry(db_dataapi.get_conn, attempts=3, delay_seconds=0.01)
     try:
         assert conn.transaction_id
     finally:
         conn.close()
-    assert sleeps == [db_dataapi._RESUME_RETRY_WAITS[0]]
+    assert sleeps == [db_dataapi._RESUME_RETRY_WAIT_SECONDS]
 
 
 # ---------------------------------------------------------------------------

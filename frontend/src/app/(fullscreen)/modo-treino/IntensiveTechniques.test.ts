@@ -151,6 +151,11 @@ async function mountStages(
 }
 
 const byTestId = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+// O CTA é achado pelo papel (botão com aquele rótulo), não pela posição: os ícones vêm antes no DOM.
+const barButton = (name: string) =>
+  Array.from(host.querySelectorAll<HTMLElement>('[data-testid="workout-action-bar"] button')).find(
+    (button) => button.textContent === name,
+  ) ?? null;
 const typed = (type: IntensiveStagesEvent['type']) => events.filter((event) => event.type === type);
 
 async function tap(el: HTMLElement | null) {
@@ -355,7 +360,7 @@ describe('IntensiveApplicationCard — séries parciais', () => {
       }),
     );
     expect(byTestId('intensive-stages-done')?.textContent).toContain('Falta salvar');
-    await tap(host.querySelector('[data-testid="workout-action-bar"] button'));
+    await tap(barButton('Tentar de novo'));
     expect(failed).toEqual(['e1']);
   });
 });
@@ -382,9 +387,9 @@ describe('IntensiveApplicationCard — espera longa pelo último registro', () =
         onStopWaiting,
       }),
     );
-    const primary = () => host.querySelector<HTMLElement>('[data-testid="workout-action-bar"] button');
+    const primary = () => barButton('Seguir sem esperar');
     await advance(STAGES_END_WAIT_MS - 1);
-    expect(primary()).toBeNull();
+    expect(host.querySelector('[data-testid="workout-action-bar"] button')).toBeNull();
     await advance(1);
     expect(byTestId('intensive-stages-done')?.textContent).toContain('ainda está sendo salvo');
     expect(primary()?.textContent).toContain('Seguir sem esperar');

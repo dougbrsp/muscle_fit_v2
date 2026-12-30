@@ -752,11 +752,15 @@
   z-index: 5;
   margin: auto -16px 0;
   padding: 6px 16px calc(8px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, var(--wm-bg) 80%, transparent);
+  /* Esmaecimento fixo: com o CTA na linha de baixo, um percentual deixaria os ícones sobre o conteúdo. */
+  background: linear-gradient(to top, var(--wm-bg) calc(100% - 12px), transparent);
 }
 
 .actionRow {
   display: flex;
+  /* O CTA cujo rótulo não cabe ao lado dos ícones desce para linha própria (#715). */
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: stretch;
   gap: 6px;
   min-width: 0;
@@ -769,6 +773,16 @@
 
 .primaryCta {
   box-shadow: 0 6px 24px -8px var(--wm-orange-glow);
+}
+
+/* Se nem a linha inteira couber (letra do sistema maior), o texto quebra em vez de ser cortado. */
+.primaryCta .primaryLabel {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  /* Com o texto em duas linhas, o Mantine cortaria as descendentes. */
+  height: auto;
+  overflow: visible;
 }
 
 .secondaryRow {
@@ -842,10 +856,6 @@
     flex-basis: 46px;
     width: 46px;
     font-size: 10px;
-  }
-
-  .actionRow .primaryCta :global(.mantine-Button-section) {
-    display: none;
   }
 }
 

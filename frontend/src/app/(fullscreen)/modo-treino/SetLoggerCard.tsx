@@ -46,6 +46,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   getAdvancedTechniqueLabel,
   isExtraRepsTechnique,
+  upcomingStagesText,
   type AdvancedTechniqueValue,
 } from '@/lib/advanced-techniques';
 import {
@@ -627,15 +628,6 @@ function PreviousSessionSummary({
   );
 }
 
-// Singular/plural do que vem depois da última série (etapas guiadas, #701).
-const UPCOMING_STAGE_WORDS: Record<string, readonly [string, string]> = {
-  rest_pause: ['mini-bloco', 'mini-blocos'],
-  partial_reps: ['série parcial', 'séries parciais'],
-  forced_reps: ['repetição forçada', 'repetições forçadas'],
-  negative_reps: ['repetição negativa', 'repetições negativas'],
-  cheat_reps: ['cheat rep', 'cheat reps'],
-};
-
 /** Aviso do rest-pause/além da falha: discreto nas séries anteriores, forte na última. Sem etapas = nada. */
 function UpcomingStagesNotice({
   technique,
@@ -646,9 +638,8 @@ function UpcomingStagesNotice({
   count: number | null | undefined;
   lastSet: boolean;
 }) {
-  const words = technique ? UPCOMING_STAGE_WORDS[technique] : undefined;
-  if (!words || !count) return null;
-  const stages = `${count} ${words[count === 1 ? 0 : 1]}`;
+  const stages = upcomingStagesText(technique, count);
+  if (!stages) return null;
   const restPause = technique === 'rest_pause';
   if (lastSet) {
     return (

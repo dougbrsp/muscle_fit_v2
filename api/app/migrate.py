@@ -541,14 +541,15 @@ def _release_lock(conn: Any, owner: str) -> None:
 
 
 #: Tentativas de conexao do runner enquanto o Aurora retoma do auto-pause (M39).
-#: Este retry fica POR CIMA do retry de `db_dataapi` (`_RESUME_RETRY_WAITS`:
-#: 5 tentativas, 20 s de espera por chamada). Cada tentativa daqui faz ate duas
-#: chamadas ao Data API (BeginTransaction ao abrir a conexao + ExecuteStatement
-#: do `SELECT 1`), ou seja ate ~40 s. Pior caso:
-#:   attempts x 40 s + (attempts - 1) x delay = 3 x 40 + 2 x 10 = ~140 s
+#: Este retry fica POR CIMA do retry de `db_dataapi`, que corta por tempo:
+#: nenhuma tentativa comeca depois de 18 s, e a que esta em curso leva ate ~3 s
+#: (~21 s por chamada). Cada tentativa daqui faz ate duas chamadas ao Data API
+#: (BeginTransaction ao abrir a conexao + ExecuteStatement do `SELECT 1`), ou
+#: seja ate ~42 s. Pior caso:
+#:   attempts x 42 s + (attempts - 1) x delay = 3 x 42 + 2 x 10 = ~146 s
 #: contra `timeout = 300` da Lambda `musclefit-migrations`
-#: (infra/lambda_migrations.tf). Com o antigo default 6 eram 6 x 40 + 5 x 10 =
-#: 290 s, sem folga para aplicar as migracoes. Ha teste unitario travando isso
+#: (infra/lambda_migrations.tf). Com 6 tentativas seriam 6 x 42 + 5 x 10 =
+#: 302 s, acima do timeout. Ha teste unitario travando isso
 #: (tests/unit/test_migrate.py).
 CONNECT_RETRY_ATTEMPTS = 3
 CONNECT_RETRY_DELAY_SECONDS = 10.0
