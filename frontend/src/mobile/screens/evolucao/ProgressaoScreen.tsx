@@ -209,7 +209,7 @@ function GruposSection({ window }: { window: ReturnType<typeof useDashboardFilte
                   ) : null,
                 )}
                 <p className={styles.meta}>
-                  <strong>Volume</strong>: tonelagem (carga × reps das séries de trabalho e das técnicas, sem aquecimento/ajuste, ponderada
+                  <strong>Volume</strong>: tonelagem (carga × reps das séries de trabalho e das técnicas, sem aquecimento, ajuste e séries parciais, ponderada
                   pela ativação muscular), comparada pela média por sessão. Menos volume pode ser planejado e não quer dizer regressão.
                   {` Com menos de ${data.min_sessions_per_window} sessões numa das janelas, não há leitura.`}
                 </p>

@@ -251,6 +251,7 @@ export function getAdvancedTechniqueSetType(technique: string): string {
 
 // Texto descritivo curto (mesmo conteúdo do RAG TECNICAS_AVANCADAS.md),
 // exibido durante a execução real da sub-etapa `technique`.
+// A das parciais segue a decisão da #701: são séries, não repetições.
 const ADVANCED_TECHNIQUE_DESCRIPTIONS: Record<string, string> = {
   rest_pause: 'Após a falha, faça a pausa curta prescrita e retome com a mesma carga para mais repetições. Repita por mini-blocos.',
   drop_set: 'Ao atingir a falha, reduza para a carga do drop prescrita e continue até nova falha. Repita a cada drop.',
@@ -258,7 +259,7 @@ const ADVANCED_TECHNIQUE_DESCRIPTIONS: Record<string, string> = {
   gvt: `${SETS_ONLY_DEFAULT_SETS.gvt} séries de ${PROTOCOL_REPS_BY_CODE.gvt} repetições com carga moderada e intervalo fixo, focando em volume total (German Volume Training).`,
   forced_reps: 'Após a falha, receba ajuda mínima de um parceiro (ou mão oposta) para completar 2–3 repetições extras.',
   negative_reps: 'O parceiro realiza a fase concêntrica; você controla apenas a descida (fase excêntrica) de forma lenta.',
-  partial_reps: 'Após a falha em amplitude completa, continue com repetições em amplitude reduzida.',
+  partial_reps: 'Após a falha na última série, faça as séries parciais (amplitude reduzida), com intervalo entre elas.',
   cheat_reps:
     'Use impulso corporal controlado para vencer o ponto cego, controlando a fase excêntrica. Contraindicado para iniciantes.',
 };
@@ -298,6 +299,8 @@ export function getAdvancedTechniqueStretchMessage(
 // Rótulo curto usado no contador de aplicações durante a execução, ex.
 // "Mini-bloco 1/4", "Drop 1/3".
 export function getAdvancedTechniqueApplicationNoun(technique: string): string {
+  // #701: as parciais são séries depois da falha, não uma "repetição extra".
+  if (technique === 'partial_reps') return 'Série parcial';
   const setType = getAdvancedTechniqueSetType(technique);
   if (setType === 'rest_pause') return 'Mini-bloco';
   if (setType === 'drop_set') return 'Drop';

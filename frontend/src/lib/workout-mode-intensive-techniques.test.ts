@@ -106,6 +106,7 @@ describe('rest-pause: mini-blocos com a pausa prescrita', () => {
     now,
     planned: { kg, source: null },
     pauseSeconds: pause,
+    reps: 5,
   });
 
   it('perfil de etapas com a pausa da prescrição e carga constante', () => {
@@ -114,26 +115,25 @@ describe('rest-pause: mini-blocos com a pausa prescrita', () => {
     expect(intensiveStretchMessage(profile, 'Peitoral')).toBeNull();
   });
 
-  it('"Mini-bloco X de Y": registra com os iniciais, pausa por instantes e avança ao zerar uma vez', () => {
+  it('"Mini-bloco X de Y": registra com o lançado, pausa por instantes e espera o toque', () => {
     let state = stages();
     expect(intensiveStagesLabel(state)).toBe('Mini-bloco 1 de 3');
     state = runStages(state, complete(1, T0));
     expect(state.phase).toBe('TRANSICAO');
-    expect(intensiveStageTransitionRecord(state)).toMatchObject({ clientKey: 'rp1', reps: SET_LOGGER_FALLBACK_REPS, rpe: 10, weightKg: 50 });
+    expect(intensiveStageTransitionRecord(state)).toMatchObject({ clientKey: 'rp1', reps: 5, rpe: 10, weightKg: 50 });
     expect(intensiveStagePauseRemainingSeconds(state, T0 + 1)).toBe(pause);
-    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000 - 1 })).toBe(state);
-    const next = runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000, restKey: 'rp1' });
+    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000, restKey: 'rp1' })).toBe(state);
+    const next = runStages(state, { type: 'CONFIRM_STAGE', now: T0 + pause * 1000 });
     expect(next).toMatchObject({ phase: 'ETAPA', currentStage: 2, pause: null });
     expect(intensiveStagesLabel(next)).toBe('Mini-bloco 2 de 3');
-    expect(runStages(next, { type: 'PAUSE_EXPIRED', now: T0 + pause * 2000 })).toBe(next);
   });
 
   it('RPE e reps editados na pausa ficam na etapa certa e no POST da etapa', () => {
     let state = runStages(stages(), complete(1, T0));
     state = runStages(state, { type: 'UPDATE_RECORD', clientKey: 'rp1', reps: 4, rpe: 9.5 });
-    state = runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000 });
+    state = runStages(state, { type: 'CONFIRM_STAGE', now: T0 + pause * 1000 });
     state = runStages(state, complete(2, T0 + pause * 1000 + 10_000));
-    expect(state.records.map((r) => [r.index, r.reps, r.rpe])).toEqual([[1, 4, 9.5], [2, SET_LOGGER_FALLBACK_REPS, 10]]);
+    expect(state.records.map((r) => [r.index, r.reps, r.rpe])).toEqual([[1, 4, 9.5], [2, 5, 10]]);
     expect(intensiveStageRecordPayload(state, state.records[0], { setType: getAdvancedTechniqueSetType('rest_pause'), restSeconds: pause })).toMatchObject({
       set_type: 'rest_pause',
       technique_code: 'rest_pause',
@@ -163,7 +163,7 @@ describe('rest-pause: mini-blocos com a pausa prescrita', () => {
     expect(intensiveStagePlannedLoad(state, { profile, protocolKg: 50, key })).toEqual({ kg: 45, source: null });
   });
 
-  it('retomada: pausa e edição não enviada sobrevivem a recarregar; pausa vencida avança uma vez', () => {
+  it('retomada: pausa e edição não enviada sobrevivem a recarregar; pausa vencida espera o toque', () => {
     let state = runStages(stages(), complete(1, T0), { type: 'SAVE_OK', clientKey: 'rp1', revision: 0 });
     state = runStages(state, { type: 'UPDATE_RECORD', clientKey: 'rp1', rpe: 8 });
     const stored = restoreIntensiveStages(JSON.parse(JSON.stringify({ x: state }))).x;
@@ -173,7 +173,7 @@ describe('rest-pause: mini-blocos com a pausa prescrita', () => {
     expect(mid).toMatchObject({ phase: 'TRANSICAO', pause: state.pause });
     expect(intensiveOutbox(mid)).toEqual([{ op: 'update', clientKey: 'rp1', revision: 1 }]);
     const late = reconcile(T0 + pause * 1000 * 10);
-    expect(late).toMatchObject({ phase: 'ETAPA', currentStage: 2 });
+    expect(late).toMatchObject({ phase: 'TRANSICAO', currentStage: 2, pause: state.pause });
     expect(late.records).toHaveLength(1);
   });
 
@@ -193,7 +193,7 @@ describe('pular etapa (SKIP_STAGE): avança sem criar registro', () => {
   const pause = intensiveRestSeconds(profile);
   const stages = () => createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 3, now: T0 });
   const complete = (i: number, now: number): IntensiveStagesEvent => ({
-    type: 'COMPLETE_STAGE', clientKey: `rp${i}`, setNumber: 4 + i, now, planned: { kg: 50, source: null }, pauseSeconds: pause,
+    type: 'COMPLETE_STAGE', clientKey: `rp${i}`, setNumber: 4 + i, now, planned: { kg: 50, source: null }, pauseSeconds: pause, reps: 5,
   });
 
   it('ETAPA: pula para a próxima sem registro; toque repetido (mesma fase/etapa) é ignorado', () => {
@@ -239,19 +239,17 @@ describe('rest-pause: pausa prescrita antes do 1º mini-bloco', () => {
   const key = initialPauseKey(4);
   const stages = () => createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 3, now: T0, initialPauseSeconds: pause });
 
-  it('começa na PAUSA_INICIAL sem registro editável; expira uma vez para a etapa 1', () => {
+  it('começa na PAUSA_INICIAL sem registro editável; vencida espera o toque para a etapa 1', () => {
     const state = stages();
     expect(state).toMatchObject({ phase: 'PAUSA_INICIAL', currentStage: 1, transitionKey: null, records: [] });
     expect(intensiveStagesInitialPause(state)).toEqual({ key, startedAt: T0, endsAt: T0 + pause * 1000, totalSeconds: pause });
     expect(intensiveStageTransitionRecord(state)).toBeNull();
     expect(intensiveStagePauseRemainingSeconds(state, T0 + 1)).toBe(pause);
     expect(intensiveStagesLabel(state)).toBe('Mini-bloco 1 de 3');
-    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000 - 1 })).toBe(state);
-    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000, restKey: 'outra' })).toBe(state);
-    const next = runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000, restKey: key });
+    expect(runStages(state, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000, restKey: key })).toBe(state);
+    const next = runStages(state, { type: 'CONFIRM_STAGE', now: T0 + pause * 1000 });
     expect(next).toMatchObject({ phase: 'ETAPA', currentStage: 1, pause: null });
     expect(intensiveStagesInitialPause(next)).toBeNull();
-    expect(runStages(next, { type: 'PAUSE_EXPIRED', now: T0 + pause * 2000, restKey: key })).toBe(next);
   });
 
   it('confirmar ou pular a pausa leva à etapa 1 (sem pular a etapa); Concluir na pausa é ignorado', () => {
@@ -267,19 +265,19 @@ describe('rest-pause: pausa prescrita antes do 1º mini-bloco', () => {
     expect(runStages(state, completeEarly)).toBe(state);
   });
 
-  it('retomada: pausa em curso sobrevive a recarregar; vencida avança uma vez; sem snapshot conta do fim da âncora', () => {
+  it('retomada: pausa em curso sobrevive a recarregar; vencida espera o toque; sem snapshot conta do fim da âncora', () => {
     const stored = restoreIntensiveStages(JSON.parse(JSON.stringify({ x: stages() }))).x;
     const reconcile = (now: number) => reconcileIntensiveStages({ stored, profile, anchorSetNumber: 4, totalStages: 3, serverSets: [], now });
     expect(reconcile(T0 + 1000)).toMatchObject({ phase: 'PAUSA_INICIAL', pause: stored.pause });
     const late = reconcile(T0 + pause * 1000 * 10);
-    expect(late).toMatchObject({ phase: 'ETAPA', currentStage: 1, records: [] });
+    expect(late).toMatchObject({ phase: 'PAUSA_INICIAL', currentStage: 1, records: [] });
     expect(intensiveStagesReducer(late, { type: 'PAUSE_EXPIRED', now: T0 + pause * 1000 * 11 })).toBe(late);
     const fresh = (now: number) =>
       reconcileIntensiveStages({
         stored: null, profile, anchorSetNumber: 4, totalStages: 3, serverSets: [], now, initialPauseSeconds: pause, initialPauseStartedAt: T0,
       });
     expect(fresh(T0 + 1000)).toMatchObject({ phase: 'PAUSA_INICIAL', pause: { startedAt: T0, endsAt: T0 + pause * 1000 } });
-    expect(fresh(T0 + pause * 1000)).toMatchObject({ phase: 'ETAPA', currentStage: 1 });
+    expect(fresh(T0 + pause * 1000)).toMatchObject({ phase: 'PAUSA_INICIAL', currentStage: 1 });
   });
 
   it('drop set sem pausa configurada: sem pausa inicial; zero etapas conclui', () => {

@@ -18,7 +18,7 @@ import { formatStrengthLoadRange } from '@/lib/exercise-briefing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { apiFetch, ApiError, isTransientApiError } from '@/lib/api';
-import { overlayQueuedSets } from '@/lib/offline/overlay';
+import { overlayQueuedSets, type OverlaidSetRow } from '@/lib/offline/overlay';
 import { fetchWithSnapshot, readSnapshot } from '@/lib/offline/snapshots';
 import { opQueue } from '@/lib/offline/queue';
 import { useOpQueue, useOpStatus } from '@/lib/offline/use-op-queue';
@@ -189,6 +189,7 @@ import {
 } from '@/lib/workout-mode-rest-set-edit';
 import { SkipExerciseModal, type SkipExerciseModalItem } from './SkipExerciseModal';
 import { LaboralExerciseCard } from './LaboralExerciseCard';
+import { PeakContractionBanner } from './PeakContractionBanner';
 import {
   isLaboralItemDone,
   isLaboralPlanExercise,
@@ -218,6 +219,7 @@ import {
   intensiveSetPayload,
   intensiveStagePlannedLoad,
   intensiveStageRecordPayload,
+  intensiveStagesHoldItem,
   intensiveStagesReducer,
   isIntensiveBlockProfile,
   isTechniqueStageProfile,
@@ -253,7 +255,15 @@ import {
   workoutModePlanPath,
   workoutModePlanQueryKey,
 } from '@/lib/deload';
-import { IntensiveApplicationCard } from './IntensiveApplicationCard';
+import {
+  IntensiveApplicationCard,
+  stagesEndPending,
+  stagesEndReleased,
+  stagesExitEvents,
+  stagesRecordsLeft,
+  type HeldStagesState,
+} from './IntensiveApplicationCard';
+import { IntensiveTapGuard } from './IntensiveRest';
 import { IntensiveBlock } from './IntensiveBlock';
 import { FinishWorkoutConfirmModal } from './FinishWorkoutConfirmModal';
 import { PendingRepsFinishModal } from './PendingRepsFinishModal';
@@ -582,6 +592,20 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   // do `IntensiveStageRest` depende de `dispatch` e não pode rodar a cada render.
   // O ref recebe `applicationStagesDispatch` (definido adiante) a cada render.
   const applicationStagesDispatchRef = useRef<(event: IntensiveStagesEvent) => void>(() => {});
+  // #701 (etapas guiadas): `client_key` que já saíram do aparelho (gravadas ou na
+  // fila offline) e o fim do item atual, que espera por elas (`endPending`, salvo).
+  const stagesLeftRef = useRef(new Set<string>());
+  // `client_key` vistas em conflito na fila offline.
+  const queueConflictsRef = useRef(new Set<string>());
+  const finishStagesRef = useRef<{ key: string; run: () => void } | null>(null);
+  // Item na tela agora: a recusa de um envio chega num callback de um render antigo.
+  const onScreenItemIdRef = useRef<number | null>(null);
+  // "Seguir sem esperar": o 2º toque do mesmo gesto não chega ao "Pular descanso" da tela nova.
+  const stagesReleasedAtRef = useRef(0);
+  // Aviso sonoro da pausa vencida: uma vez por pausa iniciada nesta abertura da tela.
+  const [pauseSignal] = useState(() => ({ openedAt: Date.now(), done: new Set<string>() }));
+  // A análise da série não é falada por cima da técnica guiada.
+  const speechBlockedRef = useRef(false);
   const stableApplicationStagesDispatch = useCallback(
     (event: IntensiveStagesEvent) => applicationStagesDispatchRef.current(event),
     [],
@@ -1058,8 +1082,14 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       const itemDone =
         intensiveProfile && isIntensiveBlockProfile(intensiveProfile) && wpeId != null
           ? intensiveItemDone({ stored: intensiveBlocks[wpeId], countersDone, serverSets: loggedSets })
-          : // Etapas: o registro editável da última etapa segura o item até "Confirmar".
-            countersDone && !(wpeId != null && isTechniqueStageProfile(intensiveProfile) && intensiveStages[String(wpeId)]?.phase === 'TRANSICAO');
+          : // Etapas: registro a confirmar, pausa/etapa extra e fim à espera do envio seguram o item.
+            (countersDone || (wpeId != null && stagesEndReleased(intensiveStages[String(wpeId)]))) &&
+            !(
+              wpeId != null &&
+              isTechniqueStageProfile(intensiveProfile) &&
+              (intensiveStagesHoldItem(intensiveStages[String(wpeId)], advancedCounters.techniqueTarget) ||
+                stagesEndPending(intensiveStages[String(wpeId)]))
+            );
       return {
         planExercise,
         loggedRow,
@@ -1129,6 +1159,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   }, [progress, currentIndex, upcomingExcludeKey]);
 
   const currentWorkoutPlanExerciseId = current?.planExercise.workout_plan_exercise_id ?? null;
+  onScreenItemIdRef.current = current ? (currentWorkoutPlanExerciseId ?? -1) : null;
   // O aviso de correção de reps é do exercício em que ocorreu: trocar de exercício o limpa.
   useEffect(() => {
     setIntensiveCorrectionError(null);
@@ -1532,11 +1563,13 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   // o descanso mostra "SÉRIE SALVA"; pular não grava nada.
   // `skipRest`: etapas do Modo Intensivo (drop set / rest-pause) não abrem o
   // descanso entre etapas; só a conclusão do exercício abre a transição.
+  // `countOnly` (etapas guiadas, #701): só a contagem. O fim é das etapas, que
+  // esperam o envio, e a análise da última série segue para o descanso seguinte.
   function advanceLocalAdvancedStage(
     kind: 'warmup' | 'feeler' | 'technique',
     count = 1,
     saved = false,
-    options: { skipRest?: boolean } = {},
+    options: { skipRest?: boolean; countOnly?: boolean } = {},
   ) {
     if (currentWorkoutPlanExerciseId == null) return;
     const effectiveWarmupDone = advancedWarmupDoneCount;
@@ -1552,6 +1585,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       persistSession({ advanced_stage_progress: next });
       return next;
     });
+    if (options.countOnly) return;
     resetEvaluation();
     setLastSavedSet(null);
     // Pular a ÚLTIMA aplicação pendente conclui o exercício: o descanso vira
@@ -1966,7 +2000,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
               anchorSetNumber: physicalSetNumber,
               totalStages: techniqueTarget,
               now: Date.now(),
-              initialPauseSeconds: intensiveRestSeconds(applicationProfile),
+              initialPauseSeconds: applicationProfile.initialPauseSeconds,
               initialPauseStartedAt: tappedAt,
             }),
           };
@@ -2154,7 +2188,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         if (!evalGuardRef.current!.isCurrent(seq)) return;
         setEvaluation({ loading: false, error: false, result, forKey: evalKey, jobId });
         // Só fala o que o card mostra (nota vazia: card oculto, sem fala).
-        if (aiTipView(true, result)) void speakWorkoutJob(jobId, speechEnabledRef);
+        if (aiTipView(true, result)) void speakWorkoutJob(jobId, speechEnabledRef, speechBlockedRef);
       })
       .catch(() => {
         if (evalGuardRef.current!.isCurrent(seq)) {
@@ -2470,7 +2504,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     exerciseId: () => Promise<number> | null;
     dispatch: (event: OutboxRecordEvent) => void;
     createBodies: (record: IntensiveSetRecord) => Record<string, unknown>[];
-    afterPost?: (queued: boolean) => Promise<void> | void;
+    afterPost?: (queued: boolean, record: IntensiveSetRecord) => Promise<void> | void;
   };
 
   function flushIntensiveOutbox(target: OutboxTarget) {
@@ -2515,7 +2549,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         const posted = await postSet({ sessionId: session.session_id, exerciseId, body: { ...body, client_key: String(body.client_key) } });
         if (posted.queued) queuedKeys.push(posted.clientKey);
       }
-      await target.afterPost?.(queuedKeys.length > 0);
+      await target.afterPost?.(queuedKeys.length > 0, record);
       if (queuedKeys.length > 0) {
         // Só na fila offline: continua "salvando" até o servidor confirmar com 2xx.
         const outcomes = await Promise.all(queuedKeys.map((key) => opQueue.whenSettled(key)));
@@ -2610,9 +2644,39 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     persistIntensiveBlocks({ ...prev, [wpeId]: intensiveReducer(prev[wpeId], event) });
   }
   function dispatchStoredStages(key: string, event: OutboxRecordEvent) {
+    // Recusada depois de entrar na fila, com a técnica ainda aberta: o fim volta a esperar por ela.
+    if (event.type === 'SAVE_FAILED') stagesLeftRef.current.delete(event.clientKey);
     const prev = intensiveStagesRef.current;
     if (!prev[key]) return;
-    persistIntensiveStages({ ...prev, [key]: intensiveStagesReducer(prev[key], event) });
+    const next = intensiveStagesReducer(prev[key], event);
+    // Recusada depois de o fim do item já ter rodado ("Seguir sem esperar" ou fila offline): ele volta a esperar e reabre.
+    // Vale o fim gravado, não os registros: na recarga eles já voltam em erro. Sem o campo, nunca esperou.
+    const reopens = event.type === 'SAVE_FAILED' && (prev[key] as HeldStagesState).endPending === false;
+    if (reopens) keepScreenOnReopen();
+    persistIntensiveStages({ ...prev, [key]: reopens ? ({ ...next, endPending: true, endReleased: false } as HeldStagesState) : next });
+  }
+
+  // O item reaberto não toma a tela: o que está nela é fixado e ele volta depois.
+  // Roda no callback do envio (render antigo): só refs, setters e a sessão salva.
+  function keepScreenOnReopen() {
+    const onScreen = onScreenItemIdRef.current;
+    // Nada mais pendente: o descanso de troca do primeiro fim esconderia "Tentar de novo".
+    if (onScreen == null) return endRest();
+    setPriorityId(onScreen);
+    const stored = loadStoredSession();
+    if (stored && stored.session_id === session.session_id) saveStoredSession({ ...stored, jump_target_exercise_id: onScreen });
+  }
+
+  // Último registro saiu: o fim do exercício que esperava por ele acontece agora (uma
+  // vez). Com outro exercício na tela, fica pendente até este voltar.
+  // `stopWaiting` ("Seguir sem esperar"): não espera o registro, que segue no envio de sempre.
+  function settleStagesEnd(key: string, { stopWaiting = false } = {}) {
+    const state = intensiveStagesRef.current[key];
+    const finish = finishStagesRef.current;
+    if (!state || finish?.key !== key || !stagesEndPending(state)) return;
+    if (!stopWaiting && !stagesRecordsLeft(state.records, stagesLeftRef.current)) return;
+    persistIntensiveStages({ ...intensiveStagesRef.current, [key]: { ...state, endPending: false, endReleased: stopWaiting } as HeldStagesState });
+    finish.run();
   }
 
   // Envia o que falta de todos os itens (efeito abaixo e encerramento do treino).
@@ -2658,7 +2722,12 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           createBodies: (record) => [
             intensiveStageRecordPayload(stages, record, { setType: getAdvancedTechniqueSetType(stages.techniqueCode), restSeconds }),
           ],
-          afterPost: refreshActivityAfterSave,
+          afterPost: (queued, record) => {
+            stagesLeftRef.current.add(record.clientKey);
+            // Antes do refetch: senão o próximo exercício pisca antes da transição.
+            settleStagesEnd(String(wpeId));
+            return refreshActivityAfterSave(queued);
+          },
         });
       }
     }
@@ -2669,6 +2738,29 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
     // `opQueueSnapshot.ops`: a edição de um POST que ainda não entrou na fila tenta de novo quando ela muda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intensiveBlocks, intensiveStages, outboxTick, progress, opQueueSnapshot.ops]);
+
+  // Reenvio pelo aviso da fila: a operação sai de 'conflict' e ninguém mais a espera. O registro
+  // guiado em erro refaz o envio de sempre (mesma `client_key`), senão o fim não roda.
+  useEffect(() => {
+    for (const { clientKey, status } of opQueueSnapshot.ops) {
+      if (status === 'conflict') queueConflictsRef.current.add(clientKey);
+      else if (queueConflictsRef.current.delete(clientKey)) {
+        for (const [key, state] of Object.entries(intensiveStagesRef.current)) {
+          const item = progress.find((row) => String(row.planExercise.workout_plan_exercise_id) === key);
+          if (!item || !intensiveProfileFor(item.planExercise, item.targetCount)?.guidedStages) continue;
+          if (!state.records.some((record) => record.clientKey === clientKey && record.sync === 'error')) continue;
+          retryIntensiveRecord(clientKey, (event) => dispatchStoredStages(key, event));
+        }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opQueueSnapshot.ops]);
+
+  // Fim pendente cujo registro já consta como salvo, ou o item que voltou à tela.
+  useEffect(() => {
+    Object.keys(intensiveStages).forEach((key) => settleStagesEnd(key));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intensiveStages, current?.planExercise.workout_plan_exercise_id]);
 
   // De volta à rede: o que falhou (POST ou PATCH) é tentado de novo.
   useEffect(() => {
@@ -3052,15 +3144,25 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   // (TRANSICAO, registro editável) segue na tela com os contadores já completos.
   const stagesStorageKey = currentWorkoutPlanExerciseId != null ? String(currentWorkoutPlanExerciseId) : '';
   const storedStages = stagesStorageKey ? intensiveStages[stagesStorageKey] : undefined;
+  // Etapas da ficha; além delas só o mini-bloco extra (e o fim à espera do envio).
+  const sheetStages = current.advancedCounters.techniqueTarget;
   const stagesParams =
-    applicationProfile && advancedTechniqueValue && currentKey && (applicationStage || storedStages?.phase === 'TRANSICAO')
+    applicationProfile &&
+    advancedTechniqueValue &&
+    currentKey &&
+    (applicationStage ||
+      intensiveStagesHoldItem(storedStages, sheetStages) ||
+      stagesEndPending(storedStages))
       ? {
           profile: applicationProfile,
           anchorSetNumber: applicationStage ? techniqueAnchorSetNumber : (storedStages?.anchorSetNumber ?? null),
           totalStages: applicationStage?.total ?? storedStages?.totalStages ?? 0,
-          serverSets: intensiveServerSets,
-          // Pausa antes da 1ª etapa (rest-pause; 0 no drop set), da prescrição.
-          initialPauseSeconds: intensiveRestSeconds(applicationProfile),
+          // Guiada: linha da fila recusada (sobreposta à atividade) não confirma o registro.
+          serverSets: applicationProfile.guidedStages
+            ? intensiveServerSets.filter((set) => (set as OverlaidSetRow).local_sync_status !== 'conflict')
+            : intensiveServerSets,
+          // Pausa antes da 1ª etapa (rest-pause: do motor; drop set: a da ficha).
+          initialPauseSeconds: applicationProfile.initialPauseSeconds,
           initialPauseStartedAt:
             applicationPauseStartRef.current.get(stagesStorageKey) ?? parseCompletedAt(techniqueAnchor?.completed_at),
         }
@@ -3082,29 +3184,38 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       : null;
 
   // Evento nas etapas do item ATUAL (base reconciliada sobre o valor mais novo do ref, como o bloco).
-  // `exerciseEnd: false`: quem chama cuida do fim do exercício (pular etapa).
+  // `exerciseEnd: false` (drop set): quem chama cuida do fim do exercício (pular etapa).
   function applicationStagesDispatch(event: IntensiveStagesEvent, { exerciseEnd = true } = {}) {
     if (!stagesParams || !applicationStages) return;
     const prev = intensiveStagesRef.current;
     const base = reconcileIntensiveStages({ ...stagesParams, stored: prev[stagesStorageKey], now: Date.now() });
     const next = intensiveStagesReducer(base, event);
-    persistIntensiveStages({ ...prev, [stagesStorageKey]: next });
-    // Última etapa confirmada: fim do exercício de sempre (resumo + transição). A fase
-    // antes/depois sai do ref (não do render): 2 despachos no mesmo tick disparam 1 vez.
-    if (exerciseEnd && base.phase !== 'CONCLUIDA' && next.phase === 'CONCLUIDA') {
-      setLastSavedSet(null);
-      if (current?.loggedRow) runExerciseSummary(current.loggedRow.id);
-      beginRest({
-        key: `${currentKey}#stages-done`,
-        isExerciseTransition: true,
-        afterStageKind: null,
-        fromKey: currentKey,
-        setSaved: true,
-      });
-    }
+    // A fase antes/depois sai do ref (não do render): 2 despachos no mesmo tick disparam 1 vez.
+    const ends = base.phase !== 'CONCLUIDA' && next.phase === 'CONCLUIDA';
+    // Guiada: o resumo é lido do servidor, então o fim espera o último registro sair.
+    const waits = ends && applicationProfile?.guidedStages === true;
+    persistIntensiveStages({ ...prev, [stagesStorageKey]: waits ? ({ ...next, endPending: true } as HeldStagesState) : next });
+    // Última etapa confirmada: fim do exercício de sempre (resumo + transição).
+    if (waits) settleStagesEnd(stagesStorageKey);
+    else if (ends && exerciseEnd) finishStages();
+  }
+
+  function finishStages() {
+    setLastSavedSet(null);
+    if (current?.loggedRow) runExerciseSummary(current.loggedRow.id);
+    beginRest({
+      key: `${currentKey}#stages-done`,
+      isExerciseTransition: true,
+      afterStageKind: null,
+      fromKey: currentKey,
+      setSaved: true,
+    });
   }
 
   applicationStagesDispatchRef.current = applicationStagesDispatch;
+  finishStagesRef.current = { key: stagesStorageKey, run: finishStages };
+  speechBlockedRef.current =
+    !resting && applicationStages != null && applicationProfile?.guidedStages === true && applicationStages.phase !== 'CONCLUIDA';
 
   // "Encerrar técnica" no meio: as etapas locais saem só se nada delas falta enviar.
   function dropApplicationStages() {
@@ -3275,6 +3386,12 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       />
     </div>
   );
+  // #701: o pico é do exercício atual; some na transição para o próximo e no
+  // laboral. Vai na barra fixa do topo para continuar à vista ao rolar.
+  const peakBanner =
+    !(resting && restIsExerciseTransition) && currentLaboral == null ? (
+      <PeakContractionBanner seconds={current.planExercise.peak_contraction_seconds} />
+    ) : null;
   // Próximo exercício numa linha, logo acima do rodapé do card de série.
   const nextExerciseLine =
     !resting && !(showBriefingScreen && !needsEquipmentChoice) ? (
@@ -3286,7 +3403,15 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
 
   return (
     <Stack gap={8} pt={8} className={`${workoutModeStyles.root} ${workoutModeStyles.screen}`} style={WORKOUT_MODE_CSS_VARS}>
-      {headerSlot ? createPortal(progressLine, headerSlot) : progressLine}
+      {headerSlot
+        ? createPortal(
+            <>
+              {progressLine}
+              {peakBanner}
+            </>,
+            headerSlot,
+          )
+        : progressLine}
 
       {/* M97 F3: sessão de deload (período ou avulsa) e o toggle até a 1ª série. */}
       <DeloadSessionBanner sessionId={session.session_id} />
@@ -3308,147 +3433,151 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         </Alert>
       )}
 
+      {!headerSlot && peakBanner}
+
       {resting ? (
-        <RestTimerHero
-          restKey={restKey ?? `${currentWorkoutPlanExerciseId}-${current.loggedCount}`}
-          getStored={() => restTimerRef.current}
-          onEndsAtChange={handleRestEndsAtChange}
-          isExerciseTransition={restIsExerciseTransition}
-          hasNextExercise={nextPendingItem != null}
-          transitionNote={restIsExerciseTransition ? 'Exercício concluído' : null}
-          iconActions={restIconActions}
-          notice={
-            finishMutation.isError && !finishConfirmOpen
-              ? errorMessage(finishMutation.error, 'Não foi possível finalizar o treino.')
-              : null
-          }
-          initialSeconds={resolveRestSeconds({
-              nextStageKind: advancedStage?.kind ?? null,
-              isExerciseTransition: restIsExerciseTransition,
-              completedStageKind: restAfterStageKind,
-              warmupRestSeconds: current.planExercise.warmup_rest_seconds,
-              feelerRestSeconds: current.planExercise.feeler_set_rest_seconds,
-              techniqueDurationSeconds: planTechniquePauseSeconds(current.planExercise),
-              restSeconds: current.planExercise.rest_seconds,
-              // M97 F3: linha sem descanso usa o default do objetivo dela (API).
-              defaultRestSeconds: goalDefaultRestSeconds(trainingGoals, current.planExercise.training_goal, DEFAULT_REST_SECONDS),
-            })}
-          onFinish={handleRestFinished}
-          nextSet={nextSetPreview}
-          weightUnit={weightUnit}
-        >
-          <RestEquipmentSwap
-            equipmentName={effectiveEquipmentName}
+        <IntensiveTapGuard state={{ phaseSince: stagesReleasedAtRef.current }}>
+          <RestTimerHero
+            restKey={restKey ?? `${currentWorkoutPlanExerciseId}-${current.loggedCount}`}
+            getStored={() => restTimerRef.current}
+            onEndsAtChange={handleRestEndsAtChange}
             isExerciseTransition={restIsExerciseTransition}
-            onSwap={openEquipmentSwap}
-          />
-          {restLocalClientKey != null && (
-            <div className={styles.restNext} data-testid="set-local-chip" role="status">
-              <span>
-                {restLocalStatus === 'synced'
-                  ? 'Série sincronizada'
-                  : restLocalStatus === 'conflict'
-                    ? 'Série não aceita pelo servidor — veja o aviso acima'
-                    : 'Série salva no aparelho · aguardando envio'}
-              </span>
-            </div>
-          )}
-          <RestSavedSetPanel
-            // Rascunho e erro de um descanso nunca passam para o seguinte.
-            key={restSetEdit?.token ?? 'sem-edicao'}
-            view={restSavedSetView({
-              setSaved: restSetSaved,
-              saved: lastSavedSet?.saved,
-              // Troca de equipamento no descanso: a recomendação de carga era do anterior.
-              isExerciseTransition:
-                restIsExerciseTransition || (lastSavedSet?.forKey != null && lastSavedSet.forKey !== currentKey),
-              weightUnit,
-            })}
-            // A carga da próxima série já está no relógio: aqui não se repete.
-            loadShownElsewhere={nextSetPreview?.weightKg != null}
-            edit={
-              restSetEdit
-                ? {
-                    values: restSetEdit.values,
-                    weightUnit,
-                    loadIncrementKg,
-                    onSave: handleRestSetEditSave,
-                  }
+            hasNextExercise={nextPendingItem != null}
+            transitionNote={restIsExerciseTransition ? 'Exercício concluído' : null}
+            iconActions={restIconActions}
+            notice={
+              finishMutation.isError && !finishConfirmOpen
+                ? errorMessage(finishMutation.error, 'Não foi possível finalizar o treino.')
                 : null
             }
-          />
-          <RestAiEvaluationCard
-            enabled={perSetAiEnabled}
-            loading={evaluation.loading}
-            error={evaluation.error}
-            result={evaluation.result}
-            jobId={speechEnabled ? evaluation.jobId : null}
-          />
-          {restIsExerciseTransition && canExerciseSummary && (
-            <ExerciseSummaryCard
-              loading={exerciseSummary.loading}
-              error={exerciseSummary.error}
-              result={exerciseSummary.result}
-              jobId={speechEnabled ? exerciseSummary.jobId : null}
+            initialSeconds={resolveRestSeconds({
+                nextStageKind: advancedStage?.kind ?? null,
+                isExerciseTransition: restIsExerciseTransition,
+                completedStageKind: restAfterStageKind,
+                warmupRestSeconds: current.planExercise.warmup_rest_seconds,
+                feelerRestSeconds: current.planExercise.feeler_set_rest_seconds,
+                techniqueDurationSeconds: planTechniquePauseSeconds(current.planExercise),
+                restSeconds: current.planExercise.rest_seconds,
+                // M97 F3: linha sem descanso usa o default do objetivo dela (API).
+                defaultRestSeconds: goalDefaultRestSeconds(trainingGoals, current.planExercise.training_goal, DEFAULT_REST_SECONDS),
+              })}
+            onFinish={handleRestFinished}
+            nextSet={nextSetPreview}
+            weightUnit={weightUnit}
+          >
+            <RestEquipmentSwap
+              equipmentName={effectiveEquipmentName}
+              isExerciseTransition={restIsExerciseTransition}
+              onSwap={openEquipmentSwap}
             />
-          )}
-          {nextPendingItem ? (
-            <NextExercisePreviewCard
-              planExercise={nextPendingItem.planExercise}
-              equipmentName={nextPendingItem.planExercise.equipment_name}
-              equipmentPhotoUrl={nextEquipmentPhotoUrl}
-              // A fadiga lida é a do `current`; ela só vale para o card quando
-              // o próximo É o `current` (transição de exercício).
-              fatigue={exerciseKey(nextPendingItem.planExercise) === currentKey ? currentGroupFatigue : null}
-              actions={
-                restIsExerciseTransition
+            {restLocalClientKey != null && (
+              <div className={styles.restNext} data-testid="set-local-chip" role="status">
+                <span>
+                  {restLocalStatus === 'synced'
+                    ? 'Série sincronizada'
+                    : restLocalStatus === 'conflict'
+                      ? 'Série não aceita pelo servidor — veja o aviso acima'
+                      : 'Série salva no aparelho · aguardando envio'}
+                </span>
+              </div>
+            )}
+            <RestSavedSetPanel
+              // Rascunho e erro de um descanso nunca passam para o seguinte.
+              key={restSetEdit?.token ?? 'sem-edicao'}
+              view={restSavedSetView({
+                setSaved: restSetSaved,
+                saved: lastSavedSet?.saved,
+                // Troca de equipamento no descanso: a recomendação de carga era do anterior.
+                isExerciseTransition:
+                  restIsExerciseTransition || (lastSavedSet?.forKey != null && lastSavedSet.forKey !== currentKey),
+                weightUnit,
+              })}
+              // A carga da próxima série já está no relógio: aqui não se repete.
+              loadShownElsewhere={nextSetPreview?.weightKg != null}
+              edit={
+                restSetEdit
                   ? {
-                      onSkip: () => openSkipModalFor(nextPendingItem.planExercise.workout_plan_exercise_id),
-                      onCancel: () => handleCancel(nextPendingItem.planExercise.workout_plan_exercise_id),
-                      onFinish: requestFinish,
-                      finishing: finishMutation.isPending,
+                      values: restSetEdit.values,
+                      weightUnit,
+                      loadIncrementKg,
+                      onSave: handleRestSetEditSave,
                     }
                   : null
               }
             />
-          ) : (
-            <LastExerciseNotice isExerciseTransition={restIsExerciseTransition} />
-          )}
-          {restIsExerciseTransition && nextPendingItem && <RemainingExercisesList rows={remainingExerciseRows} />}
-          {/* Mapa muscular (recolhido) e "Adicionar exercício avulso" numa
-              fileira de linhas baixas; o mapa aberto ocupa a largura toda. */}
-          <div className={workoutModeStyles.pairRow}>
-            <MuscleMapDisclosure
-              items={buildMuscleMapItems(
-                current.planExercise.muscle_primary,
-                current.planExercise.muscle_secondary,
-                currentSecondaryMuscles,
-              )}
-              title="Músculos"
-              subject={
-                restIsExerciseTransition
-                  ? `Próximo exercício: ${effectiveExerciseName}`
-                  : `Exercício atual: ${effectiveExerciseName}`
-              }
-              openClassName={workoutModeStyles.pairOpen}
+            <RestAiEvaluationCard
+              enabled={perSetAiEnabled}
+              loading={evaluation.loading}
+              error={evaluation.error}
+              result={evaluation.result}
+              jobId={speechEnabled ? evaluation.jobId : null}
             />
-            <button
-              type="button"
-              className={workoutModeStyles.linkRow}
-              onClick={() => setExtendMode(true)}
-              aria-label="Adicionar exercício avulso"
-              title="Adicionar exercício avulso"
-              data-testid="rest-add-extra-exercise"
-            >
-              <span className={workoutModeStyles.linkRowIcon} aria-hidden="true">
-                <IconCirclePlus size={18} />
-              </span>
-              <span className={workoutModeStyles.linkRowText} aria-hidden="true">
-                Exercício avulso
-              </span>
-            </button>
-          </div>
-        </RestTimerHero>
+            {restIsExerciseTransition && canExerciseSummary && (
+              <ExerciseSummaryCard
+                loading={exerciseSummary.loading}
+                error={exerciseSummary.error}
+                result={exerciseSummary.result}
+                jobId={speechEnabled ? exerciseSummary.jobId : null}
+              />
+            )}
+            {nextPendingItem ? (
+              <NextExercisePreviewCard
+                planExercise={nextPendingItem.planExercise}
+                equipmentName={nextPendingItem.planExercise.equipment_name}
+                equipmentPhotoUrl={nextEquipmentPhotoUrl}
+                // A fadiga lida é a do `current`; ela só vale para o card quando
+                // o próximo É o `current` (transição de exercício).
+                fatigue={exerciseKey(nextPendingItem.planExercise) === currentKey ? currentGroupFatigue : null}
+                actions={
+                  restIsExerciseTransition
+                    ? {
+                        onSkip: () => openSkipModalFor(nextPendingItem.planExercise.workout_plan_exercise_id),
+                        onCancel: () => handleCancel(nextPendingItem.planExercise.workout_plan_exercise_id),
+                        onFinish: requestFinish,
+                        finishing: finishMutation.isPending,
+                      }
+                    : null
+                }
+              />
+            ) : (
+              <LastExerciseNotice isExerciseTransition={restIsExerciseTransition} />
+            )}
+            {restIsExerciseTransition && nextPendingItem && <RemainingExercisesList rows={remainingExerciseRows} />}
+            {/* Mapa muscular (recolhido) e "Adicionar exercício avulso" numa
+                fileira de linhas baixas; o mapa aberto ocupa a largura toda. */}
+            <div className={workoutModeStyles.pairRow}>
+              <MuscleMapDisclosure
+                items={buildMuscleMapItems(
+                  current.planExercise.muscle_primary,
+                  current.planExercise.muscle_secondary,
+                  currentSecondaryMuscles,
+                )}
+                title="Músculos"
+                subject={
+                  restIsExerciseTransition
+                    ? `Próximo exercício: ${effectiveExerciseName}`
+                    : `Exercício atual: ${effectiveExerciseName}`
+                }
+                openClassName={workoutModeStyles.pairOpen}
+              />
+              <button
+                type="button"
+                className={workoutModeStyles.linkRow}
+                onClick={() => setExtendMode(true)}
+                aria-label="Adicionar exercício avulso"
+                title="Adicionar exercício avulso"
+                data-testid="rest-add-extra-exercise"
+              >
+                <span className={workoutModeStyles.linkRowIcon} aria-hidden="true">
+                  <IconCirclePlus size={18} />
+                </span>
+                <span className={workoutModeStyles.linkRowText} aria-hidden="true">
+                  Exercício avulso
+                </span>
+              </button>
+            </div>
+          </RestTimerHero>
+        </IntensiveTapGuard>
       ) : currentLaboral ? (
         <LaboralExerciseCard
           exerciseName={effectiveExerciseName}
@@ -3597,15 +3726,28 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           stageKey={applicationKey}
           nextSetNumber={nextIntensiveSetNumber(applicationStages, intensiveServerSets)}
           onRetry={handleApplicationRetry}
+          onStopWaiting={() => {
+            stagesReleasedAtRef.current = Date.now();
+            settleStagesEnd(stagesStorageKey, { stopWaiting: true });
+          }}
           profile={applicationProfile}
           planned={applicationPlanned}
           weightUnit={weightUnit}
           loadIncrementKg={loadIncrementKg}
           loadSuffix={intensiveLoadSuffix}
           error={intensiveCorrectionError?.wpeId === currentWorkoutPlanExerciseId ? intensiveCorrectionError.message : null}
+          headerSlot={headerSlot}
+          pauseSignal={pauseSignal}
           onSkipApplication={(event) => {
             // Toque repetido/atrasado (fase ou etapa já mudou): o reducer ignora e a contagem também.
             if (intensiveStagesReducer(applicationStages, event) === applicationStages) return;
+            if (applicationProfile.guidedStages) {
+              // Além das etapas da ficha (mini-bloco extra) o pulo não entra na contagem.
+              const inSheet = applicationStages.currentStage <= sheetStages;
+              applicationStagesDispatch(event);
+              if (inSheet) advanceLocalAdvancedStage('technique', 1, false, { countOnly: true });
+              return;
+            }
             // O evento vai intacto às etapas (snapshot persistido); a contagem da
             // Fase 5 (`techniqueSkipped`) segue aqui e é ela que fecha o exercício.
             applicationStagesDispatch(event, { exerciseEnd: false });
@@ -3635,6 +3777,15 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
               icon: <IconPlayerStop size={20} />,
               testId: 'intensive-application-end-technique',
               onClick: () => {
+                if (applicationProfile.guidedStages) {
+                  for (const event of stagesExitEvents(applicationStages, Date.now())) applicationStagesDispatch(event);
+                  if (applicationStage) {
+                    advanceLocalAdvancedStage('technique', remainingTechniqueApplications(applicationStage), false, {
+                      countOnly: true,
+                    });
+                  }
+                  return;
+                }
                 if (!applicationStage) {
                   applicationStagesDispatch({ type: 'CONFIRM_STAGE', now: Date.now() });
                   return;
@@ -3931,7 +4082,6 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
             // equipamento novo pelas séries restantes (FinishExerciseModal).
             onSubstituteClick={!current.loggedRow ? openSubstitute : undefined}
             onFinishExercise={openFinishModal}
-            peakContractionSeconds={current.planExercise.peak_contraction_seconds}
             variant={workingSetVariant}
             // M102: reps/RPE por lado (E/D) em exercício unilateral.
             unilateral={currentIsUnilateral}
@@ -3941,6 +4091,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
             beforeActions={nextExerciseLine}
             upcomingTechnique={advancedTechniqueValue}
             upcomingTechniqueApplications={advancedApplicationsTotal}
+            lastWorkingSet={workingSetNumber >= current.targetCount}
             // Família além da falha: "reps extras" só na ÚLTIMA série de trabalho.
             extraRepsEnabled={
               isExtraRepsTechnique(advancedTechniqueValue) &&

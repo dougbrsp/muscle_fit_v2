@@ -18,7 +18,7 @@ import { groupCompositionText } from '@/lib/progression-scope';
  * Progressão de TODOS os grupos musculares de uma vez (M7). Dado 100% do
  * servidor (`GET /analytics/dashboard-progression-by-muscle-group`): tonelagem
  * (reps × carga) das séries de trabalho e das aplicações de técnica (sem
- * aquecimento/ajuste), ponderada por `stimulus_weight`, do
+ * aquecimento, ajuste e séries parciais), ponderada por `stimulus_weight`, do
  * período selecionado contra o período imediatamente anterior de mesmo
  * tamanho. A fase da trilha é só informação secundária.
  *
@@ -74,7 +74,7 @@ export function MuscleGroupProgressionPanel({ window }: { window: DashboardWindo
           .
         </Text>
         <Text size="xs" c="var(--mf-ink-2)">
-          <b>Volume</b> — tonelagem (carga × reps das séries de trabalho e das técnicas, sem aquecimento/ajuste,
+          <b>Volume</b> — tonelagem (carga × reps das séries de trabalho e das técnicas, sem aquecimento, ajuste e séries parciais,
           ponderada pela ativação muscular), comparada pela média por sessão. Menos volume pode ser planejado e não
           quer dizer regressão.
           {data ? ` Com menos de ${data.min_sessions_per_window} sessões numa das janelas, não há leitura.` : ''}

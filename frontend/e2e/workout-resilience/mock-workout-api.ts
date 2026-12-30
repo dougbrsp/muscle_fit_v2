@@ -73,8 +73,16 @@ export type MockWorkoutApi = {
   setAuthMeStatus: (status: number | null) => void;
   /** Troca o usuario autenticado (cookie simulado). */
   loginAs: (user: UserKey) => void;
-  /** A ficha ganha o 4o item (rest-pause, 1 serie de trabalho + 2 etapas, pausa prescrita); so existe depois desta chamada. */
-  useRestPauseSeed: () => void;
+  /** A ficha ganha o 4o item (1 serie de trabalho + 2 etapas, pausa de 20 s na ficha), em rest-pause ou series parciais; so existe depois desta chamada. */
+  useRestPauseSeed: (technique?: 'rest_pause' | 'partial_reps') => void;
+  /** Os `POST .../sets` seguintes ficam em voo ate chamar a funcao devolvida. */
+  holdSetPosts: () => () => void;
+  /** Liga a IA (permissoes, avaliacao por serie e resumo do exercicio) no mock. */
+  useAiSeed: () => void;
+  /** A avaliacao por serie fica "rodando" ate chamar a funcao devolvida. */
+  holdEvaluations: () => () => void;
+  /** Series do item rest-pause no "servidor" a cada pedido de resumo do exercicio. */
+  summaries: number[];
 };
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -96,9 +104,13 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
   let catalogSeed = false;
   let catalogPermitted = false;
   let crossoverInGym = false;
-  let restPauseSeed = false;
+  let restPauseSeed: 'rest_pause' | 'partial_reps' | null = null;
   let patchFailStatus: number | null = null;
   let finishPosts = 0;
+  let setGate: Promise<void> | null = null;
+  let aiSeed = false;
+  let evaluationsHeld = false;
+  const summaries: number[] = [];
   let gymEquipmentListFails = false;
   const catalogAddPosts: Array<Record<string, unknown>> = [];
   const crossoverLink = { id: 910, gym_id: 1, gym_name: 'Academia Central', mapping_id: 12, mapping_exercise_name: 'Crucifixo', primary_group: 'Peito', equipment_id: 33, equipment_name: 'Crossover', is_active: true, load_convention: 'total' };
@@ -207,7 +219,7 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
       'access-control-allow-methods': '*',
     };
     const send = (status: number, body: unknown) =>
-      route.fulfill({ status, headers: { ...cors, ...JSON_HEADERS }, body: JSON.stringify(body) });
+      route.fulfill({ status, headers: { ...cors, ...JSON_HEADERS }, body: JSON.stringify(body) }).catch(() => undefined);
 
     if (networkDown) return route.abort('connectionfailed');
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -225,8 +237,20 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
         intervals_configured: false,
         timezone: 'America/Sao_Paulo',
         features: { exercise_cards: false },
+        ...(aiSeed ? { permissions: { 'ia.modo_treino': { editar: 'proprios' }, 'ia.analise_treinos': { editar: 'proprios' } } } : {}),
       });
     }
+    if (aiSeed && key === 'POST /exercises/evaluate-set') return send(202, { job_id: 'eval-1', status: 'pending' });
+    if (aiSeed && /^POST \/exercises\/\d+\/summarize$/.test(key)) {
+      summaries.push(setsByExercise.get(REST_PAUSE_EXERCISE_ID)?.size ?? 0);
+      return send(202, { job_id: 'sum-1', status: 'pending' });
+    }
+    if (aiSeed && key === 'GET /jobs/eval-1') {
+      return send(200, evaluationsHeld
+        ? { job_id: 'eval-1', status: 'running' }
+        : { job_id: 'eval-1', status: 'done', result: { model: 'mock', category: 'HOLD', note: 'Analise mock da ultima serie.', raw_text: '' } });
+    }
+    if (aiSeed && key === 'GET /jobs/sum-1') return send(200, { job_id: 'sum-1', status: 'failed', error: 'sem resumo no mock' });
     if (key === 'GET /equipment-exercises') {
       return send(200, {
         items: catalogSeed
@@ -255,7 +279,12 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
       return USERS[user].id === sessionOwner ? send(200, activity()) : send(404, { detail: 'Atividade nao encontrada.' });
     }
     if (key === `GET /workout-plans/${PLAN_ID}`) {
-      const base = restPauseSeed ? { ...plan, exercises: [...plan.exercises, restPauseItem] } : plan;
+      const stagedItem = restPauseSeed && {
+        ...restPauseItem,
+        advanced_technique: restPauseSeed,
+        prescription: { advanced_technique_parameters: { ...restPauseItem.prescription.advanced_technique_parameters, technique_code: restPauseSeed } },
+      };
+      const base = stagedItem ? { ...plan, exercises: [...plan.exercises, stagedItem] } : plan;
       if (!equipmentSeed) return send(200, base);
       const exercises = base.exercises.map((item) =>
         item.workout_plan_exercise_id === CRUCIFIXO_PLAN_ITEM_ID || item.workout_plan_exercise_id === FST_PLAN_ITEM_ID ? { ...item, preferred_equipment_id: 900, equipment_name: 'Cabo' } : item,
@@ -358,6 +387,7 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
 
     const setsMatch = new RegExp(`^/workout-sessions/${SESSION_ID}/exercises/(\\d+)/sets$`).exec(path);
     if (req.method() === 'POST' && setsMatch) {
+      if (setGate) await setGate;
       const exerciseId = Number(setsMatch[1]);
       const bucket = setsByExercise.get(exerciseId);
       if (!bucket || !createdExercises.has(exerciseId)) return send(404, { detail: 'Exercício não encontrado nesta sessão.' });
@@ -431,9 +461,29 @@ export async function installWorkoutApi(page: Page, initialUser: UserKey = 'ana'
     loginAs: (next) => {
       user = next;
     },
-    useRestPauseSeed: () => {
-      restPauseSeed = true;
+    useRestPauseSeed: (technique = 'rest_pause') => {
+      restPauseSeed = technique;
     },
+    holdSetPosts: () => {
+      let release = () => {};
+      setGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        setGate = null;
+        release();
+      };
+    },
+    useAiSeed: () => {
+      aiSeed = true;
+    },
+    holdEvaluations: () => {
+      evaluationsHeld = true;
+      return () => {
+        evaluationsHeld = false;
+      };
+    },
+    summaries,
   };
 }
 

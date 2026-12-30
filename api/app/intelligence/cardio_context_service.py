@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from ..domain.set_measures import sql_if_rep_based
-from ..set_types import sql_avg_rpe, sql_not_preparatory, sql_set_confirmed
+from ..load_conventions import sql_tonnage_sum
+from ..set_types import sql_avg_rpe, sql_counts_in_rep_totals, sql_not_preparatory, sql_set_confirmed
 from .base import IntelligenceServiceBase
 from .body_composition_trend_service import BodyCompositionTrendService
 from .muscle_recovery_service import MuscleRecoveryService
@@ -79,8 +79,8 @@ class CardioAgentContextService(IntelligenceServiceBase):
                 GROUP_CONCAT(DISTINCT sg.name ORDER BY sg.name SEPARATOR ', ') AS secondary_muscle_groups,
                 COUNT(DISTINCT e.id) AS exercises_count,
                 COUNT(es.id) AS sets_count,
-                COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
-                COALESCE(SUM({sql_if_rep_based('COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)')}), 0) AS volume_kg,
+                COALESCE(SUM(CASE WHEN {sql_counts_in_rep_totals('es')} THEN COALESCE(es.reps, 0) ELSE 0 END), 0) AS reps_total,
+                {sql_tonnage_sum('NULL')} AS volume_kg,
                 {_ES_AVG_RPE} AS avg_rpe
             FROM activities a
             JOIN exercises e ON e.activity_id = a.id

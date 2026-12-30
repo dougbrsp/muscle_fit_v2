@@ -11,7 +11,9 @@ import {
   INTENSIVE_SCREEN_SWAP_GUARD_MS,
   initialPauseKey,
   intensiveStagePlannedLoad,
+  intensiveStagesHoldItem,
   intensiveStagesReducer,
+  restoreIntensiveStages,
   quickAdjustOptions,
   quickAdjustPlannedKg,
   resolveIntensiveProfile,
@@ -22,10 +24,24 @@ import {
   type IntensiveStagesState,
 } from '@/lib/workout-mode-intensive';
 import { theme } from '@/theme';
-import { applicationLoadSourceText, IntensiveApplicationCard } from './IntensiveApplicationCard';
+import {
+  applicationLoadSourceText,
+  IntensiveApplicationCard,
+  STAGES_END_WAIT_MS,
+  stagesEndReleased,
+  stagesEndPending,
+  stagesExitEvents,
+  stagesRecordsLeft,
+  type HeldStagesState,
+} from './IntensiveApplicationCard';
 import { IntensiveBlock } from './IntensiveBlock';
+import { IntensivePrescribedTarget } from './IntensiveRest';
 import { IntensiveReview } from './IntensiveReview';
+import { IntensiveStageRest } from './IntensiveStageRest';
 import { PendingRepsFinishPanel } from './PendingRepsFinishModal';
+import { signalTimerFinished } from './timer-feedback';
+
+vi.mock('./timer-feedback', () => ({ signalTimerFinished: vi.fn() }));
 
 // Dados de teste: na tela, etapas, pausa e RPE-alvo vêm do perfil (servidor/espelho).
 const T0 = Date.parse('2026-10-24T12:00:00Z');
@@ -71,6 +87,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(T0);
   events = [];
+  vi.mocked(signalTimerFinished).mockClear();
 });
 
 afterEach(async () => {
@@ -94,9 +111,21 @@ async function mountInto(element: () => ReactElement) {
 async function mountStages(
   profile: IntensiveProfile,
   totalStages = 2,
-  options: { initialPauseSeconds?: number; onSkipApplication?: (event: IntensiveStagesEvent) => void } = {},
+  options: {
+    initialPauseSeconds?: number;
+    initialPauseStartedAt?: number;
+    onSkipApplication?: (event: IntensiveStagesEvent) => void;
+    pauseSignal?: { openedAt: number; done: Set<string> };
+  } = {},
 ) {
-  const initial = createIntensiveStages({ profile, anchorSetNumber: 4, totalStages, now: T0, initialPauseSeconds: options.initialPauseSeconds });
+  const initial = createIntensiveStages({
+    profile,
+    anchorSetNumber: 4,
+    totalStages,
+    now: T0,
+    initialPauseSeconds: options.initialPauseSeconds,
+    initialPauseStartedAt: options.initialPauseStartedAt,
+  });
   function Harness() {
     const [state, raw] = useReducer(intensiveStagesReducer, initial);
     current = state;
@@ -115,6 +144,7 @@ async function mountStages(
       },
       onRetry: noop,
       onSkipApplication: options.onSkipApplication,
+      pauseSignal: options.pauseSignal,
     });
   }
   await mountInto(() => createElement(Harness));
@@ -137,34 +167,101 @@ async function advance(ms: number) {
   });
 }
 
+const confirmButton = () => byTestId('intensive-stage-confirm');
+const completeButton = () => byTestId('intensive-application-complete') as HTMLButtonElement | null;
+const label = () => byTestId('intensive-application-label')?.textContent;
+const frameLabel = () => byTestId('technique-label')?.textContent;
+
+/** Toque depois da janela anti-toque-fantasma da troca de tela. */
+async function settleAndTap(el: () => HTMLElement | null) {
+  await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
+  await tap(el());
+}
+
+/** Lança `reps` pelo "+" e conclui a etapa. */
+async function launch(reps: number) {
+  await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
+  for (let i = 0; i < reps; i += 1) await tap(host.querySelector('button[aria-label="Aumentar Repetições"]'));
+  const done = completeButton();
+  await tap(done);
+  return done;
+}
+
 describe('IntensiveApplicationCard — rest-pause com pausa', () => {
-  it('"Mini-bloco 1 de 2", carga com ajuste, concluir uma vez, pausa prescrita e próxima etapa sozinha', async () => {
+  it('"Mini-bloco 1 de 2": reps vazias travam o "Concluir", um evento só com o lançado, e a pausa espera o toque', async () => {
     const profile = profileOf('rest_pause', { pause_seconds: PAUSE_S });
     await mountStages(profile);
-    expect(byTestId('intensive-application-label')?.textContent).toBe('Mini-bloco 1 de 2');
+    expect(label()).toBe('Mini-bloco 1 de 2');
+    expect(frameLabel()).toBe('Rest-pause · mini-bloco 1 de 2');
+    expect(byTestId('technique-frame')?.getAttribute('aria-hidden')).toBe('true');
     expect(host.querySelector('[role="spinbutton"][aria-label="Carga do mini-bloco"]')?.getAttribute('aria-valuenow')).toBe('40');
     expect(byTestId('intensive-stretch')).toBeNull();
+    // Nada inventado: campo vazio, RPE sugerido com o alvo, botão travado com o porquê.
+    const inputs = [...byTestId('intensive-stage-entry')!.querySelectorAll('input')].map((input) => input.value);
+    expect(inputs).toEqual(['', '10']);
+    expect(completeButton()?.disabled).toBe(true);
+    expect(byTestId('intensive-reps-hint')?.textContent).toContain('repetições');
     await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
-    const done = byTestId('intensive-application-complete');
-    await tap(done);
-    await tap(done);
+    await tap(completeButton());
+    expect(typed('COMPLETE_STAGE')).toHaveLength(0);
+
+    // Toque repetido no mesmo botão: um evento só.
+    await tap(await launch(4));
     expect(typed('COMPLETE_STAGE')).toHaveLength(1);
-    expect(typed('COMPLETE_STAGE')[0]).toMatchObject({ setNumber: 5, pauseSeconds: PAUSE_S, planned: { kg: 40 } });
+    expect(typed('COMPLETE_STAGE')[0]).toMatchObject({ setNumber: 5, pauseSeconds: PAUSE_S, planned: { kg: 40 }, reps: 4, rpe: 10 });
+    expect(current.records[0]).toMatchObject({ reps: 4, rpe: 10, weightKg: 40, revision: 0 });
     expect(byTestId('intensive-pause-remaining')?.textContent).toBe(`0:${PAUSE_S}`);
+    expect(frameLabel()).toBe('Rest-pause · pausa · mini-bloco 2 de 2');
+    expect(confirmButton()?.textContent).toContain('Iniciar agora');
     expect(host.textContent).not.toMatch(/alongue/i);
-    // Edita reps na transição (o contador segue).
-    await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
-    await tap(host.querySelector('button[aria-label="Aumentar Repetições"]'));
-    expect(typed('UPDATE_RECORD')[0]).toMatchObject({ clientKey: current.records[0].clientKey, reps: current.initial.reps + 1 });
+    // O registro segue corrigível durante a pausa.
+    await settleAndTap(() => host.querySelector('button[aria-label="Aumentar Repetições"]'));
+    expect(typed('UPDATE_RECORD')[0]).toMatchObject({ clientKey: current.records[0].clientKey, reps: 5 });
+    await advance(PAUSE_S * 2000);
+    expect(typed('PAUSE_EXPIRED')).toHaveLength(0);
+    expect(signalTimerFinished).toHaveBeenCalledTimes(1);
+    expect(byTestId('intensive-pause-remaining')?.textContent).toBe('Pronto');
+    expect(confirmButton()?.textContent).toContain('Iniciar mini-bloco 2 de 2');
+    await tap(confirmButton());
+    expect(label()).toBe('Mini-bloco 2 de 2');
+  });
+
+  it('fim: "Concluir" ou "Mais um mini-bloco"; a pausa extra avisa uma vez e a etapa 3 abre no toque', async () => {
+    const profile = profileOf('rest_pause', { pause_seconds: PAUSE_S });
+    await mountStages(profile, 1);
+    await launch(3);
+    expect(confirmButton()?.textContent).toBe('Concluir');
+    expect(byTestId('intensive-pause')).toBeNull();
+    expect(byTestId('intensive-record-fields')).not.toBeNull();
+    await settleAndTap(() => byTestId('intensive-stage-add'));
+    expect(typed('ADD_STAGE')[0]).toMatchObject({ pauseSeconds: PAUSE_S });
+    expect(byTestId('intensive-stage-add')).toBeNull();
+    expect(confirmButton()?.textContent).toContain('Iniciar agora');
     await advance(PAUSE_S * 1000);
-    expect(typed('PAUSE_EXPIRED')[0]).toMatchObject({ restKey: current.records[0].clientKey });
-    expect(byTestId('intensive-application-label')?.textContent).toBe('Mini-bloco 2 de 2');
-    expect(current.records[0].reps).toBe(current.initial.reps + 1);
+    expect(signalTimerFinished).toHaveBeenCalledTimes(1);
+    await tap(confirmButton());
+    expect(label()).toBe('Mini-bloco 2 de 2');
+    expect(intensiveStagesHoldItem(current, 1)).toBe(true);
+    await launch(2);
+    await settleAndTap(confirmButton);
+    expect(current.phase).toBe('CONCLUIDA');
+    expect(byTestId('technique-frame')).toBeNull();
+    expect(current.records.map((record) => record.reps)).toEqual([3, 2]);
+  });
+
+  it('pausa extra pedida já vencida: abre pronta, sem sinal', async () => {
+    await mountStages(profileOf('rest_pause', { pause_seconds: PAUSE_S }), 1, { pauseSignal: { openedAt: T0, done: new Set() } });
+    await launch(1);
+    await advance(PAUSE_S * 2000);
+    await tap(byTestId('intensive-stage-add'));
+    await advance(1000);
+    expect(byTestId('intensive-pause-remaining')?.textContent).toBe('Pronto');
+    expect(signalTimerFinished).not.toHaveBeenCalled();
   });
 });
 
 describe('IntensiveApplicationCard — pausa antes do 1º mini-bloco (PAUSA_INICIAL)', () => {
-  it('aparece sem registro editável, zera uma única vez e abre o mini-bloco 1', async () => {
+  it('aparece sem registro editável, avisa uma única vez ao zerar e espera o toque', async () => {
     const profile = profileOf('rest_pause', { pause_seconds: PAUSE_S });
     await mountStages(profile, 2, { initialPauseSeconds: PAUSE_S });
     expect(current.phase).toBe('PAUSA_INICIAL');
@@ -173,26 +270,216 @@ describe('IntensiveApplicationCard — pausa antes do 1º mini-bloco (PAUSA_INIC
     expect(byTestId('intensive-pause-remaining')?.textContent).toBe(`0:${PAUSE_S}`);
     expect(byTestId('intensive-pause')?.textContent).toContain('Próximo: Mini-bloco 1 de 2');
     // Toque colado na troca de tela não pula a pausa.
-    await tap(byTestId('intensive-stage-confirm'));
+    await tap(confirmButton());
     expect(typed('CONFIRM_STAGE')).toHaveLength(0);
-    await advance(PAUSE_S * 1000);
-    expect(typed('PAUSE_EXPIRED')).toEqual([expect.objectContaining({ restKey: initialPauseKey(4) })]);
-    expect(byTestId('intensive-application-label')?.textContent).toBe('Mini-bloco 1 de 2');
-    await advance(PAUSE_S * 1000);
-    expect(typed('PAUSE_EXPIRED')).toHaveLength(1);
+    await advance(PAUSE_S * 3000);
+    expect(signalTimerFinished).toHaveBeenCalledTimes(1);
+    expect(typed('PAUSE_EXPIRED')).toHaveLength(0);
+    expect(current.phase).toBe('PAUSA_INICIAL');
+    await tap(confirmButton());
+    expect(label()).toBe('Mini-bloco 1 de 2');
     expect(current.records).toHaveLength(0);
   });
 
-  it('"Pular pausa" segue sem esperar (CONFIRM_STAGE) e a contagem não dispara depois', async () => {
-    const profile = profileOf('rest_pause', { pause_seconds: PAUSE_S });
-    await mountStages(profile, 2, { initialPauseSeconds: PAUSE_S });
-    await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
-    expect(byTestId('intensive-stage-confirm')?.textContent).toContain('Pular pausa');
-    await tap(byTestId('intensive-stage-confirm'));
+  it('aberta com a pausa já vencida: "pronta", sem tocar o sinal de novo', async () => {
+    await mountStages(profileOf('rest_pause', { pause_seconds: PAUSE_S }), 2, {
+      initialPauseSeconds: PAUSE_S,
+      initialPauseStartedAt: T0 - PAUSE_S * 2000,
+    });
+    await advance(2000);
+    expect(byTestId('intensive-pause-remaining')?.textContent).toBe('Pronto');
+    expect(confirmButton()?.textContent).toContain('Iniciar mini-bloco 1 de 2');
+    expect(signalTimerFinished).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['iniciada nesta abertura (a série demorou a salvar): avisa uma vez', T0 - PAUSE_S * 3000, 1],
+    ['anterior a esta abertura (tela recarregada): não avisa', T0, 0],
+  ])('pausa já vencida e %s', async (_name, openedAt, calls) => {
+    await mountStages(profileOf('rest_pause', { pause_seconds: PAUSE_S }), 2, {
+      initialPauseSeconds: PAUSE_S,
+      initialPauseStartedAt: T0 - PAUSE_S * 2000,
+      pauseSignal: { openedAt, done: new Set() },
+    });
+    await advance(2000);
+    expect(signalTimerFinished).toHaveBeenCalledTimes(calls);
+    expect(byTestId('intensive-pause-remaining')?.getAttribute('aria-label')).toBe('Pausa concluída');
+  });
+
+  it('"Iniciar agora" segue sem esperar (CONFIRM_STAGE) e o sinal não toca depois', async () => {
+    await mountStages(profileOf('rest_pause', { pause_seconds: PAUSE_S }), 2, { initialPauseSeconds: PAUSE_S });
+    await settleAndTap(confirmButton);
     expect(typed('CONFIRM_STAGE')).toHaveLength(1);
     expect(current.phase).toBe('ETAPA');
     await advance(PAUSE_S * 1000);
-    expect(typed('PAUSE_EXPIRED')).toHaveLength(0);
+    expect(signalTimerFinished).not.toHaveBeenCalled();
+  });
+});
+
+describe('IntensiveApplicationCard — séries parciais', () => {
+  it('a 1ª abre na hora, há pausa entre elas e a última conclui direto', async () => {
+    const profile = profileOf('partial_reps', { pause_seconds: PAUSE_S });
+    await mountStages(profile);
+    expect(label()).toBe('Série parcial 1 de 2');
+    expect(frameLabel()).toBe('Parciais · série 1 de 2');
+    expect(host.querySelector('[role="spinbutton"][aria-label="Carga da série parcial"]')).not.toBeNull();
+    await launch(5);
+    await advance(PAUSE_S * 1000);
+    expect(confirmButton()?.textContent).toContain('Iniciar série parcial 2 de 2');
+    await tap(confirmButton());
+    await launch(4);
+    expect(current.phase).toBe('CONCLUIDA');
+    expect(byTestId('intensive-stage-add')).toBeNull();
+    expect(byTestId('intensive-stages-done')?.textContent).toContain('Seguindo');
+  });
+
+  it('último registro recusado: a tela diz o que falta e oferece "Tentar de novo"', async () => {
+    const profile = profileOf('partial_reps');
+    const failed: string[] = [];
+    let state = createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 1, now: T0 });
+    state = intensiveStagesReducer(state, {
+      type: 'COMPLETE_STAGE', clientKey: 'e1', setNumber: 5, now: T0, planned: { kg: 40, source: null }, pauseSeconds: null, reps: 3,
+    });
+    state = intensiveStagesReducer(state, { type: 'SAVE_FAILED', clientKey: 'e1', error: 'recusado' });
+    await mountInto(() =>
+      createElement(IntensiveApplicationCard, {
+        state,
+        profile,
+        planned: { kg: 40, source: null },
+        stageKey: 'x#2',
+        nextSetNumber: 6,
+        weightUnit: 'kg',
+        loadIncrementKg: 2.5,
+        dispatch: noop,
+        onRetry: (clientKey) => failed.push(clientKey),
+      }),
+    );
+    expect(byTestId('intensive-stages-done')?.textContent).toContain('Falta salvar');
+    await tap(host.querySelector('[data-testid="workout-action-bar"] button'));
+    expect(failed).toEqual(['e1']);
+  });
+});
+
+describe('IntensiveApplicationCard — espera longa pelo último registro', () => {
+  it('só depois do tempo de tela oferece "Seguir sem esperar"', async () => {
+    const profile = profileOf('partial_reps');
+    let state = createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 1, now: T0 });
+    state = intensiveStagesReducer(state, {
+      type: 'COMPLETE_STAGE', clientKey: 'e1', setNumber: 5, now: T0, planned: { kg: 40, source: null }, pauseSeconds: null, reps: 3,
+    });
+    const onStopWaiting = vi.fn();
+    await mountInto(() =>
+      createElement(IntensiveApplicationCard, {
+        state: { ...state, endPending: true } as HeldStagesState,
+        profile,
+        planned: { kg: 40, source: null },
+        stageKey: 'x#2',
+        nextSetNumber: 6,
+        weightUnit: 'kg',
+        loadIncrementKg: 2.5,
+        dispatch: noop,
+        onRetry: noop,
+        onStopWaiting,
+      }),
+    );
+    const primary = () => host.querySelector<HTMLElement>('[data-testid="workout-action-bar"] button');
+    await advance(STAGES_END_WAIT_MS - 1);
+    expect(primary()).toBeNull();
+    await advance(1);
+    expect(byTestId('intensive-stages-done')?.textContent).toContain('ainda está sendo salvo');
+    expect(primary()?.textContent).toContain('Seguir sem esperar');
+    await tap(primary());
+    expect(onStopWaiting).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('IntensiveApplicationCard — RPE apagado na etapa guiada', () => {
+  it('a pausa mostra o campo de RPE, que corrige o registro (etapa não tem revisão)', async () => {
+    await mountStages(profileOf('rest_pause', { pause_seconds: PAUSE_S }));
+    await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
+    const rpe = byTestId('intensive-stage-entry')!.querySelectorAll('input')[1];
+    const type = async (input: HTMLInputElement, value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    await type(rpe, '');
+    await launch(2);
+    expect(current.records[0].rpe).toBeNull();
+    expect(byTestId('intensive-rpe-empty')).toBeNull();
+    const field = byTestId('intensive-record-fields')!.querySelector('input')!;
+    await type(field, '8.5');
+    expect(current.records[0].rpe).toBe(8.5);
+    // O mesmo campo segue na tela depois de preenchido.
+    expect(byTestId('intensive-record-fields')!.querySelector('input')).toBe(field);
+  });
+});
+
+describe('alvo da etapa', () => {
+  it('guiada: o RPE-alvo ou a falha, sem a faixa da série de trabalho; drop set, FST-7 e GVT seguem com o alvo prescrito', () => {
+    const text = (code: string, targetRpe: number | null) =>
+      render(createElement(IntensivePrescribedTarget, { profile: { ...profileOf(code), repsTarget: '8-12', targetRpe } }))
+        .replace(/<[^>]+>/g, '');
+    expect(text('rest_pause', 9)).toBe('Alvo da etapa: RPE 9');
+    expect(text('partial_reps', null)).toBe('Alvo: até a falha');
+    for (const code of ['drop_set', 'fst7', 'gvt']) expect(text(code, 9)).toBe('Alvo prescrito: 8-12 reps · RPE 9');
+  });
+});
+
+describe('fim do exercício e saída além da ficha', () => {
+  const profile = profileOf('rest_pause', { pause_seconds: PAUSE_S });
+  const run = (state: IntensiveStagesState, ...list: IntensiveStagesEvent[]) => list.reduce(intensiveStagesReducer, state);
+  const complete = (key: string): IntensiveStagesEvent => ({
+    type: 'COMPLETE_STAGE', clientKey: key, setNumber: 5, now: T0, planned: { kg: 40, source: null }, pauseSeconds: PAUSE_S, reps: 3,
+  });
+  const reload = (state: IntensiveStagesState) => restoreIntensiveStages(JSON.parse(JSON.stringify({ x: state }))).x;
+  const sheetEnd = () => run(createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 1, now: T0 }), complete('e1'));
+  const extraPause = () => run(sheetEnd(), { type: 'ADD_STAGE', now: T0, pauseSeconds: PAUSE_S });
+  const extraRunning = () => run(extraPause(), { type: 'CONFIRM_STAGE', now: T0 });
+
+  it('fim liberado sem esperar: conta como feito só concluída e sem registro recusado', () => {
+    const done = run(sheetEnd(), { type: 'CONFIRM_STAGE', now: T0 });
+    const released: HeldStagesState = { ...done, endReleased: true };
+    expect(stagesEndReleased(released)).toBe(true);
+    expect(stagesEndReleased(done)).toBe(false);
+    expect(stagesEndReleased({ ...released, phase: 'ETAPA' } as HeldStagesState)).toBe(false);
+    const refused = intensiveStagesReducer(released, { type: 'SAVE_FAILED', clientKey: 'e1', error: 'recusado' });
+    expect(stagesEndReleased(refused)).toBe(false);
+  });
+
+  it('o resumo só depois de todo registro gravado ou na fila', () => {
+    const { records } = sheetEnd();
+    expect(stagesRecordsLeft(records, new Set())).toBe(false);
+    expect(stagesRecordsLeft(records, new Set(['e1']))).toBe(true);
+    expect(stagesRecordsLeft([{ clientKey: 'e1', sync: 'saved' }], new Set())).toBe(true);
+    expect(stagesRecordsLeft([], new Set())).toBe(true);
+  });
+
+  const start = () => createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 3, now: T0, initialPauseSeconds: PAUSE_S });
+  const firstStage = () => run(start(), { type: 'CONFIRM_STAGE', now: T0 });
+
+  it.each([
+    ['pausa inicial', start, 0],
+    ['1ª etapa', firstStage, 0],
+    ['pausa no meio', () => run(firstStage(), complete('e1')), 1],
+    ['fim da ficha', sheetEnd, 1],
+    ['pausa extra', extraPause, 1],
+    ['etapa extra', extraRunning, 1],
+    ['etapa extra recarregada', () => reload(extraRunning()), 1],
+  ])('"Encerrar" na %s: conclui sem gravar etapa', (_name, make, records) => {
+    const state = make();
+    const done = run(state, ...stagesExitEvents(state, T0));
+    expect(done.phase).toBe('CONCLUIDA');
+    expect(done.records).toHaveLength(records);
+    expect(intensiveStagesHoldItem(done, 3)).toBe(false);
+  });
+
+  it('o fim pendente vai salvo com as etapas: vale depois de recarregar', () => {
+    const held: HeldStagesState = { ...sheetEnd(), endPending: true };
+    expect(stagesEndPending(reload(held))).toBe(true);
+    expect(stagesEndPending(reload(sheetEnd()))).toBe(false);
+    expect(stagesEndPending(undefined)).toBe(false);
   });
 });
 
@@ -268,6 +555,21 @@ describe('IntensiveApplicationCard — drop set sem pausa', () => {
   it('rótulos da origem da carga', () => {
     expect(applicationLoadSourceText('fatigue')).toBe('redução extra por fadiga');
     expect(applicationLoadSourceText(null)).toBeNull();
+  });
+});
+
+describe('IntensiveStageRest — concordância do título', () => {
+  it.each([
+    ['rest_pause', 'Mini-bloco 1 de 2 registrado'],
+    ['drop_set', 'Drop 1 de 2 registrado'],
+    ['partial_reps', 'Série parcial 1 de 2 registrada'],
+    ['forced_reps', 'Repetição extra 1 de 2 registrada'],
+  ])('%s: "%s"', (code, title) => {
+    const profile = profileOf(code);
+    const state = intensiveStagesReducer(createIntensiveStages({ profile, anchorSetNumber: 4, totalStages: 2, now: T0 }), {
+      type: 'COMPLETE_STAGE', clientKey: 'e1', setNumber: 5, now: T0, planned: { kg: 40, source: null }, pauseSeconds: null, reps: 3,
+    });
+    expect(render(createElement(IntensiveStageRest, { state, profile, dispatch: noop }))).toContain(`${title}</h2>`);
   });
 });
 

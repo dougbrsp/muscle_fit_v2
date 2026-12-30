@@ -586,3 +586,30 @@ describe('variáveis do Modo Treino no escuro (#559)', () => {
     expect(css).not.toMatch(/^\.root,\s*$/m);
   });
 });
+
+describe('SetLoggerCard — aviso das etapas depois da última série (#701)', () => {
+  it.each([
+    ['rest_pause', 2, 'Ao final: rest-pause, 2 mini-blocos', 'Última série: ao terminar, rest-pause de 2 mini-blocos'],
+    ['rest_pause', 1, 'Ao final: rest-pause, 1 mini-bloco', 'Última série: ao terminar, rest-pause de 1 mini-bloco'],
+    ['partial_reps', 2, 'Ao final: 2 séries parciais', 'Última série: ao terminar, 2 séries parciais'],
+    ['partial_reps', 1, 'Ao final: 1 série parcial', 'Última série: ao terminar, 1 série parcial'],
+  ] as const)('%s × %i: discreto antes, forte na última', (upcomingTechnique, count, before, last) => {
+    const props = { upcomingTechnique, upcomingTechniqueApplications: count };
+    const earlier = render(props);
+    expect(earlier).toContain(before);
+    expect(earlier).not.toContain('technique-final-warning');
+    const final = render({ ...props, lastWorkingSet: true });
+    expect(final.replace(/<!-- -->/g, '')).toContain(last);
+    expect(final).toContain('data-testid="technique-final-warning"');
+    expect(final).not.toContain('Ao final:');
+  });
+
+  it('sem etapas (contagem 0) não há aviso; drop set mantém o selo de sempre', () => {
+    const none = render({ upcomingTechnique: 'forced_reps', upcomingTechniqueApplications: 0, lastWorkingSet: true });
+    expect(none).not.toContain('technique-final-warning');
+    expect(none).not.toContain('Ao final');
+    const drop = render({ upcomingTechnique: 'drop_set', upcomingTechniqueApplications: 2, lastWorkingSet: true });
+    expect(drop.replace(/<!-- -->/g, '')).toContain('Ao final: Drop-set (2 drops)');
+    expect(drop).not.toContain('technique-final-warning');
+  });
+});

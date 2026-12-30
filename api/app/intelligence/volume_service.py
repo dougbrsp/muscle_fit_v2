@@ -14,13 +14,15 @@ from ..domain.deload import deload_source_label, deload_source_value
 from ..domain.form_practice import FORM_PRACTICE_COLUMN, counts_for_progression
 from ..domain.progression_reset import PROGRESSION_RESET_COLUMN, sql_excluded_by_reset
 from ..domain.training_goal import goal_value, goals_in, sql_goal_is
-from ..load_conventions import normalize_load_convention, supports_e1rm
+from ..load_conventions import normalize_load_convention, sql_counts_in_tonnage, sql_tonnage_sum, supports_e1rm
 from ..domain.set_measures import dose_reps_for_measure, is_rep_based, sql_if_rep_based
 from ..set_types import (
+    counts_in_rep_totals,
     is_technique_application,
     is_working_set,
     sql_avg_rpe,
     sql_counts_for_rpe,
+    sql_counts_in_rep_totals,
     sql_not_preparatory,
     sql_set_confirmed,
 )
@@ -1691,8 +1693,11 @@ class VolumeService(IntelligenceServiceBase):
                     bucket["muscle_group_id"] = group_id
                 bucket["activity_ids"].add(row["activity_id"])
                 bucket["sets_count"] += 1
-                bucket["reps_total"] += int(reps_raw or 0)
-                if rep_based:
+                # #701: parciais fora de reps e reps x kg; a série segue contando.
+                in_totals = counts_in_rep_totals(row)
+                if in_totals:
+                    bucket["reps_total"] += int(reps_raw or 0)
+                if rep_based and in_totals:
                     bucket["volume_kg"] += float(reps_raw or 0) * weight_kg
                 if row.get("weight_kg") is not None:
                     bucket["weight_sum"] += weight_kg
@@ -2677,7 +2682,8 @@ class VolumeService(IntelligenceServiceBase):
                 COALESCE(NULLIF(pg.name, ''), NULLIF(sg.name, ''), 'Outros') AS muscle_group,
                 eq.name AS equipment_name,
                 COUNT(es.id) AS sets_count,
-                COALESCE(SUM({sql_if_rep_based('COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)')}), 0) AS volume_kg,
+                COUNT(CASE WHEN {sql_counts_in_tonnage('NULL')} THEN es.id END) AS tonnage_n,
+                {sql_tonnage_sum('NULL')} AS volume_kg,
                 {_ES_AVG_RPE} AS avg_rpe,
                 (
                     SELECT es2.weight_kg
@@ -2725,6 +2731,8 @@ class VolumeService(IntelligenceServiceBase):
             key = (row["activity_id"], row["muscle_group"], row.get("equipment_name"))
             sets_count = int(row.get("sets_count") or 0)
             volume_kg = float(row.get("volume_kg") or 0.0)
+            # Séries que somam no volume: denominador do peso médio do mapa de calor.
+            tonnage_n = int(row.get("tonnage_n", sets_count) or 0)
             avg_rpe = row.get("avg_rpe")
             exercise_id = row["exercise_id"]
 
@@ -2736,6 +2744,7 @@ class VolumeService(IntelligenceServiceBase):
                     "muscle_group": row["muscle_group"],
                     "equipment_name": row.get("equipment_name"),
                     "sets_count": sets_count,
+                    "tonnage_n": tonnage_n,
                     "volume_kg": volume_kg,
                     "rpe_weighted_sum": float(avg_rpe) * sets_count if avg_rpe is not None else 0.0,
                     "rpe_weighted_n": sets_count if avg_rpe is not None else 0,
@@ -2746,6 +2755,7 @@ class VolumeService(IntelligenceServiceBase):
 
             bucket["sets_count"] += sets_count
             bucket["volume_kg"] += volume_kg
+            bucket["tonnage_n"] += tonnage_n
             if avg_rpe is not None:
                 bucket["rpe_weighted_sum"] += float(avg_rpe) * sets_count
                 bucket["rpe_weighted_n"] += sets_count
@@ -2768,6 +2778,7 @@ class VolumeService(IntelligenceServiceBase):
                     "muscle_group": bucket["muscle_group"],
                     "equipment_name": bucket["equipment_name"],
                     "sets_count": bucket["sets_count"],
+                    "tonnage_n": bucket["tonnage_n"],
                     "volume_kg": round(bucket["volume_kg"], 2),
                     "avg_rpe": avg_rpe,
                     "last_weight_kg": float(last_weight_kg) if last_weight_kg is not None else None,
@@ -3174,8 +3185,8 @@ class VolumeService(IntelligenceServiceBase):
               DATE_FORMAT(a.local_date, '%%Y-%%m-%%d') AS period,
               COALESCE(NULLIF(pg.name, ''), NULLIF(sg.name, ''), 'Outros') AS muscle_group,
               COUNT(es.id) AS sets_count,
-                            COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total,
-              COALESCE(SUM({sql_if_rep_based('COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)')}), 0) AS volume_kg,
+              COALESCE(SUM(CASE WHEN {sql_counts_in_rep_totals('es')} THEN COALESCE(es.reps, 0) ELSE 0 END), 0) AS reps_total,
+              {sql_tonnage_sum('NULL')} AS volume_kg,
               ROUND(AVG(es.weight_kg), 2) AS avg_weight_kg,
               {_ES_AVG_RPE} AS avg_rpe
             FROM activities a
@@ -3365,10 +3376,11 @@ class VolumeService(IntelligenceServiceBase):
                 reps = row.get("reps") or 0
                 weight_kg = row.get("weight_kg") or 0
                 legacy_bucket["sets_count"] += 1
-                legacy_bucket["reps_total"] += reps
-                # Lote T3: reps x kg so de serie de repeticoes.
-                if is_rep_based(row.get("measure")):
-                    legacy_bucket["volume_kg"] += reps * weight_kg
+                # Lote T3: reps x kg so de serie de repeticoes. #701: parciais fora.
+                if counts_in_rep_totals(row):
+                    legacy_bucket["reps_total"] += reps
+                    if is_rep_based(row.get("measure")):
+                        legacy_bucket["volume_kg"] += reps * weight_kg
                 if row.get("rpe") is not None and not is_technique_application(row):
                     legacy_bucket["rpe_sum"] += row["rpe"]
                     legacy_bucket["rpe_n"] += 1

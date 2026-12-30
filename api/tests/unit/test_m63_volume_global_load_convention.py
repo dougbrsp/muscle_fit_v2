@@ -32,7 +32,7 @@ from app.load_conventions import (
     sql_tonnage_sum,
 )
 from app.security import Identity
-from app.set_types import sql_avg_rpe
+from app.set_types import sql_avg_rpe, sql_counts_in_rep_totals
 
 COLUNA = "eqex.load_convention"
 USER_ID = 7
@@ -53,7 +53,8 @@ def test_soma_e_contagem_derivam_do_predicado_unico():
 
 def test_sem_coluna_da_045_nada_e_excluido():
     # Lote T3: sem a 045 a tonelagem so exclui serie que nao e de reps.
-    rep_based = "(es.measure IS NULL OR es.measure = 'reps')"
+    # #701: e a parcial (dono `set_types`).
+    rep_based = f"((es.measure IS NULL OR es.measure = 'reps') AND {sql_counts_in_rep_totals('es')})"
     assert f"CASE WHEN {rep_based} THEN" in sql_tonnage_sum("NULL")
     assert f"NOT ({rep_based})" in sql_tonnage_excluded_sets("NULL")
 
@@ -100,9 +101,10 @@ def _assert_volume_com_regra_m58(sql: str) -> None:
     assert exercise_tonnage_joins_sql().strip() in sql
     # Formula antiga (sem convencao) nao sobra em lugar nenhum.
     assert "COALESCE(SUM(COALESCE(es.reps, 0) * COALESCE(es.weight_kg, 0)), 0)" not in sql
-    # Series e reps contam TODAS; a media de RPE e do dono (exclui tecnica, #366).
+    # Series contam TODAS; reps e tonelagem deixam as parciais fora (#701); a media
+    # de RPE e do dono (exclui tecnica, #366).
     assert "COUNT(es.id) AS sets_count" in sql
-    assert "COALESCE(SUM(COALESCE(es.reps, 0)), 0) AS reps_total" in sql
+    assert f"{analytics._SQL_REPS_TOTAL} AS reps_total" in sql
     assert f"{sql_avg_rpe('es.set_type')} AS avg_rpe" in sql
     assert ";" not in sql  # um statement so (RDS Data API)
 

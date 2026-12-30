@@ -1931,14 +1931,16 @@ PADROES: tuple[Padrao, ...] = (
     ),
     Padrao(
         chave="pausa_padrao_rest_pause",
-        regra="pausa padrão do rest-pause (15 s) escrita à mão: `pause_seconds`/`pauseSeconds`/duração da técnica "
-        "atribuída, defaultada (`??`, `||`, `or`) ou comparada a 15 fora do dono",
+        regra="pausa padrão (15 s) ou inicial (10 s, `initial_pause_seconds`) do rest-pause escrita à mão: "
+        "`pause_seconds`/`pauseSeconds`/duração da técnica atribuída, defaultada (`??`, `||`, `or`) ou comparada "
+        "ao número fora do dono",
         # 2026-10-25 (§64.1): `progression_engine.REST_PAUSE_DEFAULT_PAUSE_SECONDS` via
         # `technique_pause_seconds`; o snapshot leva `pause_seconds` pronto e o espelho do tempo de treino
         # lê `time_estimate.rest_pause_default_pause_seconds` do JSON gerado.
         regex=re.compile(
             r"""\b(?:\w*pause_seconds\w*|\w*pauseSeconds\w*|techniqueDurationSeconds|\w*technique_duration_seconds)"""
-            r"""['"]?\]?\)?\s*(?:\?\?|\|\||\bor\b|===?|!==?|:|=)\s*15\b""",
+            r"""['"]?\]?\)?\s*(?:\?\?|\|\||\bor\b|===?|!==?|:|=)\s*15\b"""
+            r"""|\b\w*initial_?pause_?seconds\w*['"]?\]?\)?\s*(?:\?\?|\|\||\bor\b|===?|!==?|:|=)\s*10\b""",
             re.IGNORECASE,
         ),
         donos=("api/app/domain/progression_engine.py",),
@@ -4629,9 +4631,11 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "pausa_padrao_rest_pause": (
         ("REST_PAUSE_DEFAULT_PAUSE_SECONDS = 15", "pause_seconds = 15", "technique?.pause_seconds ?? 15",
-         "params['pause_seconds'] or 15", "techniqueDurationSeconds: 15", "advanced_technique_duration_seconds || 15"),
+         "params['pause_seconds'] or 15", "techniqueDurationSeconds: 15", "advanced_technique_duration_seconds || 15",
+         "REST_PAUSE_INITIAL_PAUSE_SECONDS = 10", "initialPauseSeconds ?? 10", "params['initial_pause_seconds'] or 10"),
         ("pause_seconds = None", "pause_seconds: Any = None", "pause_seconds = 150", "pauseSeconds: 5",
-         "techniqueDurationSeconds: planTechniquePauseSeconds(current.planExercise)"),
+         "techniqueDurationSeconds: planTechniquePauseSeconds(current.planExercise)",
+         "initialPauseSeconds: PREMISES.rest_pause_initial_pause_seconds", "initial_pause_seconds = 100"),
     ),
     "motivo_manter_carga": (
         ("reason: 'Repetições e RPE dentro do esperado: carga adequada'",

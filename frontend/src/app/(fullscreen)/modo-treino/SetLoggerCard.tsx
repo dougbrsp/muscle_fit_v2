@@ -119,6 +119,7 @@ import { SectionAccordion } from './ui/SectionAccordion';
 import { StatusChip } from './ui/StatusChip';
 import { WorkoutActionBar, type WorkoutSecondaryAction } from './ui/WorkoutActionBar';
 import { WM_COLOR, WORKOUT_MODE_CSS_VARS, WORKOUT_MODE_SHEET_CLASS_NAMES } from './ui/workout-mode-css-vars';
+import intensiveStyles from './intensive.module.css';
 import styles from './workout-mode.module.css';
 
 type SteppedFieldProps = {
@@ -374,11 +375,6 @@ type Props = {
   // série. `undefined` (padrão) preserva o fluxo normal (backend usa o
   // default "working").
   setType?: string;
-  // Pico de contração (`workout_plan_exercises.peak_contraction_seconds`):
-  // quando presente, exibe um lembrete visual para segurar a contração na
-  // última repetição desta série de TRABALHO. Quem decide se este card
-  // representa uma série de trabalho é o chamador (`PlanExecutionScreen`).
-  peakContractionSeconds?: number | null;
   // Texto descritivo curto da técnica avançada (`getAdvancedTechniqueDescription`),
   // exibido só quando este card representa uma sub-etapa de aplicação da
   // técnica — quem decide isso é o chamador (`PlanExecutionScreen`).
@@ -416,6 +412,8 @@ type Props = {
   // configuradas (nº de drops/mini-blocos); família além da falha: reps extras
   // prescritas.
   upcomingTechniqueApplications?: number | null;
+  // #701: é a última série de trabalho (o aviso das etapas guiadas fica forte).
+  lastWorkingSet?: boolean;
   // Família além da falha, só na ÚLTIMA série de trabalho: exibe o campo
   // "reps extras", devolvido em `SetLoggerValues.extra_reps`.
   extraRepsEnabled?: boolean;
@@ -629,6 +627,52 @@ function PreviousSessionSummary({
   );
 }
 
+// Singular/plural do que vem depois da última série (etapas guiadas, #701).
+const UPCOMING_STAGE_WORDS: Record<string, readonly [string, string]> = {
+  rest_pause: ['mini-bloco', 'mini-blocos'],
+  partial_reps: ['série parcial', 'séries parciais'],
+  forced_reps: ['repetição forçada', 'repetições forçadas'],
+  negative_reps: ['repetição negativa', 'repetições negativas'],
+  cheat_reps: ['cheat rep', 'cheat reps'],
+};
+
+/** Aviso do rest-pause/além da falha: discreto nas séries anteriores, forte na última. Sem etapas = nada. */
+function UpcomingStagesNotice({
+  technique,
+  count,
+  lastSet,
+}: {
+  technique: string | null | undefined;
+  count: number | null | undefined;
+  lastSet: boolean;
+}) {
+  const words = technique ? UPCOMING_STAGE_WORDS[technique] : undefined;
+  if (!words || !count) return null;
+  const stages = `${count} ${words[count === 1 ? 0 : 1]}`;
+  const restPause = technique === 'rest_pause';
+  if (lastSet) {
+    return (
+      <div role="note" className={intensiveStyles.finalWarning} data-testid="technique-final-warning">
+        <IconBolt size={24} aria-hidden="true" />
+        <span>
+          Última série: ao terminar, {restPause ? `rest-pause de ${stages}` : stages}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <Badge
+      variant="light"
+      color="orange"
+      leftSection={<IconBolt size={14} />}
+      style={{ alignSelf: 'flex-start' }}
+      data-testid="technique-upcoming"
+    >
+      Ao final: {restPause ? `rest-pause, ${stages}` : stages}
+    </Badge>
+  );
+}
+
 /**
  * Card de registro de uma série (peso/reps/RPE + dor/anotações opcionais) —
  * peça central da execução do treino (Parte B: `PlanExecutionScreen`/
@@ -676,7 +720,6 @@ export function SetLoggerCard({
   onSkipExercise,
   onFinishExercise,
   setType,
-  peakContractionSeconds,
   techniqueDescription,
   variant = 'default',
   onSkip,
@@ -687,6 +730,7 @@ export function SetLoggerCard({
   onEndTechnique,
   upcomingTechnique,
   upcomingTechniqueApplications,
+  lastWorkingSet = false,
   extraRepsEnabled = false,
   showMuscleMap = true,
   exerciseCard = null,
@@ -1099,29 +1143,13 @@ export function SetLoggerCard({
       <>
         <EngineVoiceLine engineDecision={engineDecision} lastSetStatus={lastSetStatus} />
 
-        {(upcomingTechnique === 'drop_set' || upcomingTechnique === 'rest_pause') && (
+        {upcomingTechnique === 'drop_set' && (
           <Badge variant="light" color="green" leftSection={<IconArrowUpRight size={14} />} style={{ alignSelf: 'flex-start' }}>
-            Ao final:{' '}
-            {upcomingTechnique === 'drop_set'
-              ? `Drop-set (${upcomingTechniqueApplications} drops)`
-              : `Rest-pause (${upcomingTechniqueApplications} mini-blocos)`}
+            Ao final: Drop-set ({upcomingTechniqueApplications} drops)
           </Badge>
         )}
 
-        {isExtraRepsTechnique(upcomingTechnique) && (
-          <Badge variant="filled" color="orange" leftSection={<IconBolt size={14} />} style={{ alignSelf: 'flex-start' }}>
-            Após a falha: {upcomingTechniqueApplications} repetições (
-            {getAdvancedTechniqueLabel(upcomingTechnique)?.toLowerCase()})
-          </Badge>
-        )}
-
-        {peakContractionSeconds != null && (
-          <Alert color="violet" variant="light" icon={<IconClockHour4 size={16} />} py={6}>
-            <Text size="xs" fw={variant === 'advancedWorking' ? 700 : undefined}>
-              Segure a contração de pico por {peakContractionSeconds}s na última repetição.
-            </Text>
-          </Alert>
-        )}
+        <UpcomingStagesNotice technique={upcomingTechnique} count={upcomingTechniqueApplications} lastSet={lastWorkingSet} />
 
         {techniqueDescription && variant !== 'advancedWorking' && (
           <Alert color="indigo" variant="light" icon={<IconInfoCircle size={16} />} py={6}>

@@ -373,3 +373,10 @@ describe('prescriptionBadges: dica do selo de fase (#706)', () => {
     expect(phaseTooltip({})).toBe('progressao mantida');
   });
 });
+
+describe('advancedConfigBadges: pico de contração (#701)', () => {
+  it('a dica diz em cada repetição', () => {
+    const peak = advancedConfigBadges({ peak_contraction_seconds: 3 } as WorkoutPlanExercise).find((b) => b.key === 'peak');
+    expect(peak?.tooltip).toBe('Segurar a contração em cada repetição da série de trabalho por 3s');
+  });
+});

@@ -77,11 +77,11 @@ def _modo_treino(series, dor_antiga):
     )
     conn.execute(
         "CREATE TABLE exercise_sets (exercise_id, set_number, set_type, reps, weight_kg, rpe, measure,"
-        " muscle_pain INTEGER, joint_pain INTEGER, reps_pending INTEGER DEFAULT 0)"
+        " technique_code, anchor_set_number, muscle_pain INTEGER, joint_pain INTEGER, reps_pending INTEGER DEFAULT 0)"
     )
     conn.execute("INSERT INTO exercises (id, muscle_pain) VALUES (1, ?)", (dor_antiga,))
     for n, dor in enumerate(series, 1):
-        conn.execute("INSERT INTO exercise_sets VALUES (1, ?, 'working', 10, 50, 8, NULL, ?, NULL, 0)", (n, dor))
+        conn.execute("INSERT INTO exercise_sets VALUES (1, ?, 'working', 10, 50, 8, NULL, NULL, NULL, ?, NULL, 0)", (n, dor))
 
     class _Cur(_SqliteCur):
         def execute(self, sql, params=None):

@@ -34,6 +34,7 @@ from types import MappingProxyType
 from typing import Any, Final, Mapping
 
 from .domain.set_measures import sql_is_rep_based
+from .set_types import sql_counts_in_rep_totals
 
 
 class LoadConvention(str, Enum):
@@ -127,7 +128,7 @@ def counts_in_tonnage(convention: LoadConvention) -> bool:
     return convention not in TONNAGE_EXCLUDED_CONVENTIONS
 
 
-def sql_counts_in_tonnage(convention_expr: str, *, measure: str = "es.measure") -> str:
+def sql_counts_in_tonnage(convention_expr: str, *, measure: str = "es.measure", set_alias: str = "es") -> str:
     """Predicado SQL "esta serie entra na tonelagem", espelho de
     `counts_in_tonnage` para quem agrega no banco.
 
@@ -143,11 +144,16 @@ def sql_counts_in_tonnage(convention_expr: str, *, measure: str = "es.measure") 
     nao tem reps e o "maximo de reps" nao e a dose de reps x kg da
     tonelagem. `measure` = a coluna `exercise_sets.measure` do FROM. O espelho
     Python desta parte e `set_measures.is_rep_based`, aplicado por quem agrega
-    (`counts_in_tonnage` continua so a convencao)."""
-    rep_based = sql_is_rep_based(measure)
+    (`counts_in_tonnage` continua so a convencao).
+
+    Parciais (#701): a aplicacao de repeticoes parciais tambem fica fora
+    (dono `set_types.sql_counts_in_rep_totals`). `set_alias` = o alias de
+    `exercise_sets` no FROM (precisa de `technique_code`, `set_type` e
+    `anchor_set_number`)."""
+    rep_based = f"{sql_is_rep_based(measure)} AND {sql_counts_in_rep_totals(set_alias)}"
     expr = convention_expr.strip()
     if expr.upper() == "NULL":
-        return rep_based
+        return f"({rep_based})"
     excluidas = ", ".join(f"'{c.value}'" for c in sorted(TONNAGE_EXCLUDED_CONVENTIONS, key=lambda c: c.value))
     return f"(({expr} IS NULL OR {expr} NOT IN ({excluidas})) AND {rep_based})"
 
@@ -196,23 +202,30 @@ def equipment_exercises_join_sql(
 
 
 def sql_tonnage_sum(
-    convention_expr: str, *, reps: str = "es.reps", weight: str = "es.weight_kg", measure: str = "es.measure"
+    convention_expr: str,
+    *,
+    reps: str = "es.reps",
+    weight: str = "es.weight_kg",
+    measure: str = "es.measure",
+    set_alias: str = "es",
 ) -> str:
     """`SUM(reps x kg)` so das series que entram na tonelagem - o `volume_kg`
     global (card/series semanais/contexto da IA, M63). Mesmo predicado de
     `sql_counts_in_tonnage` (convencao E serie de repeticoes, Lote T3); sem
     serie, `0` (o `COALESCE` externo de sempre)."""
-    counts = sql_counts_in_tonnage(convention_expr, measure=measure)
+    counts = sql_counts_in_tonnage(convention_expr, measure=measure, set_alias=set_alias)
     return (
         f"COALESCE(SUM(CASE WHEN {counts} THEN COALESCE({reps}, 0) * COALESCE({weight}, 0) ELSE 0 END), 0)"
     )
 
 
-def sql_tonnage_excluded_sets(convention_expr: str, *, set_id: str = "es.id", measure: str = "es.measure") -> str:
+def sql_tonnage_excluded_sets(
+    convention_expr: str, *, set_id: str = "es.id", measure: str = "es.measure", set_alias: str = "es"
+) -> str:
     """Quantas series (cada uma UMA vez) ficaram FORA da tonelagem (convencao
-    excluida ou serie que nao e de repeticoes, Lote T3). `COUNT` ignora o
+    excluida, serie que nao e de repeticoes, Lote T3, ou parcial, #701). `COUNT` ignora o
     `NULL` do LEFT JOIN sem serie, entao atividade sem serie nao conta."""
-    counts = sql_counts_in_tonnage(convention_expr, measure=measure)
+    counts = sql_counts_in_tonnage(convention_expr, measure=measure, set_alias=set_alias)
     return f"COUNT(DISTINCT CASE WHEN NOT ({counts}) THEN {set_id} END)"
 
 
