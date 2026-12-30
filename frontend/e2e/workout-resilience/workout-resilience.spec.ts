@@ -201,6 +201,34 @@ test('API 500 mostra erro recuperavel e nunca sincronizado; tentar de novo grava
   expect(keys.size).toBe(1); // a nova tentativa reaproveita a mesma client_key
 });
 
+test('360x660 (#715): o rotulo do botao da serie aparece inteiro, abaixo dos icones, e o foco segue a ordem visual', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 660 });
+  await openWorkout(page);
+  const save = page.getByTestId('set-save');
+  const label = save.locator('.mantine-Button-label');
+  await expect(label).toHaveText(/\S/);
+  expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  expect((await save.boundingBox())!.height).toBeGreaterThanOrEqual(52);
+
+  const buttons = page.getByTestId('workout-action-bar').getByRole('button');
+  const count = await buttons.count();
+  await buttons.first().focus();
+  const visited: Array<{ x: number; y: number; name: string }> = [];
+  for (let index = 0; index < count; index += 1) {
+    visited.push(
+      await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        const { x, y } = el.getBoundingClientRect();
+        return { x, y, name: el.getAttribute('aria-label') ?? el.textContent ?? '' };
+      }),
+    );
+    if (index < count - 1) await page.keyboard.press('Tab');
+  }
+  expect(new Set(visited.map((item) => item.name)).size).toBe(count);
+  const readingOrder = [...visited].sort((a, b) => a.y - b.y || a.x - b.x);
+  expect(visited).toEqual(readingOrder);
+});
+
 test('girar o aparelho nao reinicia a sessao nem duplica a serie', async ({ page }) => {
   await openWorkout(page);
   await logSet(page, 10, 40);

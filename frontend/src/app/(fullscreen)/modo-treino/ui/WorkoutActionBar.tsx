@@ -18,10 +18,12 @@ export type WorkoutSecondaryAction = {
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /**
- * Rodapé de ação do Modo Treino: CTA primário laranja (52 px) e, NA MESMA
- * LINHA, as ações de ícone explícitas (Trocar / Pular / Encerrar, com
- * legenda curta). Ações de texto que não são do exercício (ex.: "Pular
- * série" das sub-etapas avançadas) ficam numa linha baixa logo abaixo.
+ * Rodapé de ação do Modo Treino: as ações de ícone explícitas (Trocar / Pular /
+ * Encerrar, com legenda curta) e depois o CTA primário laranja (52 px), na
+ * mesma linha quando o rótulo cabe inteiro; senão o CTA quebra para linha
+ * própria abaixo dos ícones (só CSS: a ordem visual segue a do DOM).
+ * Ações de texto que não são do exercício (ex.: "Pular série" das sub-etapas
+ * avançadas) ficam numa linha baixa logo abaixo.
  *
  * Fica no FIM do fluxo da tela (`margin-top: auto`) e grudado no rodapé
  * (`position: sticky`) com `env(safe-area-inset-bottom)`: quando a tela cabe
@@ -49,7 +51,7 @@ export function WorkoutActionBar({
   // Aviso curto logo acima do CTA (erro ao salvar, campo faltando), visível
   // junto da ação em vez de perdido no fim da tela.
   notice?: ReactNode;
-  // Ações do exercício como ícone + legenda, ao lado do CTA.
+  // Ações do exercício como ícone + legenda, antes do CTA.
   iconActions?: WorkoutIconAction[];
   // Ações de texto, numa linha baixa abaixo do CTA.
   secondary?: WorkoutSecondaryAction[];
@@ -85,13 +87,16 @@ export function WorkoutActionBar({
         <Button
           size="lg"
           radius="xl"
-          h={52}
+          h="auto"
+          mih={52}
           px="md"
+          py={6}
           leftSection={primaryIcon}
           onClick={onPrimary}
           loading={primaryLoading}
           disabled={primaryDisabled}
           className={styles.primaryCta}
+          classNames={{ label: styles.primaryLabel }}
           data-testid={primaryTestId}
         >
           {primaryLabel}

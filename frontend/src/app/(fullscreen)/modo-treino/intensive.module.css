@@ -207,6 +207,12 @@
   gap: 6px;
 }
 
+/* Carga da etapa: rolagem/foco não a deixam atrás da barra de ações. */
+.guided section :is(button, input, [role='spinbutton']),
+.tapGuard section :is(button, input, [role='spinbutton']) {
+  scroll-margin-bottom: calc(var(--wm-action-bar-h, 96px) + 12px);
+}
+
 .adjustButtons {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -506,24 +512,13 @@
   border: 3px solid var(--wm-orange);
 }
 
-/* Telas guiadas: o rótulo do botão é longo ("Iniciar mini-bloco 1 de 2"), então ele ganha
-   linha própria acima dos ícones; a barra fica opaca para o aviso não pousar no conteúdo. */
+/* Telas guiadas: a barra fica opaca para o aviso não pousar no conteúdo. */
 .guided {
   display: contents;
 }
 
 .guided [data-testid='workout-action-bar'] {
   background: var(--wm-bg);
-}
-
-.guided [data-testid='workout-action-bar'] > div:has(> button[data-testid^='intensive-']) {
-  flex-wrap: wrap;
-}
-
-.guided button[data-testid='intensive-application-complete'],
-.guided button[data-testid='intensive-stage-confirm'] {
-  order: -1;
-  flex-basis: 100%;
 }
 
 /* Moldura da técnica: acima do cabeçalho fixo (10), abaixo de modais e gavetas (200). */
