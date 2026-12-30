@@ -428,6 +428,9 @@ _LAMBDA_MIGRATIONS_TF = Path(__file__).resolve().parents[3] / "infra" / "lambda_
 #: proprio de `db_dataapi`.
 _DATAAPI_CALLS_PER_CONNECT_ATTEMPT = 2
 
+#: Duracao da tentativa em curso quando o teto de tempo do shim vence.
+_DATAAPI_ATTEMPT_SECONDS = 3.0
+
 
 def _resuming_exc() -> Exception:
     return RuntimeError("An error occurred (DatabaseResumingException) when calling the ExecuteStatement operation")
@@ -454,11 +457,11 @@ def test_connect_retry_default_is_3_attempts_of_10s() -> None:
 def test_connect_retry_worst_case_fits_lambda_timeout_with_margin() -> None:
     from app import db_dataapi
 
-    per_dataapi_call = sum(db_dataapi._RESUME_RETRY_WAITS)  # 20 s hoje
-    per_attempt = _DATAAPI_CALLS_PER_CONNECT_ATTEMPT * per_dataapi_call  # 40 s
+    per_dataapi_call = db_dataapi._RESUME_RETRY_MAX_ELAPSED_SECONDS + _DATAAPI_ATTEMPT_SECONDS  # 21 s hoje
+    per_attempt = _DATAAPI_CALLS_PER_CONNECT_ATTEMPT * per_dataapi_call  # 42 s
     worst = m.CONNECT_RETRY_ATTEMPTS * per_attempt + (m.CONNECT_RETRY_ATTEMPTS - 1) * m.CONNECT_RETRY_DELAY_SECONDS
     timeout = _lambda_migrations_timeout()
-    assert worst == 140.0
+    assert worst == 146.0
     # Pelo menos metade do timeout livre para aplicar as migracoes de fato.
     assert worst <= timeout / 2, f"pior caso {worst}s de retry contra timeout {timeout}s"
 

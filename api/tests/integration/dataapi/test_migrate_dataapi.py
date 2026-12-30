@@ -321,8 +321,8 @@ def test_migrate_espera_aurora_retomar_do_auto_pause(fake, mraw, monkeypatch):
     # `m.time` e o modulo `time`: o patch acima troca `time.sleep` GLOBALMENTE,
     # inclusive o do retry de retomada do shim (`db_dataapi._sleep`). Sem
     # desligar a camada de baixo, ela absorveria as falhas injetadas e este
-    # teste passaria medindo o retry ERRADO. Tupla vazia = sem retry no shim.
-    monkeypatch.setattr(db_dataapi, "_RESUME_RETRY_WAITS", ())
+    # teste passaria medindo o retry ERRADO. Teto zero = sem retry no shim.
+    monkeypatch.setattr(db_dataapi, "_RESUME_RETRY_MAX_ELAPSED_SECONDS", 0.0)
     fake.inject_error(
         "BeginTransaction",
         "DatabaseResumingException",

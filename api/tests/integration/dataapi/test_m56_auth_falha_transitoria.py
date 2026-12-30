@@ -80,15 +80,18 @@ def _revoked_at(raw, session_id: int):
 def _quebrar_banco(db_backend: str, monkeypatch, fake_rds, caso: str) -> None:
     if db_backend == "data-api":
         if caso == "resume_esgotado":
-            # Auto-pause: o retry de `db_dataapi` roda de verdade (5 tentativas),
-            # so sem dormir. Esgotado, a excecao chega na resolucao de
-            # identidade (a 1a consulta e a de dispositivo, depois a sessao).
-            monkeypatch.setattr(db_dataapi, "_sleep", lambda _s: None)
+            # Auto-pause: o retry de `db_dataapi` roda de verdade, com relogio
+            # falso que so anda ao "dormir". Esgotado o teto, a excecao chega na
+            # resolucao de identidade (a 1a consulta e a de dispositivo, depois
+            # a sessao). `times` exato: erro que sobrasse atingiria o proximo pedido.
+            relogio = [0.0]
+            monkeypatch.setattr(db_dataapi, "_monotonic", lambda: relogio[0])
+            monkeypatch.setattr(db_dataapi, "_sleep", lambda s: relogio.__setitem__(0, relogio[0] + s))
             fake_rds.inject_error(
                 "BeginTransaction",
                 "DatabaseResumingException",
                 "Aurora is resuming after being auto-paused",
-                times=len(db_dataapi._RESUME_RETRY_WAITS) + 1,
+                times=int(db_dataapi._RESUME_RETRY_MAX_ELAPSED_SECONDS // db_dataapi._RESUME_RETRY_WAIT_SECONDS) + 1,
             )
         else:
             fake_rds.inject_error(
