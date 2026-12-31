@@ -119,17 +119,19 @@ custava **0,5 × 730 h × US$ 0,25 = US$ 91/mês** só de compute, mais storage 
 
 ### Auto-pause (scale-to-zero)
 
-Ligado por `min_acu = 0` em `variables.tf`, com `seconds_until_auto_pause = 300`
-(5 min de ociosidade, o mínimo; era 600 até 2026-12-30, #733, e 1800 até 2026-10-08, FIN-02). Enquanto pausado, o compute
+Ligado por `min_acu = 0` em `variables.tf`, com `seconds_until_auto_pause = 600`
+(10 min de ociosidade; era 1800 até 2026-10-08, FIN-02). Enquanto pausado, o compute
 custa **zero**; storage e backup continuam sendo cobrados. Redução de 1800 para 600 s:
 economia estimada de **US$ 3–6/mês** (medição: banco acordado 174 de 255 h em 10 dias,
-com 29 h sem chamada). De 600 para 300 s: cerca de **US$ 10/mês** a menos (US$ 11 com imposto) e de 19 para 25 despertares
-por dia, estimativa sobre a medição de 22 a 28/12 (11,4 h ligado por dia, 0,61 ACU em média; a Data API segura a conexão uns 4 min além
-da pausa). A primeira chamada após a pausa espera de 8 a 16 s pela retomada. Para reverter, voltar a 600. Os comentários em `aurora.tf` explicam os
+com 29 h sem chamada); a primeira chamada após a pausa paga ~15 s de retomada. Os comentários em `aurora.tf` explicam os
 pré-requisitos e o que impediria a pausa.
 
+Em 31/12/2026 (#733) avaliou-se 300 s e o mantenedor recusou: economia estimada de US$ 11/mês com imposto contra
+umas 6 esperas a mais por dia (16 a 18 s medidos por despertar; limite de 18 s em `api/app/db_dataapi.py`). Não propor
+de novo sem dado novo (retomada mais rápida ou uso diferente).
+
 O sync do Intervals.icu (`lambda_intervals_sync.tf`) roda às **05:45 BRT** e serve
-de despertador, mas com 300 s o efeito dura poucos minutos e **não garante mais o primeiro
+de despertador, mas com 600 s o efeito dura só 10 min e **não garante mais o primeiro
 acesso do dia** (o usuário já acessa a partir de 08 h UTC, antes do cron; aceito em 2026-10-08). **Leia o bloco de comentário
 sobre o horário antes de mexer nele** — ele tem dois propósitos.
 
@@ -138,7 +140,7 @@ A mesma função tem um segundo agendamento, `musclefit-nutrition-daily-routine`
 dia anterior no diário, recalcula as metas abertas e gera o check-in semanal (#643). A das 05:45 manda `{}`:
 sincroniza e só completa check-in pendente. O evento da Lambda só aceita `days`, `user_ids`, `dry_run` e
 `run`; campo desconhecido é recusado antes de gravar, e só `run: "nightly"` fecha dia. A execução noturna acorda o Aurora uma vez a mais por noite
-(~US$ 0,60/mês, estimativa: 30 noites × 10 min × 0,5 ACU × US$ 0,25/ACU-h). `intervals_sync_enabled = false` desliga **as duas** regras, por PR; para desligar só a
+(~US$ 0,70/mês, estimativa: 30 noites × 11 min × 0,5 ACU × US$ 0,25/ACU-h). `intervals_sync_enabled = false` desliga **as duas** regras, por PR; para desligar só a
 noturna, reverter por PR os três recursos dela (regra, alvo e permissão).
 
 **Como reverter (voltar ao comportamento anterior):**

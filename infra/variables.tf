@@ -47,17 +47,14 @@ variable "min_acu" {
 # cauda ociosa e ainda mantem a primeira chamada rapida dentro de uma sessao de
 # treino. Economia estimada: US$ 3-6/mes. Custo aceito: a primeira chamada apos
 # a pausa paga ~15 s de retomada, o que agora acontece apos 10 min de ociosidade.
-#
-# 2026-12-30 (#733, revê a FIN-02): 600 -> 300 s, o minimo da API do RDS.
-# Medido de 22 a 28/12: banco ligado 11,4 h por dia, 0,61 ACU em media; cada
-# acesso isolado custa ~14 min, porque a Data API segura a conexao uns 4 min
-# alem da pausa configurada. Estimativa: ~US$ 10 a menos por mes (US$ 11 com
-# imposto) e de 19 para 25 despertares por dia. Custo aceito: mais vezes a espera
-# de 8 a 16 s no primeiro acesso. Reverter: voltar a 600.
+# Em 31/12/2026 (#733) avaliou-se 300 s e o mantenedor recusou: economia estimada de
+# US$ 11/mes com imposto contra umas 6 esperas a mais por dia (espera medida por
+# despertar de 16 a 18 s; limite de 18 s em api/app/db_dataapi.py). Nao propor de
+# novo sem dado novo (retomada mais rapida ou uso diferente).
 variable "seconds_until_auto_pause" {
-  description = "Segundos de OCIOSIDADE (zero conexoes de usuario) ate o Aurora pausar. So tem efeito com `min_acu = 0`; a AWS remove o atributo se o minimo for diferente de zero. Faixa aceita: 300 a 86400. Default 300 (5 min, o minimo) - decisao de 2026-12-30 (#733). Era 600 desde 2026-10-08 (FIN-02) e 1800 antes."
+  description = "Segundos de OCIOSIDADE (zero conexoes de usuario) ate o Aurora pausar. So tem efeito com `min_acu = 0`; a AWS remove o atributo se o minimo for diferente de zero. Faixa aceita: 300 a 86400. Default 600 (10 min) - decisao do usuario em 2026-10-08 (FIN-02): corta a cauda ociosa mantendo a primeira chamada rapida dentro da sessao. Era 1800 (30 min)."
   type        = number
-  default     = 300
+  default     = 600
 
   validation {
     condition     = var.seconds_until_auto_pause >= 300 && var.seconds_until_auto_pause <= 86400
