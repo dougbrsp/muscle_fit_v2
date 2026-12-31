@@ -20,5 +20,8 @@ export default defineConfig({
     environment: 'node',
     // scripts/**: teste da CloudFront Function real usada no preview/smoke do export.
     include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'],
+    // #732: nenhum teste alcança a rede (domínio reservado + trava do `fetch`).
+    env: { NEXT_PUBLIC_API_BASE_URL: 'http://api.test.invalid' },
+    setupFiles: ['./vitest.setup.ts'],
   },
 });

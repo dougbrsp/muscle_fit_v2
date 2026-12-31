@@ -15,6 +15,7 @@ vi.mock('@/lib/dashboard-api', async (importOriginal) => ({
   fetchProgression: (...args: unknown[]) => progression(...args),
   fetchProgressionTrend: async () => null,
   fetchProgressionSuggestion: async () => null,
+  fetchProgressionStall: () => new Promise(() => {}),
 }));
 vi.mock('@/lib/dashboard-filters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dashboard-filters')>()),

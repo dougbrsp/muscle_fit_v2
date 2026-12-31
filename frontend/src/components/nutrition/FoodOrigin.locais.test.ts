@@ -20,6 +20,10 @@ vi.mock('@/lib/nutrition-api', async (importOriginal) => ({
   searchFoods,
   fetchFavorites,
 }));
+vi.mock('@/lib/use-is-admin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/use-is-admin')>()),
+  fetchCurrentUser: () => new Promise(() => {}),
+}));
 vi.mock('next/navigation', () => ({ usePathname: () => '/nutricao', useRouter: () => ({ push: vi.fn() }) }));
 
 let root: Root | null = null;
