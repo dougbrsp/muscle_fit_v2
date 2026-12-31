@@ -126,6 +126,10 @@ economia estimada de **US$ 3–6/mês** (medição: banco acordado 174 de 255 h 
 com 29 h sem chamada); a primeira chamada após a pausa paga ~15 s de retomada. Os comentários em `aurora.tf` explicam os
 pré-requisitos e o que impediria a pausa.
 
+Em 31/12/2026 (#733) avaliou-se 300 s e o mantenedor recusou: economia estimada de US$ 11/mês com imposto contra
+umas 6 esperas a mais por dia (16 a 18 s medidos por despertar; limite de 18 s em `api/app/db_dataapi.py`). Não propor
+de novo sem dado novo (retomada mais rápida ou uso diferente).
+
 O sync do Intervals.icu (`lambda_intervals_sync.tf`) roda às **05:45 BRT** e serve
 de despertador, mas com 600 s o efeito dura só 10 min e **não garante mais o primeiro
 acesso do dia** (o usuário já acessa a partir de 08 h UTC, antes do cron; aceito em 2026-10-08). **Leia o bloco de comentário

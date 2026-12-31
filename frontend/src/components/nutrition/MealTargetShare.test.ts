@@ -75,7 +75,7 @@ describe('MealTargetShare', () => {
   it('dentro da meta: fração, textos, larguras sobre a meta e aria-label', () => {
     const el = html(dados(linha()));
     expect(el.textContent).toContain('Meta do dia com esta refeição');
-    expect(el.textContent).toContain('Já consumido hoje');
+    expect(el.textContent).toContain('Já consumido no dia');
     expect(el.querySelector('[data-testid="medidor-fracao"]')!.textContent).toBe('13%');
     expect(el.textContent).toContain('Esta refeição: 300 kcal');
     expect(el.textContent).toContain('Faltam 1.500 kcal');
@@ -84,7 +84,7 @@ describe('MealTargetShare', () => {
     expect(barra(el, 'meal')).toBe('12.5%');
     expect(marca(el)).toBeNull();
     expect(rotulo(el)).toBe(
-      'Valor energético: já consumido hoje 600 kcal, esta refeição 300 kcal (13% da meta), meta 2.400 kcal, faltam 1.500 kcal',
+      'Valor energético: já consumido no dia 600 kcal, esta refeição 300 kcal (13% da meta), meta 2.400 kcal, faltam 1.500 kcal',
     );
   });
 
@@ -101,7 +101,7 @@ describe('MealTargetShare', () => {
   it('incompleto: valores mínimos com ≥ e "faltam até"', () => {
     const el = html(dados(linha({ before_complete: false })));
     expect(el.textContent).toContain('Faltam até 1.500 kcal');
-    expect(rotulo(el)).toContain('já consumido hoje ≥ 600 kcal');
+    expect(rotulo(el)).toContain('já consumido no dia ≥ 600 kcal');
     expect(el.querySelector('[data-testid="medidor-fracao"]')!.textContent).toBe('13%'); // a refeição é completa
     const refeicao = html(dados(linha({ meal_complete: false, remaining: 0, excess: 100 })));
     expect(refeicao.textContent).toContain('Esta refeição: ≥ 300 kcal');
@@ -229,7 +229,7 @@ describe('MealTargetShare no editor', () => {
   const titulo = (host: Element) => host.querySelector('[data-testid="medidores-titulo"]')?.textContent;
   const antesDe = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it('abre antes da busca com o dia; a prévia entra; remover tudo volta ao dia', async () => {
+  it('abre abaixo dos itens com o dia; a prévia entra; remover tudo volta ao dia', async () => {
     let responder!: (valor: unknown) => void;
     previewMeal.mockImplementation(() => new Promise((resolve) => (responder = resolve)));
     const host = await montar({ dia: doDia() });
@@ -243,13 +243,23 @@ describe('MealTargetShare no editor', () => {
       expect(bloco(host)!.querySelector('[data-testid="medidor-fracao"]')!.textContent).toBe('25%');
       expect(barra(host, 'before')).toBe('25%');
       expect(barra(host, 'meal')).toBe('0%');
-      expect(rotulo(host)).toBe('Valor energético: consumido hoje 600 kcal (25% da meta), meta 2.400 kcal, faltam 1.800 kcal');
+      expect(rotulo(host)).toBe('Valor energético: consumido no dia 600 kcal (25% da meta), meta 2.400 kcal, faltam 1.800 kcal');
     };
     vazio();
-    expect(antesDe(bloco(host)!, host.querySelector('[data-testid="busca"]')!)).toBe(true);
+    const anotacao = host.querySelector('textarea')!;
+    const botoes = Array.from(host.querySelectorAll('button')).filter((b) => /^(Cancelar|Salvar)/.test(b.textContent ?? ''));
+    expect(botoes.length).toBeGreaterThan(0);
+    const posicao = () => {
+      expect(antesDe(host.querySelector('[data-testid="busca"]')!, bloco(host)!)).toBe(true);
+      expect(antesDe(bloco(host)!, anotacao)).toBe(true);
+      botoes.forEach((b) => expect(antesDe(bloco(host)!, b)).toBe(true));
+    };
+    posicao();
 
     await clicar(host, 'Escolher Aveia');
     vazio(); // até a primeira prévia chegar
+    posicao();
+    expect(antesDe(host.querySelector('[aria-label^="Remover"]')!, bloco(host)!)).toBe(true); // depois do último item
     await aguardar(() => previewMeal.mock.calls.length === 1);
     await act(async () => responder({ items: [], totals: { nutrients: {}, incomplete_fields: [], limitations: [] }, target_share: dados(linha()) }));
     await aguardar(() => titulo(host) === 'Meta do dia com esta refeição');
@@ -278,13 +288,13 @@ describe('MealTargetShare no editor', () => {
     expect(bloco(host)!.textContent).toContain('Consumido: 0 kcal');
     expect(bloco(host)!.textContent).toContain('Faltam 2.400 kcal');
     expect(bloco(host)!.querySelector('[data-testid="medidor-fracao"]')!.textContent).toBe('0%');
-    expect(rotulo(host)).toContain('consumido hoje 0 kcal (0% da meta)');
+    expect(rotulo(host)).toContain('consumido no dia 0 kcal (0% da meta)');
   });
 
   it('API anterior (sem consumed_*): usa share e intake_complete, com ≥ no destaque', async () => {
     const host = await montar({ dia: doDia([bal('energy_kcal', { intake_complete: false })]) });
     expect(bloco(host)!.querySelector('[data-testid="medidor-fracao"]')!.textContent).toBe('≥ 25%');
-    expect(rotulo(host)).toContain('consumido hoje ≥ 600 kcal (≥ 25% da meta)');
+    expect(rotulo(host)).toContain('consumido no dia ≥ 600 kcal (≥ 25% da meta)');
   });
 
   it('dia com consumo incompleto: a fração segue o motor (nula)', async () => {

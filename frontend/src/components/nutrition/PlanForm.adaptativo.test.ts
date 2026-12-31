@@ -17,6 +17,10 @@ vi.mock('@/lib/nutrition-api', async (importOriginal) => ({
   createNutritionPlan: createPlan,
   updateNutritionPlan: createPlan,
 }));
+vi.mock('@/lib/nutrition-plan-suggestion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/nutrition-plan-suggestion')>()),
+  fetchPlanSuggestionUsage: () => new Promise(() => {}),
+}));
 
 const N = motorConstants.nutrition;
 

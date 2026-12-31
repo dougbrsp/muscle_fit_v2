@@ -47,6 +47,10 @@ variable "min_acu" {
 # cauda ociosa e ainda mantem a primeira chamada rapida dentro de uma sessao de
 # treino. Economia estimada: US$ 3-6/mes. Custo aceito: a primeira chamada apos
 # a pausa paga ~15 s de retomada, o que agora acontece apos 10 min de ociosidade.
+# Em 31/12/2026 (#733) avaliou-se 300 s e o mantenedor recusou: economia estimada de
+# US$ 11/mes com imposto contra umas 6 esperas a mais por dia (espera medida por
+# despertar de 16 a 18 s; limite de 18 s em api/app/db_dataapi.py). Nao propor de
+# novo sem dado novo (retomada mais rapida ou uso diferente).
 variable "seconds_until_auto_pause" {
   description = "Segundos de OCIOSIDADE (zero conexoes de usuario) ate o Aurora pausar. So tem efeito com `min_acu = 0`; a AWS remove o atributo se o minimo for diferente de zero. Faixa aceita: 300 a 86400. Default 600 (10 min) - decisao do usuario em 2026-10-08 (FIN-02): corta a cauda ociosa mantendo a primeira chamada rapida dentro da sessao. Era 1800 (30 min)."
   type        = number

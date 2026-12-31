@@ -103,8 +103,8 @@ function Meter({ row, empty, stale }: { row: MealShareRow; empty: boolean; stale
           : `${completo ? 'Faltam' : 'Faltam até'} ${formatWithUnit(row.remaining, unit, 0)}`;
   const leitura = [
     ...(empty
-      ? [`${nome}: consumido hoje ${consumido}${daMeta}`]
-      : [`${nome}: já consumido hoje ${consumido}`, `esta refeição ${desta}${daMeta}`]),
+      ? [`${nome}: consumido no dia ${consumido}${daMeta}`]
+      : [`${nome}: já consumido no dia ${consumido}`, `esta refeição ${desta}${daMeta}`]),
     row.target == null ? 'sem meta' : `meta ${formatWithUnit(row.target, unit, 0)}`,
     resta && resta.charAt(0).toLowerCase() + resta.slice(1),
   ]
@@ -176,7 +176,7 @@ function Meter({ row, empty, stale }: { row: MealShareRow; empty: boolean; stale
         <Text size="xs" c="var(--mf-ink-2)">
           {empty ? `Consumido: ${consumido}` : `Esta refeição: ${desta}`}
         </Text>
-        {/* A linha existe mesmo vazia: a altura não muda do dia para a prévia e a busca não sai do lugar. */}
+        {/* A linha existe mesmo vazia: a altura não muda do dia para a prévia e o que vem abaixo não sai do lugar. */}
         <Text size="xs" c="var(--mf-ink-2)">
           {resta ?? '\u00a0'}
         </Text>
@@ -244,7 +244,7 @@ export function MealTargetShare({
           )}
         </Box>
         <Group gap="sm">
-          <LegendItem color={colors.compare} label="Já consumido hoje" />
+          <LegendItem color={colors.compare} label="Já consumido no dia" />
           <LegendItem color={colors.primary} label="Esta refeição" hidden={empty} />
         </Group>
       </Group>

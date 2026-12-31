@@ -31,6 +31,7 @@ vi.mock('@/lib/dashboard-api', async (importOriginal) => ({
   fetchProgression: async () => ({ items: [] }),
   fetchProgressionTrend: async () => null,
   fetchProgressionSuggestion: async () => null,
+  fetchProgressionStall: () => new Promise(() => {}),
 }));
 vi.mock('@/lib/strength-panel', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/strength-panel')>()),
