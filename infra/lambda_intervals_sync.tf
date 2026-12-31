@@ -207,7 +207,7 @@ resource "aws_lambda_function" "musclefit_intervals_sync" {
 #
 # CONSEQUENCIAS DE MUDAR O HORARIO:
 #   - Adiantar demais (ex.: voltar para 04:00 BRT): com timeout de pausa de
-#     5 min, o banco dorme de novo logo depois do sync e no primeiro acesso o
+#     10 min, o banco dorme de novo logo depois do sync e no primeiro acesso o
 #     usuario volta a pagar a retomada na cara. O intervalo entre o sync e o
 #     primeiro acesso precisa ser MENOR que `var.seconds_until_auto_pause`.
 #   - Atrasar para depois das 06:00: o despertador toca tarde, e o usuario
@@ -226,9 +226,6 @@ resource "aws_lambda_function" "musclefit_intervals_sync" {
 # cron (08:45 UTC), de modo que o despertador nunca cobriu esse acesso. O
 # usuario aceitou esse custo (~15 s de retomada na primeira chamada) em troca da
 # economia de compute. O cron NAO muda: continua sendo o sync do Intervals.
-#
-# ATUALIZACAO 2026-12-30 (#733): a pausa passou a 300 s (5 min); o efeito de
-# despertador encurta junto e o cron segue igual.
 # ---------------------------------------------------------------------------
 
 resource "aws_cloudwatch_event_rule" "musclefit_intervals_sync_daily" {
