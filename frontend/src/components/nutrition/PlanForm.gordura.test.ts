@@ -21,6 +21,10 @@ vi.mock('@/lib/nutrition-api', async (importOriginal) => ({
   // A prévia do rascunho salvo não é o assunto aqui: fica pendente.
   planPreviewQuery: (plan: { id: number }) => ({ queryKey: ['previa-teste', plan.id], queryFn: () => new Promise(() => {}) }),
 }));
+vi.mock('@/lib/nutrition-plan-suggestion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/nutrition-plan-suggestion')>()),
+  fetchPlanSuggestionUsage: () => new Promise(() => {}),
+}));
 
 const N = motorConstants.nutrition;
 const FG = N.form_ranges.fat_g_per_kg;

@@ -75,6 +75,10 @@ vi.mock('@/lib/nutrition-api', async (original) => ({
   ...(await original<typeof import('@/lib/nutrition-api')>()),
   updateNutritionPlan: vi.fn(async () => ({})),
 }));
+vi.mock('@/lib/nutrition-plan-suggestion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/nutrition-plan-suggestion')>()),
+  fetchPlanSuggestionUsage: () => new Promise(() => {}),
+}));
 
 const DIA_GORDURA = { local_date: '2026-11-23', fat_g: 70, limitations: [], macro_kcal_shares: { protein: 0.3, carb: 0.45, fat: 0.25 } };
 const PREVIA = { target: { kcal: 2400, macro_kcal_shares: { protein: 0.3, carb: 0.45, fat: 0.25 } }, week: [DIA_GORDURA], warnings: [] };
@@ -82,6 +86,8 @@ const PREVIA = { target: { kcal: 2400, macro_kcal_shares: { protein: 0.3, carb: 
 async function montar(p: NutritionPlan, previa?: unknown) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (previa) client.setQueryData(planPreviewQuery(p).queryKey, previa);
+  // Sem prévia, a consulta fica pendente.
+  else void client.prefetchQuery({ queryKey: planPreviewQuery(p).queryKey, queryFn: () => new Promise(() => {}) });
   root = createRoot(host);
   await act(async () => {
     root!.render(

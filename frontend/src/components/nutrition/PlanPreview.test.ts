@@ -355,6 +355,8 @@ describe('TodayTargetCard: composição do gasto (só renderiza `tdee_breakdown`
     };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     client.setQueryData(planPreviewQuery(plano).queryKey, previa);
+    // A comparação com o vigente não é o assunto aqui: fica pendente.
+    void client.prefetchQuery({ queryKey: planComparisonQuery(plano, { id: 1, updated_at: 't' }).queryKey, queryFn: () => new Promise(() => {}) });
     root = createRoot(host);
     await act(async () => {
       root!.render(

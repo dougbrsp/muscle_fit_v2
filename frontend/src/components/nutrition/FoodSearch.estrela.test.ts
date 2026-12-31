@@ -19,6 +19,10 @@ vi.mock('@/lib/nutrition-api', async (importOriginal) => ({
   addFavorite,
   removeFavorite,
 }));
+vi.mock('@/lib/use-is-admin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/use-is-admin')>()),
+  fetchCurrentUser: () => new Promise(() => {}),
+}));
 
 let root: Root | null = null;
 let host: HTMLElement;
