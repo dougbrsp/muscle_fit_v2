@@ -107,6 +107,18 @@ def test_ciclo_completo_identico_nos_dois_backends(usuarios, monkeypatch, fake_r
     assert resultados["pymysql"] == resultados["data-api"]
 
 
+def test_ombros_grava_e_le_shoulders(usuarios, db_backend):
+    dono = _client(usuarios["dono"])
+    criado = dono.post("/body-measurements", json=_payload(site="shoulders", value_cm=118.4))
+    assert criado.status_code == 200, (db_backend, criado.text)
+    try:
+        itens = dono.get("/body-measurements", params={"site": "shoulders"}).json()["items"]
+        assert [(i["site"], i["site_label"], i["value_cm"]) for i in itens] == [("shoulders", "Ombros", 118.4)]
+    finally:
+        # Linha `shoulders` que sobra faria o `down` da 153 recusar num reset posterior.
+        assert dono.delete(f"/body-measurements/{criado.json()['item']['id']}").status_code == 200
+
+
 def test_idor_usuario_b_nao_le_nem_altera_nem_apaga_o_do_a(usuarios, db_backend):
     dono = _client(usuarios["dono"])
     outro = _client(usuarios["outro"])

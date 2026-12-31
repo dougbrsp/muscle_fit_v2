@@ -63,7 +63,7 @@ MAX_WEIGHT_POINTS = 120
 # Teto de linhas de peso na consulta (3 fontes x 365 dias).
 MAX_WEIGHT_ROWS = 1200
 
-# Teto de medidas por fita (12 locais; 45 linhas em producao em 2026-10-15).
+# Teto de medidas por fita (locais em `domain/body_measurement_sites.py`; 45 linhas em producao em 2026-10-15).
 MAX_MEASUREMENT_ROWS = 2000
 
 # Teto de leituras de bioimpedancia devolvidas (uma por dia).

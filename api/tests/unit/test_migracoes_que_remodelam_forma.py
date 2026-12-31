@@ -25,6 +25,7 @@ from tests.support import migrations as support
 
 M047 = m.DEFAULT_MIGRATIONS_DIR / "047_body_measurements.py"
 M075 = m.DEFAULT_MIGRATIONS_DIR / "075_body_measurements_sites.py"
+M153 = m.DEFAULT_MIGRATIONS_DIR / "153_body_measurements_shoulders.py"
 
 
 @functools.lru_cache(maxsize=None)
@@ -79,6 +80,8 @@ class FakeCursor:
             self._rows = []
         else:
             conn.executed.append(q)
+            if q.startswith("ALTER TABLE body_measurements MODIFY COLUMN site "):
+                conn.site_type = q.split(" site ", 1)[1].removesuffix(" NOT NULL").lower()
             self._rows = []
 
     def fetchall(self):
@@ -106,6 +109,17 @@ def test_desfaz_o_enum_da_075_e_deixa_a_047_reexecutar_sem_erro():
     assert conn.executed == statements and conn.commits == 1
     # Depois do `down`, o schema está na forma que a 047 aceita.
     assert g075["REVERT_SQL"].endswith(f"site ENUM({g047['_ENUM_VALUES_SQL']}) NOT NULL")
+
+
+def test_do_enum_da_153_o_down_dela_roda_antes_do_da_075():
+    g075, g153 = _globals(M075), _globals(M153)
+    assert g153["EXPECTED_TYPE_BEFORE"] == g075["EXPECTED_TYPE_AFTER"]
+    assert M153.name in support.RESHAPING_MIGRATIONS
+    conn = FakeConn(site_type=g153["EXPECTED_TYPE_AFTER"])
+    assert support.undo_reshaping_migrations(conn) == [
+        " ".join(g153["REVERT_SQL"].split()),
+        " ".join(g075["REVERT_SQL"].split()),
+    ]
 
 
 @pytest.mark.parametrize("site_type", [None, "047"], ids=["sem_tabela", "ja_no_enum_da_047"])

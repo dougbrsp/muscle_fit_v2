@@ -3,8 +3,8 @@
 Dono único (regra "motores = fonte única da verdade", plano de nutrição L0,
 2026-10-15). Quem consome DAQUI:
 
-- o ENUM `body_measurements.site` (migrações 047 e 075; o teste de plano de cada
-  uma compara a tupla da migração com `MEASUREMENT_SITES`);
+- o ENUM `body_measurements.site` (migrações 047, 075 e 153; o teste de plano de
+  cada uma compara a tupla da migração com o prefixo de `MEASUREMENT_SITES`);
 - a validação da API (`app/body_measurements.py`, que só reexporta);
 - as séries do dashboard Corpo (`intelligence/dashboard/body_service.py`), o
   pacote de inteligência e o relatório Markdown (rótulo da cintura);
@@ -23,13 +23,17 @@ uma cópia dos rótulos por isso).
 Ordem = ordem do ENUM. A 075 só ACRESCENTA no fim (`neck`, `forearm_l`,
 `forearm_r`): o pescoço entra na estimativa de % de gordura por circunferência
 (plano §3) e o antebraço completa o par braço/antebraço.
+
+A 153 acrescenta `shoulders` (Ombros, #743), também no fim: circunferência única,
+sem lado, medida em volta dos dois ombros, na parte mais larga dos deltoides,
+com os braços soltos.
 """
 
 from __future__ import annotations
 
 from typing import Any, Final
 
-# Ordem CANÔNICA = ordem do ENUM da coluna (047 + 075).
+# Ordem CANÔNICA = ordem do ENUM da coluna (047 + 075 + 153).
 MEASUREMENT_SITES: Final[tuple[str, ...]] = (
     "waist",
     "hip",
@@ -43,11 +47,13 @@ MEASUREMENT_SITES: Final[tuple[str, ...]] = (
     "neck",
     "forearm_l",
     "forearm_r",
+    "shoulders",
 )
 
-# Prefixo criado pela 047 e os três locais acrescentados pela 075 (no fim).
+# Prefixo criado pela 047 e os locais acrescentados pela 075 e pela 153 (no fim).
 SITES_047: Final[tuple[str, ...]] = MEASUREMENT_SITES[:9]
-SITES_ADDED_075: Final[tuple[str, ...]] = MEASUREMENT_SITES[9:]
+SITES_ADDED_075: Final[tuple[str, ...]] = MEASUREMENT_SITES[9:12]
+SITES_ADDED_153: Final[tuple[str, ...]] = MEASUREMENT_SITES[12:]
 
 SITE_LABELS: Final[dict[str, str]] = {
     "waist": "Cintura",
@@ -62,6 +68,7 @@ SITE_LABELS: Final[dict[str, str]] = {
     "neck": "Pescoço",
     "forearm_l": "Antebraço esquerdo",
     "forearm_r": "Antebraço direito",
+    "shoulders": "Ombros",
 }
 
 # Locais com papel próprio nos motores: a cintura separa recomposição de
@@ -111,6 +118,7 @@ __all__ = [
     "SIDE_RIGHT",
     "SITES_047",
     "SITES_ADDED_075",
+    "SITES_ADDED_153",
     "SITE_LABELS",
     "WAIST_SITE",
     "export_for_frontend",
