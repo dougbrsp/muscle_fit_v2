@@ -650,16 +650,6 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
           }}
         />
 
-        {/* Antes da busca: os resultados não podem empurrar os medidores para fora da tela. */}
-        {(meal === null || temItens) && (
-          <MealTargetShare
-            share={fatiaDaPrevia ?? fatiaDoDia}
-            empty={!fatiaDaPrevia}
-            stale={Boolean(fatiaDaPrevia) && (preview.isPlaceholderData || corpoAtual !== previewDebounced)}
-            loading={aguardandoFatia}
-          />
-        )}
-
         <FoodSearch
           isAdmin={false}
           selectedId={null}
@@ -748,6 +738,15 @@ export function MealEditor({ date, meal, initialForm = null, onSaved, onCancel }
             />
           ))}
         </Stack>
+
+        {(meal === null || temItens) && (
+          <MealTargetShare
+            share={fatiaDaPrevia ?? fatiaDoDia}
+            empty={!fatiaDaPrevia}
+            stale={Boolean(fatiaDaPrevia) && (preview.isPlaceholderData || corpoAtual !== previewDebounced)}
+            loading={aguardandoFatia}
+          />
+        )}
 
         <Textarea
           label="Anotação"

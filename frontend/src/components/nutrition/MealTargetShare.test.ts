@@ -229,7 +229,7 @@ describe('MealTargetShare no editor', () => {
   const titulo = (host: Element) => host.querySelector('[data-testid="medidores-titulo"]')?.textContent;
   const antesDe = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it('abre antes da busca com o dia; a prévia entra; remover tudo volta ao dia', async () => {
+  it('abre abaixo dos itens com o dia; a prévia entra; remover tudo volta ao dia', async () => {
     let responder!: (valor: unknown) => void;
     previewMeal.mockImplementation(() => new Promise((resolve) => (responder = resolve)));
     const host = await montar({ dia: doDia() });
@@ -246,10 +246,20 @@ describe('MealTargetShare no editor', () => {
       expect(rotulo(host)).toBe('Valor energético: consumido no dia 600 kcal (25% da meta), meta 2.400 kcal, faltam 1.800 kcal');
     };
     vazio();
-    expect(antesDe(bloco(host)!, host.querySelector('[data-testid="busca"]')!)).toBe(true);
+    const anotacao = host.querySelector('textarea')!;
+    const botoes = Array.from(host.querySelectorAll('button')).filter((b) => /^(Cancelar|Salvar)/.test(b.textContent ?? ''));
+    expect(botoes.length).toBeGreaterThan(0);
+    const posicao = () => {
+      expect(antesDe(host.querySelector('[data-testid="busca"]')!, bloco(host)!)).toBe(true);
+      expect(antesDe(bloco(host)!, anotacao)).toBe(true);
+      botoes.forEach((b) => expect(antesDe(bloco(host)!, b)).toBe(true));
+    };
+    posicao();
 
     await clicar(host, 'Escolher Aveia');
     vazio(); // até a primeira prévia chegar
+    posicao();
+    expect(antesDe(host.querySelector('[aria-label^="Remover"]')!, bloco(host)!)).toBe(true); // depois do último item
     await aguardar(() => previewMeal.mock.calls.length === 1);
     await act(async () => responder({ items: [], totals: { nutrients: {}, incomplete_fields: [], limitations: [] }, target_share: dados(linha()) }));
     await aguardar(() => titulo(host) === 'Meta do dia com esta refeição');
