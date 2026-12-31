@@ -251,6 +251,8 @@ def recreate_schema_with_all_migrations(
 #   PRIMEIRO (ordem inversa), devolvendo as chaves a forma que a 068 confere.
 # - a 118 acrescenta `gym_context_id` em `uk_ptr_user_pair_context` (que a 093
 #   confere ao reexecutar); o `down` dela roda antes do da 093.
+# - a 153 acrescenta `shoulders` no fim do mesmo ENUM, que a 047 e a 075
+#   conferem ao reexecutar; o `down` dela roda antes do da 075.
 # Em producao a 036 e a 047 nunca reexecutam: ficam registradas em
 # `schema_migration_files` e o runner pula arquivo registrado (e recusa
 # checksum divergente, entao a migracao antiga NAO pode ser editada). So os
@@ -263,6 +265,7 @@ RESHAPING_MIGRATIONS: tuple[str, ...] = (
     "075_body_measurements_sites.py",
     "093_training_goal.py",
     "118_progression_track_gym_context.py",
+    "153_body_measurements_shoulders.py",
 )
 
 

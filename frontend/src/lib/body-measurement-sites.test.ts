@@ -24,7 +24,7 @@ describe('locais de medida por fita (espelho do dono)', () => {
   });
 
   it('todo local tem rótulo único e as opções seguem a ordem do ENUM', () => {
-    expect(MEASUREMENT_SITES.length).toBeGreaterThanOrEqual(12);
+    expect(MEASUREMENT_SITES.length).toBeGreaterThanOrEqual(13);
     expect(new Set(MEASUREMENT_SITES).size).toBe(MEASUREMENT_SITES.length);
     for (const site of MEASUREMENT_SITES) {
       expect(MEASUREMENT_SITE_LABELS[site]).toBeTruthy();
@@ -42,10 +42,16 @@ describe('locais de medida por fita (espelho do dono)', () => {
     }
   });
 
-  it('os locais da 075 (pescoço e antebraços) entram no fim, depois dos da 047', () => {
-    const added = ['neck', 'forearm_l', 'forearm_r'];
-    expect(MEASUREMENT_SITES.slice(-3)).toEqual(added);
+  it('os locais acrescentados depois da 047 entram no fim, na ordem das migrações', () => {
+    const added = ['neck', 'forearm_l', 'forearm_r', 'shoulders'];
+    expect(MEASUREMENT_SITES.slice(-added.length)).toEqual(added);
     for (const site of added) expect(isMeasurementSite(site)).toBe(true);
+  });
+
+  it('o local da 153 é central e usa o rótulo do JSON', () => {
+    expect(MEASUREMENT_SITE_SIDES['shoulders']).toBeUndefined();
+    expect(BLOCK.labels.shoulders).toBeTruthy();
+    expect(measurementSiteLabel('shoulders')).toBe(BLOCK.labels.shoulders);
   });
 
   it('valida e rotula sem lançar', () => {

@@ -772,7 +772,8 @@
       "calf_r",
       "neck",
       "forearm_l",
-      "forearm_r"
+      "forearm_r",
+      "shoulders"
     ],
     "labels": {
       "waist": "Cintura",
@@ -786,7 +787,8 @@
       "calf_r": "Panturrilha direita",
       "neck": "Pescoço",
       "forearm_l": "Antebraço esquerdo",
-      "forearm_r": "Antebraço direito"
+      "forearm_r": "Antebraço direito",
+      "shoulders": "Ombros"
     },
     "sides": {
       "arm_l": "left",

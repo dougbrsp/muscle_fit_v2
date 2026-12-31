@@ -195,10 +195,10 @@ def test_ddl_sem_fk_sem_backfill_e_registrada_como_remodelagem():
         assert proibido not in codigo, proibido
     assert MIGRATION.name in support.RESHAPING_MIGRATIONS
     # Desfeita (ordem inversa) depois so das remodelagens MAIS NOVAS que mudam
-    # a forma que ela confere (#188: a 118) e antes das mais antigas (068, 075).
+    # a forma que ela confere (#188: a 118; a 153, #743, vem depois pela ordem) e antes das mais antigas (068, 075).
     ordem = list(support.RESHAPING_MIGRATIONS)
     assert ordem == sorted(ordem)
-    assert ordem[ordem.index(MIGRATION.name) + 1 :] == ["118_progression_track_gym_context.py"]
+    assert ordem[ordem.index(MIGRATION.name) + 1 :] == ["118_progression_track_gym_context.py", "153_body_measurements_shoulders.py"]
     # As chaves "antes" são as que a 068 e a 036 conferem por igualdade.
     g068 = m.load_python_migration(m.DEFAULT_MIGRATIONS_DIR / "068_progression_track_fatigue_context.py").__globals__
     assert list(_antes()[("progression_tracks", g068["NEW_UK"])]) == g068["NEW_UK_COLUMNS"]
