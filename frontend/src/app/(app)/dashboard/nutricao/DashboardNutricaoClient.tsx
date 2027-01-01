@@ -332,7 +332,7 @@ function ProjectionSection({ data }: { data: NutritionDashboard }) {
         <Kpi label="Alvo" value={projecao.target == null ? '-' : `${fmtDecimal(projecao.target, 1)} ${unidade}`} />
         <Kpi
           label="Prazo estimado"
-          value={projecao.weeks == null ? '-' : `${fmtDecimal(projecao.weeks, 0)} sem.`}
+          value={projecao.weeks == null ? '-' : `${fmtDecimal(projecao.weeks, 1)} sem.`}
           detail={projecao.eta_date ? `por volta de ${fmtDate(projecao.eta_date)}` : undefined}
         />
         <Kpi

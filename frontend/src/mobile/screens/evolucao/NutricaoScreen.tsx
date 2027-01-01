@@ -343,7 +343,7 @@ function Projecao({ data }: { data: NutritionDashboard }) {
             <StatTile label="Alvo" value={p.target == null ? '-' : `${fmtDecimal(p.target, 1)} ${unidade}`} />
             <StatTile
               label="Prazo estimado"
-              value={p.weeks == null ? '-' : `${fmtDecimal(p.weeks, 0)} sem.`}
+              value={p.weeks == null ? '-' : `${fmtDecimal(p.weeks, 1)} sem.`}
               hint={p.eta_date ? `por volta de ${fmtDate(p.eta_date)}` : undefined}
             />
             <StatTile label="Do caminho" value={p.progress_percent == null ? '-' : `${fmtDecimal(p.progress_percent, 0)}%`} />

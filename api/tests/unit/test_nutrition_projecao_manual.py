@@ -82,3 +82,13 @@ def test_sem_gramas_o_resultado_e_o_do_project_goal_do_plano():
         start_weight_kg=82.0, as_of=HOJE, tdee_kcal=2800, fat_mass_kg=16.0,
     )
     assert pl.project_plan_goal(cfg, COM_GORDURA, 2800, HOJE, start_weight_kg=82.0) == direto
+
+
+def test_gordura_pouco_antes_da_meta_segue_o_ritmo_das_gramas():
+    # #750: 20% com meta de 19,6% não é alcançado; o ritmo é o do déficit das gramas.
+    p = pl.project_plan_goal(_plano(goal_body_fat_percent=19.6), COM_GORDURA, 2800, HOJE)
+    padrao = pl.project_plan_goal(
+        pl.build_plan_settings(strategy="cutting", goal_body_fat_percent=19.6).settings, COM_GORDURA, 2800, HOJE
+    )
+    assert p.status == padrao.status == ProjectionStatus.PROJECTED and p.weeks > 0
+    assert p.weekly_rate_share != padrao.weekly_rate_share

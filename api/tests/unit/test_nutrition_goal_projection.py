@@ -256,3 +256,52 @@ def test_bulking_mlg_constante_e_o_menor_peso_e_o_prazo_real_e_maior():
     real = ph.project_goal(BULK, 80.0, goal_weight_kg=74.0 / 0.85)
     assert real.target_weight_kg == pytest.approx(87.059, abs=1e-3) and real.target_weight_kg > p.target_weight_kg
     assert real.weeks > p.weeks
+
+
+def _gordura(params, atual, partida=None, alvo=15.0):
+    return ph.project_goal(
+        params, 80.0, goal_body_fat_percent=alvo, current_body_fat_percent=atual, start_body_fat_percent=partida,
+        as_of=HOJE,
+    )
+
+
+# #750: a folga de 0,5 ponto só vale além da meta. No bulking o atual e a partida são espelhados em torno de 15.
+LADOS = [(CUT, 1), (BULK, -1)]
+
+
+@pytest.mark.parametrize(("params", "sinal"), LADOS)
+@pytest.mark.parametrize("falta", [0.6, 0.5, 0.4, 0.01])
+def test_gordura_antes_da_meta_segue_projetada_mesmo_dentro_da_folga(params, sinal, falta):
+    p = _gordura(params, 15.0 + sinal * falta, partida=15.0 + sinal * 5.0)
+    assert p.status == PS.PROJECTED and p.weeks > 0 and p.eta_date > HOJE
+    assert p.progress_percent < 100.0 and p.progress_percent == pytest.approx((5.0 - falta) / 5.0 * 100)
+
+
+@pytest.mark.parametrize(("params", "sinal"), LADOS)
+@pytest.mark.parametrize("alem", [0.0, 0.2, 0.5])
+@pytest.mark.parametrize("com_partida", [True, False])
+def test_gordura_na_meta_ou_ate_meio_ponto_alem_e_alcancada(params, sinal, alem, com_partida):
+    p = _gordura(params, 15.0 - sinal * alem, partida=15.0 + sinal * 5.0 if com_partida else None)
+    assert p.status == PS.GOAL_REACHED and p.progress_percent == 100.0
+
+
+@pytest.mark.parametrize(("params", "sinal"), LADOS)
+def test_gordura_alem_da_folga_depende_da_partida(params, sinal):
+    atual = 15.0 - sinal * 0.6
+    assert _gordura(params, atual).status == PS.INCOHERENT
+    assert _gordura(params, atual, partida=15.0 + sinal * 5.0).status == PS.GOAL_REACHED
+
+
+@pytest.mark.parametrize(
+    ("atual", "status"),
+    [(15.4, PS.GOAL_REACHED), (14.6, PS.GOAL_REACHED), (15.6, PS.INCOHERENT), (14.4, PS.INCOHERENT)],
+)
+def test_manutencao_mantem_a_folga_de_gordura_dos_dois_lados(atual, status):
+    assert _gordura(MANT, atual).status == status
+
+
+@pytest.mark.parametrize(("params", "sinal"), LADOS)
+def test_meta_de_peso_mantem_a_tolerancia_dos_dois_lados(params, sinal):
+    for desvio in (0.05, -0.05):
+        assert ph.project_goal(params, 80.0 + desvio, goal_weight_kg=80.0).status == PS.GOAL_REACHED
+    assert ph.project_goal(params, 80.0 + sinal * 0.2, goal_weight_kg=80.0).status == PS.PROJECTED
