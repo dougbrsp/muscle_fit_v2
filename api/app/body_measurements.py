@@ -11,7 +11,7 @@ Regras:
   testado em `tests/integration/dataapi/test_body_measurements_crud.py`).
 - POST e um UPSERT por `(user_id, local_date, site)`: registrar a cintura do
   mesmo dia duas vezes corrige a primeira, nao duplica.
-- Validacao: `site` no vocabulario de `domain/body_measurement_sites.py` (047 + 075), `value_cm` entre 10 e 300,
+- Validacao: `site` no vocabulario de `domain/body_measurement_sites.py` (047 + 075 + 153), `value_cm` entre 10 e 300,
   `local_date` entre `LOCAL_DATE_MIN` e hoje (UTC) + `LOCAL_DATE_MAX_AHEAD_DAYS`,
   `protocol_ok` booleano.
 - Janela de deploy (tabela ausente): leitura devolve vazio com limitacao
@@ -43,7 +43,7 @@ from .security import Identity
 router = APIRouter(prefix="/body-measurements", tags=["body-measurements"])
 
 # Vocabulario e rotulos dos locais: dono unico em `domain/body_measurement_sites.py`
-# (ENUM das migracoes 047 + 075; o teste de plano da 075 compara os dois lados).
+# (ENUM das migracoes 047 + 075 + 153; o teste de plano da 153 compara os dois lados).
 MEASUREMENT_SITES = _sites.MEASUREMENT_SITES
 MEASUREMENT_SITE_LABELS = _sites.SITE_LABELS
 
@@ -64,7 +64,7 @@ _COLUMNS = "id, local_date, site, value_cm, protocol_ok, notes, source, created_
 
 
 def normalize_site(value: str) -> str:
-    """`site` no vocabulario do dono (047 + 075; minusculo, sem espacos) ou `ValueError`."""
+    """`site` no vocabulario do dono (047 + 075 + 153; minusculo, sem espacos) ou `ValueError`."""
     normalized = str(value).strip().lower()
     if normalized not in MEASUREMENT_SITES:
         raise ValueError(f"site inválido: {value!r}; use um de {', '.join(MEASUREMENT_SITES)}")

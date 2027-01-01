@@ -13,7 +13,7 @@
 import type { DashboardWindow, DataNature, DataQuality, Metric } from './dashboard-v3-types';
 
 /**
- * Locais medidos por fita (ENUM das migrações 047 + 075): lista e tipo vêm do
+ * Locais medidos por fita (na ordem do ENUM do banco): lista e tipo vêm do
  * espelho gerado do dono (`body-measurement-sites.ts`), reexportados aqui para
  * os tipos do dashboard.
  */

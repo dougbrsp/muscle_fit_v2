@@ -33,7 +33,7 @@ MCP_DOMAINS: tuple[str, ...] = ("treino", "nutricao", "evolucao")
 # Escrita por secao (#526): secao -> (rotulo pt-BR, dominio exigido). Fonte unica; a ordem e a canonica da coluna.
 MCP_WRITE_SECTIONS_META: dict[str, tuple[str, str]] = {
     "treino_ao_vivo": ("Treino ao vivo (sessão e séries)", "treino"),
-    "exercicios": ("Catálogo de exercícios", "treino"),
+    "exercicios": ("Catálogo de exercícios e equipamentos das academias", "treino"),
     "nutricao": ("Refeições", "nutricao"),
     "alimentos_receitas": ("Alimentos e receitas", "nutricao"),
     "evolucao": ("Medidas, composição, sono, check-in e passos", "evolucao"),

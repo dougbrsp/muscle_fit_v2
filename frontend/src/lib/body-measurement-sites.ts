@@ -1,7 +1,7 @@
 // Locais de medida por fita métrica — ESPELHO do dono
 // `api/app/domain/body_measurement_sites.py` (nutrição L0, 2026-10-15).
 //
-// Nenhum texto à mão: a lista (ordem do ENUM das migrações 047 + 075), os
+// Nenhum texto à mão: a lista (na ordem do ENUM do banco), os
 // rótulos pt-BR e o lado dos locais bilaterais vêm do bloco
 // `body_measurement_sites` de `motor-constants.generated.json`, gerado por
 // `api/tests/unit/test_m76_lote1b_espelhos_fe.py --gravar`. Local ou rótulo
@@ -12,12 +12,12 @@ import motorConstants from './motor-constants.generated.json';
 
 const BLOCK = motorConstants.body_measurement_sites;
 
-/** Código de um local (`waist`, `hip`, ..., `forearm_r`). */
+/** Código de um local (`waist`, `hip`, ...). */
 export type MeasurementSite = string;
 
 export type MeasurementSide = 'left' | 'right';
 
-/** Locais na ordem canônica do ENUM (a 075 acrescentou os três últimos no fim). */
+/** Locais na ordem canônica do ENUM (local novo entra no fim). */
 export const MEASUREMENT_SITES: readonly MeasurementSite[] = BLOCK.sites;
 
 export const MEASUREMENT_SITE_LABELS: Readonly<Record<MeasurementSite, string>> = BLOCK.labels;

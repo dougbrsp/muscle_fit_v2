@@ -162,7 +162,7 @@ _ROTULOS_SEXO = r"(?i:masculin[oa]|feminin[oa])"
 _COMPARA_LITERAL = r"""["'\])]*\??\s*(?:[!=]?==?|<>|:|\s(?i:not\s+)?(?i:in)\s*[(\[{]\s*)\s*["'`]"""
 
 # Rótulos pt-BR dos locais de medida (dono: `domain/body_measurement_sites.py`).
-# "Peitoral" fica de fora porque também é grupo muscular (ver `rotulo_site_medida`).
+# "Peitoral" e "Ombros" ficam de fora porque também são grupo muscular (ver `rotulo_site_medida`).
 _ROTULOS_SITE = (
     r"(?:Cintura|Quadril|Pescoço|Pescoco|(?:Braço|Braco|Antebraço|Antebraco) (?:esquerdo|direito)"
     r"|(?:Coxa|Panturrilha) (?:esquerda|direita))"
@@ -1290,11 +1290,12 @@ PADROES: tuple[Padrao, ...] = (
         # 2026-10-15 (nutrição L0): dono `domain/body_measurement_sites.py`
         # (`SITE_LABELS`); a API, o body_service, o relatório e o FE
         # (`body-measurement-sites.ts` lendo `motor-constants.generated.json`)
-        # consomem dele. "Peitoral" só conta como par `chest: "Peitoral"` (o
-        # mesmo nome é grupo muscular legítimo em outro contexto). Delimitado
-        # por aspas, crase (template literal) ou como texto JSX (`>Cintura<`).
+        # consomem dele. "Peitoral" e "Ombros" só contam como par (`chest: "Peitoral"`,
+        # `shoulders: "Ombros"`): os mesmos nomes são grupo muscular legítimo em
+        # outro contexto. Delimitado por aspas, crase (template literal) ou como texto JSX (`>Cintura<`).
         regex=re.compile(
             r"""\bchest["']?\s*:\s*["'`]Peitoral["'`]"""
+            r"""|\bshoulders["']?\s*:\s*["'`]Ombros["'`]"""
             rf"""|["'`]{_ROTULOS_SITE}["'`]"""
             rf"""|>\s*{_ROTULOS_SITE}\s*<"""
         ),
@@ -4108,10 +4109,12 @@ EXEMPLOS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "rotulo_site_medida": (
         ("waist: 'Cintura',", '"chest": "Peitoral",', 'title="Cintura"', "label: 'Panturrilha direita',",
          '"neck": "Pescoço",', "forearm_l: 'Antebraço esquerdo',", "label: `Pescoço`,", "chest: `Peitoral`",
-         "<Text>Cintura</Text>", "<td> Coxa esquerda </td>"),
+         "<Text>Cintura</Text>", "<td> Coxa esquerda </td>",
+         '"shoulders": "Ombros",', "shoulders: 'Ombros',", "shoulders: `Ombros`"),
         ("muscle_group_name: 'Peitoral'", '"cintura do dia"', "'Peitoral superior'", 'label="Cintura (cm)"',
          "SITE_LABELS[WAIST_SITE]", "measurementSiteLabel(site)", "<Text>Cintura (cm)</Text>",
-         "`Cintura ${data}`", "<Text>{MEASUREMENT_SITE_LABELS[WAIST_SITE]}</Text>"),
+         "`Cintura ${data}`", "<Text>{MEASUREMENT_SITE_LABELS[WAIST_SITE]}</Text>",
+         "muscle_group_name: 'Ombros'", "'Ombros'", "<Text>Ombros</Text>"),
     ),
     "origem_kcal": (
         ("activity.calories_source === 'manual'", "if (a.calories_source !== `intervals`) {",

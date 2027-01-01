@@ -274,6 +274,8 @@ def test_log_marca_escrita_e_prefixo_da_chave_sem_conteudo(ctx, caplog):
 
 def test_nenhuma_ferramenta_de_exclusao():
     for tool in mcp_server.all_tools():
+        if tool.name == "desassociar_equipamento_academia":  # #746: desativacao reversivel
+            continue
         assert tool.method in ("GET", "POST", "PUT", "PATCH"), tool.name
         assert not any(p in tool.name for p in ("excluir", "apagar", "remover", "deletar", "publicar", "aceitar"))
 
@@ -306,6 +308,9 @@ def test_ferramentas_de_escrita_conferem_com_o_openapi_do_app_real():
 
     for tool in mcp_server.all_tools():
         if not tool.write:
+            continue
+        if tool.name == "desassociar_equipamento_academia":  # #746: o link_id e resolvido pelo servidor
+            assert "delete" in spec["paths"][tool.path + "/{link_id}"] and not [p for p in tool.params if p.in_body]
             continue
         if any(p.kind == "json" for p in tool.params):
             continue  # corpo inteiro = model_json_schema() da rota: conferido em test_mcp_exercise_tools.py

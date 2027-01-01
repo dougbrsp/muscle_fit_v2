@@ -23,7 +23,7 @@ from app.intelligence.dashboard import body_service
 
 def test_vocabulario_ordenado_com_rotulo_e_lado_para_todos():
     assert sites.MEASUREMENT_SITES[0] == sites.WAIST_SITE == "waist"
-    assert len(sites.MEASUREMENT_SITES) == len(set(sites.MEASUREMENT_SITES)) == 12
+    assert len(sites.MEASUREMENT_SITES) == len(set(sites.MEASUREMENT_SITES)) == 13
     assert set(sites.SITE_LABELS) == set(sites.MEASUREMENT_SITES)
     assert all(label and label[0].isupper() for label in sites.SITE_LABELS.values())
     assert len(set(sites.SITE_LABELS.values())) == len(sites.SITE_LABELS), "rótulos únicos"
@@ -37,6 +37,8 @@ def test_vocabulario_ordenado_com_rotulo_e_lado_para_todos():
             assert side is None
     assert sites.NECK_SITE in sites.SITES_ADDED_075
     assert sites.site_label("neck") == "Pescoço"
+    assert sites.SITES_ADDED_153 == ("shoulders",) and sites.MEASUREMENT_SITES[-1] == "shoulders"
+    assert sites.site_label("shoulders") == "Ombros" and sites.site_side("shoulders") is None
     assert sites.site_label("nariz") == "nariz"
     assert sites.is_measurement_site("forearm_r") and not sites.is_measurement_site("belly")
 

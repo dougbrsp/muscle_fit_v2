@@ -4,8 +4,9 @@ sintético: ENUM da 047 -> 1 MODIFY; ENUM da 075 -> 0; ENUM estranho, coluna
 ausente ou NULL -> erro antes do primeiro statement; tabela ausente -> erro
 (DRY-RUN aceita); `plan_down` só sem linhas nos locais novos.
 
-Paridade de vocabulário: a tupla da migração == `domain.body_measurement_sites.MEASUREMENT_SITES`
-(dono), e o prefixo == a tupla da 047."""
+Paridade de vocabulário: a tupla da migração == o prefixo de
+`domain.body_measurement_sites.MEASUREMENT_SITES` (dono; a 153 acrescenta o resto), e o prefixo
+== a tupla da 047."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from app.domain import body_measurement_sites as sites
 MIGRATION = m.DEFAULT_MIGRATIONS_DIR / "075_body_measurements_sites.py"
 MIGRATION_047 = m.DEFAULT_MIGRATIONS_DIR / "047_body_measurements.py"
 T = "body_measurements"
+ENUM_075 = sites.SITES_047 + sites.SITES_ADDED_075
 
 
 @functools.lru_cache(maxsize=1)
@@ -61,7 +63,7 @@ class FakeDB:
 
 
 def test_vocabulario_da_migracao_e_o_do_dono_e_a_047_e_o_prefixo():
-    assert _module()["SITES_075"] == sites.MEASUREMENT_SITES
+    assert _module()["SITES_075"] == ENUM_075
     assert _module()["SITES_047"] == _module_047()["MEASUREMENT_SITES"] == sites.SITES_047
     assert _module()["SITES_ADDED"] == sites.SITES_ADDED_075 == ("neck", "forearm_l", "forearm_r")
     assert _module()["SITES_075"][: len(sites.SITES_047)] == sites.SITES_047, "os novos entram NO FIM"
@@ -69,7 +71,7 @@ def test_vocabulario_da_migracao_e_o_do_dono_e_a_047_e_o_prefixo():
 
 def test_modify_acrescenta_no_fim_e_mantem_not_null():
     sql = _module()["MODIFY_SQL"]
-    esperado = "ENUM(" + ",".join(f"'{s}'" for s in sites.MEASUREMENT_SITES) + ") NOT NULL"
+    esperado = "ENUM(" + ",".join(f"'{s}'" for s in ENUM_075) + ") NOT NULL"
     assert sql == f"ALTER TABLE body_measurements MODIFY COLUMN site {esperado}"
     assert sql.index("'calf_r'") < sql.index("'neck'") < sql.index("'forearm_l'") < sql.index("'forearm_r'")
 
@@ -80,8 +82,8 @@ def test_enum_da_047_recebe_um_modify_e_o_da_075_nada():
     _module()["up"](db)
     assert db.executed == [_module()["MODIFY_SQL"]]
     # Reexecução no estado convergido (MySQL devolve o COLUMN_TYPE em minúsculas).
-    assert _module()["plan"](FakeDB(_enum(sites.MEASUREMENT_SITES))) == []
-    assert _module()["plan"](FakeDB(_enum(sites.MEASUREMENT_SITES).upper())) == []
+    assert _module()["plan"](FakeDB(_enum(ENUM_075))) == []
+    assert _module()["plan"](FakeDB(_enum(ENUM_075).upper())) == []
 
 
 @pytest.mark.parametrize(
@@ -107,11 +109,11 @@ def test_tabela_ausente_falha_na_execucao_real_e_passa_no_dry_run():
 
 
 def test_plan_down_volta_a_047_so_sem_linhas_nos_locais_novos():
-    assert [sql for sql, _ in _module()["plan_down"](FakeDB(_enum(sites.MEASUREMENT_SITES)))] == [_module()["REVERT_SQL"]]
+    assert [sql for sql, _ in _module()["plan_down"](FakeDB(_enum(ENUM_075)))] == [_module()["REVERT_SQL"]]
     assert _module()["plan_down"](FakeDB(_enum(sites.SITES_047))) == []
     assert _module()["plan_down"](FakeDB(table=False)) == []
     with pytest.raises(_module()["BodyMeasurementSitesError"]):
-        _module()["plan_down"](FakeDB(_enum(sites.MEASUREMENT_SITES), rows_in_added=3))
+        _module()["plan_down"](FakeDB(_enum(ENUM_075), rows_in_added=3))
 
 
 def test_migracao_e_aditiva_sem_dml():
