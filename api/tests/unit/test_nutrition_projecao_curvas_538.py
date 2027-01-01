@@ -120,3 +120,24 @@ def test_sem_alvo_ou_sem_peso_nada_quebra():
     c = project_curves(sem_peso, None, -0.4, HOJE)
     assert c["plan"]["reason"] == phases.REASON_MISSING_WEIGHT and c["observed"]["points"] == []
     assert limitation_items([c["plan"]["reason"]])[0]["label"] != c["plan"]["reason"]
+
+
+@pytest.mark.parametrize("tendencia", [None, 79.0])  # 79,0 já passou do peso-alvo (~79,9 kg)
+def test_meta_de_gordura_a_um_decimo_nao_vira_curva_alcancada(tendencia):
+    proj = project_goal(
+        StrategyParams.defaults_for(Strategy.CUTTING), 80.0, goal_body_fat_percent=15.0, current_body_fat_percent=15.1,
+        as_of=HOJE, weekly_rate_share=RITMO, trend_weight_kg=tendencia,
+    )
+    assert proj.status == ProjectionStatus.PROJECTED and proj.weeks < 1
+    curvas = project_curves(proj, tendencia or 80.0, -0.4, HOJE)
+    plano, observada = curvas["plan"], curvas["observed"]
+    assert plano["status"] == "projected" and plano["eta_date"] == proj.eta_date.isoformat()
+    assert plano["points"][0]["weight_kg"] == (tendencia or 80.0)
+    assert plano["points"][-1]["weight_kg"] == pytest.approx(proj.target_weight_kg, abs=0.01)
+    if tendencia is None:
+        assert observada["status"] == "projected" and observada["points"][-1]["weight_kg"] == pytest.approx(
+            proj.target_weight_kg, abs=0.01
+        )
+    else:
+        assert observada["status"] == "unavailable" and observada["reason"] == phases.REASON_TREND_PAST_TARGET_WEIGHT
+        assert limitation_items([observada["reason"]])[0]["label"] != observada["reason"]

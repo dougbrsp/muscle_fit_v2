@@ -53,7 +53,8 @@ BULK_STOP_BODY_FAT_PERCENT: Final[Mapping[Sex, float]] = {Sex.MALE: 15.0, Sex.FE
 CUT_STOP_BODY_FAT_PERCENT: Final[Mapping[Sex, float]] = {Sex.MALE: 10.0, Sex.FEMALE: 18.0}
 
 # Projeção: tolerâncias para dizer "no alvo" (default de desenho): 0,1 kg é a resolução
-# de uma balança doméstica; 0,5 ponto percentual é a ordem do erro de bioimpedância.
+# de uma balança doméstica; 0,5 ponto percentual é a ordem do erro de bioimpedância. Em cutting e bulking a folga
+# de %G só vale além da meta: antes dela ainda há caminho, e o alvo segue projetado (#750).
 PROJECTION_WEIGHT_TOLERANCE_KG: Final[float] = 0.1
 PROJECTION_BODY_FAT_TOLERANCE_PERCENT: Final[float] = 0.5
 # Horizonte máximo da projeção: 10 anos (default de desenho); além disso o prazo não é informação útil.
@@ -564,7 +565,7 @@ def project_goal(
     `REASON_MISSING_RATE`), ou o de `strategy.weekly_rate_share_for` (cutting: o do plano;
     bulking: o do superávit do plano quando há `tdee_kcal`, peso e `fat_mass_kg`, senão
     `BULK_WEEKLY_RATE_SHARE_PROJECTION_DEFAULT`, o literal próprio de 0,25%/semana). Manutenção não move o peso: só "atingido" (dentro da tolerância) ou
-    incoerente. Alvo do lado errado da estratégia é incoerente, salvo se o ponto de partida mostra
+    incoerente. Em cutting e bulking, a tolerância de %G só conta além da meta (#750). Alvo do lado errado da estratégia é incoerente, salvo se o ponto de partida mostra
     que o alvo já foi ultrapassado no sentido certo. Passa de `PROJECTION_MAX_WEEKS`: sem prazo.
 
     #542, meta de %G: `trend_weight_kg` é só a partida do prazo e do ritmo. O peso-alvo continua derivado de
@@ -617,12 +618,16 @@ def project_goal(
         return _result(ProjectionStatus.GOAL_REACHED, weeks=0.0, eta_date=as_of, progress_percent=PERCENT)
 
     folga = atual - alvo  # > 0: acima do alvo
-    if abs(folga) <= tolerancia:
+    quer_perder = strategy == Strategy.CUTTING
+    # #750: %G em cutting/bulking ainda por percorrer não é "no alvo", mesmo dentro da tolerância.
+    falta_gordura = (
+        kind == GoalKind.BODY_FAT and strategy != Strategy.MAINTENANCE and (folga > 0 if quer_perder else folga < 0)
+    )
+    if abs(folga) <= tolerancia and not falta_gordura:
         return _reached()
     if strategy == Strategy.MAINTENANCE:
         return _result(ProjectionStatus.INCOHERENT, reasons=(REASON_TARGET_MOVES_WITHOUT_STRATEGY,))
 
-    quer_perder = strategy == Strategy.CUTTING
     passou = folga < 0 if quer_perder else folga > 0
     if passou:
         partida_no_sentido = partida is not None and (partida > alvo if quer_perder else partida < alvo)
