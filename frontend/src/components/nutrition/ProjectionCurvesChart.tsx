@@ -41,7 +41,7 @@ function CurveSummary({ nome, curva, testId }: { nome: string; curva: Projection
       </Group>
       {curva.status === 'projected' && (
         <Text size="sm" c="dimmed">
-          {curva.weeks == null ? '-' : `${fmtDecimal(curva.weeks, 0)} sem.`} · {curva.eta_date ? `por volta de ${fmtDate(curva.eta_date)}` : 'sem data'} ·{' '}
+          {curva.weeks == null ? '-' : `${fmtDecimal(curva.weeks, 1)} sem.`} · {curva.eta_date ? `por volta de ${fmtDate(curva.eta_date)}` : 'sem data'} ·{' '}
           {curva.weekly_rate_kg == null ? 'ritmo -' : `${fmtDecimal(curva.weekly_rate_kg, 2)} kg/semana`}
         </Text>
       )}
