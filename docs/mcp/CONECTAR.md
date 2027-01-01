@@ -1,6 +1,6 @@
 # Conectar um agente de IA aos seus dados (MCP)
 
-Um agente de IA (Claude Code, Claude Desktop ou outro cliente MCP) pode consultar seus dados de treino, nutrição e evolução corporal. Por padrão o acesso é **somente leitura**. Um token pode também ser criado **com escrita** (lote 2, ADR [0052](../adr/0052-mcp-escrita-idempotencia.md)), para registrar e corrigir refeições, medidas, composição corporal, check-in diário e o treino ao vivo (lote 3, ADR [0053](../adr/0053-mcp-treino-ao-vivo.md)). Nada é excluído, nenhum plano é publicado e o check-in nutricional não é aceito por agente. Os tokens são pessoais (ADR [0051](../adr/0051-servidor-mcp-token-pessoal.md)).
+Um agente de IA (Claude Code, Claude Desktop ou outro cliente MCP) pode consultar seus dados de treino, nutrição e evolução corporal. Por padrão o acesso é **somente leitura**. Um token pode também ser criado **com escrita** (lote 2, ADR [0052](../adr/0052-mcp-escrita-idempotencia.md)), para registrar e corrigir refeições, medidas, composição corporal, check-in diário e o treino ao vivo (lote 3, ADR [0053](../adr/0053-mcp-treino-ao-vivo.md)). Nada é excluído (a única exceção é desassociar equipamento de academia, que é desativação reversível: seção 3.9), nenhum plano é publicado e o check-in nutricional não é aceito por agente. Os tokens são pessoais (ADR [0051](../adr/0051-servidor-mcp-token-pessoal.md)).
 
 ## 1. Gerar o token
 
@@ -8,12 +8,12 @@ Um agente de IA (Claude Code, Claude Desktop ou outro cliente MCP) pode consulta
 2. Em **Conexões MCP (agentes de IA)**, clique em **Nova conexão**.
 3. Informe um nome (ex.: "Claude Code"), marque os domínios que o agente pode ler (**Treino**, **Nutrição**, **Evolução**) e, se quiser, uma validade em dias. Sem validade, o token não expira. Para o agente também poder gravar dados, marque **Permitir registrar dados (escrita)** e, em seguida, as **seções de escrita** que ele pode usar (ADR [0072](../adr/0072-mcp-escrita-por-secao.md)). As seções são:
    - **Treino ao vivo (sessão e séries)**: iniciar, registrar e corrigir séries, finalizar treino. Exige o domínio Treino.
-   - **Catálogo de exercícios**: cadastro e manutenção do catálogo. Exige o domínio Treino e a permissão de administração de catálogos do seu usuário.
+   - **Catálogo de exercícios e equipamentos das academias**: cadastro e manutenção do catálogo de exercícios (exige o domínio Treino e a permissão de administração de catálogos do seu usuário) e associar ou desassociar equipamentos de uma academia (exige o domínio Treino e ser dono da academia, ou ter a permissão equivalente; seção 3.9). Quem já tem a seção `exercicios` ganha as duas partes sem nova autorização.
    - **Refeições**: registrar e corrigir refeições. Exige o domínio Nutrição.
    - **Alimentos e receitas**: cadastrar e editar alimentos e receitas. Exige o domínio Nutrição. Vem **desmarcada**: marque só se quiser que o agente altere o catálogo de alimentos.
    - **Medidas, composição, sono e check-in**: registrar e corrigir medidas, composição corporal, sono e check-in diário. Exige o domínio Evolução.
    
-   Uma seção só aparece se o domínio dela estiver marcado. A escrita vem desmarcada por padrão, e uma conexão criada sem seção não ganha escrita depois: gere outra. Planos e Modelos de treino não são gravados pelo agente, e nada é excluído.
+   Uma seção só aparece se o domínio dela estiver marcado. A escrita vem desmarcada por padrão, e uma conexão criada sem seção não ganha escrita depois: gere outra. Planos e Modelos de treino não são gravados pelo agente, e nada é excluído, salvo o desassociar de equipamento de academia (seção 3.9), que é reversível.
 4. Clique em **Gerar token** e copie o token `mfp_...` e a **URL do servidor MCP**.
 
 O token aparece **uma única vez**. Se perder, revogue a conexão e crie outra. A lista do Perfil mostra só o prefixo, os domínios, a validade e o último uso.
@@ -59,7 +59,7 @@ Esses clientes fazem login por OAuth (ADR [0054](../adr/0054-mcp-oauth.md)) e n�
    - o selo de identidade: **Domínio verificado: <domínio>** (o aplicativo publicou um documento de cliente no próprio domínio) ou **Não verificado** (o aplicativo só se declarou na conexão). Domínios com acento aparecem em punycode (`xn--...`).
    O aviso pede que você só permita se iniciou a conexão agora. Ele aparece sempre.
 4. Escolha os **domínios** que o agente pode ler (Treino, Nutrição e Evolução, todos marcados por padrão). Sem nenhum marcado, **Permitir** fica desabilitado.
-5. A opção **Permitir registrar dados (escrita)** só aparece se o aplicativo pediu escrita. Marque-a só se quiser que o agente registre e corrija dados. Em seguida, marque as **seções de escrita** que ele pode usar (as mesmas da seção 1, com a de alimentos e receitas desmarcada). Só são enviadas seções dos domínios marcados. O aviso lista o que ele pode gravar; nada é excluído.
+5. A opção **Permitir registrar dados (escrita)** só aparece se o aplicativo pediu escrita. Marque-a só se quiser que o agente registre e corrija dados. Em seguida, marque as **seções de escrita** que ele pode usar (as mesmas da seção 1, com a de alimentos e receitas desmarcada). Só são enviadas seções dos domínios marcados. O aviso lista o que ele pode gravar; não apaga registros; pode desassociar equipamento de uma academia, o que dá para desfazer.
 6. **Permitir** devolve você ao aplicativo. **Negar** devolve o erro `access_denied` ao aplicativo.
 
 Depois de conectado, a conexão aparece no Perfil, em **Conexões MCP (agentes de IA)**, com o nome do aplicativo e "via OAuth". Para cortar o acesso, clique em **Revogar** ali. A revogação vale na próxima chamada, e o cliente precisa de uma conexão nova para voltar.
@@ -86,7 +86,7 @@ O token pessoal (`mfp_...`, seções 1 e 2) continua valendo para Claude Code, C
 
 ## 3. Ferramentas
 
-As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, as do treino ao vivo na seção 3.3, as do catálogo de exercícios na seção 3.7 e as de alimentos e receitas na seção 3.8. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
+As ferramentas desta seção são somente leitura. As de escrita estão na seção 3.1, as do treino ao vivo na seção 3.3, as do catálogo de exercícios na seção 3.7, as de alimentos e receitas na seção 3.8 e as de academias e equipamentos na seção 3.9. Como ler a resposta, cobrir até 7 dias e paginar: seção 3.5. Datas são `AAAA-MM-DD`, no fuso do usuário. Um domínio que não está no token não aparece para o agente.
 
 | Ferramenta | Domínio | Parâmetros | Exemplos de perguntas |
 |---|---|---|---|
@@ -193,7 +193,7 @@ Duas leituras e cinco escritas (ADR [0053](../adr/0053-mcp-treino-ao-vivo.md)). 
 | `treino_ativo` | `GET /workout-sessions/active` | nenhum | Sessão em andamento, com o `id` dela; `session` é `null` se não houver. |
 | `sessao_treino` | `GET /workout-sessions/{session_id}` | `session_id`\* | Exercícios e séries gravados. Cada série traz `version`, usada só em `corrigir_serie`. |
 | `iniciar_treino` | `POST /workout-sessions/start` | `name` (até 255; sem ele, `Treino (MCP)`), `workout_plan_id`, `gym_id`, `training_type_id`, `local_date`, `deload` (bool), `notes` (até 1000) | Abre uma sessão. Se já houver uma em andamento, nada é criado: 409 `sessao_ativa`. |
-| `adicionar_exercicio` | `POST /workout-sessions/{session_id}/exercises` | `session_id`\*, `original_name`\* (até 255), `mapping_id`, `equipment_id`, `workout_plan_exercise_id`, `sequence`, `notes` (até 1000) | Lança um exercício na sessão. A resposta traz o `exercise_id`. |
+| `adicionar_exercicio` | `POST /workout-sessions/{session_id}/exercises` | `session_id`\*, `original_name`\* (até 255), `mapping_id`, `equipment_id` (o `links[].id` de `associar_equipamento_academia` cujo `mapping_id` é o do exercício; não o id do catálogo; seção 3.9), `workout_plan_exercise_id`, `sequence`, `notes` (até 1000) | Lança um exercício na sessão. A resposta traz o `exercise_id`. |
 | `registrar_serie` | `POST /workout-sessions/{session_id}/exercises/{exercise_id}/sets` | `session_id`\*, `exercise_id`\*, `set_number` (sem ele, a rota usa o próximo), `set_type` (até 24), `reps`, `weight_kg` (carga **total**, em kg), `rpe`, `rest_seconds`, `measure` (valor de `SetMeasure`, `api/app/domain/set_measures.py`), `duration_seconds`, `technique_code` (até 20), `anchor_set_number`, `muscle_pain`, `joint_pain` (bool), `reps_left`, `reps_right`, `rpe_left`, `rpe_right`, `notes` (até 255) | Registra uma série. Sessão finalizada: 409 da rota. |
 | `corrigir_serie` | `PATCH /workout-sessions/{session_id}/exercises/{exercise_id}/sets/{set_number}` | `session_id`\*, `exercise_id`\*, `set_number`\*, `expected_version`\* (a `version` lida em `sessao_treino`), e só os campos a mudar: `reps`, `weight_kg`, `rpe`, `reps_left`, `reps_right`, `rpe_left`, `rpe_right` | Altera só os campos enviados. Versão divergente: 409 `conflito_versao`, sem gravar. Série inexistente: 404. Sessão finalizada: 409 da rota. |
 | `finalizar_treino` | `POST /workout-sessions/{session_id}/finish` | `session_id`\*, `duration_seconds`, `calories_kcal` (kcal, do relógio), `avg_hr_bpm`, `max_hr_bpm`, `notes` (até 1000) | Finaliza a sessão. Repetir num treino já finalizado devolve `already_finished`, sem reescrever. |
@@ -351,6 +351,26 @@ Sete ferramentas de escrita e prévia, da seção **Alimentos e receitas** (ADR 
 - Em `criar_alimento` e `editar_alimento`, valores são o que o usuário informou (rótulo ou tabela). O servidor não calcula derivados fora da rota.
 - Depois de um 5xx, 504 ou erro de rede, siga a seção 3.2: leia o alimento ou a receita com `obter_alimento` ou `obter_receita` antes de repetir com chave nova.
 
+### 3.9 Academias e equipamentos
+
+Cinco ferramentas do domínio Treino (issue #746, ADR [0096](../adr/0096-mcp-academias-e-equipamentos.md)), todas sobre rotas existentes de `api/app/gyms.py`. Não gravam no cache `gym_equipment`: quem o recalcula é o sync, a partir do inventário `gym_equipment_catalog`.
+
+| Ferramenta | Rota | Argumentos | Efeito |
+|---|---|---|---|
+| `listar_academias` | `GET /gyms` | `active_only` (opcional, padrão ativas) | Lista as academias. A leitura é compartilhada entre usuários, como na tela. |
+| `obter_academia` | `GET /gyms/{gym_id}` | `gym_id`\* | Dados da academia. Não traz os equipamentos: use `listar_equipamentos_academia`. Id inexistente: 404. |
+| `listar_equipamentos_academia` | `GET /gym-equipment-catalog` | `gym_id`\*, `active_only` (opcional, padrão ativos) | Inventário da academia. `equipment_id` é o id do catálogo (o que as duas ferramentas de escrita pedem); `id` é o vínculo do inventário (o que `desassociar_equipamento_academia` usa por dentro). `exercises_count` são os exercícios ligados ao equipamento nessa academia no inventário que o motor lê; 0 quer dizer que nenhum está ligado e o motor não usa o equipamento ali. Não quer dizer que todos os ligados sejam sugeríveis. `load_increment_kg` é o passo do equipamento no catálogo (não por academia); o aumento de carga é calculado pelo motor. |
+| `associar_equipamento_academia` | `POST /gym-equipment-catalog` | `gym_id`\*, `equipment_id`\*, `idempotency_key`\* | Associa um equipamento do catálogo à academia. Se já está associado, devolve o mesmo vínculo; se foi desassociado, reativa. `links` vazio = nenhum exercício ligado ao equipamento, então o motor ainda não o usa. |
+| `desassociar_equipamento_academia` | `DELETE /gym-equipment-catalog/{link_id}` (o `link_id` sai da leitura) | `gym_id`\*, `equipment_id`\*, `idempotency_key`\* | Desativa o vínculo ativo entre a academia e o equipamento. **Confirme com o usuário antes.** É reversível: associar de novo reativa. Fichas e sessões gravadas não mudam. |
+
+- **Permissão.** Ver e listar: domínio Treino e a permissão de ver academias do seu usuário. Associar: além da seção `exercicios`, a permissão de acrescentar equipamento (`treino.academias.equipamentos`) e posse da academia (ser o dono, ou ter a permissão no escopo `todos`). Desassociar: a permissão de excluir academias (`treino.academias`), com a mesma posse.
+- **Erros.** Sem a seção `exercicios` marcada, ou sem escrita: 403 (`permissao`), com o nome da seção.
+  - Associar sem posse da academia: 403 (`permissao`), inclusive se a academia não existe (quem não tem escopo `todos` não descobre se ela existe). Academia inexistente para quem tem escopo `todos`: 404. Equipamento inexistente no catálogo: 404, depois da checagem de posse. Equipamento desativado no catálogo global: 409.
+  - Leitura: `obter_academia` com academia inexistente: 404. `listar_equipamentos_academia` com academia inexistente devolve lista vazia (a rota não confere a existência).
+  - Desassociar sem posse e com vínculo ativo: 403 (`permissao`). Sem vínculo ativo entre a academia e o equipamento, inclusive academia inexistente: 404 com a mensagem "nada mudou"; nesse caso o `DELETE` nem é chamado, e a checagem de posse não roda.
+- **Ids.** `equipment_id` aqui é sempre o do catálogo. Ele não é o `equipment_id` de `adicionar_exercicio` (seção 3.3), que é o id do vínculo da academia.
+- **Repetição.** Uma chave repetida devolve o resultado gravado, inclusive um 404 (seção 3.2).
+
 ## 4. Erros
 
 Erros do treino ao vivo (`sessao_ativa`, série inexistente, sessão finalizada) estão na seção 3.4. Há dois níveis. Um erro de **conexão** aparece como código HTTP na resposta do `/mcp`. Um erro de **ferramenta** vem com resposta HTTP 200 e a mensagem `Erro <status> (<categoria>): <detalhe>`.
@@ -394,7 +414,7 @@ Ferramenta que não existe ou não está nos domínios do token recebe a mensage
 - Dê apenas os domínios que o agente precisa. Use validade quando a conexão for temporária.
 - **Auditoria.** Cada chamada gera o log `mcp.tool_call` com token, usuário dono, aluno alvo (`target_user_id`, quando a ferramenta recebe `user_id`), ferramenta, status e duração. Nas escritas, o log traz `write` e um prefixo curto da chave. Cada escrita também fica em `mcp_write_log` (token, dono, alvo, ferramenta, chave, status e o corpo da resposta até o prazo de `MCP_IDEMPOTENCY_TTL_HOURS` horas). Nessa tabela, o alvo passa a ser o dono real do dado quando a resposta o informa. O log `mcp.tool_call` nunca registra o token nem o conteúdo. As linhas somem se o usuário ou o token for excluído.
 - **Escrita sem confirmação por ação.** Quem gera um token com escrita autoriza o agente a registrar e corrigir os dados das seções marcadas (seção 1). Não há aprovação a cada gravação. Revise o que o agente gravou (diário de nutrição, medidas, composição, check-in e treinos) e revogue a conexão se preciso.
-- **Sem exclusão.** Nenhuma ferramenta apaga dados; a exclusão continua só no app.
+- **Sem exclusão.** Nenhuma ferramenta apaga dados; a exclusão continua só no app. A exceção é `desassociar_equipamento_academia` (seção 3.9): desativa um vínculo de academia, reversível, sem apagar fichas nem sessões.
 - **Sync pode sobrescrever o agente.** A rota de sono faz upsert por dia: um sync concorrente do mesmo dia pode sobrescrever o registro criado pelo agente. Confira o dado depois de gravar.
 - **Token de personal ou admin alcança outros alunos.** Nas ferramentas `nutricao_hoje` e `nutricao_dia`, o parâmetro `user_id` consulta os alunos que o RBAC do papel do dono do token permite; o acesso é recusado para quem não tem vínculo. O papel é lido a cada chamada (`resolve_mcp_token`, em `api/app/mcp_tokens.py`), então uma mudança de papel ou de vínculo vale na próxima chamada, sem trocar o token. Gere e distribua token de personal ou admin só para quem precisa desse alcance.
 - **Trocar a senha, recuperar a senha ou ter a senha resetada por um administrador revoga todos os tokens MCP do usuário.** O agente perde o acesso na hora e é preciso gerar uma conexão nova no Perfil.

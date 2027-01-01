@@ -95,7 +95,7 @@ export function WriteSectionsField({
   return (
     <Checkbox.Group
       label="Permitir registrar dados (escrita)"
-      description="Marque as seções em que o agente poderá registrar e corrigir dados. Nunca poderá excluir."
+      description="Marque as seções em que o agente poderá registrar e corrigir dados. Ele não apaga registros; pode desassociar equipamento de uma academia, o que dá para desfazer."
       value={value}
       onChange={onChange}
     >

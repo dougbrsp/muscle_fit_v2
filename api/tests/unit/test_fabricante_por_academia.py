@@ -4,6 +4,8 @@ aditiva no catalogo da academia, no briefing e nas opcoes de troca."""
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 from pydantic import ValidationError
 
@@ -123,7 +125,8 @@ def test_lista_do_catalogo_traz_cru_padrao_efetivo_e_posse(ctx, monkeypatch):  #
     linhas = [
         {"id": 88, "gym_id": 5, "gym_name": "A", "equipment_id": 9, "is_active": 1,
          "gym_equipment_catalog_id": 88, "gym_manufacturer": "Technogym", "catalog_manufacturer": "Matrix",
-         "gym_owner_user_id": rbac.DONO},
+         "gym_owner_user_id": rbac.DONO, "equipment_type_id": 2, "equipment_type_name": "Máquina", "model": "M1",
+         "load_increment_kg": Decimal("2.50"), "max_safe_rpe": 9, "exercises_count": 3},
         {"id": 90, "gym_id": 7, "gym_name": "B", "equipment_id": 9, "is_active": 1,
          "gym_equipment_catalog_id": 90, "gym_manufacturer": None, "catalog_manufacturer": "Matrix",
          "gym_owner_user_id": rbac.TERCEIRO},
@@ -136,6 +139,8 @@ def test_lista_do_catalogo_traz_cru_padrao_efetivo_e_posse(ctx, monkeypatch):  #
         (None, "Matrix", "Matrix", "catalog", False),
     ]
     assert all("gym_owner_user_id" not in i for i in itens)
+    campos = ("equipment_type_id", "equipment_type_name", "model", "load_increment_kg", "max_safe_rpe", "exercises_count")
+    assert [itens[0][c] for c in campos] == [2, "Máquina", "M1", 2.5, 9.0, 3]  # #746: campos aditivos
     itens_admin = _chamar(client, "admin", "GET", "/gym-equipment-catalog").json()["items"]
     assert [i["can_edit_manufacturer"] for i in itens_admin] == [True, True]
 

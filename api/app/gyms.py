@@ -1104,10 +1104,18 @@ def list_gym_equipment_catalog(
             gec.equipment_id, eq.name AS equipment_name, (eq.photo_path IS NOT NULL) AS has_photo,
             (CASE WHEN eq.photo_path IS NOT NULL THEN CONCAT('https://{PUBLIC_ASSETS_DOMAIN}/', eq.photo_path) ELSE NULL END) AS photo_url,
             gec.is_active, gec.created_at, gec.updated_at,
+            eq.equipment_type_id, et.name AS equipment_type_name, eq.model,
+            eq.load_increment_kg, eq.max_safe_rpe,
+            COALESCE(uso.total, 0) AS exercises_count,
             {manufacturer_columns_sql()}
         FROM gym_equipment_catalog gec
         JOIN gyms gec_g ON gec_g.id = gec.gym_id
         JOIN equipment eq ON eq.id = gec.equipment_id
+        LEFT JOIN equipment_types et ON et.id = eq.equipment_type_id
+        LEFT JOIN (
+            SELECT gym_id, equipment_id, COUNT(*) AS total FROM gym_equipment
+            WHERE is_active = 1 GROUP BY gym_id, equipment_id
+        ) uso ON uso.gym_id = gec.gym_id AND uso.equipment_id = gec.equipment_id
         {where_sql}
         ORDER BY gec_g.name, eq.name
     """

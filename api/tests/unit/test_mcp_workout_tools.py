@@ -199,6 +199,8 @@ def test_finalizar_repassa_already_finished(ctx):
 
 def test_nenhuma_ferramenta_de_exclusao():
     for tool in mcp_server.all_tools():
+        if tool.name == "desassociar_equipamento_academia":  # #746: desativacao reversivel
+            continue
         assert tool.method != "DELETE", tool.name
         assert not any(p in tool.name for p in ("excluir", "apagar", "remover", "deletar", "cancelar")), tool.name
 
