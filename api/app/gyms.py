@@ -318,10 +318,15 @@ def get_gym(
     return {"item": _row_jsonable(row)}
 
 
+_GYM_DUPLICATE_DETAIL = "Já existe uma academia com esse nome."
+
+
 @router.post("/gyms")
 def create_gym(
     payload: GymCreateIn,
     identity: security.Identity = Depends(require_permission("treino.academias", "editar")),
+    # default so para chamada direta (sem HTTP) de cadastro novo; o FastAPI injeta.
+    request: Request = None,
 ):
     item = payload.model_dump()
     name = str(item.get("name") or "").strip()
@@ -336,19 +341,47 @@ def create_gym(
 
     with _connect() as conn:
         with conn.cursor() as cursor:
-            cursor.execute(
-                """
-                INSERT INTO gyms (owner_user_id, name, usual_weekdays, is_recurring, notes)
-                VALUES (%s, %s, CAST(%s AS JSON), %s, %s)
-                ON DUPLICATE KEY UPDATE
-                  usual_weekdays = VALUES(usual_weekdays),
-                  is_recurring = VALUES(is_recurring),
-                  notes = VALUES(notes),
-                  is_active = 1
-                """,
-                (identity.user_id, name, _to_json(usual_weekdays), is_recurring, item.get("notes")),
-            )
-            cursor.execute("SELECT * FROM gyms WHERE name = %s", (name,))
+            values = (_to_json(usual_weekdays), is_recurring, item.get("notes"))
+            # INSERT puro: o UNIQUE do nome e a autoridade (sem corrida).
+            try:
+                cursor.execute(
+                    """
+                    INSERT INTO gyms (owner_user_id, name, usual_weekdays, is_recurring, notes)
+                    VALUES (%s, %s, CAST(%s AS JSON), %s, %s)
+                    """,
+                    (identity.user_id, name, *values),
+                )
+            except Exception as exc:
+                if not is_duplicate_key_error(exc):
+                    raise
+                # a colacao da coluna e a mesma do indice uq_gyms_name: acha a linha recusada
+                cursor.execute("SELECT id, owner_user_id, is_active FROM gyms WHERE name = %s", (name,))
+                existing = cursor.fetchone()
+                if (
+                    not existing
+                    or existing["is_active"]
+                    or not owns_row_or_all(
+                        identity,
+                        permissions_for_request(request, identity),
+                        "treino.academias",
+                        "editar",
+                        existing["owner_user_id"],
+                    )
+                ):
+                    raise HTTPException(status_code=409, detail=_GYM_DUPLICATE_DETAIL) from exc
+                # inativa e do usuario (ou escopo `todos`): reativa sem mudar dono nem nome
+                cursor.execute(
+                    """
+                    UPDATE gyms
+                    SET usual_weekdays = CAST(%s AS JSON), is_recurring = %s, notes = %s, is_active = 1
+                    WHERE id = %s
+                    """,
+                    (*values, existing["id"]),
+                )
+                gym_id = existing["id"]
+            else:
+                gym_id = cursor.lastrowid
+            cursor.execute("SELECT * FROM gyms WHERE id = %s", (gym_id,))
             row = cursor.fetchone()
 
     return {"status": "ok", "item": _row_jsonable(row)}
@@ -431,25 +464,31 @@ def update_gym(
                     ),
                 )
 
-            cursor.execute(
-                """
-                UPDATE gyms
-                SET name = COALESCE(%s, name),
-                    usual_weekdays = COALESCE(CAST(%s AS JSON), usual_weekdays),
-                    is_recurring = COALESCE(%s, is_recurring),
-                    notes = %s,
-                    is_active = COALESCE(%s, is_active)
-                WHERE id = %s
-                """,
-                (
-                    item.get("name"),
-                    _to_json(usual_weekdays),
-                    is_recurring,
-                    item.get("notes"),
-                    item.get("is_active"),
-                    gym_id,
-                ),
-            )
+            try:
+                cursor.execute(
+                    """
+                    UPDATE gyms
+                    SET name = COALESCE(%s, name),
+                        usual_weekdays = COALESCE(CAST(%s AS JSON), usual_weekdays),
+                        is_recurring = COALESCE(%s, is_recurring),
+                        notes = %s,
+                        is_active = COALESCE(%s, is_active)
+                    WHERE id = %s
+                    """,
+                    (
+                        item.get("name"),
+                        _to_json(usual_weekdays),
+                        is_recurring,
+                        item.get("notes"),
+                        item.get("is_active"),
+                        gym_id,
+                    ),
+                )
+            except Exception as exc:
+                if not is_duplicate_key_error(exc):
+                    raise
+                # levantar dentro do `with` desfaz a transacao (inclusive opens_at/closes_at)
+                raise HTTPException(status_code=409, detail=_GYM_DUPLICATE_DETAIL) from exc
             cursor.execute("SELECT * FROM gyms WHERE id = %s", (gym_id,))
             row = cursor.fetchone()
 
