@@ -139,7 +139,7 @@ class _Cursor:
             return
         linhas = TABELAS[m["tabela"]]
         if m["col"]:
-            if m["col"] == "name":  # leitura de volta apos INSERT ... ON DUPLICATE KEY
+            if m["col"] == "name":  # leitura por nome (caminho de nome repetido)
                 linhas = linhas[:1]
             else:
                 linhas = [r for r in linhas if r.get(m["col"]) == params[0]]
