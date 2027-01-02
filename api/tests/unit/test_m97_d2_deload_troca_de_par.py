@@ -195,10 +195,10 @@ def test_sessao_normal_hipertrofia_devolve_a_resposta_identica(rota):
     sem_leituras = list(rota["executed"])
     rota["item"] = {"training_goal": H, "prescription_json": '{"training_goal": "%s"}' % H}
     depois = _sugestao(session_id=9, workout_plan_exercise_id=7, item_training_goal=H)
-    assert depois == antes
+    assert depois == {**antes, "item_measure": None}  # #754: item sem outro exercício
     assert "deload" not in depois and rota["goals"] == [None, None]
     novas = rota["executed"][len(sem_leituras):]
-    assert len(novas) == len(sem_leituras) + 2  # a origem da sessão e o objetivo do item
+    assert len(novas) == len(sem_leituras) + 3  # origem da sessão, objetivo do item e medida do item (#754)
     assert not any("progression_tracks" in sql for sql in novas)
 
 
@@ -236,7 +236,7 @@ def test_sem_sessao_nenhuma_leitura_nova(rota):
     resposta = _sugestao(workout_plan_exercise_id=7, item_training_goal=H)
     assert "deload" not in resposta
     assert not any(
-        "deload_source" in sql or "progression_tracks" in sql or "workout_plan_exercises" in sql
+        "deload_source" in sql or "progression_tracks" in sql or "wpe.training_goal" in sql
         for sql in rota["executed"]
     )
 

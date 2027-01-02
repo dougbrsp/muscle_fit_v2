@@ -547,6 +547,28 @@ def item_for_entered_exercise(
     return out
 
 
+def planned_item_source(line: Mapping[str, Any], frozen: Mapping[str, Any]) -> Mapping[str, Any]:
+    """De onde sai a medida do item planejado (#754): a prescrição congelada,
+    se ela tem medida, senão a linha (mesmo critério do `setMeasureOf` do FE)."""
+    return frozen if frozen.get("measure") is not None else line
+
+
+def swapped_item_measure(
+    line: Mapping[str, Any],
+    frozen: Mapping[str, Any],
+    default_measure: Any,
+    last_duration_seconds: Iterable[Any] = (),
+) -> dict[str, Any]:
+    """Medida e alvos do item trocado no Modo Treino (#754): parte de
+    `planned_item_source`; a regra é a de `item_for_entered_exercise`."""
+    out = item_for_entered_exercise(planned_item_source(line, frozen), default_measure, last_duration_seconds)
+    return {
+        "measure": normalize_measure(out.get("measure")).value,
+        "duration_seconds_target": _as_int(out.get("duration_seconds_target")),
+        "time_window_seconds": _as_int(out.get("time_window_seconds")),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Exibição
 # ---------------------------------------------------------------------------
@@ -611,6 +633,8 @@ def export_for_frontend() -> dict[str, Any]:
         # Campos cuja presença marca o bloco avançado (Lote T4): o editor do
         # Modelo limpa ao menos estes ao sair de `reps` (teste no FE).
         "advanced_block_presence_fields": list(ADVANCED_BLOCK_PRESENCE_FIELDS),
+        # Campos do item que só valem em `reps` (#754): a tela os retira na troca.
+        "rep_based_only_item_fields": list(REP_BASED_ONLY_ITEM_FIELDS),
         "empty_text": EMPTY_MEASURE_TEXT,
         "reason_not_rep_based": REASON_MEASURE_NOT_REP_BASED,
         "reason_labels": dict(MEASURE_REASON_LABELS),

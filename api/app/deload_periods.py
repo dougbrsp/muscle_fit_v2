@@ -39,6 +39,7 @@ from pydantic import BaseModel, ConfigDict
 
 from .db import transaction
 from .domain import deload as deload_owner
+from .domain.set_measures import SetMeasure, normalize_measure
 from .domain.training_goal import goal_value, sql_goal_is
 from .access import require_permission
 from .security import Identity, get_current_identity
@@ -128,6 +129,7 @@ def apply_session_deload_to_pair_suggestion(
     mapping_id: Any,
     gym_equipment_id: Any,
     training_goal: Any,
+    measure: Any = None,
 ) -> dict[str, Any]:
     """Sugestão do PAR TROCADO no Modo Treino numa sessão de deload (M97-D2,
     2026-10-26): o overlay do dono (`domain/deload.deload_pair_suggestion`
@@ -140,7 +142,7 @@ def apply_session_deload_to_pair_suggestion(
     try:
         prescription = pair_deload_prescription_for(
             conn, suggestion, user_id, mapping_id=mapping_id, gym_equipment_id=gym_equipment_id,
-            training_goal=training_goal,
+            training_goal=training_goal, measure=measure,
         )
         return deload_owner.deload_pair_suggestion(suggestion, prescription, format_load=normalize_load_target)
     except Exception:  # noqa: BLE001 - fail-open: a sugestão de sempre, nunca 500 na troca
@@ -156,14 +158,18 @@ def pair_deload_prescription_for(
     mapping_id: Any,
     gym_equipment_id: Any,
     training_goal: Any,
+    measure: Any = None,
 ) -> deload_owner.DeloadPrescription:
     """Base ÚNICA do deload do par trocado (1ª série pela sugestão do par e
     séries seguintes pela regra da próxima série): trilha do par novo no
     objetivo do item + a sugestão do motor para o par novo, pelo dono
-    (`pair_deload_prescription`)."""
+    (`pair_deload_prescription`). Por TEMPO (#422/#754) a trilha, que é de
+    repetições, não entra: a base é só a carga da sugestão."""
     goal = goal_value(training_goal)
-    with conn.cursor() as cur:
-        working = track_working_load_safe(cur, user_id, mapping_id, gym_equipment_id, goal)
+    working = None
+    if normalize_measure(measure) != SetMeasure.DURATION:
+        with conn.cursor() as cur:
+            working = track_working_load_safe(cur, user_id, mapping_id, gym_equipment_id, goal)
     return deload_owner.pair_deload_prescription(track_working_load_kg=working, suggestion=suggestion, training_goal=goal)
 
 

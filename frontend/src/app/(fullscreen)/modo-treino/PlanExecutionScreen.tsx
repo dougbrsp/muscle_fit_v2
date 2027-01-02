@@ -52,6 +52,7 @@ import {
 } from '@/lib/workout-mode-types';
 import { fetchWorkoutAiJob } from '@/lib/workout-mode-ai';
 import { speakWorkoutJob, useWorkoutSpeechPreference } from '@/lib/workout-mode-speech';
+import type { ItemMeasure } from '@/lib/workout-plans-types';
 import { loadStoredSession, restoreBriefedKeys, saveStoredSession } from '@/lib/workout-mode-storage';
 import { exerciseKeySlot } from '@/lib/workout-mode-exercise-key';
 import {
@@ -117,6 +118,12 @@ import {
   findPlanItemForSubstitutedExercise,
   reorderPendingBySkip,
   buildSyntheticContinuation,
+  continuationSource,
+  isMeasureUnconfirmed,
+  isTechniqueRunning,
+  suggestedTimedLoad,
+  swappedQueueItem,
+  resolveContinuationMeasure,
   executionPositionOrdinal,
   findPlanItemsCoveredByAnotherSlot,
   findRemainingAfterUpcoming,
@@ -980,16 +987,24 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   // `priorityId`). Itens cancelados somem de vez desta sessão. Em
   // advancedMode a fila é a ficha inteira: exercícios sem configuração
   // avançada seguem com séries normais (ver `buildExecutionQueue`).
-  const orderedExercises = useMemo<WorkoutModePlanExercise[]>(
-    () =>
-      buildExecutionQueue<WorkoutModePlanExercise>({
-        planExercises: plan?.exercises || [],
-        // Continuações sintéticas herdam a configuração avançada do item original.
-        syntheticExercises: midExerciseExtras.map(syntheticExtraToPlanExercise),
-        cancelledIds,
-      }),
-    [plan?.exercises, cancelledIds, midExerciseExtras],
-  );
+  const orderedExercises = useMemo<WorkoutModePlanExercise[]>(() => {
+    // #754: com o exercício trocado, o item passa a ter a medida dele (um ponto só para a tela).
+    const planItems: WorkoutModePlanExercise[] = plan?.exercises || [];
+    const swapped = (item: WorkoutModePlanExercise, originalId: number | null | undefined) =>
+      swappedQueueItem(
+        item,
+        planItems.find((ex) => ex.workout_plan_exercise_id === originalId),
+        overrides[item.workout_plan_exercise_id ?? 0],
+      );
+    return buildExecutionQueue<WorkoutModePlanExercise>({
+      planExercises: planItems.map((ex) => swapped(ex, ex.workout_plan_exercise_id)),
+      // Continuações sintéticas herdam a configuração avançada do item original.
+      syntheticExercises: midExerciseExtras.map((extra) =>
+        swapped(syntheticExtraToPlanExercise(extra), extra.originalWorkoutPlanExerciseId),
+      ),
+      cancelledIds,
+    });
+  }, [plan?.exercises, cancelledIds, midExerciseExtras, overrides]);
 
   // Cards ilustrados (PR5, §66 da especificação): pré-carrega as MINIATURAS
   // dos cards da ficha assim que ela chega, em segundo plano (nada espera
@@ -1281,6 +1296,12 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         .form_practice_plan_exercise_ids ?? [],
     );
   }
+  const syntheticExtra = isSyntheticPlanExerciseId(currentWorkoutPlanExerciseId)
+    ? (midExerciseExtras.find((extra) => extra.localId === currentWorkoutPlanExerciseId) ?? null)
+    : null;
+  // #754: item cru da ficha e a dúvida sobre a medida do exercício que entrou.
+  const originalPlanItem: WorkoutModePlanExercise | null = plan?.exercises?.find((ex) => ex.workout_plan_exercise_id === currentPlanItemId) ?? null;
+  const measureUnconfirmed = isMeasureUnconfirmed(override, originalPlanItem?.mapping_id ?? null, syntheticExtra);
   const suggestedProgressionQuery = useQuery({
     queryKey: [
       PAIR_SUGGESTION_QUERY_ROOT,
@@ -1300,8 +1321,43 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           trainingGoal: currentItemGoal,
         }),
       ),
-    enabled: Boolean(override) && Boolean(effectiveMappingId),
+    enabled: (Boolean(override) || Boolean(syntheticExtra?.measure_unconfirmed)) && Boolean(effectiveMappingId),
   });
+  // Guarda a medida respondida junto da troca: um reload sem rede não volta à antiga.
+  const pairSuggestion = suggestedProgressionQuery.data;
+  const techniqueRunning =
+    currentWorkoutPlanExerciseId != null &&
+    isTechniqueRunning(
+      intensiveBlocks[currentWorkoutPlanExerciseId],
+      intensiveStages[String(currentWorkoutPlanExerciseId)],
+      advancedStageOf({ advancedMode, planExercise: current?.planExercise, counters: current?.advancedCounters })?.kind,
+    );
+  useEffect(() => {
+    // Chave ausente = o servidor não soube dizer: fica o aviso e nada é sobrescrito.
+    const itemMeasure = pairSuggestion?.item_measure;
+    if (!pairSuggestion || itemMeasure === undefined || techniqueRunning || currentWorkoutPlanExerciseId == null) return;
+    const saved = loadStoredSession();
+    const stored = saved?.session_id === session.session_id ? saved : null;
+    if (override) {
+      if (JSON.stringify(override.item_measure) === JSON.stringify(itemMeasure)) return;
+      const next = { ...overrides, [currentWorkoutPlanExerciseId]: { ...override, item_measure: itemMeasure } };
+      setOverrides(next);
+      if (stored) saveStoredSession({ ...stored, equipment_overrides: next });
+    } else if (syntheticExtra?.measure_unconfirmed) {
+      const targets = suggestedProgressionTargets(pairSuggestion);
+      const next = midExerciseExtras.map((extra) =>
+        extra.localId === syntheticExtra.localId
+          ? resolveContinuationMeasure(extra, originalPlanItem, itemMeasure, {
+              ...targets,
+              timed_load_kg: suggestedTimedLoad(pairSuggestion),
+            })
+          : extra,
+      );
+      setMidExerciseExtras(next);
+      if (stored) saveStoredSession({ ...stored, mid_exercise_extras: next });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairSuggestion, override, syntheticExtra, techniqueRunning]);
   // Alvos do par novo em texto (null da API vira '' — SKIP não tem faixa).
   const overrideTargets = suggestedProgressionQuery.data
     ? suggestedProgressionTargets(suggestedProgressionQuery.data)
@@ -1322,9 +1378,6 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   // alvo de RPE e o teto que valem nesta execução (PR-14, §5.7: onde a falha
   // não é permitida, a ficha nunca mostra 10). Com o par trocado nesta sessão
   // (override ou continuação sintética), ela deixa de valer.
-  const syntheticExtra = isSyntheticPlanExerciseId(currentWorkoutPlanExerciseId)
-    ? (midExerciseExtras.find((extra) => extra.localId === currentWorkoutPlanExerciseId) ?? null)
-    : null;
   const pairChanged = Boolean(override) || syntheticExtra != null;
   const prescription = pairChanged ? null : (current?.planExercise.prescription ?? null);
   const prescribedEffectiveRpe = prescription?.effective_rpe_target ?? null;
@@ -2335,6 +2388,11 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       // ainda falta. Alvos de reps/carga/RPE recalculados para o mapping_id
       // novo; em caso de falha, segue sem a carga alvo e avisa (sem travar).
       setSwappingEquipment(true);
+      // #754: a resposta sobre a medida do que entra; sem rede só se sabe quando é o da ficha
+      // (null) ou o que já está em execução (undefined = mantém a atual).
+      const returnsToPlanExercise = choice.mapping_id === (originalPlanItem?.mapping_id ?? null);
+      let itemMeasure: ItemMeasure | null | undefined = returnsToPlanExercise ? null : undefined;
+      let unconfirmed = !returnsToPlanExercise && (choice.mapping_id !== effectiveMappingId || measureUnconfirmed);
       let targets: Parameters<typeof buildSyntheticContinuation>[0]['targets'] = {
         reps_target: current.planExercise.reps_target ?? null,
         load_target: current.planExercise.load_target ?? null,
@@ -2355,9 +2413,15 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           }),
         );
         const suggested = suggestedProgressionTargets(suggestion);
+        // Chave ausente = o servidor não soube dizer: segue sem confirmação.
+        if (suggestion?.item_measure !== undefined) {
+          itemMeasure = suggestion.item_measure;
+          unconfirmed = false;
+        }
         targets = {
           reps_target: suggested.reps_target,
           load_target: suggested.load_target,
+          timed_load_kg: suggestedTimedLoad(suggestion),
           rpe_target: suggested.rpe_target,
           load_increment_kg: suggestion?.load_increment_kg ?? null,
           effective_rpe_ceiling: suggestion?.effective_rpe_ceiling ?? null,
@@ -2365,7 +2429,8 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         };
       } catch {
         // Sem a sugestão do par novo: não herda a carga alvo do equipamento anterior e avisa.
-        targets = targetsWhenSuggestionFails(targets);
+        const source = continuationSource(current.planExercise, originalPlanItem, itemMeasure);
+        targets = targetsWhenSuggestionFails({ ...targets, reps_target: source.reps_target ?? null });
         notifications.show({ color: 'yellow', message: SUGGESTION_FAILED_MESSAGE });
       }
       setSwappingEquipment(false);
@@ -2382,7 +2447,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
       const extra: MidExerciseExtra = {
         ...buildSyntheticContinuation({
           localId,
-          current: current.planExercise,
+          current: continuationSource(current.planExercise, originalPlanItem, itemMeasure),
           remainingSets,
           choice,
           targets,
@@ -2391,6 +2456,7 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         // #225: `null` (não `undefined`) marca a continuação nova: exercício próprio, criado na 1ª série.
         // Fica fora do núcleo compartilhado (golden do relógio).
         exerciseId: null,
+        ...(unconfirmed ? { measure_unconfirmed: true } : {}),
       };
 
       const nextExtras = [...midExerciseExtras, extra];
@@ -2431,6 +2497,10 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           equipment_link_id: choice.equipment_link_id,
           exercise_name: choice.exercise_name,
           equipment_name: choice.equipment_name,
+          // Só o equipamento mudou: a medida já recebida continua valendo.
+          ...(override?.item_measure !== undefined && override.mapping_id === choice.mapping_id
+            ? { item_measure: override.item_measure }
+            : {}),
         } satisfies Override,
       };
       // Série de ajuste é calibração do EQUIPAMENTO: com o novo, volta a ser
@@ -3009,7 +3079,12 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
   const measuredDefaultWeight = optionalLoadDefault({
     measure: measureSpec.measure,
     lastSetWeightKg: lastSet?.weight_kg != null ? Number(lastSet.weight_kg) : null,
-    loadWithinCeiling: pairChanged ? null : (current.planExercise.load_within_ceiling ?? null),
+    // Par trocado: a carga por tempo vem da sugestão dele (override) ou da guardada na continuação.
+    loadWithinCeiling: override
+      ? suggestedTimedLoad(suggestedProgressionQuery.data)
+      : syntheticExtra
+        ? (syntheticExtra.timed_load_kg ?? null)
+        : (current.planExercise.load_within_ceiling ?? null),
   });
   // Força (#508): carga prevista do servidor; `null` = sem previsão, o usuário digita (sem número inventado).
   const defaultWeight = strength
@@ -3435,6 +3510,31 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
 
       {!headerSlot && peakBanner}
 
+      {/* #754: avisa sem travar o registro (o treino segue sem rede). */}
+      {measureUnconfirmed && !(techniqueRunning && pairSuggestion?.item_measure !== undefined) && (
+        <Alert
+          color="yellow"
+          variant="light"
+          icon={<IconAlertTriangle size={16} />}
+          py={4}
+          role="status"
+          data-testid="measure-unconfirmed"
+        >
+          {suggestedProgressionQuery.fetchStatus === 'fetching' ? (
+            <Text size="xs">Conferindo se este exercício é por repetições ou por tempo.</Text>
+          ) : (
+            <Stack gap={0} align="flex-start">
+              <Text size="xs">
+                Não deu para saber se este exercício é por repetições ou por tempo. Confira antes de salvar.
+              </Text>
+              <Button variant="subtle" size="sm" mih={44} px={0} onClick={() => void suggestedProgressionQuery.refetch()}>
+                Tentar de novo
+              </Button>
+            </Stack>
+          )}
+        </Alert>
+      )}
+
       {resting ? (
         <IntensiveTapGuard state={{ phaseSince: stagesReleasedAtRef.current }}>
           <RestTimerHero
@@ -3661,7 +3761,8 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
           sessionId={session.session_id}
           goalBadge={currentGoalBadge}
           formPractice={formPractice.marked}
-          hideTechnique={Boolean(current.planExercise.advanced_technique) && advancedTechniqueValue == null}
+          // Item cru: a troca para tempo/máximo tira a técnica do item efetivo.
+          hideTechnique={Boolean((originalPlanItem ?? current.planExercise).advanced_technique) && advancedTechniqueValue == null}
           exerciseName={effectiveExerciseName}
           // Só quando a troca mudou o exercício: senão o próprio briefing
           // traz o card do item (mesmo exercício canônico).
@@ -4063,7 +4164,9 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
             progressionNote={
               workingSetNumber === 1
                 ? // #188: com o par trocado vale a nota do par novo (calibração vem nela).
-                  (override && overrideTargets?.progression_note) || current.planExercise.progression_note
+                  override && overrideTargets
+                  ? (overrideTargets.progression_note ?? undefined)
+                  : current.planExercise.progression_note
                 : undefined
             }
             // Lote 6/P9: decisão vigente do motor e status da série anterior.
@@ -4144,7 +4247,8 @@ export function PlanExecutionScreen({ session, perSetAiEnabled, onFinish, header
         mappingId={effectiveMappingId}
         primaryGroup={current.planExercise.muscle_primary}
         currentEquipmentLinkId={effectiveEquipmentLinkId}
-        requiredTechnique={current.planExercise.advanced_technique ?? null}
+        // Item cru, como em `hideTechnique`: a troca para tempo/máximo tira a técnica do item efetivo.
+        requiredTechnique={(originalPlanItem ?? current.planExercise).advanced_technique ?? null}
         mandatoryChoice={needsEquipmentChoice}
         keepsLoggedSets={swapRemainingMode && Boolean(current.loggedRow)}
         submitting={swappingEquipment}

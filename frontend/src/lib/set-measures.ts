@@ -57,6 +57,9 @@ export const MEASURE_LIMITS = {
  */
 export const ADVANCED_BLOCK_PRESENCE_FIELDS: readonly string[] = BLOCK.advanced_block_presence_fields;
 
+/** Campos do item que só existem em repetições (`rep_based_only_item_fields`). */
+export const REP_BASED_ONLY_ITEM_FIELDS: readonly string[] = BLOCK.rep_based_only_item_fields;
+
 /** Motivo (código) de progressão/comparabilidade neutras por causa da medida. */
 export const REASON_MEASURE_NOT_REP_BASED: string = BLOCK.reason_not_rep_based;
 export const MEASURE_REASON_LABELS: Readonly<Record<string, string>> = BLOCK.reason_labels;

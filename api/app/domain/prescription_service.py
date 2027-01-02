@@ -374,6 +374,35 @@ def progression_note(suggestion: PairSuggestion) -> str:
     return " ".join(partes)
 
 
+def load_for_measure(suggestion: Any, measure: Any) -> Optional[float]:
+    """#422: carga da sugestão que vale para a medida. Por TEMPO, só a da última
+    série por tempo (`LOAD_SOURCE_KEEP_TIMED`), nunca a do motor de repetições."""
+    if normalize_measure(measure) == SetMeasure.DURATION and suggestion.load_source != LOAD_SOURCE_KEEP_TIMED:
+        return None
+    return suggestion.suggested_load_kg
+
+
+def non_rep_note(decision_code: Any, load_kg: Any) -> Optional[str]:
+    """#754: nota de linha fora de `reps`; None = SKIP, vale a nota da própria decisão."""
+    if decision_code == SKIP:
+        return None
+    return SERIES_TARGET_NOTE if load_kg else NO_SUGGESTED_LOAD_NOTE
+
+
+def non_rep_pair_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """#754: resposta de `suggested-progression` para um exercício fora de
+    `reps`: sem alvo de repetições, carga mantida. Aplicar DEPOIS do overlay de
+    deload (que regrava o alvo); em deload a nota é a do deload."""
+    out = {**payload, "reps_target": "", "suggested_reps": None}
+    if out.get("deload"):
+        out["deload"] = {**out["deload"], "reps_target": None}
+        return out
+    note = non_rep_note(out.get("decision"), out.get("suggested_load_kg"))
+    if note is not None:
+        out["progression_note"] = note
+    return out
+
+
 def sheet_progression_note(prescription: Any, equipment_id: Optional[int], measure: Any = None) -> str:
     """#706: `progression_note` da FICHA (rascunho e congelamento), a partir da
     `PairPrescription` da geração. O `reason` técnico fica só no snapshot."""
@@ -381,9 +410,9 @@ def sheet_progression_note(prescription: Any, equipment_id: Optional[int], measu
     # A faixa do motor é a do grupo; a linha mostra a do Modelo (ou é por tempo). A ficha não cita número.
     decision = {**decision, "suggested_reps_min": None, "suggested_reps_max": None}
     # #754: fora de `reps` não há técnica, faixa nem progressão de carga a citar, com ou sem histórico; SKIP segue.
-    load = prescription.suggested_load_kg or None
-    if not is_rep_based(measure) and decision.get("decision") != SKIP:
-        return SERIES_TARGET_NOTE if load else NO_SUGGESTED_LOAD_NOTE
+    note = None if is_rep_based(measure) else non_rep_note(decision.get("decision"), prescription.suggested_load_kg)
+    if note is not None:
+        return note
     return progression_note(
         PairSuggestion(
             exercise_id=0,  # a nota não depende do exercício
@@ -592,6 +621,7 @@ def suggest_for_pair(
     now: Optional[datetime] = None,
     training_goal: Optional[str] = None,
     gym_context: Optional[int] = None,
+    measure: Optional[str] = None,
 ) -> Optional[PairSuggestion]:
     """Atalho de `suggest_for_pairs` para um par só. `training_goal` (VALOR do
     dono `training_goal`; None = default) escolhe a trilha, a fase e a escada
@@ -602,6 +632,7 @@ def suggest_for_pair(
         rpe_target=rpe_target,
         training_goal=training_goal,
         gym_context=gym_context,
+        measure=measure,
     )
     return suggest_for_pairs(conn, user_id, [query], readiness=readiness, logs=logs, now=now).get(query.key)
 

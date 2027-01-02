@@ -1960,6 +1960,20 @@
       "feeler_set_reps",
       "peak_contraction_seconds"
     ],
+    "rep_based_only_item_fields": [
+      "reps_target",
+      "advanced_technique",
+      "advanced_technique_applications",
+      "advanced_technique_duration_seconds",
+      "warmup_sets_count",
+      "warmup_reps",
+      "warmup_rest_seconds",
+      "feeler_set_sets_count",
+      "feeler_set_reps",
+      "feeler_set_rest_seconds",
+      "peak_contraction_seconds",
+      "set_plan"
+    ],
     "empty_text": "—",
     "reason_not_rep_based": "measure_not_rep_based",
     "reason_labels": {

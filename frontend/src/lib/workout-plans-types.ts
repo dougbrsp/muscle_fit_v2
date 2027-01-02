@@ -713,7 +713,16 @@ export type MuscleActivationPreviewInput = {
 // Com o grupo em NO_DIRECT_WORK (decisão SKIP) não há faixa: `reps_target`
 // vem vazio e `suggested_reps` null. O backend manda '' nos três alvos de
 // texto, mas o tipo admite null — leia via `suggestedProgressionTargets`.
+/** Medida do exercício que entrou numa troca (#754), pronta do servidor. */
+export type ItemMeasure = {
+  measure: string;
+  duration_seconds_target: number | null;
+  time_window_seconds: number | null;
+};
+
 export type SuggestedProgressionResponse = {
+  // Objeto: o exercício é outro; null: vale a do item; ausente: o servidor não soube dizer.
+  item_measure?: ItemMeasure | null;
   reps_target: string | null;
   load_target: string | null;
   rpe_target: string | null;
@@ -728,7 +737,7 @@ export type SuggestedProgressionResponse = {
   last_date?: string | null;
   // Carga sugerida pelo motor (ou a da calibração pela última execução).
   suggested_load_kg?: number | null;
-  load_source?: 'engine' | 'last_execution' | 'other_gym_start' | null;
+  load_source?: 'engine' | 'last_execution' | 'other_gym_start' | 'keep_timed' | null;
   // #188 (aditivos; ausentes na API antiga): máquina calibrando nesta academia
   // e o código do motor; a nota em texto vem em `progression_note`.
   calibrating?: boolean;

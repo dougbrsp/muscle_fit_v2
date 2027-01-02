@@ -54,7 +54,11 @@ def get_suggested_progression(
     item). O par novo sai no objetivo do item (o servidor prefere o resolvido
     do item da ficha da sessao ao do pedido); numa sessao de deload, ja com a
     prescricao de deload desde a 1a serie (dono `domain/deload.py`). Item de
-    hipertrofia ou pedido sem esses parametros: a resposta de sempre."""
+    hipertrofia ou pedido sem esses parametros: a resposta de sempre.
+
+    `item_measure` (#754), com `workout_plan_exercise_id`: objeto `{measure,
+    duration_seconds_target, time_window_seconds}` = outro exercicio; null = a
+    medida e a do item; chave ausente = nao deu para saber."""
     result = services.suggested_progression_for_mapping(
         mapping_id,
         user_id=identity.user_id,
