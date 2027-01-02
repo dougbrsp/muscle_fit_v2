@@ -36,6 +36,17 @@ Etapas guiadas para rest-pause e para a família além da falha (`partial_reps`,
 6. Aviso na última série, moldura e rótulo durante a técnica. O alvo da etapa é o RPE-alvo do protocolo; "até a falha" só quando não há RPE-alvo (o motor pode limitar o esforço). A análise da série não é falada com a técnica aberta.
 7. O exercício só fecha depois de o último registro sair (gravado ou na fila offline). A espera é salva com o treino e sobrevive à recarga. Recusa do servidor: "Tentar de novo". Depois de 6 s esperando, "Seguir sem esperar" fecha o exercício e o envio continua. "Pular" e "Encerrar" seguem a mesma regra e preservam a análise da última série.
 
+## Complemento 2027-01-02 (#753): uma tela só para o lançamento
+
+Pedido do mantenedor: "uma tela só para essas informações". Complementa os itens 4 e 6 da decisão; não revoga nenhum item.
+
+- Repetições, RPE e carga da etapa guiada são lançados só na execução (`IntensiveApplicationCard.tsx`, `StageEntry`). Na execução, repetições e RPE (`SteppedField`) entram no registro só ao concluir a etapa. A carga usa `GuidedLoadField` (`IntensiveStageRest.tsx`), sobre `CommitField`: o digitado, com vírgula, vale ao sair do campo, no Enter ou em qualquer toque fora dele (no Safari do iPhone, tocar num botão não tira o foco). − e + valem na hora. Vazio ou fora da faixa mantém o valor anterior, então apagar "10" para redigitar não grava o "1" do meio. Sem digitação, nada é convertido de volta: em lb, o kg gravado não se desloca. O ajuste rápido (`QuickLoadAdjustment`, com `shortcutsOnly`) fica só com os atalhos, sem o valor planejado nem "Editar". Drop set mantém o controle de arraste.
+- Na pausa, e no fim do rest-pause, o contador segue correndo e uma linha mostra o que foi lançado, com "Corrigir" (`IntensiveStageRest.tsx`, `RecordSummary`). "Corrigir" abre ali `CorrectionFields`: repetições, RPE e carga, todos sobre `CommitField`, com a mesma regra do digitado.
+- A correção usa o caminho que já existia: `UPDATE_RECORD` no reducer de `workout-mode-intensive.ts` e o PATCH da etapa. Há um registro por etapa, com ou sem rede. Corrigir a carga muda a carga de partida da etapa seguinte, porque `intensiveStagePlannedLoad` lê o `weightKg` do último registro.
+- Drop set, FST-7 e GVT não mudam. O estado salvo não ganha formato novo.
+
+Impacto em produção: só frontend. Sem migração, SQL, infraestrutura, motor ou contrato novo de API.
+
 ## Trade-offs
 
 - Mais toques por série, em troca de a pessoa nunca ser pega desprevenida.

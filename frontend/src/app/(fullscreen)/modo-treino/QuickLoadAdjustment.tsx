@@ -18,6 +18,8 @@ type Props = {
   disabled?: boolean;
   /** Rótulo da carga ajustada (default: a das próximas séries do bloco). */
   label?: string;
+  /** Só os atalhos e "Desfazer": o valor e a edição ficam no campo de carga da própria tela. */
+  shortcutsOnly?: boolean;
   onAdjust: (kg: number, source: LoadAdjustSource) => void;
   onUndo: () => void;
 };
@@ -36,6 +38,7 @@ export function QuickLoadAdjustment({
   canUndo,
   disabled = false,
   label = 'Carga das próximas séries',
+  shortcutsOnly = false,
   onAdjust,
   onUndo,
 }: Props) {
@@ -58,14 +61,20 @@ export function QuickLoadAdjustment({
 
   return (
     <div className={styles.adjust} data-testid="quick-load-adjustment">
-      <span className={styles.info}>
-        {label}:{' '}
-        <strong data-testid="quick-load-planned">
-          {plannedKg != null ? formatWeight(plannedKg, weightUnit) : '—'}
-          {plannedKg != null && loadSuffix ? ` ${loadSuffix}` : ''}
-        </strong>
-      </span>
-      <div className={styles.adjustButtons}>
+      {!shortcutsOnly && (
+        <span className={styles.info}>
+          {label}:{' '}
+          <strong data-testid="quick-load-planned">
+            {plannedKg != null ? formatWeight(plannedKg, weightUnit) : '—'}
+            {plannedKg != null && loadSuffix ? ` ${loadSuffix}` : ''}
+          </strong>
+        </span>
+      )}
+      <div
+        className={shortcutsOnly ? `${styles.adjustButtons} ${styles.adjustShortcuts}` : styles.adjustButtons}
+        role={shortcutsOnly ? 'group' : undefined}
+        aria-label={shortcutsOnly ? `Ajuste rápido: ${label}` : undefined}
+      >
         {options.map((option) => (
           <button
             key={option.action}
@@ -85,15 +94,17 @@ export function QuickLoadAdjustment({
             {option.label}
           </button>
         ))}
-        <button
-          type="button"
-          className={`${styles.adjustButton} ${styles.adjustNeutral}`}
-          disabled={disabled}
-          onClick={startEdit}
-          data-testid="quick-adjust-edit"
-        >
-          Editar
-        </button>
+        {!shortcutsOnly && (
+          <button
+            type="button"
+            className={`${styles.adjustButton} ${styles.adjustNeutral}`}
+            disabled={disabled}
+            onClick={startEdit}
+            data-testid="quick-adjust-edit"
+          >
+            Editar
+          </button>
+        )}
         <button
           type="button"
           className={`${styles.adjustButton} ${styles.adjustNeutral}`}

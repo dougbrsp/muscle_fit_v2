@@ -25,7 +25,7 @@ import {
   useFocusOnMount,
 } from './IntensiveRest';
 import { IntensiveLoadField } from './IntensiveSetEntry';
-import { IntensiveStageRest, type PauseSignal } from './IntensiveStageRest';
+import { GuidedLoadField, IntensiveStageRest, type PauseSignal } from './IntensiveStageRest';
 import { QuickLoadAdjustment } from './QuickLoadAdjustment';
 import { SteppedField } from './SetLoggerCard';
 import { TechniqueFrame, techniqueFrameLabel } from './TechniqueFrame';
@@ -210,14 +210,24 @@ function StageEntry({
             testId="intensive-equipment-swap"
           />
         )}
-        <IntensiveLoadField
-          kg={planned.kg}
-          weightUnit={weightUnit}
-          loadIncrementKg={loadIncrementKg}
-          loadSuffix={loadSuffix}
-          label={`Carga ${ofNoun}`}
-          onChange={(kg) => dispatch({ type: 'ADJUST_STAGE_LOAD', key: stageKey, base: planned, kg, source: 'manual' })}
-        />
+        {guided ? (
+          <GuidedLoadField
+            kg={planned.kg}
+            weightUnit={weightUnit}
+            loadIncrementKg={loadIncrementKg}
+            loadSuffix={loadSuffix}
+            onCommit={(kg) => dispatch({ type: 'ADJUST_STAGE_LOAD', key: stageKey, base: planned, kg, source: 'manual' })}
+          />
+        ) : (
+          <IntensiveLoadField
+            kg={planned.kg}
+            weightUnit={weightUnit}
+            loadIncrementKg={loadIncrementKg}
+            loadSuffix={loadSuffix}
+            label={`Carga ${ofNoun}`}
+            onChange={(kg) => dispatch({ type: 'ADJUST_STAGE_LOAD', key: stageKey, base: planned, kg, source: 'manual' })}
+          />
+        )}
         {sourceText && (
           <span className={styles.info} data-testid="intensive-application-source">
             {sourceText}
@@ -232,6 +242,8 @@ function StageEntry({
             loadSuffix={loadSuffix}
             label={`Carga ${ofNoun}`}
             canUndo={canUndo}
+            // Guiada: o valor e a edição já são o campo de carga logo acima.
+            shortcutsOnly={guided}
             onAdjust={(kg, source) => dispatch({ type: 'ADJUST_STAGE_LOAD', key: stageKey, base: planned, kg, source })}
             onUndo={() => dispatch({ type: 'UNDO_STAGE_LOAD', key: stageKey })}
           />
@@ -309,8 +321,8 @@ function StagesDone({ state, profile, onRetry, onStopWaiting, iconActions }: Pro
  * Etapas da técnica no Modo Intensivo (drop set / rest-pause), pelo estado
  * `intensiveStagesReducer`: na ETAPA, "Drop/Mini-bloco X de Y" em destaque, a
  * carga da etapa com ajuste e "Concluir" (`COMPLETE_STAGE`, registra com os
- * valores iniciais); na TRANSICAO, `IntensiveStageRest` (registro editável e
- * pausa ou confirmação); na PAUSA_INICIAL, a mesma tela de pausa sem
+ * valores iniciais); na TRANSICAO, `IntensiveStageRest` (drop set: registro
+ * aberto; guiada: resumo com "Corrigir"; e pausa ou confirmação); na PAUSA_INICIAL, a mesma tela de pausa sem
  * registro. CONCLUIDA mostra um aviso simples (a tela dona segue quando a
  * atividade atualizar; offline, o aviso evita a tela em branco).
  * Etapas guiadas (#701): repetições e RPE são lançados na execução e a técnica
@@ -324,7 +336,12 @@ export function IntensiveApplicationCard({ onRetry, onStopWaiting, ...props }: P
   return (
     <div className={profile.guidedStages ? styles.guided : styles.tapGuard}>
       {profile.guidedStages && <TechniqueFrame label={techniqueFrameLabel(state, profile)} headerSlot={props.headerSlot} />}
-      <IntensiveSyncNotice records={state.records} onRetry={onRetry} />
+      <IntensiveSyncNotice
+        records={state.records}
+        onRetry={onRetry}
+        // Na execução o erro sai na barra de ações; na pausa guiada (onde se corrige), aqui.
+        correctionError={inPause && profile.guidedStages ? props.error : null}
+      />
       {inPause ? (
         <IntensiveStageRest
           key={state.transitionKey ?? state.pause?.key ?? ''}
@@ -333,6 +350,9 @@ export function IntensiveApplicationCard({ onRetry, onStopWaiting, ...props }: P
           dispatch={props.dispatch}
           iconActions={props.iconActions}
           pauseSignal={props.pauseSignal}
+          weightUnit={props.weightUnit}
+          loadIncrementKg={props.loadIncrementKg}
+          loadSuffix={props.loadSuffix}
         />
       ) : (
         <StageEntry key={state.currentStage} {...props} />
