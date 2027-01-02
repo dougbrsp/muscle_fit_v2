@@ -5,6 +5,9 @@
 // `motor-constants.generated.json`).
 
 import { MIN_SETS_COUNT } from './prescription-defaults';
+import { MEASURE_VALUES } from './set-measures';
+import { sameMeasure, setMeasureOf, withItemMeasure } from './workout-mode-measures';
+import type { ItemMeasure } from './workout-plans-types';
 import type {
   AdvancedLocalStageProgress,
   ExerciseLogRow,
@@ -220,6 +223,21 @@ export function originalPlanItemId(
  * criada sem esses campos e o fluxo ia direto para as séries de trabalho,
  * pulando a série de ajuste com o equipamento novo.
  */
+/**
+ * #754: carga sugerida para item por tempo. Com a chave `item_measure` o servidor já a
+ * decidiu; sem ela a carga pode ser a do motor de repetições, então não vale.
+ */
+export function suggestedTimedLoad(
+  suggestion: Pick<SuggestedProgressionResponse, 'item_measure' | 'suggested_load_kg'> | null | undefined,
+): number | null {
+  return suggestion?.item_measure !== undefined ? (suggestion.suggested_load_kg ?? null) : null;
+}
+
+// #754: a carga do par por tempo só se guarda em item por tempo; em reps ela é a carga do motor de reps.
+function timedLoadOf(item: WorkoutPlanExercise, load: number | null | undefined): { timed_load_kg?: number } {
+  return load != null && setMeasureOf(item).measure === MEASURE_VALUES.duration ? { timed_load_kg: load } : {};
+}
+
 export function buildSyntheticContinuation(params: {
   localId: number;
   current: WorkoutPlanExercise;
@@ -234,6 +252,8 @@ export function buildSyntheticContinuation(params: {
     load_increment_kg?: number | null;
     effective_rpe_ceiling?: number | null;
     failure_allowed?: boolean | null;
+    // #754: carga do par por tempo (`suggestedTimedLoad`).
+    timed_load_kg?: number | null;
   };
   existingExtras: ReadonlyArray<MidExerciseExtra>;
 }): MidExerciseExtra {
@@ -254,6 +274,7 @@ export function buildSyntheticContinuation(params: {
     sets_count: Math.max(MIN_SETS_COUNT, remainingSets),
     reps_target: targets.reps_target,
     load_target: targets.load_target,
+    ...timedLoadOf(current, targets.timed_load_kg),
     rpe_target: targets.rpe_target,
     rest_seconds: current.rest_seconds,
     load_increment_kg: targets.load_increment_kg ?? null,
@@ -261,6 +282,94 @@ export function buildSyntheticContinuation(params: {
     failure_allowed: targets.failure_allowed ?? null,
     originalWorkoutPlanExerciseId,
     ...pickAdvancedConfig(current),
+  };
+}
+
+/**
+ * Item de onde a continuação de uma troca herda medida e alvos (#754).
+ * `itemMeasure`: a resposta do servidor sobre o exercício que entra (null = o do
+ * item da ficha; undefined = sem resposta, segue o item atual). Repetições de
+ * ponta a ponta (ou mesma medida e tempo) devolve o próprio `current`, como antes.
+ */
+export function continuationSource<T extends WorkoutPlanExercise>(
+  current: T,
+  original: T | null | undefined,
+  itemMeasure: ItemMeasure | null | undefined,
+): T {
+  if (itemMeasure === undefined || !original) return current;
+  const base = withItemMeasure(original, itemMeasure);
+  const spec = setMeasureOf(base);
+  if (sameMeasure(setMeasureOf(current), spec)) return current;
+  const cleared: Record<string, unknown> = { ...current, prescription: null };
+  for (const field of ADVANCED_FIELDS) cleared[field] = null;
+  return {
+    ...(cleared as unknown as T),
+    ...pickAdvancedConfig(base),
+    measure: spec.measure,
+    duration_seconds_target: spec.durationSecondsTarget,
+    time_window_seconds: spec.timeWindowSeconds,
+    reps_target: base.reps_target ?? null,
+    load_target: base.load_target ?? null,
+  };
+}
+
+/**
+ * Item da fila com a troca (override) aplicada (#754): o da ficha ou uma
+ * continuação ainda sem série. Voltar ao exercício da ficha não depende do servidor.
+ */
+export function swappedQueueItem<T extends WorkoutPlanExercise>(
+  item: T,
+  original: T | null | undefined,
+  override: WorkoutModeEquipmentOverride | null | undefined,
+): T {
+  if (!override) return item;
+  const answer =
+    override.item_measure !== undefined
+      ? override.item_measure
+      : override.mapping_id === original?.mapping_id
+        ? null
+        : undefined;
+  return item === original ? withItemMeasure(item, answer) : continuationSource(item, original, answer);
+}
+
+/** Troca cuja medida o servidor ainda não disse e que não dá para saber aqui (#754). */
+export function isMeasureUnconfirmed(
+  override: WorkoutModeEquipmentOverride | null | undefined,
+  originalMappingId: number | null | undefined,
+  extra: Pick<MidExerciseExtra, 'mapping_id' | 'measure_unconfirmed'> | null | undefined,
+): boolean {
+  if (!override) return Boolean(extra?.measure_unconfirmed);
+  if (override.item_measure !== undefined || override.mapping_id === originalMappingId) return false;
+  // Só o equipamento de uma continuação já confirmada: a medida dela continua valendo.
+  return !(extra && !extra.measure_unconfirmed && extra.mapping_id === override.mapping_id);
+}
+
+/** A resposta sobre a medida chegou depois da troca (#754): aplica à continuação salva. */
+export function resolveContinuationMeasure(
+  extra: MidExerciseExtra,
+  original: WorkoutPlanExercise | null | undefined,
+  itemMeasure: ItemMeasure | null,
+  targets: { reps_target: string | null; load_target: string | null; timed_load_kg?: number | null },
+): MidExerciseExtra {
+  const { measure_unconfirmed: _unconfirmed, timed_load_kg: _previousLoad, ...rest } = extra;
+  const current = syntheticExtraToPlanExercise(extra);
+  const source = continuationSource(current, original, itemMeasure);
+  if (source === current) {
+    return {
+      ...rest,
+      ...timedLoadOf(source, targets.timed_load_kg),
+      reps_target: targets.reps_target || rest.reps_target,
+      load_target: targets.load_target || rest.load_target,
+    };
+  }
+  const next: Record<string, unknown> = { ...rest };
+  for (const field of ADVANCED_FIELDS) delete next[field];
+  return {
+    ...(next as unknown as MidExerciseExtra),
+    ...pickAdvancedConfig(source),
+    ...timedLoadOf(source, targets.timed_load_kg),
+    reps_target: targets.reps_target ?? source.reps_target ?? null,
+    load_target: targets.load_target || null,
   };
 }
 
@@ -840,4 +949,18 @@ export function targetsWhenSuggestionFails(original: {
   rpe_target: string | null;
 }): { reps_target: string | null; load_target: null; rpe_target: string | null } {
   return { reps_target: original.reps_target, load_target: null, rpe_target: original.rpe_target };
+}
+
+/**
+ * Bloco do Modo Intensivo ou etapa de técnica em andamento no item (#754): a
+ * medida que chega atrasada espera o fim, para não trocar os campos no meio.
+ */
+export function isTechniqueRunning(
+  block: { phase: string } | null | undefined,
+  stages: { phase: string } | null | undefined,
+  stageKind: string | null | undefined,
+): boolean {
+  if (block && block.phase !== 'BRIEFING' && block.phase !== 'TECNICA_CONCLUIDA') return true;
+  if (stages && stages.phase !== 'CONCLUIDA') return true;
+  return stageKind === 'technique';
 }

@@ -44,7 +44,7 @@ import type {
   WorkoutPlanDetail,
   WorkoutPlanExercise as ExerciseLogWorkoutPlanExercise,
 } from './workout-log-types';
-import type { PrescriptionClamp, WorkoutPlanExercise, WorkoutPlanListItem } from './workout-plans-types';
+import type { ItemMeasure, PrescriptionClamp, WorkoutPlanExercise, WorkoutPlanListItem } from './workout-plans-types';
 
 // Reexport de conveniencia: as telas de execucao ja importam tudo deste
 // modulo. A fonte dos rotulos e `intensity-status.ts`, compartilhada com os
@@ -86,6 +86,8 @@ export type WorkoutModeEquipmentOverride = {
   equipment_link_id: number;
   exercise_name: string;
   equipment_name: string;
+  // #754: medida do exercício que entrou. Ausente = o servidor ainda não respondeu; null = a do item.
+  item_measure?: ItemMeasure | null;
 };
 
 // Estado das séries de aquecimento (20%/40% da carga planejada) sugeridas
@@ -136,6 +138,8 @@ export type MidExerciseExtra = {
   sets_count: number;
   reps_target?: string | null;
   load_target?: string | null;
+  // #754: carga por tempo do par novo, vinda da sugestão.
+  timed_load_kg?: number | null;
   rpe_target?: string | null;
   rest_seconds?: number | null;
   // `workout_plan_exercise_id` do item ORIGINAL da ficha que esta
@@ -167,6 +171,8 @@ export type MidExerciseExtra = {
   measure?: string | null;
   duration_seconds_target?: number | null;
   time_window_seconds?: number | null;
+  // #754: trocada sem resposta do servidor sobre a medida; a tela avisa e tenta de novo.
+  measure_unconfirmed?: boolean;
   // M76 (Lote 1b): passo e teto do PAR NOVO, lidos de
   // `GET /exercises/suggested-progression` na hora da troca (o backend já
   // compõe segurança + recuperação). Opcionais: snapshots antigos do

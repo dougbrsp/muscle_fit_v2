@@ -27,6 +27,7 @@ import {
   withContinuationExerciseId,
   withQueueConfirmedContinuationIds,
 } from './workout-mode-plan-flow';
+import { continuationSource, resolveContinuationMeasure, syntheticExtraToPlanExercise as toItem } from './workout-mode-plan-flow';
 import { SUGGESTION_FAILED_MESSAGE, targetsWhenSuggestionFails } from './workout-mode-plan-flow';
 import { findLoggedExerciseForPlanItem } from './workout-mode-types';
 import type { AdvancedExerciseCounters } from './workout-mode-plan-flow';
@@ -1256,5 +1257,59 @@ describe('targetsWhenSuggestionFails', () => {
       rpe_target: '8',
     });
     expect(SUGGESTION_FAILED_MESSAGE).toContain('Não foi possível carregar a sugestão para este equipamento');
+  });
+});
+
+describe('medida na continuação de uma troca (#754)', () => {
+  const original = { ...advancedPlanItem, measure: 'reps' };
+  const time = { measure: 'duration', duration_seconds_target: 45, time_window_seconds: null };
+  const build = (current: WorkoutPlanExercise) =>
+    buildSyntheticContinuation({ localId: -1, current, remainingSets: 2, choice, targets, existingExtras: [] });
+
+  it('repetições de ponta a ponta ou sem resposta: o próprio item atual', () => {
+    expect(continuationSource(original, original, null)).toBe(original);
+    expect(continuationSource(original, original, undefined)).toBe(original);
+  });
+
+  it('para tempo e de volta: a volta usa o item da ficha, não a continuação', () => {
+    const timeExtra = build(continuationSource(original, original, time));
+    expect(timeExtra).toMatchObject({ measure: 'duration', duration_seconds_target: 45 });
+    expect(timeExtra.advanced_technique).toBeUndefined();
+    expect(timeExtra.feeler_set_reps).toBeUndefined();
+    const back = build(continuationSource(toItem(timeExtra), original, null));
+    expect(back).toMatchObject({ measure: 'reps', advanced_technique: original.advanced_technique, feeler_set_reps: original.feeler_set_reps });
+    expect(back.duration_seconds_target).toBeUndefined();
+  });
+
+  it('de máximo para repetições: a continuação mantém a técnica do item (#754)', () => {
+    const max = { ...original, measure: 'max_reps', time_window_seconds: 60 };
+    const reps = { measure: 'reps', duration_seconds_target: null, time_window_seconds: null };
+    const current = toItem({ ...build(original), measure: 'max_reps', advanced_technique: null });
+    expect(continuationSource(current, max, reps).advanced_technique).toBe(original.advanced_technique);
+  });
+
+  it('carga por tempo: guardada na continuação, na criação e na resposta tardia (#754)', () => {
+    const source = continuationSource(original, original, time);
+    const built = buildSyntheticContinuation({ localId: -1, current: source, remainingSets: 2, choice, targets: { ...targets, timed_load_kg: 12.5 }, existingExtras: [] });
+    expect(built.timed_load_kg).toBe(12.5);
+    expect(build(source).timed_load_kg).toBeUndefined();
+    const pending = { ...build(original), measure_unconfirmed: true };
+    const answer = { reps_target: '', load_target: '', timed_load_kg: 12.5 };
+    expect(resolveContinuationMeasure(pending, original, time, answer).timed_load_kg).toBe(12.5);
+    expect(resolveContinuationMeasure(pending, original, null, answer).timed_load_kg).toBeUndefined();
+    expect(build(original)).not.toHaveProperty('timed_load_kg');
+    expect(buildSyntheticContinuation({ localId: -1, current: original, remainingSets: 2, choice, targets: { ...targets, timed_load_kg: 12.5 }, existingExtras: [] })).not.toHaveProperty('timed_load_kg');
+    // A resposta sem carga não herda a guardada.
+    const stale = { ...pending, timed_load_kg: 30 };
+    expect(resolveContinuationMeasure(stale, original, time, { ...answer, timed_load_kg: null }).timed_load_kg).toBeUndefined();
+  });
+
+  it('resposta que chega depois: aplica a medida e tira a marca; repetições só tira a marca', () => {
+    const pending = { ...build(original), measure_unconfirmed: true };
+    const solved = resolveContinuationMeasure(pending, original, time, { reps_target: '', load_target: '' });
+    expect(solved).toMatchObject({ measure: 'duration', duration_seconds_target: 45, reps_target: '', load_target: null });
+    expect(solved.measure_unconfirmed).toBeUndefined();
+    expect(solved.advanced_technique).toBeUndefined();
+    expect(resolveContinuationMeasure(pending, original, null, { reps_target: '', load_target: '' })).toEqual(build(original));
   });
 });

@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -2158,7 +2159,15 @@ def suggested_progression_for_mapping(
     hipertrofia ou pedido sem objetivo: a resposta de sempre (objetivo None).
     Numa sessao de deload a sugestao sai com a prescricao de deload desde a 1a
     serie (`deload_periods.apply_session_deload_to_pair_suggestion`, dono
-    `domain/deload.py`). Sem `session_id`, nenhuma leitura nova.
+    `domain/deload.py`). Sem `session_id`, nenhuma leitura nova do deload.
+
+    `item_measure` (#754, aditivo, so com usuario e `workout_plan_exercise_id`):
+    objeto = outro exercicio, com a medida e os alvos do que entra
+    (`set_measures.swapped_item_measure`); None = a medida e a do item; chave
+    ausente = nao deu para saber (`load_swapped_item_measure`). Medida efetiva
+    (a do que entra ou, com None, a do item) fora de `reps`: sem alvo de
+    repeticoes (`prescription_service.non_rep_pair_payload`) e carga do par na
+    medida (`PairQuery.measure`).
 
     Retorna None quando mapping_id nao resolve para nenhum exercicio do catalogo
     (o endpoint decide o que fazer com isso).
@@ -2175,10 +2184,27 @@ def suggested_progression_for_mapping(
         in_deload = _session_is_deload(conn, user_id, session_id)
         if training_goal is None:
             training_goal = _item_goal(conn, user_id, session_id, workout_plan_exercise_id, item_training_goal)
+        from .domain.prescription_service import load_for_measure
+
+        swapped: dict[str, Any] = {}
+        measure: Any = None
+        if user_id is not None and workout_plan_exercise_id is not None:
+            from .generation.exercise_measure import load_swapped_item_measure
+
+            swapped, measure = load_swapped_item_measure(
+                conn, int(user_id), workout_plan_exercise_id, canonical_mapping_id
+            )
+        if is_rep_based(measure):
+            measure = None
         suggestion = _pair_suggestion(
-            conn, user_id, canonical_mapping_id, gym_equipment_id, readiness=readiness, training_goal=training_goal
+            conn, user_id, canonical_mapping_id, gym_equipment_id, readiness=readiness, training_goal=training_goal,
+            measure=measure,
         )
+        if suggestion is not None and load_for_measure(suggestion, measure) is None:
+            suggestion = replace(suggestion, suggested_load_kg=None, load_source=None)
         result = _suggested_progression_payload(suggestion)
+        if normalize_measure(measure) == SetMeasure.DURATION:
+            result.pop("strength_load", None)  # #422: faixa %1RM e carga da trilha de repeticoes
         if in_deload:
             from .deload_periods import apply_session_deload_to_pair_suggestion
 
@@ -2189,7 +2215,13 @@ def suggested_progression_for_mapping(
                 mapping_id=canonical_mapping_id,
                 gym_equipment_id=gym_equipment_id,
                 training_goal=training_goal,
+                measure=measure,
             )
+        if measure is not None:
+            from .domain.prescription_service import non_rep_pair_payload
+
+            result = non_rep_pair_payload(result)
+        result.update(swapped)
     return result
 
 
@@ -2225,6 +2257,7 @@ def _pair_suggestion(
     *,
     readiness: Any = None,
     training_goal: str | None = None,
+    measure: str | None = None,
 ) -> Any:
     """Sugestao do motor v2 para o par (`suggest_for_pair`); sem usuario, None."""
     from .domain.prescription_service import SUGGESTION_LOG_LIMIT, suggest_for_pair
@@ -2255,6 +2288,7 @@ def _pair_suggestion(
         logs=logs,
         training_goal=training_goal,
         gym_context=gym_context,
+        measure=measure,
     )
 
 
@@ -3226,9 +3260,9 @@ def attach_current_calibration(conn, exercises: list[dict[str, Any]], *, user_id
     de equipamento, cardio ou item livre: False/None."""
     from .domain.cardio_prescription import is_cardio_item
     from .domain.prescription_service import (
-        LOAD_SOURCE_KEEP_TIMED,
         SUGGESTION_LOG_LIMIT,
         PairQuery,
+        load_for_measure,
         suggest_for_pairs,
     )
     from .generation.deterministic_prescription import gym_contexts_by_gym_equipment
@@ -3276,9 +3310,7 @@ def attach_current_calibration(conn, exercises: list[dict[str, Any]], *, user_id
                 if normalize_measure(ex.get("measure")) == SetMeasure.DURATION:
                     # #422: serie por tempo abre com a ultima carga por tempo (ja cortada pelo teto no dono);
                     # sem historico por tempo, None: nunca a carga do motor de reps (a da ficha segue em load_target)
-                    ex["load_within_ceiling"] = (
-                        suggestion.suggested_load_kg if suggestion.load_source == LOAD_SOURCE_KEEP_TIMED else None
-                    )
+                    ex["load_within_ceiling"] = load_for_measure(suggestion, ex.get("measure"))
     except Exception:
         # Abrir o treino e caminho critico: sem o aviso, a ficha abre igual.
         logger.exception("Falha ao calcular a calibracao atual da ficha para a sessao")

@@ -12,6 +12,7 @@ import {
   optionalLoadDefault,
   setMeasureOf,
   setMeasurePayload,
+  withItemMeasure,
 } from './workout-mode-measures';
 
 const { duration: DURATION, max_reps: MAX_REPS, reps: REPS } = MEASURE_VALUES;
@@ -179,5 +180,35 @@ describe('optionalLoadDefault: carga inicial fora de reps (#422)', () => {
   it('repetições: inalterado (só a última série; a tela usa a cadeia própria)', () => {
     expect(optionalLoadDefault({ measure: REPS, ...all })).toBe(12);
     expect(optionalLoadDefault({ measure: null, ...all, lastSetWeightKg: null })).toBeNull();
+  });
+});
+
+describe('withItemMeasure: item efetivo de uma troca (#754)', () => {
+  const repsItem = { reps_target: '8-12', load_target: '50kg', advanced_technique: 'drop_set', warmup_reps: 12, feeler_set_reps: 5, peak_contraction_seconds: 2, rest_seconds: 60, sets_count: 3 };
+  const timeMeasure = { measure: DURATION, duration_seconds_target: 45, time_window_seconds: null };
+
+  it('para tempo: ganha a medida e perde alvos, técnica, aquecimento, ajuste e pico; o resto fica', () => {
+    const out = withItemMeasure({ ...repsItem, prescription: { measure: REPS } }, timeMeasure);
+    expect(setMeasureOf(out)).toEqual({ measure: DURATION, durationSecondsTarget: 45, timeWindowSeconds: null });
+    expect(out).toMatchObject({ reps_target: null, load_target: null, advanced_technique: null, warmup_reps: null, feeler_set_reps: null, peak_contraction_seconds: null, rest_seconds: 60, sets_count: 3 });
+  });
+
+  it('de tempo para repetições: não sobra o alvo de segundos', () => {
+    const out = withItemMeasure({ measure: DURATION, duration_seconds_target: 60 }, { measure: REPS, duration_seconds_target: null, time_window_seconds: null });
+    expect(setMeasureOf(out)).toEqual({ measure: REPS, durationSecondsTarget: null, timeWindowSeconds: null });
+  });
+
+  it('de máximo para repetições: técnica, aquecimento, ajuste e pico ficam; os alvos da tela saem', () => {
+    const out = withItemMeasure(
+      { ...repsItem, measure: 'max_reps', time_window_seconds: 60, prescription: { measure: 'max_reps' }, series: [], load_within_ceiling: 10 },
+      { measure: REPS, duration_seconds_target: null, time_window_seconds: null },
+    );
+    expect(out).toMatchObject({ measure: REPS, reps_target: '8-12', advanced_technique: 'drop_set', warmup_reps: 12, feeler_set_reps: 5, peak_contraction_seconds: 2, prescription: null, series: null, load_target: null, load_within_ceiling: null });
+  });
+
+  it('sem resposta, API antiga ou repetições para repetições: o próprio item', () => {
+    expect(withItemMeasure(repsItem, undefined)).toBe(repsItem);
+    expect(withItemMeasure(repsItem, null)).toBe(repsItem);
+    expect(withItemMeasure(repsItem, { measure: REPS, duration_seconds_target: null, time_window_seconds: null })).toBe(repsItem);
   });
 });

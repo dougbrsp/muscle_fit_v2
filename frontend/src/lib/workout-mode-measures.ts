@@ -19,9 +19,11 @@ import {
   MEASURE_VALUES,
   normalizeMeasure,
   parseMeasure,
+  REP_BASED_ONLY_ITEM_FIELDS,
 } from './set-measures';
 import { SET_LOGGER_FALLBACK_REPS } from './prescription-defaults';
 import { parseNumericTarget } from './workout-mode-types';
+import type { ItemMeasure } from './workout-plans-types';
 
 /** O que o Modo Treino lê do item da ficha para decidir a medida. */
 export type MeasurePlanItem = {
@@ -66,6 +68,43 @@ export function setMeasureOf(
     durationSecondsTarget: intOrNull(source?.duration_seconds_target),
     timeWindowSeconds: intOrNull(source?.time_window_seconds),
   };
+}
+
+// Alvos próprios da tela, que saem sempre que a medida muda; os do dono só fora de repetições.
+const SCREEN_TARGET_FIELDS = ['prescription', 'series', 'load_target', 'load_within_ceiling'];
+
+/** Mesma medida, segundos e janela (repetições não têm tempo). */
+export function sameMeasure(a: SetMeasureSpec, b: SetMeasureSpec): boolean {
+  if (isRepBased(a.measure) && isRepBased(b.measure)) return true;
+  return (
+    a.measure === b.measure &&
+    a.durationSecondsTarget === b.durationSecondsTarget &&
+    a.timeWindowSeconds === b.timeWindowSeconds
+  );
+}
+
+/**
+ * Item efetivo de uma troca de exercício (#754): com a medida devolvida pelo
+ * servidor (`item_measure`), o item passa a tê-la e perde os alvos do exercício
+ * anterior (indo para repetições, técnica, aquecimento e ajuste ficam, como no
+ * dono `item_for_entered_exercise`). Sem resposta, ou com a mesma medida e o mesmo tempo, é o próprio item.
+ */
+export function withItemMeasure<T extends object>(item: T, itemMeasure: ItemMeasure | null | undefined): T {
+  if (!itemMeasure) return item;
+  const measure = normalizeMeasure(itemMeasure.measure);
+  const next = {
+    measure,
+    durationSecondsTarget: itemMeasure.duration_seconds_target,
+    timeWindowSeconds: itemMeasure.time_window_seconds,
+  };
+  if (sameMeasure(setMeasureOf(item as MeasurePlanItem), next)) return item;
+  const out: Record<string, unknown> = { ...(item as Record<string, unknown>) };
+  for (const field of SCREEN_TARGET_FIELDS) out[field] = null;
+  if (!isRepBased(measure)) for (const field of REP_BASED_ONLY_ITEM_FIELDS) out[field] = null;
+  out.measure = measure;
+  out.duration_seconds_target = itemMeasure.duration_seconds_target;
+  out.time_window_seconds = itemMeasure.time_window_seconds;
+  return out as T;
 }
 
 export type MeasureLoggerDefaultsInput = {

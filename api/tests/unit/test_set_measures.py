@@ -287,7 +287,7 @@ def test_format_set_measure(measure, reps, duration, esperado):
 def test_export_for_frontend():
     bloco = sm.export_for_frontend()
     assert set(bloco) == {"measures", "default_measure", "values", "limits", "empty_text", "reason_not_rep_based", "reason_labels",
-                          "advanced_block_presence_fields"}
+                          "advanced_block_presence_fields", "rep_based_only_item_fields"}
     assert [m["value"] for m in bloco["measures"]] == ["reps", "duration", "max_reps"]
     assert bloco["values"] == {"reps": "reps", "duration": "duration", "max_reps": "max_reps"}
     assert [m["rep_based"] for m in bloco["measures"]] == [True, False, False]
@@ -303,6 +303,7 @@ def test_export_for_frontend():
     }
     assert bloco["empty_text"] == sm.EMPTY_MEASURE_TEXT
     assert bloco["advanced_block_presence_fields"] == list(sm.ADVANCED_BLOCK_PRESENCE_FIELDS)
+    assert bloco["rep_based_only_item_fields"] == list(sm.REP_BASED_ONLY_ITEM_FIELDS)
     assert bloco["reason_not_rep_based"] == sm.REASON_MEASURE_NOT_REP_BASED == "measure_not_rep_based"
     assert bloco["reason_labels"] == {sm.REASON_MEASURE_NOT_REP_BASED: sm.MEASURE_REASON_LABELS[sm.REASON_MEASURE_NOT_REP_BASED]}
     assert "tempo" in bloco["reason_labels"][sm.REASON_MEASURE_NOT_REP_BASED].lower()
