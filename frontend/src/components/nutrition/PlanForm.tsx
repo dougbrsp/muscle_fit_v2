@@ -1130,6 +1130,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                     max={WEEKLY_BALANCE_FLOOR_RANGE[1]}
                     allowNegative={false}
                     allowDecimal={false}
+                    inputMode="numeric"
                     clampBehavior="none"
                     error={erroPiso}
                     data-testid="equilibrio-piso"
@@ -1143,6 +1144,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                     max={WEEKLY_BALANCE_CAP_RANGE[1]}
                     allowNegative={false}
                     allowDecimal={false}
+                    inputMode="numeric"
                     clampBehavior="none"
                     error={erroTeto}
                     data-testid="equilibrio-teto"
@@ -1185,6 +1187,7 @@ export function PlanForm({ userId, plan, inheritedMaintenanceAdjust = null, onSa
                 onChange={(meals) => update({ meals })}
                 {...bounds(NUTRITION_FORM_RANGES.meals_per_day)}
                 allowDecimal={false}
+                inputMode="numeric"
               />
           </Linha>
 

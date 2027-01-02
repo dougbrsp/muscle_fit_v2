@@ -49,6 +49,8 @@ export function SlotBatchPctShortcut({ onApply }: SlotBatchPctShortcutProps) {
             min={0}
             max={100}
             w={90}
+            allowDecimal={false}
+            inputMode="numeric"
           />
           <NumberInput
             size="xs"
@@ -59,6 +61,8 @@ export function SlotBatchPctShortcut({ onApply }: SlotBatchPctShortcutProps) {
             min={0}
             max={100}
             w={90}
+            allowDecimal={false}
+            inputMode="numeric"
           />
         </Group>
       </Tooltip>

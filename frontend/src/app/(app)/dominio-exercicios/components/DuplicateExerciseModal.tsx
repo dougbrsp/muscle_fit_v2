@@ -289,6 +289,7 @@ export function DuplicateExerciseModal({
                 label="Séries padrão"
                 placeholder="Da ficha"
                 allowDecimal={false}
+                inputMode="numeric"
                 allowNegative={false}
                 value={form.laboral_default_sets}
                 onChange={(v) => set('laboral_default_sets', v === '' ? '' : Number(v))}
@@ -297,6 +298,7 @@ export function DuplicateExerciseModal({
                 label="Reps padrão"
                 placeholder="Da ficha"
                 allowDecimal={false}
+                inputMode="numeric"
                 allowNegative={false}
                 value={form.laboral_default_reps}
                 onChange={(v) => set('laboral_default_reps', v === '' ? '' : Number(v))}

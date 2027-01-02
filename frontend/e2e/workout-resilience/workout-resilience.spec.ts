@@ -44,11 +44,13 @@ async function skipWarmupIfShown(page: Page) {
   await expect(page.getByTestId('set-save')).toBeVisible();
 }
 
+const decimal = (value: number) => String(value).replace('.', ',');
+
 async function logSet(page: Page, reps: number, weight: number, rpe = 8) {
-  const inputs = page.locator('input[inputmode="numeric"]');
+  const inputs = page.locator('input[inputmode="numeric"], input[inputmode="decimal"]');
   await inputs.nth(0).fill(String(reps));
-  await inputs.nth(1).fill(String(weight));
-  await inputs.nth(2).fill(String(rpe));
+  await inputs.nth(1).fill(decimal(weight));
+  await inputs.nth(2).fill(decimal(rpe));
   await page.getByTestId('set-save').click();
 }
 
@@ -469,7 +471,7 @@ async function openStagedWithNext(page: Page) {
 async function completeStage(page: Page, reps: number, rpe: number) {
   const inputs = page.getByTestId('intensive-stage-entry').locator('input');
   await inputs.nth(0).fill(String(reps));
-  await inputs.nth(1).fill(String(rpe));
+  await inputs.nth(1).fill(decimal(rpe));
   await tap(page.getByTestId('intensive-application-complete'));
 }
 
@@ -701,13 +703,13 @@ test('rest-pause: carga digitada vale ao tocar direto em "Concluir" e "Iniciar",
   await loadField(page).pressSequentially('55,5');
   await loadField(page).hover();
   await page.mouse.wheel(0, 200);
-  expect(await loadField(page).inputValue()).toBe('55.5');
+  expect(await loadField(page).inputValue()).toBe('55,5');
   expect(api.patches.length).toBe(before);
   await tap(page.getByTestId('intensive-stage-confirm'));
   await expect.poll(() => Number(stageBodies()[0]?.weight_kg)).toBe(55.5);
   await expectStableCount(() => api.patches.length, before + 1);
   expect(stageBodies()[0].rpe).toBe(10);
-  await expect(loadField(page)).toHaveValue('55.5');
+  await expect(loadField(page)).toHaveValue('55,5');
 });
 
 test('series parciais: sem pausa antes da 1a, intervalo da ficha entre elas e o exercicio termina na 2a', async ({ page }) => {

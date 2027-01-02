@@ -23,6 +23,7 @@ import {
   type IntensiveStagesEvent,
   type IntensiveStagesState,
 } from '@/lib/workout-mode-intensive';
+import { RPE_TARGET_SCALE } from '@/lib/workout-plan-template-form';
 import { theme } from '@/theme';
 import {
   applicationLoadSourceText,
@@ -442,12 +443,50 @@ describe('IntensiveApplicationCard — RPE apagado na etapa guiada', () => {
     expect(summary()).toBe('2 reps · 40 kg');
     await settleAndTap(() => byTestId('intensive-record-correct'));
     const field = correctionInputs()[1];
-    await typeDigits(field, '8.5');
+    await typeDigits(field, '8,5');
     await blur(field);
     expect(current.records[0].rpe).toBe(8.5);
     expect(summary()).toBe('2 reps · RPE 8,5 · 40 kg');
     // O mesmo campo segue na tela depois de preenchido.
     expect(correctionInputs()[1]).toBe(field);
+    expect(field.value).toBe('8,5');
+  });
+
+  it('sem RPE, o "+" parte do mínimo da escala', async () => {
+    await mountStages(profileOf('rest_pause', { pause_seconds: PAUSE_S }));
+    await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
+    await type(byTestId('intensive-stage-entry')!.querySelectorAll('input')[1], '');
+    await launch(2);
+    await settleAndTap(() => byTestId('intensive-record-correct'));
+    await tap(host.querySelector('button[aria-label="Aumentar RPE"]'));
+    expect(current.records[0].rpe).toBe(RPE_TARGET_SCALE.min);
+  });
+});
+
+describe('IntensiveApplicationCard — RPE fora da escala na correção (#760)', () => {
+  it.each([
+    ['"OK" do teclado (blur sem toque)', false, '8'],
+    ['toque fora', true, '8'],
+    ['registro sem RPE, "OK" do teclado', false, ''],
+  ])('%s: mantém o anterior e não grava depois', async (_name, touch, previous) => {
+    await mountStages(profileOf('rest_pause', { pause_seconds: PAUSE_S }));
+    // Anterior diferente do máximo: o recorte para 10 não passa por "manteve".
+    await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
+    await type(byTestId('intensive-stage-entry')!.querySelectorAll('input')[1], previous);
+    await launch(4);
+    await settleAndTap(() => byTestId('intensive-record-correct'));
+    const field = correctionInputs()[1];
+    await typeDigits(field, '15');
+    if (touch) await act(async () => void document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })));
+    await blur(field);
+    expect(field.value).toBe(previous);
+    await act(async () => field.focus());
+    await blur(field);
+    expect(typed('UPDATE_RECORD')).toHaveLength(0);
+    // O campo segue aceitando digitação depois.
+    await typeDigits(field, '9');
+    await blur(field);
+    expect(current.records[0].rpe).toBe(9);
   });
 });
 
@@ -497,7 +536,7 @@ describe('IntensiveApplicationCard — resumo e correção na pausa (#753)', () 
     expect(summary()).toBe('6 reps · RPE 9 · 42,5 kg');
     // A carga corrigida é a de partida do próximo mini-bloco.
     await tap(confirmButton());
-    expect(loadInput().value).toBe('42.5');
+    expect(loadInput().value).toBe('42,5');
     expect(current.records).toHaveLength(1);
   });
 
@@ -637,12 +676,12 @@ describe('IntensiveApplicationCard — resumo e correção na pausa (#753)', () 
     await launch(4);
     expect(summary()).toBe('4 reps · RPE 10 · 88,2 lb por lado');
     await settleAndTap(correct);
-    expect(loadInput().value).toBe('88.2');
+    expect(loadInput().value).toBe('88,2');
     expect(byTestId('intensive-planned-load')!.textContent).toContain('lb por lado');
     // Abrir, focar, sair e fechar não converte de volta (88,2 lb não é 40 kg exatos).
     await act(async () => loadInput().focus());
     await blur(loadInput());
-    await typeDigits(loadInput(), '88.2');
+    await typeDigits(loadInput(), '88,2');
     await tap(correct());
     expect(typed('UPDATE_RECORD')).toHaveLength(0);
     expect(current.records[0].weightKg).toBe(40);
@@ -743,8 +782,13 @@ describe('IntensiveApplicationCard — ajuste rápido por fadiga na etapa', () =
     const [first] = quickAdjustOptions('kg', 2.5);
     expect(byTestId('quick-load-adjustment')).not.toBeNull();
     expect(byTestId('quick-adjust-undo')?.hasAttribute('disabled')).toBe(true);
+    expect(byTestId(`quick-adjust-${first.action}`)?.textContent).toBe('−2,5 kg');
+    // A linha da origem já ocupa o lugar antes do ajuste: os atalhos não se movem.
+    const sourceLine = byTestId('intensive-planned-load')!.nextElementSibling!;
+    expect(sourceLine.textContent).toBe('\u00a0');
     await advance(INTENSIVE_SCREEN_SWAP_GUARD_MS);
     await tap(byTestId(`quick-adjust-${first.action}`));
+    expect(byTestId('intensive-application-source')).toBe(sourceLine);
     const expected = quickAdjustPlannedKg({ plannedKg: 40, unit: 'kg', loadIncrementKg: 2.5, action: first.action });
     expect(typed('ADJUST_STAGE_LOAD')).toEqual([expect.objectContaining({ key: 'x#1', kg: expected, source: 'fatigue' })]);
     expect(byTestId('intensive-application-source')?.textContent).toBe('redução extra por fadiga');

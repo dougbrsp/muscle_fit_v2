@@ -336,6 +336,7 @@ export function PerfilClient() {
       min={MANUAL_MAX_HR_LIMITS.min}
       max={MANUAL_MAX_HR_LIMITS.max}
       allowDecimal={false}
+      inputMode="numeric"
       allowNegative={false}
       value={maxHr}
       onChange={(value) => setMaxHr(value === '' ? '' : Number(value))}

@@ -680,6 +680,7 @@ export function TreinoDetalheScreen() {
             clampBehavior="strict"
             readOnly={setPain.derived_muscle}
             disabled={setPain.derived_muscle}
+            allowDecimal={false}
           />
           <Switch
             size="md"

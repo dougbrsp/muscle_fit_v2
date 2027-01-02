@@ -132,6 +132,7 @@ export function StepsSection() {
                 onChange={setSteps}
                 max={data.max_steps_per_day}
                 allowDecimal={false}
+                inputMode="numeric"
                 allowNegative={false}
                 thousandSeparator="."
                 decimalSeparator=","

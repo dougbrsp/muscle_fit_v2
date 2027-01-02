@@ -5,12 +5,25 @@ import {
   type ListProps,
   type MantineColorsTuple,
 } from '@mantine/core';
+import type { ClipboardEvent } from 'react';
 
 // Tokens de marca — ver docs/brand/brand-guide.md.
 // Fundo escuro (~#0A0A0A), acento em gradiente laranja -> vermelho-alaranjado
 // (#FF9500 -> #E8451C), branco para contraste. O tema claro é o padrão (ADR
 // 0080, #559); o escuro segue suportado como opção do usuário e usa estes
 // tokens de marca.
+
+// #760: o react-number-format só troca o ponto digitado; "47.5" colado de uma vez viraria 475.
+function colarDecimalComPonto(e: ClipboardEvent<HTMLInputElement>) {
+  const input = e.currentTarget;
+  const texto = e.clipboardData.getData('text');
+  if (input.disabled || input.readOnly || !/^\s*-?\d*\.\d+\s*$/.test(texto)) return;
+  // "10.000" é milhar pt-BR: a colagem nativa tira os pontos.
+  if (/^\s*-?[1-9]\d{0,2}(\.\d{3})+\s*$/.test(texto)) return;
+  e.preventDefault();
+  input.setRangeText(texto.replace('.', ','), input.selectionStart ?? 0, input.selectionEnd ?? input.value.length, 'end');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
 
 export const BRAND = {
   bg: '#0A0A0A',
@@ -397,6 +410,8 @@ export const theme = createTheme({
     Card: { classNames: { root: 'mf-card' } },
     Paper: { classNames: { root: 'mf-paper' } },
     Input: { classNames: { wrapper: 'mf-input-wrapper', input: 'mf-input' } },
+    // #760: sem isto "47,5" vira 475. Mostra vírgula e aceita ponto digitado; campo só de inteiro pede `numeric`.
+    NumberInput: { defaultProps: { decimalSeparator: ',', inputMode: 'decimal', onPaste: colarDecimalComPonto } },
     SegmentedControl: { classNames: { root: 'mf-segmented', indicator: 'mf-segmented-indicator' } },
     Tabs: { classNames: { tab: 'mf-tab' } },
     Modal: { classNames: { content: 'mf-sheet', overlay: 'mf-overlay' } },

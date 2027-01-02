@@ -507,6 +507,8 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
                 label="Descanso mínimo (s)"
                 value={genMinRestSeconds ?? undefined}
                 onChange={(v) => setGenMinRestSeconds(v === '' ? null : Number(v))}
+                inputMode="numeric"
+                allowDecimal={false}
                 min={REST_SECONDS_SANITY_MIN}
                 max={REST_SECONDS_SANITY_MAX}
                 step={5}
@@ -515,6 +517,8 @@ export function ModeSelectScreen({ onSessionStarted }: Props) {
                 label="Descanso máximo (s)"
                 value={genMaxRestSeconds ?? undefined}
                 onChange={(v) => setGenMaxRestSeconds(v === '' ? null : Number(v))}
+                inputMode="numeric"
+                allowDecimal={false}
                 min={REST_SECONDS_SANITY_MIN}
                 max={REST_SECONDS_SANITY_MAX}
                 step={5}

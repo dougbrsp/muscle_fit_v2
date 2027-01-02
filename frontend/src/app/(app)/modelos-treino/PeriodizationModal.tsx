@@ -343,6 +343,7 @@ export function PeriodizationModal({ opened, onClose }: { opened: boolean; onClo
               max={PERIODIZATION_DAYS_MAX}
               clampBehavior="strict"
               allowDecimal={false}
+              inputMode="numeric"
               value={form.daysPerCycle}
               onChange={(value) => patch({ daysPerCycle: typeof value === 'number' ? value : form.daysPerCycle })}
             />

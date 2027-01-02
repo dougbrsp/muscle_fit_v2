@@ -91,7 +91,7 @@ function SleepForm({
       </Group>
 
       <Group grow>
-        <NumberInput label="Despertares" decimalScale={0} step={1} {...num('awake_count')} />
+        <NumberInput label="Despertares" decimalScale={0} inputMode="numeric" step={1} {...num('awake_count')} />
         <TextInput label="Tempo acordado (hh:mm)" placeholder="00:10" {...time('awake_hours')} />
       </Group>
 

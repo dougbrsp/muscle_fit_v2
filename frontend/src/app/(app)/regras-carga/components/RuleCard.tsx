@@ -101,6 +101,8 @@ export function RuleCard({
                   allowNegative={signed}
                   max={bounds.max}
                   decimalScale={bounds.integer ? 0 : 1}
+                  // Com sinal, teclado de texto: o numérico do iPhone não tem a tecla de menos.
+                  inputMode={signed ? 'text' : bounds.integer ? 'numeric' : 'decimal'}
                   decimalSeparator=","
                   value={rule.magnitude.value}
                   onChange={(raw) => onPatch({ magnitude: { ...rule.magnitude, value: toDraftNumber(raw) } })}

@@ -345,6 +345,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
                 onChange={(v) => setMinRest(typeof v === 'number' ? v : DEFAULT_MIN_REST_SECONDS)}
                 min={REST_SECONDS_SANITY_MIN}
                 max={REST_SECONDS_SANITY_MAX}
+                allowDecimal={false}
               />
               <NumberInput
                 size="md"
@@ -354,6 +355,7 @@ export function GerarPlanoView({ onClose }: { onClose: () => void }) {
                 onChange={(v) => setMaxRest(typeof v === 'number' ? v : DEFAULT_MAX_REST_SECONDS)}
                 min={REST_SECONDS_SANITY_MIN}
                 max={REST_SECONDS_SANITY_MAX}
+                allowDecimal={false}
               />
             </Group>
             <Text size="xs" c="dimmed">

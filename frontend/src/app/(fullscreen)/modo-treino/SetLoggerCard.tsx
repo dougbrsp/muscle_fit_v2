@@ -141,8 +141,6 @@ type SteppedFieldProps = {
   suffix?: string;
   placeholder?: string;
   full?: boolean;
-  /** Teclado com separador e vírgula aceita (sem isto "47,5" vira 475). */
-  decimalKeyboard?: boolean;
 };
 
 // Campo numérico do card de série. PR4 ("uma tela"): em 3 colunas, valor em
@@ -164,7 +162,6 @@ export function SteppedField({
   suffix,
   placeholder,
   full,
-  decimalKeyboard,
 }: SteppedFieldProps) {
   const inputId = useId();
   const name = accessibleName ?? label;
@@ -191,7 +188,7 @@ export function SteppedField({
         <NumberInput
           id={inputId}
           className={styles.fieldInput}
-          value={value ?? undefined}
+          value={value ?? ''}
           onChange={(v) => onChange(v === '' ? null : Number(v))}
           min={min}
           max={max}
@@ -201,7 +198,7 @@ export function SteppedField({
           placeholder={placeholder}
           styles={{ input: { textAlign: 'center', fontSize: 18, fontWeight: 800, height: 44, paddingInline: 4 } }}
           suffix={suffix}
-          {...(decimalKeyboard && { inputMode: 'decimal' as const, allowedDecimalSeparators: [',', '.'] })}
+          inputMode={decimalScale === 0 ? 'numeric' : 'decimal'}
         />
         <ActionIcon
           size={44}
@@ -213,7 +210,8 @@ export function SteppedField({
           disabled={!stepUpAllowed(value, step, plusLimit)}
           onClick={() => {
             const next = Number(((value ?? 0) + step).toFixed(2));
-            onChange(max != null ? Math.min(max, next) : next);
+            // Vazio com mínimo acima do passo (RPE): parte do mínimo.
+            onChange(Math.max(min, max != null ? Math.min(max, next) : next));
           }}
         >
           <IconPlus size={18} />
@@ -1342,6 +1340,8 @@ export function SetLoggerCard({
                 min={0}
                 max={10}
                 step={1}
+                inputMode="numeric"
+                allowDecimal={false}
               />
               <Switch
                 label="Dor articular nesta série"

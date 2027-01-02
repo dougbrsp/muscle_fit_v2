@@ -120,6 +120,8 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
                 onChange={(v) => update({ advanced_technique_applications: numberOrNull(v) })}
                 min={1}
                 disabled={!technique}
+                allowDecimal={false}
+                inputMode="numeric"
               />
               <NumberInput
                 label="Pausa (segundos)"
@@ -127,6 +129,8 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
                 onChange={(v) => update({ advanced_technique_duration_seconds: numberOrNull(v) })}
                 min={1}
                 disabled={!technique}
+                allowDecimal={false}
+                inputMode="numeric"
               />
             </SimpleGrid>
           )}
@@ -147,18 +151,24 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
               value={draft.warmup_sets_count ?? ''}
               onChange={(v) => update({ warmup_sets_count: numberOrNull(v) })}
               min={1}
+              allowDecimal={false}
+              inputMode="numeric"
             />
             <NumberInput
               label="Reps"
               value={draft.warmup_reps ?? ''}
               onChange={(v) => update({ warmup_reps: numberOrNull(v) })}
               min={1}
+              allowDecimal={false}
+              inputMode="numeric"
             />
             <NumberInput
               label="Descanso (s)"
               value={draft.warmup_rest_seconds ?? ''}
               onChange={(v) => update({ warmup_rest_seconds: numberOrNull(v) })}
               min={1}
+              allowDecimal={false}
+              inputMode="numeric"
             />
           </SimpleGrid>
         </Stack>
@@ -173,18 +183,24 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
               value={draft.feeler_set_sets_count ?? ''}
               onChange={(v) => update({ feeler_set_sets_count: numberOrNull(v) })}
               min={1}
+              allowDecimal={false}
+              inputMode="numeric"
             />
             <NumberInput
               label="Reps"
               value={draft.feeler_set_reps ?? ''}
               onChange={(v) => update({ feeler_set_reps: numberOrNull(v) })}
               min={1}
+              allowDecimal={false}
+              inputMode="numeric"
             />
             <NumberInput
               label="Descanso (s)"
               value={draft.feeler_set_rest_seconds ?? ''}
               onChange={(v) => update({ feeler_set_rest_seconds: numberOrNull(v) })}
               min={1}
+              allowDecimal={false}
+              inputMode="numeric"
             />
           </SimpleGrid>
         </Stack>
@@ -195,6 +211,8 @@ export function AdvancedConfigModal({ exercise, onClose, onApply }: Props) {
           value={draft.peak_contraction_seconds ?? ''}
           onChange={(v) => update({ peak_contraction_seconds: numberOrNull(v) })}
           min={1}
+          allowDecimal={false}
+          inputMode="numeric"
         />
 
         <Text size="xs" c="var(--mf-ink-2)">
