@@ -27,6 +27,16 @@ def _limpeza(db_conn, catalog):
         cur.execute(f"DELETE FROM exercise_sets WHERE exercise_id IN ({rows})", (catalog.user_id,))
         cur.execute(f"DELETE FROM exercises WHERE activity_id IN ({mine})", (catalog.user_id,))
         cur.execute("DELETE FROM activities WHERE user_id = %s", (catalog.user_id,))
+        # o `catalog` seguinte não limpa estas, e os ids de `equipment` são reaproveitados
+        for table in (
+            "workout_plans",
+            "workout_plan_templates",
+            "equipment_technique_compatibility",
+            "progression_decisions",
+            "progression_tracks",
+            "progression_group_states",
+        ):
+            cur.execute(f"DELETE FROM {table}")
         cur.execute("UPDATE exercise_catalog SET default_measure = NULL")
     db_conn.commit()
 
@@ -64,6 +74,12 @@ def test_substituto_por_tempo(db_conn, catalog, academia, historico, alvo):  # n
             "UPDATE exercise_catalog SET default_measure = %s WHERE id = %s",
             (SetMeasure.DURATION.value, catalog.exercises["Supino reto"]),
         )
+        # sem a marca, o drop-set recusa o substituto e não há troca
+        cur.execute(
+            "INSERT INTO equipment_technique_compatibility (equipment_id, technique_code, is_compatible) "
+            "VALUES (%s, 'drop_set', 1)",
+            (catalog.equipment["Banco reto"],),
+        )
         for execucao in historico:
             _execucao(cur, catalog, *execucao)
     db_conn.commit()
@@ -71,6 +87,7 @@ def test_substituto_por_tempo(db_conn, catalog, academia, historico, alvo):  # n
 
     row = _save(_generate(template, slot, catalog), catalog, template["id"])["exercises"][0]
 
+    assert row["mapping_id"] == catalog.exercises["Supino reto"]
     assert row["measure"] == SetMeasure.DURATION.value
     assert row["duration_seconds_target"] == alvo
     assert row["reps_target"] is None
