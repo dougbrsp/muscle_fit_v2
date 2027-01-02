@@ -70,9 +70,10 @@ Módulo puro: sem I/O, sem import de `app.*`.
 from __future__ import annotations
 
 import re
+import statistics
 from enum import Enum
 from types import MappingProxyType
-from typing import Any, Final, Mapping, Optional
+from typing import Any, Final, Iterable, Mapping, Optional
 
 
 class SetMeasure(str, Enum):
@@ -478,6 +479,72 @@ def planned_set_execution_seconds(
         window = _as_int(time_window_seconds)
         return None if window is None else float(window)
     return None
+
+
+# ---------------------------------------------------------------------------
+# Troca de exercício na geração (#754): a medida é a do exercício que ENTROU
+# ---------------------------------------------------------------------------
+
+# Campos do item do Modelo que só valem em `reps` e saem quando o exercício que
+# entrou é de outra medida (os mesmos que saem da linha no congelamento).
+REP_BASED_ONLY_ITEM_FIELDS: Final[tuple[str, ...]] = (
+    "reps_target",
+    "advanced_technique",
+    "advanced_technique_applications",
+    "advanced_technique_duration_seconds",
+    "warmup_sets_count",
+    "warmup_reps",
+    "warmup_rest_seconds",
+    "feeler_set_sets_count",
+    "feeler_set_reps",
+    "feeler_set_rest_seconds",
+    "peak_contraction_seconds",
+    "set_plan",
+)
+
+
+def duration_target_from_last_execution(seconds: Iterable[Any]) -> Optional[int]:
+    """Alvo em segundos tirado das séries por tempo da última execução: a
+    mediana das durações válidas (par: a menor das duas centrais); sem
+    nenhuma, None."""
+    values = [
+        value
+        for value in map(_as_int, seconds)
+        if value is not None and _within(value, DURATION_SECONDS_MIN, DURATION_SECONDS_MAX)
+    ]
+    return statistics.median_low(values) if values else None
+
+
+def item_for_entered_exercise(
+    item: Mapping[str, Any], default_measure: Any, last_duration_seconds: Iterable[Any] = ()
+) -> Mapping[str, Any]:
+    """Item efetivo quando o motor trocou ou escolheu o exercício (#754).
+
+    Com medida no catálogo do exercício que entrou (`default_measure`,
+    inclusive `reps` explícito), vale a dele. Sem medida (nula ou
+    desconhecida), o item por `reps` ou `max_reps` volta como está e o por
+    `duration` passa a `reps`. `reps` -> `reps` devolve o MESMO item. Voltando
+    a `reps`, saem os campos de tempo. Fora de `reps`, saem
+    `REP_BASED_ONLY_ITEM_FIELDS`; por tempo o alvo é o do Modelo e, sem ele, o
+    da última execução (pode ficar vazio). Alvo em segundos e janela do Modelo
+    só valem se o item já era da mesma medida."""
+    declared = parse_measure(default_measure)
+    measure = declared or DEFAULT_MEASURE
+    origin = normalize_measure(item.get("measure"))
+    if origin is not SetMeasure.DURATION and (declared is None or origin is declared is SetMeasure.REPS):
+        return item
+    same = origin is measure
+    out = {
+        **item,
+        "measure": measure.value,
+        "duration_seconds_target": item.get("duration_seconds_target") if same and measure is SetMeasure.DURATION else None,
+        "time_window_seconds": item.get("time_window_seconds") if same and measure is SetMeasure.MAX_REPS else None,
+    }
+    if measure is not SetMeasure.REPS:
+        out.update(dict.fromkeys(REP_BASED_ONLY_ITEM_FIELDS))
+        if measure is SetMeasure.DURATION and out["duration_seconds_target"] is None:
+            out["duration_seconds_target"] = duration_target_from_last_execution(last_duration_seconds)
+    return out
 
 
 # ---------------------------------------------------------------------------

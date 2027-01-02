@@ -79,6 +79,7 @@ NO_HISTORY_NOTE = "Sem histórico registrado"
 NO_HISTORY_ON_EQUIPMENT_NOTE = "Sem histórico neste equipamento"
 # #706: par já executado, mas a decisão não traz carga (máximo de reps, tempo, sem carga aplicável).
 NO_SUGGESTED_LOAD_NOTE = "Sem carga sugerida: siga o alvo da série e o RPE-alvo."
+SERIES_TARGET_NOTE = "Siga o alvo da série e o RPE-alvo."  # #754: linha fora de `reps` com carga
 # Objetivo de força: a carga vem da faixa de %1RM, não do passo nem do critério da progressão dupla.
 STRENGTH_E1RM_NOTE = "Carga calculada por percentual do 1RM estimado."
 # #188: máquina sem execução nesta academia - carga de PARTIDA do mesmo
@@ -373,12 +374,16 @@ def progression_note(suggestion: PairSuggestion) -> str:
     return " ".join(partes)
 
 
-def sheet_progression_note(prescription: Any, equipment_id: Optional[int]) -> str:
+def sheet_progression_note(prescription: Any, equipment_id: Optional[int], measure: Any = None) -> str:
     """#706: `progression_note` da FICHA (rascunho e congelamento), a partir da
     `PairPrescription` da geração. O `reason` técnico fica só no snapshot."""
     decision = prescription.decision.to_dict()
     # A faixa do motor é a do grupo; a linha mostra a do Modelo (ou é por tempo). A ficha não cita número.
     decision = {**decision, "suggested_reps_min": None, "suggested_reps_max": None}
+    # #754: fora de `reps` não há técnica, faixa nem progressão de carga a citar, com ou sem histórico; SKIP segue.
+    load = prescription.suggested_load_kg or None
+    if not is_rep_based(measure) and decision.get("decision") != SKIP:
+        return SERIES_TARGET_NOTE if load else NO_SUGGESTED_LOAD_NOTE
     return progression_note(
         PairSuggestion(
             exercise_id=0,  # a nota não depende do exercício

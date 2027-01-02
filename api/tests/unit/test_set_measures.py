@@ -313,3 +313,109 @@ def test_modulo_puro_sem_imports_do_app():
 
     fonte = inspect.getsource(sm)
     assert "from app" not in fonte and "import app" not in fonte and "from ." not in fonte
+
+
+# ---------------------------------------------------------------------------
+# Troca de exercício na geração (#754)
+# ---------------------------------------------------------------------------
+
+_ITEM_REPS = {
+    "mapping_id": 1,
+    "sets_count": 4,
+    "rest_seconds": 60,
+    "rpe_target": "8",
+    "reps_target": "10-12",
+    "advanced_technique": "drop_set",
+    "advanced_technique_applications": 1,
+    "advanced_technique_duration_seconds": 15,
+    "warmup_sets_count": 1,
+    "warmup_reps": 15,
+    "warmup_rest_seconds": 60,
+    "feeler_set_sets_count": 1,
+    "feeler_set_reps": 5,
+    "feeler_set_rest_seconds": 60,
+    "peak_contraction_seconds": 2,
+    "set_plan": [{"set_type": "working"}],
+}
+
+
+@pytest.mark.parametrize(
+    "segundos, esperado",
+    [
+        ([], None),
+        ([45], 45),
+        ([60, 30, 45], 45),
+        ([60, 30], 30),
+        ([20, 50, 40, 30], 30),
+        ([0, None, sm.DURATION_SECONDS_MAX + 1, 40], 40),
+        ([0, None], None),
+    ],
+)
+def test_alvo_por_tempo_e_a_mediana_da_ultima_execucao(segundos, esperado):
+    assert sm.duration_target_from_last_execution(segundos) == esperado
+
+
+@pytest.mark.parametrize("catalogo", [None, SetMeasure.REPS.value])
+def test_reps_para_reps_devolve_o_mesmo_item(catalogo):
+    assert sm.item_for_entered_exercise(_ITEM_REPS, catalogo, [30]) is _ITEM_REPS
+
+
+@pytest.mark.parametrize(
+    "medida, segundos, alvo",
+    [
+        (SetMeasure.DURATION, [60, 45, 50], 50),
+        (SetMeasure.DURATION, [], None),
+        (SetMeasure.MAX_REPS, [60], None),
+    ],
+)
+@pytest.mark.parametrize("origem", [None, SetMeasure.DURATION.value, SetMeasure.MAX_REPS.value])
+def test_troca_para_fora_de_reps(origem, medida, segundos, alvo):
+    item = {**_ITEM_REPS, "measure": origem, "duration_seconds_target": 90, "time_window_seconds": 30}
+    out = sm.item_for_entered_exercise(item, medida.value, segundos)
+    assert out["measure"] == medida.value
+    # Mesma medida no Modelo e no exercício que entrou: vale o alvo do Modelo.
+    if origem == medida.value:
+        alvo = 90 if medida is SetMeasure.DURATION else None
+    assert out["duration_seconds_target"] == alvo
+    assert out["time_window_seconds"] == (30 if origem == medida.value == SetMeasure.MAX_REPS.value else None)
+    assert all(out[campo] is None for campo in sm.REP_BASED_ONLY_ITEM_FIELDS)
+    assert "peak_contraction_seconds" in sm.REP_BASED_ONLY_ITEM_FIELDS
+    for campo in ("sets_count", "rest_seconds", "rpe_target"):
+        assert out[campo] == _ITEM_REPS[campo]
+    assert item["reps_target"] == "10-12"  # o item do Modelo não muda
+
+
+def test_tempo_para_tempo_sem_alvo_no_modelo_usa_o_historico():
+    item = {"measure": SetMeasure.DURATION.value, "duration_seconds_target": None}
+    assert sm.item_for_entered_exercise(item, SetMeasure.DURATION.value, [45])["duration_seconds_target"] == 45
+
+
+@pytest.mark.parametrize("catalogo", [None, "desconhecida"])
+@pytest.mark.parametrize("origem", [None, SetMeasure.REPS.value, SetMeasure.MAX_REPS.value])
+def test_catalogo_sem_medida_mantem_item_por_reps_ou_maximo(origem, catalogo):
+    item = {**_ITEM_REPS, "measure": origem, "time_window_seconds": 30}
+    assert sm.item_for_entered_exercise(item, catalogo, [45]) is item
+
+
+@pytest.mark.parametrize(
+    "origem, catalogo",
+    [
+        (SetMeasure.DURATION.value, None),
+        (SetMeasure.DURATION.value, "desconhecida"),
+        (SetMeasure.DURATION.value, SetMeasure.REPS.value),
+        (SetMeasure.MAX_REPS.value, SetMeasure.REPS.value),
+    ],
+)
+def test_troca_voltando_a_reps_tira_os_campos_de_tempo(origem, catalogo):
+    item = {"measure": origem, "duration_seconds_target": 60, "time_window_seconds": 30, "reps_target": None}
+    out = sm.item_for_entered_exercise(item, catalogo, [45])
+    assert out == {
+        "measure": SetMeasure.REPS.value,
+        "duration_seconds_target": None,
+        "time_window_seconds": None,
+        "reps_target": None,
+    }
+
+
+def test_campos_de_bloco_avancado_sao_todos_so_de_reps():
+    assert set(sm.ADVANCED_BLOCK_PRESENCE_FIELDS) <= set(sm.REP_BASED_ONLY_ITEM_FIELDS)
