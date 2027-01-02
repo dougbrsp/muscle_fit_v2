@@ -584,6 +584,132 @@ test('rest-pause: "Mais um mini-bloco" grava o terceiro, sobrevive a recarga e "
   expectOnePostPerSet(4);
 });
 
+/** #753: abre a correcao na pausa e poe repeticoes, RPE e carga novos (carga: um passo pelo teclado do campo). */
+async function correctStage(page: Page, reps: number, rpe: number) {
+  await tap(page.getByTestId('intensive-record-correct'));
+  const inputs = page.getByTestId('intensive-record-fields').locator('input');
+  await inputs.nth(0).fill(String(reps));
+  // RPE apagado tecla a tecla (o campo já saiu das repetições): nada intermediário é gravado.
+  await inputs.nth(1).press('End');
+  for (let left = (await inputs.nth(1).inputValue()).length; left > 0; left -= 1) await inputs.nth(1).press('Backspace');
+  await inputs.nth(1).pressSequentially(String(rpe));
+  const load = loadField(page);
+  await load.fill('');
+  await load.pressSequentially('60');
+  await load.press('Enter');
+}
+
+const loadField = (page: Page) => page.getByTestId('intensive-planned-load').locator('input');
+
+for (const when of ['depois de salvo', 'com o POST em voo', 'sem rede'] as const) {
+  test(`rest-pause: correcao na pausa ${when} grava um registro so, com os valores corrigidos`, async ({ page, context }) => {
+    await openStaged(page);
+    await logSet(page, 10, 30, MOCK_TARGET_RPE);
+    await tap(page.getByTestId('intensive-stage-confirm'));
+    await expect.poll(() => api.setsOf(504).length).toBe(1);
+    const release = when === 'com o POST em voo' ? api.holdSetPosts() : null;
+    if (when === 'sem rede') {
+      api.setNetworkDown(true);
+      await context.setOffline(true);
+    }
+    await completeStage(page, 4, 9);
+    if (when === 'depois de salvo') await expect.poll(() => api.setsOf(504).length).toBe(2);
+    const summary = page.getByTestId('intensive-record-summary');
+    await expect(summary).toContainText('4 reps · RPE 9 · ');
+    await expect(page.getByTestId('intensive-record-fields')).toHaveCount(0);
+    await correctStage(page, 6, 8);
+    await expect(summary).toContainText('6 reps · RPE 8 · ');
+    const corrected = (await summary.textContent()) ?? '';
+    release?.();
+    if (when === 'sem rede') {
+      api.setNetworkDown(false);
+      await context.setOffline(false);
+    }
+    await expect.poll(() => stageBodies()[0]?.reps, { timeout: 20_000 }).toBe(6);
+    await expect.poll(() => stageBodies()[0]?.rpe).toBe(8);
+    await expect(page.getByTestId('intensive-sync-saving')).toHaveCount(0);
+    await expect(page.getByTestId('sync-indicator')).toHaveCount(0, { timeout: 20_000 });
+    const saved = stageBodies()[0];
+    expect(Number(saved.weight_kg)).toBe(60);
+    expect(corrected).toContain(`${String(saved.weight_kg).replace('.', ',')} kg`);
+
+    await page.reload();
+    await expect(summary).toHaveText(corrected, { timeout: 20_000 });
+    await expectStableCount(() => api.setsOf(504).length, 2);
+    expectOnePostPerSet(2);
+  });
+}
+
+test('rest-pause: correcao sem rede depois de salvo e enviada ao reconectar, sem registro novo', async ({ page, context }) => {
+  await openStaged(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await completeStage(page, 4, 9);
+  await expect.poll(() => api.setsOf(504).length).toBe(2);
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0);
+  api.setNetworkDown(true);
+  await context.setOffline(true);
+  await correctStage(page, 6, 8);
+  await expect(page.getByTestId('intensive-record-summary')).toContainText('6 reps · RPE 8 · ');
+  expect(stageBodies()[0].reps).toBe(4);
+  api.setNetworkDown(false);
+  await context.setOffline(false);
+  await expect.poll(() => stageBodies()[0]?.reps, { timeout: 20_000 }).toBe(6);
+  await expect.poll(() => Number(stageBodies()[0]?.weight_kg)).toBe(60);
+  await expectStableCount(() => api.setsOf(504).length, 2);
+  expectOnePostPerSet(2);
+});
+
+test('rest-pause: correcao recusada pelo servidor aparece na pausa', async ({ page }) => {
+  await openStaged(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await completeStage(page, 4, 9);
+  await expect.poll(() => api.setsOf(504).length).toBe(2);
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0);
+  api.failPatches(422);
+  await correctStage(page, 6, 8);
+  await expect.poll(() => api.patches.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  await expect(page.getByTestId('intensive-stage-rest')).toBeVisible();
+  await expect(page.getByTestId('intensive-correction-error')).toBeVisible({ timeout: 20_000 });
+  expect(stageBodies()[0].reps).toBe(4);
+});
+
+test('rest-pause: carga digitada vale ao tocar direto em "Concluir" e "Iniciar", com um PATCH so', async ({ page }) => {
+  await openStaged(page);
+  await logSet(page, 10, 30, MOCK_TARGET_RPE);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await page.getByTestId('intensive-stage-entry').locator('input').first().fill('4');
+  // RPE de dois caracteres: apagar passa por "1", um valor válido que não pode ser gravado.
+  await page.getByTestId('intensive-stage-entry').locator('input').nth(1).fill('10');
+  await loadField(page).fill('');
+  await loadField(page).pressSequentially('60');
+  await tap(page.getByTestId('intensive-application-complete'));
+  await expect.poll(() => Number(stageBodies()[0]?.weight_kg)).toBe(60);
+  await expect(page.getByTestId('sync-indicator')).toHaveCount(0);
+  await tap(page.getByTestId('intensive-record-correct'));
+  const before = api.patches.length;
+  // RPE apagado tecla a tecla e campo deixado vazio: fica o gravado, sem PATCH.
+  const rpe = page.getByTestId('intensive-record-fields').locator('input').nth(1);
+  await expect(rpe).toHaveValue('10');
+  await rpe.press('End');
+  for (let left = 2; left > 0; left -= 1) await rpe.press('Backspace');
+  await rpe.blur();
+  await expect(rpe).toHaveValue('10');
+  await loadField(page).fill('');
+  await expect(loadField(page)).toHaveAttribute('inputmode', 'decimal');
+  await loadField(page).pressSequentially('55,5');
+  await loadField(page).hover();
+  await page.mouse.wheel(0, 200);
+  expect(await loadField(page).inputValue()).toBe('55.5');
+  expect(api.patches.length).toBe(before);
+  await tap(page.getByTestId('intensive-stage-confirm'));
+  await expect.poll(() => Number(stageBodies()[0]?.weight_kg)).toBe(55.5);
+  await expectStableCount(() => api.patches.length, before + 1);
+  expect(stageBodies()[0].rpe).toBe(10);
+  await expect(loadField(page)).toHaveValue('55.5');
+});
+
 test('series parciais: sem pausa antes da 1a, intervalo da ficha entre elas e o exercicio termina na 2a', async ({ page }) => {
   await openStaged(page, 'partial_reps');
   await logSet(page, 10, 30, MOCK_TARGET_RPE);

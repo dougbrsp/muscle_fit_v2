@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import {
   intensiveBlockLabel,
   intensivePrescribedTarget,
@@ -19,7 +19,6 @@ import type { LastSessionSetsResponse } from '@/lib/workout-mode-types';
 import { RPE_TARGET_SCALE } from '@/lib/workout-plan-template-form';
 import { DragNumberField } from './DragNumberField';
 import { RestTimerHero } from './RestTimer';
-import { SteppedField } from './SetLoggerCard';
 import type { WorkoutIconAction } from './ui/IconAction';
 import styles from './intensive.module.css';
 
@@ -116,19 +115,15 @@ export function useFocusOnMount<T extends HTMLElement>() {
  * Reps: passo de uma repetição (inteiro); sem mínimo/máximo no controle, a
  * validação (inteiro > 0) é do reducer. Sem RPE no registro (snapshot sem
  * RPE-alvo) o campo não tem valor de partida: fica para a revisão. Etapa guiada
- * não tem revisão (`editEmptyRpe`): o campo vazio é preenchido aqui.
+ * não usa este bloco (`IntensiveStageRest`).
  */
 export function IntensiveRecordFields({
   record,
   onChange,
-  editEmptyRpe = false,
 }: {
   record: IntensiveSetRecord;
   onChange: (patch: { reps?: number; rpe?: number }) => void;
-  editEmptyRpe?: boolean;
 }) {
-  // Fixado na montagem: trocar de controle no meio da digitação perderia o foco.
-  const [startedEmpty] = useState(record.rpe == null);
   return (
     <div className={styles.recordFields} data-testid="intensive-record-fields">
       {record.reps != null ? (
@@ -138,17 +133,7 @@ export function IntensiveRecordFields({
           Repetições pendentes: confirme na revisão.
         </span>
       )}
-      {editEmptyRpe && startedEmpty ? (
-        <SteppedField
-          label="RPE"
-          value={record.rpe}
-          onChange={(rpe) => rpe != null && onChange({ rpe })}
-          step={RPE_TARGET_SCALE.step}
-          min={RPE_TARGET_SCALE.min}
-          max={RPE_TARGET_SCALE.max}
-          decimalScale={1}
-        />
-      ) : record.rpe != null ? (
+      {record.rpe != null ? (
         <DragNumberField
           label="RPE"
           value={record.rpe}

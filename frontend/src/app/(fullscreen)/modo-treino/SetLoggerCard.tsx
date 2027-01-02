@@ -141,6 +141,8 @@ type SteppedFieldProps = {
   suffix?: string;
   placeholder?: string;
   full?: boolean;
+  /** Teclado com separador e vírgula aceita (sem isto "47,5" vira 475). */
+  decimalKeyboard?: boolean;
 };
 
 // Campo numérico do card de série. PR4 ("uma tela"): em 3 colunas, valor em
@@ -162,6 +164,7 @@ export function SteppedField({
   suffix,
   placeholder,
   full,
+  decimalKeyboard,
 }: SteppedFieldProps) {
   const inputId = useId();
   const name = accessibleName ?? label;
@@ -198,6 +201,7 @@ export function SteppedField({
           placeholder={placeholder}
           styles={{ input: { textAlign: 'center', fontSize: 18, fontWeight: 800, height: 44, paddingInline: 4 } }}
           suffix={suffix}
+          {...(decimalKeyboard && { inputMode: 'decimal' as const, allowedDecimalSeparators: [',', '.'] })}
         />
         <ActionIcon
           size={44}

@@ -219,6 +219,10 @@
   gap: 6px;
 }
 
+.adjustShortcuts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .adjustButton {
   min-height: 48px;
   border-radius: 12px;
@@ -244,6 +248,10 @@
 @media (max-width: 359px) {
   .adjustButtons {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .adjustShortcuts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -404,6 +412,23 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+}
+
+/* #753: o lançado na etapa guiada, em uma linha, com "Corrigir". */
+.recordSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recordSummaryText {
+  min-width: 0;
+  color: var(--wm-text);
+  font-size: 18px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
 .target {
