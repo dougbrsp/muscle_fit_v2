@@ -232,7 +232,8 @@ def test_nota_da_ficha_nao_cita_faixa_numerica(monkeypatch, measure):
         _congelar(monkeypatch, freeze_mode_b, measure=measure)["progression_note"],
         _rascunho_b(monkeypatch, measure=measure)["progression_note"],
     ):
-        assert nota == SEM_HISTORICO
+        # #754: fora de `reps` a linha não tem faixa, nem sem histórico
+        assert nota == (SEM_HISTORICO if measure == "reps" else svc.NO_SUGGESTED_LOAD_NOTE)
 
 
 @pytest.mark.parametrize("measure", ["max_reps", "duration"])

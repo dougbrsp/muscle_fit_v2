@@ -46,7 +46,7 @@ from ..domain.prescription import (
 )
 from ..domain.prescription_defaults import normalize_item_for_goal
 from ..domain.prescription_service import sheet_progression_note
-from ..domain.set_measures import is_rep_based
+from ..domain.set_measures import REP_BASED_ONLY_ITEM_FIELDS, is_rep_based
 from ..domain.training_goal import goal_value
 from ..domain.training_safety import TrainingSafety
 from . import alternative_rotation as rotation
@@ -365,11 +365,13 @@ def substitution_audit_for_row(
 
 def reps_fields_for_measure(row: Mapping[str, Any]) -> dict[str, Any]:
     """Medida da serie (Lote T2): a da LINHA da ficha (copiada do Modelo na
-    geracao). Fora de `reps` (`set_measures.is_rep_based`) o snapshot nao leva
-    alvo nem sugestao de repeticoes; em `reps`, nada muda (dict vazio)."""
+    geracao). Fora de `reps` (`set_measures.is_rep_based`) saem os campos do
+    dono que so valem em `reps` (alvo, tecnica, aquecimento, ajuste, pico) e a
+    sugestao de repeticoes; em `reps`, nada muda (dict vazio). Vale sobre o item
+    do Modelo relido e sobre o que vai ao snapshot (#754)."""
     if is_rep_based(row.get("measure")):
         return {}
-    return {"reps_target": None, "suggested_reps": None}
+    return dict.fromkeys((*REP_BASED_ONLY_ITEM_FIELDS, "suggested_reps"))
 
 
 def freeze_mode_b(
@@ -423,6 +425,7 @@ def freeze_mode_b(
                 "mapping_id": model_item.get("mapping_id"),
                 "equipment_id": model_item.get("equipment_id"),
             }
+        model_item = {**model_item, **reps_fields_for_measure(row)}
         # Fix M97 (2026-10-26): o item do Modelo ajustado ao objetivo da linha,
         # a MESMA normalizacao do rascunho (`mode_b`); os ajustes vao para o
         # snapshot. Hipertrofia: o mesmo item, nenhum ajuste.
@@ -499,7 +502,7 @@ def freeze_mode_b(
             "suggested_load_kg": prescription.suggested_load_kg,
             "suggested_reps": decision.get("suggested_reps_max"),
             "progression": None,
-            "progression_note": sheet_progression_note(prescription, request.equipment_id),
+            "progression_note": sheet_progression_note(prescription, request.equipment_id, row.get("measure")),
         }
         exercise.update(reps_fields_for_measure(row))
         snapshots[row_id] = build_prescription(

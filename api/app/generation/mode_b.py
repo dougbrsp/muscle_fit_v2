@@ -57,6 +57,7 @@ from ..domain.prescription import (
 from ..domain.training_safety import resolve_training_safety_bulk, validate_technique
 from . import alternative_rotation as rotation
 from . import exercise_substitution as subst
+from .exercise_measure import load_entered_measures
 from . import generation_runs
 from .deterministic_prescription import (
     gym_contexts_by_gym_equipment,
@@ -75,7 +76,12 @@ from ..domain.prescription_defaults import (
     normalize_item_for_goal,
 )
 from ..domain.prescription_service import sheet_progression_note
-from ..domain.set_measures import is_rep_based, normalize_measure
+from ..domain.set_measures import (
+    REP_BASED_ONLY_ITEM_FIELDS,
+    is_rep_based,
+    item_for_entered_exercise,
+    normalize_measure,
+)
 from ..domain.technique_accounting import protocol_reps
 from ..domain.training_goal import resolved_goal_value
 from ..domain.laboral import laboral_row_fields
@@ -935,6 +941,34 @@ def generate_plan_draft_from_equipment_template(
                     taken_exercise_ids.add(int(resolution.mapping_id))
                 resolved.append(resolution)
 
+            # #754: exercicio trocado ou escolhido pelo motor leva a medida DELE
+            # (`set_measures.item_for_entered_exercise`), ja na prescricao.
+            entered = {
+                position: int(r.mapping_id)
+                for position, r in enumerate(resolved)
+                if r.mapping_id
+                and (
+                    r.audit.get("kind") == KIND_FREE_EXERCISE
+                    or (
+                        r.audit.get("kind") == subst.KIND_EXERCISE
+                        and r.audit.get("to_exercise_id") != r.audit.get("from_exercise_id")
+                    )
+                )
+            }
+            entered_measures = load_entered_measures(conn, user_id, entered.values())
+            for position, exercise_id in entered.items():
+                item = items[position]
+                effective = item_for_entered_exercise(item, *entered_measures[exercise_id])
+                if effective is not item and not is_rep_based(effective.get("measure")):
+                    if is_strength and item.get("set_plan"):  # o plano sai; as series de trabalho ficam
+                        effective["sets_count"] = strength_generation.work_sets_count(item["set_plan"])
+                    adjustments_by_position[position] = tuple(
+                        adjustment
+                        for adjustment in adjustments_by_position[position]
+                        if adjustment.field not in REP_BASED_ONLY_ITEM_FIELDS
+                    )
+                items[position] = effective
+
             group_ids = {item["muscle_group_id"] for item in items if item.get("muscle_group_id") is not None}
             group_names = _load_names(conn, "muscle_groups", group_ids)
             # Nomes do exercicio RESOLVIDO (no M6, o substituto) e do original
@@ -1162,7 +1196,9 @@ def generate_plan_draft_from_equipment_template(
                     # progressao; seguranca remove a invalida).
                     "advanced_technique": prescription.technique if prescription else item.get("advanced_technique"),
                     "progression_note": (
-                        sheet_progression_note(prescription, equipment.equipment_id) if prescription else None
+                        sheet_progression_note(prescription, equipment.equipment_id, item.get("measure"))
+                        if prescription
+                        else None
                     ),
                     "progression": None,
                     "requires_user_choice": equipment.requires_user_choice,
@@ -1189,12 +1225,16 @@ def generate_plan_draft_from_equipment_template(
                         "progression_note": None,
                     }
                 )
+            if not is_rep_based(item.get("measure")):
+                # #754: limpa o que força/progressão gravaram; o laboral (abaixo) vence, pois é sempre por reps.
+                final_exercises[-1].update(dict.fromkeys(final_exercises[-1].keys() & set(REP_BASED_ONLY_ITEM_FIELDS)))
             if mapping_id and int(mapping_id) in laboral_defaults:
                 final_exercises[-1].update(
                     laboral_row_fields(laboral_defaults[int(mapping_id)], final_exercises[-1], normalize_load_target)
                 )
 
-        assign_warmup_flags(final_exercises)
+        # #754: o selo de aquecimento vai para a primeira linha por repetições do grupo.
+        assign_warmup_flags([ex for ex in final_exercises if is_rep_based(ex.get("measure"))])
         for index, exercise in enumerate(final_exercises, start=1):
             exercise["sequence"] = index
 
