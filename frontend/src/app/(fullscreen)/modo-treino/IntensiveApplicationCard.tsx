@@ -228,9 +228,10 @@ function StageEntry({
             onChange={(kg) => dispatch({ type: 'ADJUST_STAGE_LOAD', key: stageKey, base: planned, kg, source: 'manual' })}
           />
         )}
-        {sourceText && (
-          <span className={styles.info} data-testid="intensive-application-source">
-            {sourceText}
+        {/* Guiada: a linha fica reservada; surgir entre o toque e o clique empurrava os atalhos. */}
+        {(guided || sourceText) && (
+          <span className={styles.info} data-testid={sourceText ? 'intensive-application-source' : undefined}>
+            {sourceText ?? '\u00a0'}
           </span>
         )}
         {profile.allowsFatigueDrop && (

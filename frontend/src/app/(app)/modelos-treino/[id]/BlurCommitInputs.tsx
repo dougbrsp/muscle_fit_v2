@@ -96,6 +96,9 @@ export function BlurCommitNumberInput({ value, onCommit, onBlur, ...rest }: Comm
 
   return (
     <NumberInput
+      // Todos os chamadores guardam inteiro (#760); um campo decimal sobrescreve via props.
+      allowDecimal={false}
+      inputMode="numeric"
       {...rest}
       value={draft}
       onChange={(v) => {

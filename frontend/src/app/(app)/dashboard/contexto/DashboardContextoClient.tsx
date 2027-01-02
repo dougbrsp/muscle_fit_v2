@@ -406,6 +406,7 @@ function RegistroDeEvento({ tabelaDisponivel }: { tabelaDisponivel: boolean }) {
           max={INTENSITY_MAX}
           step={1}
           allowDecimal={false}
+          inputMode="numeric"
           value={form.intensity}
           error={errors.intensity}
           onChange={(value) => setForm((prev) => ({ ...prev, intensity: value === '' ? '' : Number(value) }))}

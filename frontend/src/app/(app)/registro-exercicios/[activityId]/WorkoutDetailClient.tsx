@@ -147,6 +147,7 @@ function CaloriesRow({
           label="kcal gastas"
           min={0}
           decimalScale={0}
+          inputMode="numeric"
           value={draft}
           onChange={(value) => setDraft(value === '' ? '' : Number(value))}
           description="Vazio limpa o valor"
@@ -869,6 +870,8 @@ export function WorkoutDetailClient() {
               clampBehavior="strict"
               readOnly={setPain.derived_muscle}
               disabled={setPain.derived_muscle}
+              allowDecimal={false}
+              inputMode="numeric"
             />
             <Switch
               label="Dor articular"
@@ -967,6 +970,8 @@ export function WorkoutDetailClient() {
                       value={set.reps_left ?? undefined}
                       onChange={(value) => updateSet(index, 'reps_left', value === '' ? null : Number(value))}
                       w={90}
+                      allowDecimal={false}
+                      inputMode="numeric"
                     />
                     <NumberInput
                       label="Reps D"
@@ -975,6 +980,8 @@ export function WorkoutDetailClient() {
                       value={set.reps_right ?? undefined}
                       onChange={(value) => updateSet(index, 'reps_right', value === '' ? null : Number(value))}
                       w={90}
+                      allowDecimal={false}
+                      inputMode="numeric"
                     />
                   </>
                 )}
@@ -986,6 +993,8 @@ export function WorkoutDetailClient() {
                     value={set.reps ?? undefined}
                     onChange={(value) => updateSet(index, 'reps', value === '' ? null : Number(value))}
                     w={180}
+                    allowDecimal={false}
+                    inputMode="numeric"
                   />
                 )}
                 {/* Lote T5: série por tempo (segundos) ou máximo de reps (janela). */}
@@ -996,6 +1005,7 @@ export function WorkoutDetailClient() {
                     max={setEditFields(set.measure).durationMax}
                     step={1}
                     allowDecimal={false}
+                    inputMode="numeric"
                     value={set.duration_seconds ?? undefined}
                     onChange={(value) =>
                       updateSet(index, 'duration_seconds', value === '' || value == null ? null : Number(value))
@@ -1055,6 +1065,7 @@ export function WorkoutDetailClient() {
                   max={10}
                   step={1}
                   allowDecimal={false}
+                  inputMode="numeric"
                   clampBehavior="strict"
                   value={set.muscle_pain ?? undefined}
                   onChange={(value) =>

@@ -63,8 +63,8 @@ describe('RpePerSetField — digitação (#237)', () => {
     expect(host.textContent).not.toContain(WARNING);
   });
 
-  it('valor válido confirma (8.5)', () => {
-    type(field(1), '8.5');
+  it('valor válido confirma (8,5)', () => {
+    type(field(1), '8,5');
     leave(field(1));
     expect(onCommit).toHaveBeenCalledWith([8.5, 8]);
     expect(host.textContent).not.toContain(WARNING);

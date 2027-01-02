@@ -743,6 +743,8 @@ export function ExercisesTable({
                     onChange={(v) => updateExercise(index, { sets_count: typeof v === 'number' ? v : null })}
                     min={1}
                     max={20}
+                    allowDecimal={false}
+                    inputMode="numeric"
                   />
                 </Table.Td>
                 <Table.Td>
@@ -801,6 +803,8 @@ export function ExercisesTable({
                     onChange={(v) => updateExercise(index, { rest_seconds: typeof v === 'number' ? v : null })}
                     min={15}
                     max={240}
+                    allowDecimal={false}
+                    inputMode="numeric"
                   />
                 </Table.Td>
                 <Table.Td>

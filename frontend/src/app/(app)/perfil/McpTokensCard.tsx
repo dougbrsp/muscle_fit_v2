@@ -380,6 +380,7 @@ export function McpTokensCard() {
                 min={1}
                 max={3650}
                 allowDecimal={false}
+                inputMode="numeric"
                 allowNegative={false}
               />
               {createMutation.isError && (

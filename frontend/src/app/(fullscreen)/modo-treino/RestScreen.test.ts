@@ -233,7 +233,7 @@ describe('Série salva: edição da série executada', () => {
     expect(html).toContain('Aumentar RPE');
     expect(html).toContain('data-testid="rest-set-edit-save"');
     expect(html).toContain('data-testid="rest-set-edit-cancel"');
-    expect(html).toContain('value="32.5"');
+    expect(html).toContain('value="32,5"');
     expect(html).not.toContain('data-testid="rest-set-edit-open"');
   });
 

@@ -86,6 +86,9 @@ function CommitField({
   // Espelho síncrono: o clique de − / + confirma antes do próximo render.
   const pending = useRef<number | null | undefined>(undefined);
   const box = useRef<HTMLDivElement>(null);
+  // No blur o Mantine recorta para a escala e chama `onChange` antes do `onBlur` daqui:
+  // o recortado é ignorado, e fora da escala fica o anterior (como no toque fora).
+  const blurring = useRef(false);
 
   function commit() {
     const typed = pending.current;
@@ -115,7 +118,13 @@ function CommitField({
       className={className}
       style={className ? undefined : { display: 'contents' }}
       data-testid={testId}
-      onBlur={commit}
+      onBlurCapture={() => {
+        blurring.current = true;
+      }}
+      onBlur={() => {
+        blurring.current = false;
+        commit();
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') commit();
       }}
@@ -128,6 +137,7 @@ function CommitField({
         {...field}
         value={draft === undefined ? value : draft}
         onChange={(typed) => {
+          if (blurring.current) return;
           pending.current = typed;
           setDraft(typed);
         }}
@@ -161,7 +171,6 @@ export function GuidedLoadField({
       min={0}
       decimalScale={DISPLAY_DECIMALS[weightUnit]}
       full
-      decimalKeyboard
     />
   );
 }
@@ -231,7 +240,7 @@ function RecordSummary({
     record.reps != null ? `${record.reps} reps` : 'Repetições pendentes',
     record.rpe != null ? `RPE ${record.rpe.toLocaleString('pt-BR')}` : null,
     record.weightKg != null
-      ? // Mesmo número do campo de carga logo abaixo (aqui com vírgula, no campo com ponto).
+      ? // Mesmo número do campo de carga logo abaixo.
         `${fromKg(record.weightKg, load.weightUnit).toLocaleString('pt-BR', { maximumFractionDigits: 3, useGrouping: false })} ${load.weightUnit}${load.loadSuffix ? ` ${load.loadSuffix}` : ''}`
       : null,
   ]

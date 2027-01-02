@@ -31,6 +31,7 @@ export function GlobalParamsCard({
             min={RULE_LIMITS.reps_floor_min}
             max={RULE_LIMITS.reps_ceiling_max}
             decimalScale={0}
+            inputMode="numeric"
             value={repsFloor}
             onChange={(raw) => onChange({ reps_floor: toDraftNumber(raw) })}
           />
@@ -40,6 +41,7 @@ export function GlobalParamsCard({
             min={RULE_LIMITS.reps_floor_min}
             max={RULE_LIMITS.reps_ceiling_max}
             decimalScale={0}
+            inputMode="numeric"
             value={repsCeiling}
             onChange={(raw) => onChange({ reps_ceiling: toDraftNumber(raw) })}
           />

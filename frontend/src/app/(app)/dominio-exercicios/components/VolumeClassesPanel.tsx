@@ -376,6 +376,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
                           value={row.exercises_min}
                           onChange={(value) => updateRange(index, 'exercises_min', value)}
                           allowDecimal={false}
+                          inputMode="numeric"
                         />
                         <Text size="xs" c="var(--mf-ink-2)">
                           a
@@ -386,6 +387,7 @@ function VolumeClassCard({ item, groups, classes, isAdmin, onDelete, countingMod
                           value={row.exercises_max}
                           onChange={(value) => updateRange(index, 'exercises_max', value)}
                           allowDecimal={false}
+                          inputMode="numeric"
                         />
                       </Group>
                     </Table.Td>

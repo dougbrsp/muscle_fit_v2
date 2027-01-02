@@ -162,10 +162,10 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
                   ) : (
                     <>
                       <Table.Td>
-                        <NumberInput size="xs" w={70} aria-label={`Reps mínimas da série ${n}`} min={L.reps_min} max={L.reps_max} allowDecimal={false} value={r.reps_min} onChange={(v) => patch(i, { reps_min: num(v) as number })} />
+                        <NumberInput size="xs" w={70} aria-label={`Reps mínimas da série ${n}`} min={L.reps_min} max={L.reps_max} allowDecimal={false} inputMode="numeric" value={r.reps_min} onChange={(v) => patch(i, { reps_min: num(v) as number })} />
                       </Table.Td>
                       <Table.Td>
-                        <NumberInput size="xs" w={70} aria-label={`Reps máximas da série ${n}`} min={L.reps_min} max={L.reps_max} allowDecimal={false} value={r.reps_max} onChange={(v) => patch(i, { reps_max: num(v) as number })} />
+                        <NumberInput size="xs" w={70} aria-label={`Reps máximas da série ${n}`} min={L.reps_min} max={L.reps_max} allowDecimal={false} inputMode="numeric" value={r.reps_max} onChange={(v) => patch(i, { reps_max: num(v) as number })} />
                       </Table.Td>
                     </>
                   )}
@@ -174,9 +174,9 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
                       <Checkbox size="xs" label="Cluster" aria-label={`Cluster na série ${n}`} checked={c != null} onChange={() => onChange(rows.map((x, j) => (j === i ? toggleCluster(x) : x)))} />
                       {c && (
                         <>
-                          <NumberInput size="xs" w={60} aria-label={`Blocos do cluster da série ${n}`} min={L.cluster_blocks_min} max={L.cluster_blocks_max} allowDecimal={false} value={c.blocks ?? ''} onChange={(v) => patchCluster(i, { blocks: num(v) as number })} />
-                          <NumberInput size="xs" w={60} aria-label={`Reps por bloco da série ${n}`} min={L.cluster_reps_per_block_min} max={L.cluster_reps_per_block_max} allowDecimal={false} value={c.reps_per_block ?? ''} onChange={(v) => patchCluster(i, { reps_per_block: num(v) as number })} />
-                          <NumberInput size="xs" w={70} suffix=" s" aria-label={`Descanso entre blocos da série ${n}`} min={L.cluster_intra_rest_seconds_min} max={L.cluster_intra_rest_seconds_max} allowDecimal={false} value={c.intra_rest_seconds ?? ''} onChange={(v) => patchCluster(i, { intra_rest_seconds: num(v) as number })} />
+                          <NumberInput size="xs" w={60} aria-label={`Blocos do cluster da série ${n}`} min={L.cluster_blocks_min} max={L.cluster_blocks_max} allowDecimal={false} inputMode="numeric" value={c.blocks ?? ''} onChange={(v) => patchCluster(i, { blocks: num(v) as number })} />
+                          <NumberInput size="xs" w={60} aria-label={`Reps por bloco da série ${n}`} min={L.cluster_reps_per_block_min} max={L.cluster_reps_per_block_max} allowDecimal={false} inputMode="numeric" value={c.reps_per_block ?? ''} onChange={(v) => patchCluster(i, { reps_per_block: num(v) as number })} />
+                          <NumberInput size="xs" w={70} suffix=" s" aria-label={`Descanso entre blocos da série ${n}`} min={L.cluster_intra_rest_seconds_min} max={L.cluster_intra_rest_seconds_max} allowDecimal={false} inputMode="numeric" value={c.intra_rest_seconds ?? ''} onChange={(v) => patchCluster(i, { intra_rest_seconds: num(v) as number })} />
                         </>
                       )}
                     </Group>
@@ -185,7 +185,7 @@ export function StrengthSetPlanTable({ rows, onChange, readOnly }: Props) {
                     <NumberInput size="xs" w={70} aria-label={`RPE da série ${n}`} min={RPE_TARGET_SCALE.min} max={RPE_TARGET_SCALE.max} step={RPE_TARGET_SCALE.step} decimalScale={1} value={r.rpe ?? ''} onChange={(v) => patch(i, { rpe: num(v) })} />
                   </Table.Td>
                   <Table.Td>
-                    <NumberInput size="xs" w={80} aria-label={`Descanso da série ${n}`} min={L.rest_seconds_min} max={L.rest_seconds_max} allowDecimal={false} value={r.rest_seconds ?? ''} onChange={(v) => patch(i, { rest_seconds: num(v) })} />
+                    <NumberInput size="xs" w={80} aria-label={`Descanso da série ${n}`} min={L.rest_seconds_min} max={L.rest_seconds_max} allowDecimal={false} inputMode="numeric" value={r.rest_seconds ?? ''} onChange={(v) => patch(i, { rest_seconds: num(v) })} />
                   </Table.Td>
                   <Table.Td>
                     <TextInput size="xs" w={80} aria-label={`Cadência da série ${n}`} maxLength={L.tempo_max_len} value={r.tempo ?? ''} onChange={(e) => patch(i, { tempo: e.currentTarget.value })} />

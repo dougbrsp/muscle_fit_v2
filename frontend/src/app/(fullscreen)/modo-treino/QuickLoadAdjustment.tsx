@@ -44,6 +44,8 @@ export function QuickLoadAdjustment({
 }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  // shortcut: o rótulo nasce com ponto em `quickAdjustOptions`; a vírgula entra aqui.
+  const comma = (text: string) => text.replace('.', ',');
   const options = quickAdjustOptions(weightUnit, loadIncrementKg);
   const noLoad = plannedKg == null;
 
@@ -80,7 +82,7 @@ export function QuickLoadAdjustment({
             key={option.action}
             type="button"
             className={styles.adjustButton}
-            aria-label={option.accessibleLabel}
+            aria-label={comma(option.accessibleLabel)}
             disabled={disabled || noLoad}
             data-testid={`quick-adjust-${option.action}`}
             onClick={() => {
@@ -91,7 +93,7 @@ export function QuickLoadAdjustment({
               );
             }}
           >
-            {option.label}
+            {comma(option.label)}
           </button>
         ))}
         {!shortcutsOnly && (

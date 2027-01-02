@@ -309,8 +309,8 @@ export function GenerateDraftModal({ opened, onClose }: Props) {
               minRows={2}
             />
             <Group grow>
-              <NumberInput label="Descanso mínimo (s)" value={minRest} onChange={(v) => setMinRest(typeof v === 'number' ? v : DEFAULT_MIN_REST_SECONDS)} min={REST_SECONDS_SANITY_MIN} max={REST_SECONDS_SANITY_MAX} />
-              <NumberInput label="Descanso máximo (s)" value={maxRest} onChange={(v) => setMaxRest(typeof v === 'number' ? v : DEFAULT_MAX_REST_SECONDS)} min={REST_SECONDS_SANITY_MIN} max={REST_SECONDS_SANITY_MAX} />
+              <NumberInput label="Descanso mínimo (s)" value={minRest} onChange={(v) => setMinRest(typeof v === 'number' ? v : DEFAULT_MIN_REST_SECONDS)} min={REST_SECONDS_SANITY_MIN} max={REST_SECONDS_SANITY_MAX} allowDecimal={false} inputMode="numeric" />
+              <NumberInput label="Descanso máximo (s)" value={maxRest} onChange={(v) => setMaxRest(typeof v === 'number' ? v : DEFAULT_MAX_REST_SECONDS)} min={REST_SECONDS_SANITY_MIN} max={REST_SECONDS_SANITY_MAX} allowDecimal={false} inputMode="numeric" />
             </Group>
             <Text size="xs" c="dimmed">
               Exercícios com descanso definido no Modelo usam o valor do Modelo.

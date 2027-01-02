@@ -153,12 +153,12 @@ function BioimpedanciaForm({
 
       <Group grow>
         <NumberInput label="Massa óssea (kg)" decimalScale={2} step={0.05} {...num('bone_mass_kg')} />
-        <NumberInput label="TMB (kcal)" decimalScale={0} step={1} {...num('bmr_kcal')} />
+        <NumberInput label="TMB (kcal)" decimalScale={0} inputMode="numeric" step={1} {...num('bmr_kcal')} />
       </Group>
 
       <Group grow>
         <NumberInput label="Proteínas (%)" decimalScale={2} step={0.1} {...num('protein_percent')} />
-        <NumberInput label="Idade metabólica" decimalScale={0} step={1} {...num('metabolic_age')} />
+        <NumberInput label="Idade metabólica" decimalScale={0} inputMode="numeric" step={1} {...num('metabolic_age')} />
       </Group>
 
       <TextInput

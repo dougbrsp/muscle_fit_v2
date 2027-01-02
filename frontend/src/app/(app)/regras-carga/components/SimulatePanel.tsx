@@ -66,6 +66,7 @@ function NumberField({
       min={min}
       max={max}
       decimalScale={decimal ? 2 : 0}
+      inputMode={decimal ? 'decimal' : 'numeric'}
       decimalSeparator=","
       value={value}
       onChange={(raw) => onChange(toDraftNumber(raw))}
